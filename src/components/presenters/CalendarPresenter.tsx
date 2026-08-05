@@ -1,0 +1,158 @@
+/**
+ * frontend/src/components/presenters/CalendarPresenter.tsx
+ *
+ * Pure UI: DaisyUI calendar grid, month navigator, day-cell badges.
+ */
+
+interface CalendarPresenterProps {
+  year: number;
+  month: number;
+  totalCount: number;
+  dayCounts: Record<string, number>;
+  onPrevMonth: () => void;
+  onNextMonth: () => void;
+  onDayClick: (day: number) => void;
+}
+
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const DAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * Return the number of days in a given month/year.
+ */
+function daysInMonth(year: number, month: number): number {
+  // month is 1-indexed, Date month is 0-indexed. Day 0 of next month = last day.
+  return new Date(year, month, 0).getDate();
+}
+
+/**
+ * Return the day-of-week (0=Sun, 6=Sat) for the first day of the month.
+ */
+function firstDayOfMonth(year: number, month: number): number {
+  return new Date(year, month - 1, 1).getDay();
+}
+
+export function CalendarPresenter(props: CalendarPresenterProps) {
+  const { year, month, totalCount, dayCounts, onPrevMonth, onNextMonth, onDayClick } = props;
+
+  const numDays = daysInMonth(year, month);
+  const startDay = firstDayOfMonth(year, month);
+
+  const dateStr = (day: number): string =>
+    `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  const isToday = (day: number): boolean => {
+    const now = new Date();
+    return (
+      now.getFullYear() === year &&
+      now.getMonth() + 1 === month &&
+      now.getDate() === day
+    );
+  };
+
+  // Total cells needed: pad before + days + pad after to fill last row
+  const totalCells = Math.ceil((startDay + numDays) / 7) * 7;
+  const paddingEnd = totalCells - startDay - numDays;
+
+  const monthLabel = `${MONTH_NAMES[month - 1]} ${year}`;
+
+  const showEmptyState = totalCount === 0;
+
+  return (
+    <div class="p-4">
+      {/* Month/Year Navigation Header */}
+      <div class="flex items-center justify-between mb-4">
+        <button
+          class="btn btn-ghost btn-sm"
+          data-testid="month-prev-btn"
+          onClick={onPrevMonth}
+          aria-label="Previous month"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd" />
+          </svg>
+        </button>
+
+        <h2 class="text-xl font-semibold" data-testid="month-year-label">
+          {monthLabel}
+        </h2>
+
+        <button
+          class="btn btn-ghost btn-sm"
+          data-testid="month-next-btn"
+          onClick={onNextMonth}
+          aria-label="Next month"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+            <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd" />
+          </svg>
+        </button>
+      </div>
+
+      {/* Calendar Grid */}
+      <div
+        class="grid grid-cols-7 gap-1"
+        data-testid="calendar-grid"
+      >
+        {/* Day Header Row */}
+        {DAY_HEADERS.map((header) => (
+          <div key={header} class="text-center text-sm font-medium text-base-content/60 py-2">
+            {header}
+          </div>
+        ))}
+
+        {/* Leading Blank Cells */}
+        {Array.from({ length: startDay }).map((_, i) => (
+          <div key={`blank-start-${i}`} class="min-h-[80px]" />
+        ))}
+
+        {/* Day Cells */}
+        {Array.from({ length: numDays }, (_, i) => {
+          const day = i + 1;
+          const ds = dateStr(day);
+          const count = dayCounts[ds] ?? 0;
+
+          return (
+            <div
+              key={ds}
+              data-testid={`calendar-day-${day}`}
+              class={`
+                border rounded-lg p-1 min-h-[80px] cursor-pointer
+                flex flex-col items-center justify-start gap-1
+                hover:bg-base-200 transition-colors
+                ${isToday(day) ? 'border-primary' : 'border-base-300'}
+              `}
+              onClick={() => onDayClick(day)}
+            >
+              <span class="text-sm">{day}</span>
+              {count > 0 && (
+                <span
+                  class="badge badge-primary badge-sm"
+                  data-testid={`day-badge-${day}`}
+                >
+                  {count}
+                </span>
+              )}
+            </div>
+          );
+        })}
+
+        {/* Trailing Blank Cells */}
+        {Array.from({ length: paddingEnd }).map((_, i) => (
+          <div key={`blank-end-${i}`} class="min-h-[80px]" />
+        ))}
+      </div>
+
+      {/* Empty State */}
+      {showEmptyState && (
+        <div class="text-center py-8 text-base-content/50" data-testid="empty-state">
+          No follow-ups scheduled this month
+        </div>
+      )}
+    </div>
+  );
+}

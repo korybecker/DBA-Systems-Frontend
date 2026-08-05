@@ -1,0 +1,240 @@
+/**
+ * frontend/src/bookmarklet/scraper.js
+ *
+ * Vanilla JS scraper that runs inside the browser as a bookmarklet.
+ * Extracts property data from Zillow listing pages via the __NEXT_DATA__ JSON.
+ *
+ * Architecture:
+ * - Validates hostname (must be zillow.com)
+ * - Bypasses SPA by re-fetching the raw HTML
+ * - Extracts __NEXT_DATA__ JSON and builds a unified Lead payload
+ *   with embedded agent fields (agent_name, agent_email, agent_phone)
+ * - POSTs to FastAPI /api/webhook/ingest with JWT auth
+ */
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const API_BASE = 'http://localhost:8000';
+const LEAD_ENDPOINT = `${API_BASE}/api/webhook/ingest`;
+
+// ─── Hostname Validation ──────────────────────────────────────────────────────
+
+/**
+ * Validates that the current page is on a Zillow domain.
+ * @returns {boolean}
+ */
+export function validateHostname() {
+  const hostname = window.location.hostname;
+  return hostname.includes('zillow.com');
+}
+
+// ─── Auth Token ───────────────────────────────────────────────────────────────
+
+/**
+ * Retrieves the DBA auth token from sessionStorage.
+ * Prompts the user with window.prompt if not found.
+ * Stores the prompted token back into sessionStorage.
+ * @returns {Promise<string>} The auth token
+ */
+export async function checkAuthToken() {
+  const stored = sessionStorage.getItem('dba_token');
+  if (stored) {
+    return stored;
+  }
+  const token = window.prompt('Enter your DBA auth token:');
+  if (token) {
+    sessionStorage.setItem('dba_token', token);
+  }
+  return token;
+}
+
+// ─── Internal helpers ─────────────────────────────────────────────────────────
+
+/**
+ * Extracts the __NEXT_DATA__ JSON from raw HTML string.
+ * @param {string} html - Raw HTML text of the Zillow page
+ * @returns {object} Parsed __NEXT_DATA__ object
+ * @throws {Error} If __NEXT_DATA__ script tag is not found
+ */
+function parseNextData(html) {
+  const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\u0000-\uFFFF]*?)<\/script>/);
+  if (!match || !match[1]) {
+    throw new Error('No __NEXT_DATA__ found in HTML');
+  }
+  return JSON.parse(match[1]);
+}
+
+/**
+ * Builds the full address string from the nested address object.
+ * @param {object} addr - Zillow address object
+ * @returns {string} Formatted address
+ */
+function formatAddress(addr) {
+  if (!addr || !addr.streetAddress) return 'Address not available';
+  const city = addr.addressLocality || addr.city || '';
+  const state = addr.addressRegion || addr.state || '';
+  const zip = addr.postalCode || addr.zipcode || '';
+  return `${addr.streetAddress}, ${city}, ${state} ${zip}`.replace(/, ,/g, ',').replace(/  /g, ' ').trim();
+}
+
+/**
+ * Auto-generates a placeholder email from agent name.
+ * Transforms 'Jane Agent' → 'jane.agent@scraped.com'
+ * using name.replace(/\s+/g, '.').toLowerCase() + '@scraped.com'
+ * @param {string} name
+ * @returns {string} placeholder email
+ */
+function generatePlaceholderEmail(name, zpid) {
+  const slug = (name || 'unknown').replace(/\s+/g, '.').toLowerCase();
+  const suffix = zpid || Date.now();
+  return `${slug}.${suffix}@scraped.com`;
+}
+
+// ─── Main Extraction ──────────────────────────────────────────────────────────
+
+/**
+ * Fetches the current Zillow page HTML (bypassing SPA),
+ * extracts the __NEXT_DATA__ JSON, and builds a single unified lead payload
+ * with embedded agent fields (agent_name, agent_email, agent_phone).
+ *
+ * @returns {Promise<object>} lead object with agent fields embedded (agent_name, agent_email, agent_phone)
+ * @throws {Error} If hostname is invalid or __NEXT_DATA__ is missing
+ */
+export async function extractLeadAndAgent() {
+  if (!validateHostname()) {
+    throw new Error('This bookmarklet only works on zillow.com');
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+
+  const response = await fetch(window.location.href, { signal: controller.signal });
+  clearTimeout(timeout);
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch page: ${response.status}`);
+  }
+
+  const html = await response.text();
+
+  const nextData = parseNextData(html);
+  const props = nextData.props?.pageProps ?? {};
+  // Extract ZPID from URL for unique email generation
+  const zpidMatch = window.location.href.match(/(\d+)_zpid/);
+  const zpid = zpidMatch ? zpidMatch[1] : null;
+
+  // Agent module may live at page level or nested inside the property (GDP cache)
+  let agentModule = props.contactFormRenderData?.data?.agent_module;
+
+  // Determine property source: prefer propertyDetails, fall back to gdpClientCache
+  let property = props.propertyDetails ?? {};
+  if (!property || Object.keys(property).length === 0) {
+    const gdpCache = props.componentProps?.gdpClientCache;
+    if (gdpCache) {
+      try {
+        const cache = typeof gdpCache === 'string' ? JSON.parse(gdpCache) : gdpCache;
+        const matches = Object.values(cache).filter(v => v?.property?.zpid == zpid);
+        const fallbackMatches = matches.length === 0
+          ? Object.values(cache).filter(v => v?.property)
+          : matches;
+        if (fallbackMatches.length > 0) {
+          const merged = Object.assign({}, ...fallbackMatches.map(v => v.property));
+          property = merged;
+          if (!agentModule) {
+            agentModule = property.contactFormRenderData?.data?.agent_module;
+          }
+        }
+      } catch {
+        // gdpClientCache parsing failed — leave property as {}
+      }
+    }
+  }
+
+  // Build Lead payload
+  const priceHistory = property.priceHistory ?? [];
+  const priceCuts = priceHistory.length > 1
+    ? priceHistory.map(p => p.price)
+    : (property.priceChange != null && property.price != null && property.priceChange < 0
+      ? [property.price - property.priceChange, property.price]
+      : null);
+
+  const address = property.address;
+
+  // Sanitize listed_price: Zillow sometimes returns string like "$235,000"
+  const rawPrice = property.price;
+  const sanitizedPrice = (() => {
+    if (rawPrice == null) return 1; 
+    const str = String(rawPrice).replace(/[^0-9.]/g, '');
+    const parsed = parseFloat(str);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+  })();
+
+  // Resolve agent name and phone across multiple Zillow data sources
+  const attributionInfo = property.attributionInfo;
+  const contactRecipient = props.contactFormRenderData?.data?.contact_recipients?.[0];
+
+  const agentName = attributionInfo?.agentName
+    || (agentModule
+      ? (agentModule.display_name || agentModule.name || agentModule.first_name || null)
+      : null)
+    || contactRecipient?.display_name
+    || contactRecipient?.name
+    || 'Unknown Agent';
+
+  // Flatten phone: Zillow sometimes returns an object {areacode, prefix, number}
+  // instead of a string, which crashes Pydantic's .strip() on the backend.
+  const rawPhone = attributionInfo?.agentPhoneNumber
+    || agentModule?.phone
+    || contactRecipient?.phone
+    || null;
+  const parsedPhone = !rawPhone ? 'N/A'
+    : typeof rawPhone === 'string' ? rawPhone
+    : typeof rawPhone === 'object' && rawPhone.areacode
+      ? `${rawPhone.areacode}-${rawPhone.prefix}-${rawPhone.number}`
+      : String(rawPhone);
+
+  const lead = {
+    source_url: window.location.href,
+    address: address ? formatAddress(address) : 'Address not available',
+    listed_price: sanitizedPrice,
+    beds: property.resoFacts?.bedrooms ?? null,
+    baths: property.resoFacts?.bathrooms ?? null,
+    sqft: property.livingAreaValue || property.livingArea || property.resoFacts?.livingArea || null,
+    year_built: property.resoFacts?.yearBuilt ?? null,
+    dom: property.daysOnZillow || property.daysOnMarket || null,
+    raw_description: property.description || property.raw_description || null,
+    price_cuts: priceCuts,
+    kanban_stage: 'Agent Listing',
+    agent_name: agentName,
+    agent_phone: parsedPhone,
+    agent_email: generatePlaceholderEmail(agentName, zpid),
+  };
+
+  return lead;
+}
+
+// ─── API Posting ─────────────────────────────────────────────────────────────
+
+/**
+ * POSTs a lead payload to the FastAPI /api/webhook/ingest endpoint.
+ * @param {object} lead - Lead payload
+ * @param {string} token - JWT auth token
+ * @returns {Promise<string>} lead_id from response
+ */
+export async function postLeadToApi(lead, token) {
+  const response = await fetch(LEAD_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(lead),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Lead POST failed: ${response.status}`);
+  }
+
+  const data = await response.json();
+  return data.lead_id;
+}

@@ -1,0 +1,151 @@
+/**
+ * frontend/src/components/presenters/DayLeadsModal.tsx
+ *
+ * Pure UI: DaisyUI modal side-panel listing events for selected day.
+ * Supports polymorphic events — lead events (address/kanban_stage)
+ * and agent events (agent_name/agent_phone).
+ */
+
+import type { CalendarDayItem } from '../../lib/types';
+
+interface DayLeadsModalProps {
+  date: string;
+  leads: CalendarDayItem[];
+  onClose: () => void;
+  onReschedule: (lead: CalendarDayItem) => void;
+  onDeleteEvent: (eventId: string) => void;
+}
+
+/**
+ * Format an ISO 8601 datetime string to a short time like "09:00".
+ */
+function formatTime(isoString: string): string {
+  const d = new Date(isoString);
+  const h = String(d.getUTCHours()).padStart(2, '0');
+  const m = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function DayLeadsModal(props: DayLeadsModalProps) {
+  const { date, leads, onClose, onReschedule, onDeleteEvent } = props;
+
+  if (!leads || leads.length === 0) return null;
+
+  return (
+    <>
+      {/* Backdrop */}
+      <div
+        class="fixed inset-0 bg-black/50 z-40"
+        onClick={onClose}
+        data-testid="day-leads-modal-backdrop"
+      />
+
+      {/* Side Panel */}
+      <div
+        class="fixed top-0 right-0 h-full w-full max-w-md bg-base-100 shadow-2xl z-50 overflow-y-auto"
+        data-testid="day-leads-modal"
+      >
+        {/* Header */}
+        <div class="flex items-center justify-between p-4 border-b border-base-300">
+          <h3 class="text-lg font-semibold">
+            {date}
+          </h3>
+          <button
+            class="btn btn-ghost btn-sm btn-square"
+            data-testid="day-leads-modal-close"
+            onClick={onClose}
+            aria-label="Close modal"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Event Cards */}
+        <div class="p-4 space-y-4">
+          {leads.map((item) => {
+            const isAgentEvent = item.agent_id != null;
+            const title = isAgentEvent ? item.agent_name : item.address;
+            const phone = isAgentEvent ? item.agent_phone : item.owner_phone;
+            const stage = isAgentEvent ? null : item.kanban_stage;
+            const time = formatTime(item.event_time);
+
+            return (
+              <div
+                key={item.id}
+                class="card card-bordered bg-base-100 shadow-sm"
+              >
+                <div class="card-body p-4">
+                  {/* Title */}
+                  <h4 class="card-title text-base">{title}</h4>
+
+                  {/* Scheduled Time */}
+                  <p class="text-sm text-base-content/70">
+                    {time}
+                  </p>
+
+                  {/* Agent-specific info */}
+                  {isAgentEvent && (
+                    <div>
+                      <span class="badge badge-outline badge-sm">Agent Meeting</span>
+                    </div>
+                  )}
+
+                  {/* Lead-specific info */}
+                  {!isAgentEvent && stage && (
+                    <div>
+                      <span class="badge badge-outline badge-sm">
+                        {stage}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Phone */}
+                  {phone && (
+                    <p class="text-sm">{phone}</p>
+                  )}
+
+                  {/* Notes (Fixed Key) */}
+                  {(item as any).lead_notes && (
+                    <div class="bg-base-200 p-3 rounded text-sm italic mb-3 border-l-4 border-primary">
+                      "{(item as any).lead_notes}"
+                    </div>
+                  )}
+
+                  {/* Action Buttons */}
+                  <div class="flex gap-2 mt-2">
+                    {phone && (
+                      <a
+                        href={`tel:${phone}`}
+                        class="btn btn-primary btn-sm flex-1"
+                        role="link"
+                        aria-label="Call Now"
+                      >
+                        Call Now
+                      </a>
+                    )}
+                    <button
+                      class="btn btn-ghost btn-sm flex-1"
+                      aria-label="Reschedule"
+                      onClick={() => onReschedule(item)}
+                    >
+                      Reschedule
+                    </button>
+                    <button
+                      class="btn btn-error btn-sm"
+                      aria-label="Delete Event"
+                      onClick={() => onDeleteEvent(item.id)}
+                    >
+                      Trash
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </>
+  );
+}

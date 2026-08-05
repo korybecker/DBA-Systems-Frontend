@@ -1,0 +1,218 @@
+/**
+ * frontend/src/components/presenters/PowerDialerPresenter.tsx
+ *
+ * Pure UI presenter for the Power Dialer.
+ * Renders massive address, tel: link, disposition buttons, progress bar,
+ * and list-complete summary — all with DaisyUI / Tailwind classes only.
+ */
+
+import type { Lead } from '../../lib/types';
+
+export interface PowerDialerPresenterProps {
+  currentLead: Lead | null;
+  queueLength: number;
+  currentIndex: number;
+  progressPercent: number;
+  loading: boolean;
+  isTextMessageList?: boolean;
+  notesDraft: string;
+  onNotesChange: (notes: string) => void;
+  onDisposition: (leadId: string, newStage: string) => void;
+  onBack: () => void;
+  onOpenFollowUpModal: (leadId: string) => void;
+  onNoAnswer: (leadId: string) => void;
+  onVerifyContact?: (leadId: string, name: string, phone: string) => void;
+  onOpenOfferModal?: () => void;
+}
+
+export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal } = props;
+
+  // ── Loading State ──────────────────────────────────────────
+  if (loading) {
+    return (
+      <div class="flex justify-center items-center h-64" data-testid="power-dialer-presenter">
+        <span class="loading loading-spinner loading-lg"></span>
+      </div>
+    );
+  }
+
+  // ── List Complete (queue exhausted) ────────────────────────
+  if (!currentLead && queueLength > 0) {
+    return (
+      <div class="flex flex-col items-center justify-center min-h-screen bg-base-200 p-8" data-testid="power-dialer-presenter">
+        <div class="card bg-base-100 shadow-xl max-w-md w-full text-center">
+          <div class="card-body">
+            <h2 class="card-title text-3xl font-bold justify-center">List Complete</h2>
+            <p class="text-base-content/70 text-lg mt-2">
+              You have dispositioned all {queueLength} leads in this list.
+            </p>
+            <div class="card-actions justify-center mt-6">
+              <button class="btn btn-primary btn-lg" onClick={onBack}>
+                Back to Kanban
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Empty state (no leads loaded at all) ────────────────────
+  if (!currentLead) {
+    return (
+      <div class="flex justify-center items-center h-64" data-testid="power-dialer-presenter">
+        <p class="text-base-content/50 text-lg">No leads found for this list.</p>
+      </div>
+    );
+  }
+
+  // ── Parse potential contacts ───────────────────────────────
+  let potentialContacts: Array<{ name: string; phones: string[] }> | null = null;
+  if (currentLead.potential_contacts) {
+    try {
+      const parsed = JSON.parse(currentLead.potential_contacts);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        potentialContacts = parsed;
+      }
+    } catch {
+      // Invalid JSON — fall through to standard view
+    }
+  }
+
+  // ── Active Lead View ──────────────────────────────────────
+  return (
+    <div class="flex flex-col h-auto bg-base-200 p-4" data-testid="power-dialer-presenter">
+      {/* Progress bar */}
+      <div class="w-full mb-6">
+        <progress
+          class="progress progress-primary w-full"
+          value={progressPercent}
+          max="100"
+          role="progressbar"
+        ></progress>
+        <p class="text-sm text-base-content/60 mt-1 text-right">
+          {currentIndex + 1} of {queueLength}
+        </p>
+      </div>
+
+      {/* Lead Card */}
+      <div class="card bg-base-100 shadow-xl flex-1" data-testid="dialer-card">
+        <div class="card-body items-center text-center">
+          {/* Massive property address */}
+          <h1 class="text-2xl md:text-4xl font-bold mb-2" data-testid="dialer-address">{currentLead.address}</h1>
+
+          {potentialContacts ? (
+            // ── Potential Contacts View (Staging) ────────────────
+            <>
+              {potentialContacts.map((contact) => (
+                <div class="w-full mb-4" key={contact.name}>
+                  <p class="text-xl font-semibold text-base-content/80 mb-2">{contact.name}</p>
+                  <div class="flex flex-wrap gap-2 justify-center">
+                    {contact.phones.map((phone) => (
+                      <div class="flex items-center gap-2" key={phone}>
+                        {isTextMessageList ? (
+                          <a
+                            href={`sms:${phone}`}
+                            class="btn btn-outline btn-primary btn-sm"
+                          >
+                            💬 {phone}
+                          </a>
+                        ) : (
+                          <a
+                            href={`tel:${phone}`}
+                            class="btn btn-outline btn-primary btn-sm"
+                          >
+                            {phone}
+                          </a>
+                        )}
+                        <button
+                          class="btn btn-success btn-sm"
+                          onClick={() => onVerifyContact?.(currentLead.id, contact.name, phone)}
+                        >
+                          Verify
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </>
+          ) : (
+            // ── Standard Verified View ───────────────────────────
+            <>
+              {/* Owner name */}
+              <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
+
+              {/* Prominent tel: link (or sms: link for text message list) */}
+              {isTextMessageList ? (
+                <a
+                  href={`sms:${currentLead.owner_phone}`}
+                  class="btn btn-primary btn-lg btn-block text-2xl py-6 mb-8"
+                >
+                  💬 Text {currentLead.owner_phone}
+                </a>
+              ) : (
+                <a
+                  href={`tel:${currentLead.owner_phone}`}
+                  class="btn btn-primary btn-lg btn-block text-2xl py-6 mb-8"
+                >
+                  📞 Call {currentLead.owner_phone}
+                </a>
+              )}
+            </>
+          )}
+
+          {/* NEW: Inline Notes Editor */}
+          <div class="w-full mb-6">
+            <textarea
+              class="textarea textarea-bordered w-full bg-base-200 text-base"
+              rows={4}
+              placeholder="Type notes, context, or details during the call..."
+              value={notesDraft}
+              onInput={(e: any) => onNotesChange(e.target.value)}
+            ></textarea>
+          </div>
+
+          {/* Disposition buttons */}
+          <div class="flex flex-col sm:flex-row gap-3 w-full">
+            <button
+              class="btn btn-outline btn-error flex-1"
+              onClick={() => onDisposition(currentLead.id, 'Dead')}
+            >
+              Dead
+            </button>
+            <button
+              class="btn btn-outline btn-warning flex-1"
+              onClick={() => onOpenFollowUpModal(currentLead.id)}
+            >
+              Follow-up
+            </button>
+            {onOpenOfferModal && (
+              <button
+                class="btn btn-success flex-1"
+                onClick={onOpenOfferModal}
+              >
+                ⚡ Send Cash Offer
+              </button>
+            )}
+            <button
+              class="btn btn-primary flex-1"
+              onClick={() => onDisposition(currentLead.id, 'Ingested')}
+            >
+              Qualify to Lead
+            </button>
+            {!isTextMessageList && (
+              <button
+                class="btn btn-outline btn-neutral flex-1"
+                onClick={() => onNoAnswer(currentLead.id)}
+              >
+                No Answer
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
