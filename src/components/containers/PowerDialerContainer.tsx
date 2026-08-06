@@ -11,6 +11,7 @@ import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { apiCreateEvent, apiScheduleFollowUp, apiAssignToNoAnswerList, apiUpdateLead, NO_ANSWER_LIST_ID, NO_ANSWER_TEXT_LIST_ID } from '../../api/client';
 import type { Lead } from '../../lib/types';
+import { useVoice } from '../../hooks/useVoice';
 
 export interface PowerDialerContainerProps {
   listId: string;
@@ -19,6 +20,8 @@ export interface PowerDialerContainerProps {
 
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { listId, isAgentList = false } = props;
+
+  const { status: callStatus, makeCall, hangup, isMuted, toggleMute } = useVoice()
 
   const [queue, setQueue] = useState<any[]>([]); // Using any[] to hold both Leads or Agents natively
   const [queueIndex, setQueueIndex] = useState(0);
@@ -32,6 +35,28 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [isGeneratingOffer, setIsGeneratingOffer] = useState(false);
 
   const [notesDraft, setNotesDraft] = useState('');
+
+  // Track if an action was completed for the current lead
+  const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+
+  // ✅ NEW: End active call when moving to the next lead
+  const autoHangup = useCallback(() => {
+    if (['dialing', 'ringing', 'connected'].includes(callStatus)) {
+      hangup();
+    }
+  }, [callStatus, hangup]);
+
+  // Advance queue & reset wrap-up state
+  const handleNextLead = useCallback(() => {
+    autoHangup();
+    setActionSuccessMessage(null);
+    setQueueIndex((prev) => prev + 1);
+  }, [autoHangup]);
+
+  // Reset success message when queue changes
+  useEffect(() => {
+    setActionSuccessMessage(null);
+  }, [queueIndex]);
 
   useEffect(() => {
     const currentEntity = queue[queueIndex];
@@ -102,8 +127,21 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     };
   }, [listId, isAgentList]);
 
+  // ✅ NEW: Trigger a Twilio WebRTC Call
+  const handleCall = useCallback((phoneNumber: string) => {
+    const currentEntity = queue[queueIndex];
+    if (!currentEntity) return;
+
+    if (isAgentList) {
+      makeCall(phoneNumber, { agentId: currentEntity.id });
+    } else {
+      makeCall(phoneNumber, { leadId: currentEntity.id });
+    }
+  }, [queue, queueIndex, isAgentList, makeCall]);
+
   // ── Disposition handler ────────────────────────────────────
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
+    autoHangup();
     try {
       const token = localStorage.getItem('access_token');
       
@@ -176,7 +214,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       const token = localStorage.getItem('access_token');
 
       if (isAgentList) {
-        // Schedule Agent follow-up (the modal's notes go here)
         await apiCreateEvent({
           lead_id: null,
           agent_id: targetId,
@@ -184,7 +221,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           notes,
         });
         
-        // Update Agent Status to Nurture AND save the dialer notes!
         await fetch(`/api/agents/${targetId}`, {
           method: 'PATCH',
           headers: {
@@ -193,31 +229,31 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           },
           body: JSON.stringify({ 
             connection_status: 'Nurture',
-            list_id: 'agent-nurture-list', // <-- ADDED THIS!
+            list_id: 'agent-nurture-list',
             description: notesDraft 
           }),
         });
       } else {
-        // 1. Save Lead dialer notes
         await fetch(`/api/leads/${targetId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ notes: notesDraft }),
         });
 
-        // 2. Schedule Lead follow-up
         await apiScheduleFollowUp(targetId, followUpAt);
         await apiCreateEvent({
           lead_id: targetId,
           agent_id: null,
           event_time: followUpAt,
-          notes, // The modal's notes go here
+          notes,
         });
       }
 
       setIsModalOpen(false);
       setModalEntityId(null);
-      setQueueIndex((prev) => prev + 1);
+      
+      // ✅ SUCCESS: Stay on screen, show message, do NOT advance queue automatically!
+      setActionSuccessMessage('Follow-up Scheduled Successfully!');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
     }
@@ -283,6 +319,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       
       // Close the modal
       setIsOfferModalOpen(false);
+
+      // ✅ SUCCESS: Show banner so user can walk seller through contract
+      setActionSuccessMessage('Cash Offer Generated & Opened in New Tab!');
 
       // (Phase 2 Note: The transactional email API call will go right here)
       console.log(`Phase 2: Emailing ${data.pdf_url} to ${email}`);
@@ -409,6 +448,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onVerifyContact={handleVerifyContact}
         // ALWAYS pass the open handler so the button renders for both Leads and Agents
         onOpenOfferModal={() => setIsOfferModalOpen(true)} 
+        callStatus={callStatus}
+        isMuted={isMuted}
+        onCall={handleCall}
+        onHangup={hangup}
+        onToggleMute={toggleMute}
+        actionSuccessMessage={actionSuccessMessage}
+        onNextLead={handleNextLead}
       />
       
       <FollowUpModal

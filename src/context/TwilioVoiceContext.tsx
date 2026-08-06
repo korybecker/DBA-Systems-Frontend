@@ -1,0 +1,185 @@
+import { createContext, ComponentChildren } from 'preact';
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import { Device, Call } from '@twilio/voice-sdk';
+import { CallStatus, CallOptions, TwilioVoiceContextType } from './TwilioVoiceContext.types';
+
+export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
+
+export function TwilioVoiceProvider({ children }: { children: ComponentChildren }) {
+  const [status, setStatus] = useState<CallStatus>('uninitialized');
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [callDuration, setCallDuration] = useState<number>(0);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [activeContact, setActiveContact] = useState<{ name?: string; phone: string } | null>(null);
+
+  // Persistent WebRTC refs (prevents re-triggering re-renders or breaking calls)
+  const deviceRef = useRef<Device | null>(null);
+  const currentCallRef = useRef<Call | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  // 1. Fetch Token & Initialize Device
+  const initDevice = useCallback(async () => {
+    try {
+      // Pull JWT token from backend endpoint
+      const res = await fetch('/api/twilio/token', {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('token')}`, // or your auth store
+        },
+      });
+
+      if (!res.ok) throw new Error('Failed to fetch Twilio voice token');
+      const { token } = await res.json();
+
+      // Instantiate Twilio Device
+      const device = new Device(token, {
+        logLevel: 1, // Set to 0 in production
+        codecPreferences: [Call.Codec.Opus, Call.Codec.PCMU],
+      });
+
+      device.on('registered', () => {
+        setStatus('ready');
+        setErrorMessage(null);
+      });
+
+      device.on('error', (err: any) => {
+        console.error('Twilio Device Error:', err);
+        setErrorMessage(err.message || 'Voice connection error');
+        setStatus('error');
+      });
+
+      await device.register();
+      deviceRef.current = device;
+    } catch (err: any) {
+      setErrorMessage(err.message);
+      setStatus('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    initDevice();
+
+    // Cleanup on app unmount
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      deviceRef.current?.destroy();
+    };
+  }, [initDevice]);
+
+  // Helper: Start/Stop Call Timer
+  const startTimer = () => {
+    setCallDuration(0);
+    timerRef.current = window.setInterval(() => {
+      setCallDuration((prev) => prev + 1);
+    }, 1000);
+  };
+
+  const stopTimer = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  // 2. Outbound Call Trigger
+  const makeCall = useCallback(async (phoneNumber: string, options: CallOptions = {}) => {
+    if (!deviceRef.current || status !== 'ready') {
+      console.warn('Device not ready to make call');
+      return;
+    }
+
+    setStatus('dialing');
+    setActiveContact({ phone: phoneNumber });
+    setIsMuted(false);
+
+    try {
+      // Pass custom parameters to TwiML endpoint on backend
+      const params = {
+        To: phoneNumber,
+        ...(options.leadId && { lead_id: options.leadId }),
+        ...(options.agentId && { agent_id: options.agentId }),
+        ...(options.conferenceRoom && { conference_room: options.conferenceRoom }),
+        ...(options.role && { role: options.role }),
+      };
+
+      const call = await deviceRef.current.connect({ params });
+      currentCallRef.current = call;
+
+      // Call-level Event Listeners
+      call.on('ringing', () => setStatus('ringing'));
+
+      call.on('accept', () => {
+        setStatus('connected');
+        startTimer();
+      });
+
+      call.on('disconnect', () => {
+        setStatus('ready');
+        setActiveContact(null);
+        setIsMuted(false);
+        stopTimer();
+        currentCallRef.current = null;
+      });
+
+      call.on('cancel', () => {
+        setStatus('ready');
+        setActiveContact(null);
+        stopTimer();
+        currentCallRef.current = null;
+      });
+
+      call.on('error', (err) => {
+        console.error('Call Error:', err);
+        setStatus('ready');
+        setActiveContact(null);
+        stopTimer();
+        setErrorMessage(err.message);
+      });
+
+    } catch (err: any) {
+      setStatus('ready');
+      setActiveContact(null);
+      setErrorMessage(err.message);
+    }
+  }, [status]);
+
+  // 3. Hangup Call
+  const hangup = useCallback(() => {
+    if (currentCallRef.current) {
+      currentCallRef.current.disconnect();
+    }
+  }, []);
+
+  // 4. Mute / Unmute
+  const toggleMute = useCallback(() => {
+    if (currentCallRef.current) {
+      const nextMuteState = !isMuted;
+      currentCallRef.current.mute(nextMuteState);
+      setIsMuted(nextMuteState);
+    }
+  }, [isMuted]);
+
+  // 5. Send DTMF (Keypad Digits like 1, 2, #)
+  const sendDTMF = useCallback((digit: string) => {
+    if (currentCallRef.current) {
+      currentCallRef.current.sendDigits(digit);
+    }
+  }, []);
+
+  return (
+    <TwilioVoiceContext.Provider
+      value={{
+        status,
+        callDuration,
+        isMuted,
+        activeContact,
+        errorMessage,
+        makeCall,
+        hangup,
+        toggleMute,
+        sendDTMF,
+      }}
+    >
+      {children}
+    </TwilioVoiceContext.Provider>
+  );
+}

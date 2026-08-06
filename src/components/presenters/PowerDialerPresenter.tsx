@@ -7,6 +7,7 @@
  */
 
 import type { Lead } from '../../lib/types';
+import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 
 export interface PowerDialerPresenterProps {
   currentLead: Lead | null;
@@ -16,6 +17,13 @@ export interface PowerDialerPresenterProps {
   loading: boolean;
   isTextMessageList?: boolean;
   notesDraft: string;
+
+  callStatus?: CallStatus;
+  isMuted?: boolean;
+  onCall?: (phoneNumber: string) => void;
+  onHangup?: () => void;
+  onToggleMute?: () => void;
+
   onNotesChange: (notes: string) => void;
   onDisposition: (leadId: string, newStage: string) => void;
   onBack: () => void;
@@ -23,10 +31,14 @@ export interface PowerDialerPresenterProps {
   onNoAnswer: (leadId: string) => void;
   onVerifyContact?: (leadId: string, name: string, phone: string) => void;
   onOpenOfferModal?: () => void;
+  actionSuccessMessage?: string | null;
+  onNextLead?: () => void;
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead } = props;
+
+  const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
   // ── Loading State ──────────────────────────────────────────
   if (loading) {
@@ -144,7 +156,6 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               {/* Owner name */}
               <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
 
-              {/* Prominent tel: link (or sms: link for text message list) */}
               {isTextMessageList ? (
                 <a
                   href={`sms:${currentLead.owner_phone}`}
@@ -152,13 +163,31 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 >
                   💬 Text {currentLead.owner_phone}
                 </a>
+              ) : isCallActive ? (
+                // ✅ NEW: Active Call UI
+                <div class="flex gap-4 w-full mb-8">
+                  <button
+                    class={`btn btn-lg flex-1 text-xl ${isMuted ? 'btn-warning' : 'btn-neutral'}`}
+                    onClick={onToggleMute}
+                  >
+                    {isMuted ? '🎙️ Unmute' : '🎙️ Mute'}
+                  </button>
+                  <button
+                    class="btn btn-error btn-lg flex-2 text-2xl py-4"
+                    onClick={onHangup}
+                  >
+                    🛑 End Call ({callStatus === 'connected' ? 'Live' : callStatus})
+                  </button>
+                </div>
               ) : (
-                <a
-                  href={`tel:${currentLead.owner_phone}`}
-                  class="btn btn-primary btn-lg btn-block text-2xl py-6 mb-8"
+                // ✅ UPDATED: Click-to-Call button (Replaces the standard <a> tel link)
+                // Note the '|| '\'\'' fallback to satisfy TypeScript
+                <button
+                  class="btn btn-success btn-lg btn-block text-2xl py-6 mb-8"
+                  onClick={() => onCall?.(currentLead.owner_phone || '')}
                 >
                   📞 Call {currentLead.owner_phone}
-                </a>
+                </button>
               )}
             </>
           )}
@@ -175,42 +204,58 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           </div>
 
           {/* Disposition buttons */}
-          <div class="flex flex-col sm:flex-row gap-3 w-full">
-            <button
-              class="btn btn-outline btn-error flex-1"
-              onClick={() => onDisposition(currentLead.id, 'Dead')}
-            >
-              Dead
-            </button>
-            <button
-              class="btn btn-outline btn-warning flex-1"
-              onClick={() => onOpenFollowUpModal(currentLead.id)}
-            >
-              Follow-up
-            </button>
-            {onOpenOfferModal && (
+          {/* ✅ SUCCESS BANNER & NEXT LEAD BUTTON */}
+          {actionSuccessMessage ? (
+            <div class="w-full flex flex-col gap-4">
+              <div class="alert alert-success text-lg font-semibold shadow-md">
+                <span>✅ {actionSuccessMessage}</span>
+              </div>
               <button
-                class="btn btn-success flex-1"
-                onClick={onOpenOfferModal}
+                class="btn btn-primary btn-lg w-full text-xl py-4"
+                onClick={onNextLead}
               >
-                ⚡ Send Cash Offer
+                Next Lead ➔
               </button>
-            )}
-            <button
-              class="btn btn-primary flex-1"
-              onClick={() => onDisposition(currentLead.id, 'Ingested')}
-            >
-              Qualify to Lead
-            </button>
-            {!isTextMessageList && (
+            </div>
+          ) : (
+            /* Standard Disposition buttons */
+            <div class="flex flex-col sm:flex-row gap-3 w-full">
               <button
-                class="btn btn-outline btn-neutral flex-1"
-                onClick={() => onNoAnswer(currentLead.id)}
+                class="btn btn-outline btn-error flex-1"
+                onClick={() => onDisposition(currentLead.id, 'Dead')}
               >
-                No Answer
+                Dead
               </button>
-            )}
-          </div>
+              <button
+                class="btn btn-outline btn-warning flex-1"
+                onClick={() => onOpenFollowUpModal(currentLead.id)}
+              >
+                Follow-up
+              </button>
+              {onOpenOfferModal && (
+                <button
+                  class="btn btn-success flex-1"
+                  onClick={onOpenOfferModal}
+                >
+                  ⚡ Send Cash Offer
+                </button>
+              )}
+              <button
+                class="btn btn-primary flex-1"
+                onClick={() => onDisposition(currentLead.id, 'Ingested')}
+              >
+                Qualify to Lead
+              </button>
+              {!isTextMessageList && (
+                <button
+                  class="btn btn-outline btn-neutral flex-1"
+                  onClick={() => onNoAnswer(currentLead.id)}
+                >
+                  No Answer
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>
