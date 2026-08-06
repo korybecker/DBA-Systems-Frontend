@@ -94,6 +94,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     try {
       // Pass custom parameters to TwiML endpoint on backend
       const params = {
+        phoneNumber: phoneNumber, // 👈 Explicitly send phoneNumber so Twilio doesn't override it
         To: phoneNumber,
         ...(options.leadId && { lead_id: options.leadId }),
         ...(options.agentId && { agent_id: options.agentId }),
