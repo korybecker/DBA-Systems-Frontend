@@ -23,7 +23,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       // Pull JWT token from backend endpoint
       const res = await fetch('/api/twilio/token', {
         headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`, // or your auth store
+          Authorization: `Bearer ${localStorage.getItem('access_token')}`, // or your auth store
         },
       });
 
