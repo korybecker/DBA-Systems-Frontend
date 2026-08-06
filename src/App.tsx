@@ -20,6 +20,8 @@ import { CalendarPage } from './pages/Calendar';
 import { Trash } from './pages/Trash';
 import { Layout } from './components/Layout';
 
+import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
+
 /**
  * App component with conditional routing based on authentication
  */
@@ -39,17 +41,19 @@ export function App() {
   }
 
   return (
-    <Layout>
-      <Route path="/dashboard"><Dashboard /></Route>
-      <Route path="/leads"><Leads /></Route>
-      <Route path="/leads/:id">{(params) => <LeadDetail params={params!} />}</Route>
-      <Route path="/agents"><Agents /></Route>
-      <Route path="/prospects"><Prospects /></Route>
-      <Route path="/import"><LeadImport /></Route>
-      <Route path="/dialer/:listId">{(params) => <PowerDialer listId={params?.listId} />}</Route>
-      <Route path="/calendar"><CalendarPage /></Route>
-      <Route path="/trash"><Trash /></Route>
-      <Route path="/"><Redirect to="/dashboard" /></Route>
-    </Layout>
+    <TwilioVoiceProvider>
+      <Layout>
+        <Route path="/dashboard"><Dashboard /></Route>
+        <Route path="/leads"><Leads /></Route>
+        <Route path="/leads/:id">{(params) => <LeadDetail params={params!} />}</Route>
+        <Route path="/agents"><Agents /></Route>
+        <Route path="/prospects"><Prospects /></Route>
+        <Route path="/import"><LeadImport /></Route>
+        <Route path="/dialer/:listId">{(params) => <PowerDialer listId={params?.listId} />}</Route>
+        <Route path="/calendar"><CalendarPage /></Route>
+        <Route path="/trash"><Trash /></Route>
+        <Route path="/"><Redirect to="/dashboard" /></Route>
+      </Layout>
+    </TwilioVoiceProvider>
   );
 }
