@@ -6,6 +6,7 @@
  */
 
 import type { CalendarDayItem, Lead } from '../../lib/types';
+import { CallButton } from '../common/CallButton';
 
 interface TimeBucket {
   count: number;
@@ -160,12 +161,12 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                       </p>
                       {phone && (
                         <div class="card-actions mt-2">
-                          <a
-                            href={`tel:${phone}`}
-                            class="btn btn-primary btn-sm"
-                          >
-                            Call
-                          </a>
+                          <CallButton
+                            phoneNumber={phone}
+                            label="Call"
+                            size="sm"
+                            metadata={isAgentEvent ? { agentId: event.agent_id } : { leadId: event.lead_id || event.id }}
+                          />
                         </div>
                       )}
                     </div>

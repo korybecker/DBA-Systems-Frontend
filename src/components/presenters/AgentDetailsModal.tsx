@@ -7,6 +7,7 @@
  */
 
 import type { Lead } from '../../lib/types';
+import { CallButton } from '../common/CallButton';
 
 import { useState, useEffect } from 'preact/hooks';
 
@@ -177,9 +178,12 @@ export function AgentDetailsModal({
         {/* Action Buttons — Call, Text, Schedule, Trash */}
         {/* ============================================ */}
         <div className={`flex flex-wrap gap-2 mb-6`}>
-          <a href={`tel:${agent.phone}`} className={`btn btn-primary btn-sm`}>
-            Call
-          </a>
+          <CallButton
+            phoneNumber={agent.phone}
+            label="Call"
+            size="sm"
+            metadata={{ agentId: agent.id }}
+          />
           <a href={`sms:${agent.phone}`} className={`btn btn-primary btn-sm`}>
             Text
           </a>

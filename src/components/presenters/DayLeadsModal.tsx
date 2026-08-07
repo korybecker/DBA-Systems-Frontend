@@ -7,6 +7,7 @@
  */
 
 import type { CalendarDayItem } from '../../lib/types';
+import { CallButton } from '../common/CallButton';
 
 interface DayLeadsModalProps {
   date: string;
@@ -116,14 +117,13 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                   {/* Action Buttons */}
                   <div class="flex gap-2 mt-2">
                     {phone && (
-                      <a
-                        href={`tel:${phone}`}
-                        class="btn btn-primary btn-sm flex-1"
-                        role="link"
-                        aria-label="Call Now"
-                      >
-                        Call Now
-                      </a>
+                      <CallButton
+                        phoneNumber={phone}
+                        label="Call Now"
+                        size="sm"
+                        className="flex-1"
+                        metadata={isAgentEvent ? { agentId: item.agent_id } : { leadId: item.lead_id || item.id }}
+                      />
                     )}
                     <button
                       class="btn btn-ghost btn-sm flex-1"

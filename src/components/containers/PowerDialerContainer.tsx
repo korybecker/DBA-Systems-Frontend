@@ -467,10 +467,16 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
       <OfferModal
         isOpen={isOfferModalOpen}
+        prospectOrLeadId={rawEntity?.id}
+        isProspect={!isAgentList}
+        defaultEmail={rawEntity?.email || ''}
         onClose={() => setIsOfferModalOpen(false)}
         onSend={handleGenerateOffer}
         isGenerating={isGeneratingOffer}
-        defaultEmail={rawEntity?.email || ''}
+        onSuccess={() => {
+          setIsOfferModalOpen(false);
+          setActionSuccessMessage('Cash Offer Sent & Status Upgraded!');
+        }}
       />
     </div>
   );
