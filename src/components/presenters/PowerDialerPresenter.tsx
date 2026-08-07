@@ -8,6 +8,7 @@
 
 import type { Lead } from '../../lib/types';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
+import { CallButton } from '../common/CallButton';
 
 export interface PowerDialerPresenterProps {
   currentLead: Lead | null;
@@ -131,12 +132,13 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                             💬 {phone}
                           </a>
                         ) : (
-                          <a
-                            href={`tel:${phone}`}
-                            class="btn btn-outline btn-primary btn-sm"
-                          >
-                            {phone}
-                          </a>
+                          <CallButton
+                            phoneNumber={phone}
+                            label={phone}
+                            size="sm"
+                            className="btn-outline"
+                            metadata={{ leadId: currentLead.id }}
+                          />
                         )}
                         <button
                           class="btn btn-success btn-sm"
