@@ -4,10 +4,9 @@ export interface OfferModalProps {
   isOpen: boolean;
   defaultEmail?: string;
   prospectOrLeadId?: string;
-  isProspect?: boolean;
+  dialerSource?: 'prospects' | 'agents';
   onClose: () => void;
   onSuccess?: () => void;
-  onSend?: (price: string, email: string) => void;
   isGenerating?: boolean;
 }
 
@@ -15,16 +14,14 @@ export function OfferModal({
   isOpen,
   defaultEmail = '',
   prospectOrLeadId,
-  isProspect = false,
+  dialerSource = 'prospects',
   onClose,
   onSuccess,
-  onSend,
   isGenerating: externalIsGenerating = false,
 }: OfferModalProps) {
   const [price, setPrice] = useState('');
   const [email, setEmail] = useState('');
   const [internalIsGenerating, setInternalIsGenerating] = useState(false);
-  const [draftLeadId, setDraftLeadId] = useState<string | null>(null);
 
   const isGenerating = externalIsGenerating || internalIsGenerating;
 
@@ -32,17 +29,18 @@ export function OfferModal({
     if (isOpen) {
       setEmail(defaultEmail);
       setPrice('');
-      setDraftLeadId(null);
     }
   }, [isOpen, defaultEmail]);
 
-  // Phase 1: Draft contract locally (upgrades Prospect -> Lead in 'Offer Generated')
-  const handleGenerateDraft = async () => {
-    if (!prospectOrLeadId || !price) return null;
+  const handleSendOffer = async () => {
+    if (!prospectOrLeadId || !price || !email) return;
     setInternalIsGenerating(true);
+
     try {
       const token = localStorage.getItem('access_token');
-      const res = await fetch('/api/documenso/draft-offer', {
+      
+      // Step 1: Draft contract
+      const draftRes = await fetch('/api/documenso/draft-offer', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -50,57 +48,32 @@ export function OfferModal({
         },
         body: JSON.stringify({
           prospect_or_lead_id: prospectOrLeadId,
-          is_prospect: isProspect,
+          dialer_source: dialerSource,
           purchase_price: parseFloat(price),
           recipient_email: email,
         }),
       });
 
-      if (!res.ok) throw new Error('Failed to create draft contract');
-      const data = await res.json();
-      setDraftLeadId(data.lead_id);
-      return data.lead_id;
-    } catch (err) {
-      console.error('Draft generation failed:', err);
-      return null;
-    } finally {
-      setInternalIsGenerating(false);
-    }
-  };
+      if (!draftRes.ok) throw new Error('Failed to draft contract');
+      const draftData = await draftRes.json();
 
-  // Phase 2: Send offer email to seller (upgrades Lead -> 'Offer Submitted')
-  const handleSendOffer = async () => {
-    // If parent passed explicit onSend handler (PowerDialerContainer LOI generator), execute it
-    if (onSend) {
-      onSend(price, email);
-      return;
-    }
-
-    setInternalIsGenerating(true);
-    try {
-      const activeLeadId = draftLeadId || (await handleGenerateDraft());
-      if (!activeLeadId) throw new Error('No lead ID available for sending offer');
-
-      const token = localStorage.getItem('access_token');
-      const res = await fetch('/api/documenso/send-offer', {
+      // Step 2: Send via Documenso immediately while caller is on the line
+      const sendRes = await fetch('/api/documenso/send-offer', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({
-          lead_id: activeLeadId,
+          lead_id: draftData.lead_id,
           recipient_email: email,
         }),
       });
 
-      if (!res.ok) throw new Error('Failed to send offer');
+      if (!sendRes.ok) throw new Error('Failed to dispatch Documenso offer');
 
-      if (onSuccess) {
-        onSuccess();
-      } else {
-        onClose();
-      }
+      if (onSuccess) onSuccess();
+      onClose();
     } catch (err) {
       console.error('Send offer failed:', err);
     } finally {
@@ -108,33 +81,19 @@ export function OfferModal({
     }
   };
 
-  // If user exits modal after entering a price, ensure draft contract is created and saved
-  const handleClose = () => {
-    if (price && !draftLeadId && prospectOrLeadId) {
-      handleGenerateDraft();
-    }
-    onClose();
-  };
-
   if (!isOpen) return null;
 
   return (
     <div class="modal modal-open" role="dialog">
       <div class="modal-box">
-        <button
-          class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"
-          onClick={handleClose}
-          disabled={isGenerating}
-        >
-          ✕
-        </button>
-        <h3 class="font-bold text-lg mb-4">⚡ Send Cash Offer</h3>
+        <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2" onClick={onClose} disabled={isGenerating}>✕</button>
+        <h3 class="font-bold text-lg mb-4">
+          ⚡ Send {dialerSource === 'agents' ? 'On-Market Agent' : 'Direct Cash'} Offer
+        </h3>
 
         <div class="space-y-4">
           <div class="form-control">
-            <label class="label">
-              <span class="label-text font-semibold">Purchase Price (Cash)</span>
-            </label>
+            <label class="label"><span class="label-text font-semibold">Purchase Price ($)</span></label>
             <input
               type="number"
               class="input input-bordered w-full"
@@ -146,9 +105,7 @@ export function OfferModal({
           </div>
 
           <div class="form-control">
-            <label class="label">
-              <span class="label-text font-semibold">Recipient Email</span>
-            </label>
+            <label class="label"><span class="label-text font-semibold">Recipient Email</span></label>
             <input
               type="email"
               class="input input-bordered w-full"
@@ -161,22 +118,13 @@ export function OfferModal({
         </div>
 
         <div class="modal-action">
-          <button class="btn btn-ghost" onClick={handleClose} disabled={isGenerating}>
-            Cancel
-          </button>
-          <button
-            class="btn btn-success"
-            onClick={handleSendOffer}
-            disabled={!price || !email || isGenerating}
-          >
-            {isGenerating ? <span class="loading loading-spinner loading-sm"></span> : 'Send Offer'}
+          <button class="btn btn-ghost" onClick={onClose} disabled={isGenerating}>Cancel</button>
+          <button class="btn btn-success" onClick={handleSendOffer} disabled={!price || !email || isGenerating}>
+            {isGenerating ? <span class="loading loading-spinner loading-sm"></span> : 'Send Offer Now'}
           </button>
         </div>
       </div>
-      <div
-        class="modal-backdrop"
-        onClick={!isGenerating ? handleClose : undefined}
-      ></div>
+      <div class="modal-backdrop" onClick={!isGenerating ? onClose : undefined}></div>
     </div>
   );
 }
