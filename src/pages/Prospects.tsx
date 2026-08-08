@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState, useCallback } from 'preact/hooks';
+import { useLocation } from 'wouter-preact';
 import { getToken } from '../lib/auth';
 import { ProspectsPresenter } from '../components/presenters/ProspectsPresenter';
 import { apiDeleteLead } from '../api/client';
@@ -37,7 +38,14 @@ interface LeadsResponse {
   pages: number;
 }
 
+const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
+  'prospect-no-answer-list': 'No Answer',
+  'prospect-no-answer-text-list': 'No Answer (Text)',
+  'prospect-callbacks-list': 'Callbacks',
+};
+
 export function Prospects() {
+  const [, setLocation] = useLocation();
   const [campaignLists, setCampaignLists] = useState<CampaignList[]>([]);
   const [leads, setLeads] = useState<ProspectLead[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -45,11 +53,10 @@ export function Prospects() {
   const [openTabs, setOpenTabs] = useState<CampaignList[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   const PER_PAGE = 50;
 
-  // Fetch campaign lists on mount
   useEffect(() => {
     const fetchLists = async () => {
       try {
@@ -62,15 +69,15 @@ export function Prospects() {
           setCampaignLists(data);
         }
       } catch {
-        // Silently fail — lists are optional display
+        // Silently fail
       }
     };
     fetchLists();
   }, []);
 
-  // Fetch leads when activeListId or currentPage changes
   useEffect(() => {
     const fetchLeads = async () => {
+      setIsLoading(true);
       const token = getToken();
       const params = new URLSearchParams({ stage: 'Prospect', page: String(currentPage), per_page: String(PER_PAGE) });
       if (activeListId) params.set('list_id', activeListId);
@@ -82,18 +89,19 @@ export function Prospects() {
         });
         if (response.ok) {
           const data: LeadsResponse = await response.json();
-          setLeads(data.items);
-          setTotalCount(data.total);
+          setLeads(data.items || []);
+          setTotalCount(data.total || 0);
           setTotalPages(data.pages || 1);
         }
       } catch {
         // Silently fail
+      } finally {
+        setIsLoading(false);
       }
     };
     fetchLeads();
   }, [activeListId, currentPage]);
 
-  // When a sidebar list is clicked, open its tab and make it active
   const handleSelectList = useCallback((listId: string | null) => {
     setCurrentPage(1);
     if (listId === null) {
@@ -103,23 +111,33 @@ export function Prospects() {
     setOpenTabs((prev) => {
       const alreadyOpen = prev.find((t) => t.id === listId);
       if (alreadyOpen) return prev;
-      const list = campaignLists.find((l) => l.id === listId);
+
+      let list = campaignLists.find((l) => l.id === listId);
+      if (!list && SYSTEM_PROSPECT_LISTS[listId]) {
+        list = {
+          id: listId,
+          name: SYSTEM_PROSPECT_LISTS[listId],
+          created_at: new Date().toISOString(),
+        };
+      }
       return list ? [...prev, list] : prev;
     });
     setActiveListId(listId);
   }, [campaignLists]);
 
-  // Close a tab; switch to last remaining tab if the closed one was active
   const handleCloseTab = useCallback((listId: string) => {
     setOpenTabs((prev) => {
       const updated = prev.filter((t) => t.id !== listId);
       if (activeListId === listId) {
-        // Switch to the last remaining open tab, or null
         setActiveListId(updated.length > 0 ? updated[updated.length - 1].id : null);
       }
       return updated;
     });
   }, [activeListId]);
+
+  const handleRowClick = useCallback((leadId: string) => {
+    setLocation(`/leads/${leadId}`);
+  }, [setLocation]);
 
   const handleDeleteLead = useCallback(async (leadId: string) => {
     if (!confirm('Move this lead to trash?')) return;
@@ -127,8 +145,8 @@ export function Prospects() {
       await apiDeleteLead(leadId);
       setLeads((prev) => prev.filter((l) => l.id !== leadId));
       setTotalCount((prev) => prev - 1);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete lead');
+    } catch {
+      // Handle error
     }
   }, []);
 
@@ -141,9 +159,11 @@ export function Prospects() {
       totalCount={totalCount}
       currentPage={currentPage}
       totalPages={totalPages}
+      isLoading={isLoading}
       onSelectList={handleSelectList}
       onCloseTab={handleCloseTab}
       onPageChange={setCurrentPage}
+      onRowClick={handleRowClick}
       onDeleteLead={handleDeleteLead}
     />
   );

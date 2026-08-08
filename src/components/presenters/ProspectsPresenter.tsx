@@ -34,9 +34,11 @@ interface ProspectsPresenterProps {
   totalCount: number;
   currentPage: number;
   totalPages: number;
+  isLoading: boolean;
   onSelectList: (listId: string | null) => void;
   onCloseTab: (listId: string) => void;
   onPageChange: (page: number) => void;
+  onRowClick: (id: string) => void;
   onDeleteLead: (id: string) => void;
 }
 
@@ -58,9 +60,11 @@ export function ProspectsPresenter({
   totalCount,
   currentPage,
   totalPages,
+  isLoading,
   onSelectList,
   onCloseTab,
   onPageChange,
+  onRowClick,
   onDeleteLead,
 }: ProspectsPresenterProps) {
   return (
@@ -68,19 +72,19 @@ export function ProspectsPresenter({
       <input id="prospects-drawer-toggle" type="checkbox" class="drawer-toggle" />
 
       {/* Main Content Area */}
-      <div class="drawer-content flex flex-col">
+      <div class="drawer-content flex flex-col h-screen">
         {/* Mobile drawer toggle button */}
         <label
           htmlFor="prospects-drawer-toggle"
-          class="btn btn-primary drawer-button lg:hidden"
+          class="btn btn-primary drawer-button lg:hidden m-4 w-12"
           data-testid="drawer-toggle-btn"
         >
           ☰
         </label>
 
         {/* Top Tab Bar */}
-        <div class="bg-base-100 border-b border-base-300 px-4 flex items-center justify-between">
-          <div role="tablist" class="tabs tabs-bordered">
+        <div class="bg-base-100 border-b border-base-300 px-4 flex items-center justify-between min-h-[4rem]">
+          <div role="tablist" class="tabs tabs-bordered flex-1 overflow-x-auto">
             {openTabs.length === 0 && (
               <span class="px-4 py-2 text-sm text-base-content/40">Select a campaign list to begin</span>
             )}
@@ -89,38 +93,40 @@ export function ProspectsPresenter({
                 key={tab.id}
                 role="tab"
                 type="button"
-                class={`tab ${activeListId === tab.id ? 'tab-active' : ''}`}
-                aria-selected={activeListId === tab.id ? 'true' : 'false'}
+                class={`tab ${activeListId === tab.id ? 'tab-active font-bold' : ''}`}
                 onClick={() => onSelectList(tab.id)}
               >
                 {tab.name}
                 <span
-                  class="ml-2 cursor-pointer text-base-content/50 hover:text-base-content"
+                  class="ml-2 cursor-pointer text-base-content/50 hover:text-error"
                   onClick={(e) => {
                     e.stopPropagation();
                     onCloseTab(tab.id);
                   }}
-                  aria-label={`Close ${tab.name} tab`}
                 >
                   ✕
                 </span>
               </button>
             ))}
           </div>
-          <div class="flex items-center gap-2">
+
+          {/* Action Buttons */}
+          <div class="flex items-center gap-2 flex-shrink-0 ml-4">
             {activeListId && leads.length > 0 && (
-              <Link href={`/dialer/${activeListId}`} class="btn btn-primary btn-sm ml-2">
+              <Link href={`/dialer/${activeListId}`} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
             )}
-            <Link href="/import" class="btn btn-secondary btn-sm">Import CSV</Link>
+            <Link href="/import" class="btn btn-secondary btn-sm">
+              Import CSV
+            </Link>
           </div>
         </div>
 
         {/* Data Grid */}
-        <div class="flex-1 overflow-auto p-4">
-          <div class="overflow-x-auto w-full" data-testid="responsive-table-wrapper">
-            <table class="table table-zebra">
+        <div class="flex-1 overflow-auto p-4 bg-base-200">
+          <div class="bg-base-100 rounded-box shadow overflow-x-auto w-full">
+            <table class="table table-zebra table-pin-rows">
               <thead>
                 <tr>
                   <th>Address</th>
@@ -133,16 +139,26 @@ export function ProspectsPresenter({
                 </tr>
               </thead>
               <tbody>
-                {leads.length === 0 ? (
+                {isLoading ? (
                   <tr>
-                    <td colSpan={7} class="text-center py-8 text-base-content/50">
-                      No leads found.
+                    <td colSpan={7} class="text-center py-12">
+                      <span class="loading loading-spinner loading-md"></span>
+                    </td>
+                  </tr>
+                ) : leads.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} class="text-center py-12 text-base-content/50">
+                      No leads found in this list.
                     </td>
                   </tr>
                 ) : (
                   leads.map((lead) => (
-                    <tr key={lead.id}>
-                      <td>{lead.address}</td>
+                    <tr
+                      key={lead.id}
+                      onClick={() => onRowClick(lead.id)}
+                      class="cursor-pointer hover:bg-base-200 transition-colors"
+                    >
+                      <td class="font-medium">{lead.address}</td>
                       <td>{lead.owner_name || 'N/A'}</td>
                       <td>{formatPrice(lead.listed_price)}</td>
                       <td>{lead.lead_source || '-'}</td>
@@ -156,7 +172,10 @@ export function ProspectsPresenter({
                         <button
                           type="button"
                           class="btn btn-error btn-xs"
-                          onClick={() => onDeleteLead(lead.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteLead(lead.id);
+                          }}
                         >
                           Trash
                         </button>
@@ -169,8 +188,8 @@ export function ProspectsPresenter({
           </div>
 
           {/* Row Count Footer */}
-          <div class="flex items-center justify-between mt-2 px-1">
-            <div data-testid="total-count" class="text-sm text-base-content/50">
+          <div class="flex items-center justify-between mt-4 px-1">
+            <div class="text-sm text-base-content/50">
               Total: {totalCount} lead{totalCount !== 1 ? 's' : ''}
             </div>
             {totalPages > 1 && (
@@ -198,33 +217,72 @@ export function ProspectsPresenter({
         </div>
       </div>
 
-      {/* Left Sidebar — Campaign Lists */}
-      <div class="drawer-side">
+      {/* Left Sidebar — Prospect Lists */}
+      <div class="drawer-side z-40">
         <label htmlFor="prospects-drawer-toggle" aria-label="close sidebar" class="drawer-overlay"></label>
-        <aside class="w-80 bg-base-200 min-h-full">
-          <div class="p-4">
-            <h2 class="font-bold text-lg mb-3">Campaign Lists</h2>
-            <ul class="menu menu-sm rounded-box">
+        <aside class="w-80 bg-base-100 border-r border-base-300 min-h-full flex flex-col">
+          <div class="p-4 border-b border-base-300">
+            <h2 class="font-bold text-xl">Prospect Lists</h2>
+          </div>
+          <div class="p-2 overflow-y-auto flex-1">
+            <ul class="menu menu-md rounded-box">
               <li>
                 <button
                   type="button"
-                  class={!activeListId ? 'menu-active bg-primary text-primary-content' : ''}
+                  class={!activeListId ? 'active font-bold' : ''}
                   onClick={() => onSelectList(null)}
                 >
-                  All
+                  🏢 All Prospects
                 </button>
               </li>
-              {campaignLists.map((list) => (
-                <li key={list.id}>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-no-answer-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-no-answer-list')}
+                >
+                  🚫 No Answer
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-no-answer-text-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-no-answer-text-list')}
+                >
+                  💬 No Answer (Text)
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-callbacks-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-callbacks-list')}
+                >
+                  📞 Callbacks
+                </button>
+              </li>
+
+              {/* Divider */}
+              <li class="menu-title mt-4"><span>Campaign Lists</span></li>
+              {campaignLists
+                .filter(
+                  (list) =>
+                    list.id !== 'prospect-no-answer-list' &&
+                    list.id !== 'prospect-no-answer-text-list' &&
+                    list.id !== 'prospect-callbacks-list'
+                )
+                .map((list) => (
+                  <li key={list.id}>
                     <button
                       type="button"
-                      class={activeListId === list.id ? 'menu-active bg-primary text-primary-content' : ''}
+                      class={activeListId === list.id ? 'active font-bold' : ''}
                       onClick={() => onSelectList(list.id)}
                     >
-                      {list.name}
+                      📍 {list.name}
                     </button>
-                </li>
-              ))}
+                  </li>
+                ))}
             </ul>
           </div>
         </aside>
