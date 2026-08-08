@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { getToken } from '../lib/auth';
 import type { Agent } from '../lib/types';
 import { AgentCard } from '../components/presenters/AgentCard';
+import { CallHistory } from '../components/common/CallHistory';
 
 interface LeadDetailProps {
   params: { id: string };
@@ -708,6 +709,13 @@ export function LeadDetail({ params }: LeadDetailProps) {
       <div class="space-y-6">
         {/* Agent / Broker Card */}
         <AgentCard agent={agent} />
+
+        <div class="card bg-base-100 shadow">
+          <div class="card-body">
+            <h3 class="card-title text-lg">Call History</h3>
+            <CallHistory leadId={lead.id} />
+          </div>
+        </div>
 
         {/* Direct Contact Card */}
         {communications && (

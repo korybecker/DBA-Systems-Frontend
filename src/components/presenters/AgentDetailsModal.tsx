@@ -8,6 +8,7 @@
 
 import type { Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
+import { CallHistory } from '../common/CallHistory';
 
 import { useState, useEffect } from 'preact/hooks';
 
@@ -216,6 +217,11 @@ export function AgentDetailsModal({
           >
             Trash Agent
           </button>
+        </div>
+
+        <div class="mb-6">
+          <h3 class="font-bold text-lg mb-2">Call History</h3>
+          <CallHistory agentId={agent.id} />
         </div>
 
         {/* ============================================ */}
