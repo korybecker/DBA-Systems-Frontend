@@ -476,12 +476,21 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   
   if (rawEntity) {
     if (isAgentList) {
-      // Map Agent fields into the standard Lead shape expected by the Presenter
+      // Format property price if available
+      const formattedPrice = rawEntity.property_price
+        ? ` ($${Number(rawEntity.property_price).toLocaleString()})`
+        : '';
+
+      const propertyContext = rawEntity.property_address
+        ? `📍 Listed Property: ${rawEntity.property_address}${formattedPrice}`
+        : `Email: ${rawEntity.email}`;
+
+      // Map Agent fields into standard Lead shape expected by Presenter
       currentLead = {
         id: rawEntity.id,
-        address: `${rawEntity.full_name} (Agent)`, // Render Agent Name in the massive address block
-        owner_name: `Email: ${rawEntity.email}`,   // Render email in the sub-header
-        owner_phone: rawEntity.phone,              // Render phone in the big dialer button
+        address: `${rawEntity.full_name} (Agent)`,
+        owner_name: propertyContext, // 👈 Shows property address & price under agent name
+        owner_phone: rawEntity.phone,
         potential_contacts: null,
       } as Lead;
     } else {

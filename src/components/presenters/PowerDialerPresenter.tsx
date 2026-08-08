@@ -188,7 +188,14 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
             // ── Standard Verified View ───────────────────────────
             <>
               {/* Owner name */}
-              <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
+              {/* Owner / Property Context Banner */}
+              {currentLead.owner_name?.startsWith('📍 Listed Property:') ? (
+                <div class="alert alert-info py-2 px-4 mb-6 shadow-sm font-semibold text-lg max-w-xl">
+                  <span>{currentLead.owner_name}</span>
+                </div>
+              ) : (
+                <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
+              )}
 
               {isTextMessageList ? (
                 <a
