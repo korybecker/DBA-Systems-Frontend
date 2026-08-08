@@ -238,13 +238,23 @@ export function AgentsPresenter({
                   🚫 No Answer
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'agent-callbacks-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('agent-callbacks-list')}
+                >
+                  📞 Callbacks
+                </button>
+              </li>
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
               {campaignLists
                 .filter(list => 
                   list.id !== 'agent-nurture-list' && 
                   list.id !== 'agent-active-deals-list' &&
-                  list.id !== 'agent-no-answer-list'
+                  list.id !== 'agent-no-answer-list' &&
+                  list.id !== 'agent-callbacks-list'
                 )
                 .map((list) => (
                 <li key={list.id}>

@@ -36,6 +36,13 @@ interface CampaignList {
   created_at: string;
 }
 
+const SYSTEM_AGENT_LISTS: Record<string, string> = {
+  'agent-nurture-list': 'Nurture',
+  'agent-active-deals-list': 'Active Deals',
+  'agent-no-answer-list': 'No Answer',
+  'agent-callbacks-list': 'Callbacks',
+};
+
 export function Agents() {
   // IDE Layout State
   const [campaignLists, setCampaignLists] = useState<CampaignList[]>([]);
@@ -125,9 +132,18 @@ export function Agents() {
     setOpenTabs((prev) => {
       const alreadyOpen = prev.find((t) => t.id === listId);
       if (alreadyOpen) return prev;
-      const list = campaignLists.find((l) => l.id === listId);
-      return list ? [...prev, list] : prev;
-    });
+
+      let list = campaignLists.find((l) => l.id === listId);
+      if (!list && SYSTEM_AGENT_LISTS[listId]) {
+        list = {
+          id: listId,
+          name: SYSTEM_AGENT_LISTS[listId],
+          list_type: 'AGENT',
+          created_at: new Date().toISOString(),
+        };
+      }
+  return list ? [...prev, list] : prev;
+});
     setActiveListId(listId);
   }, [campaignLists]);
 
