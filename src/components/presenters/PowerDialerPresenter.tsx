@@ -19,6 +19,11 @@ export interface PowerDialerPresenterProps {
   isTextMessageList?: boolean;
   notesDraft: string;
 
+  autoDialEnabled: boolean;
+  onToggleAutoDial: (enabled: boolean) => void;
+  countdown: number | null;
+  onPauseCountdown: () => void;
+
   callStatus?: CallStatus;
   isMuted?: boolean;
   onCall?: (phoneNumber: string) => void;
@@ -37,7 +42,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -104,9 +109,36 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           max="100"
           role="progressbar"
         ></progress>
-        <p class="text-sm text-base-content/60 mt-1 text-right">
-          {currentIndex + 1} of {queueLength}
-        </p>
+        <div class="flex items-center justify-between text-sm text-base-content/70 mt-1">
+          {/* ⚡ Auto-Dial Next Toggle */}
+          <div class="flex items-center gap-2">
+            <span class="font-bold">⚡ Auto-Dial Next:</span>
+            <input
+              type="checkbox"
+              class="toggle toggle-primary toggle-sm"
+              checked={autoDialEnabled}
+              onChange={(e: any) => onToggleAutoDial(e.target.checked)}
+            />
+          </div>
+
+          {/* Countdown Indicator */}
+          {countdown !== null && (
+            <div class="flex items-center gap-2 text-warning font-bold animate-pulse">
+              <span>Calling next in {countdown}s...</span>
+              <button
+                type="button"
+                class="btn btn-xs btn-outline btn-warning"
+                onClick={onPauseCountdown}
+              >
+                ⏸️ Pause
+              </button>
+            </div>
+          )}
+
+          <span>
+            {currentIndex + 1} of {queueLength}
+          </span>
+        </div>
       </div>
 
       {/* Lead Card */}

@@ -5,7 +5,7 @@
  * Handles both Prospect leads and Agent records based on isAgentList prop.
  */
 
-import { useEffect, useState, useCallback } from 'preact/hooks';
+import { useEffect, useState, useCallback, useRef } from 'preact/hooks';
 import { PowerDialerPresenter } from '../presenters/PowerDialerPresenter';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
@@ -28,6 +28,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [autoDialEnabled, setAutoDialEnabled] = useState(true);
+  const [countdown, setCountdown] = useState<number | null>(null);
+
   // ── Modal state ─────────────────────────────────────────────
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalEntityId, setModalEntityId] = useState<string | null>(null);
@@ -38,6 +41,69 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // Track if an action was completed for the current lead
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+
+  const timerRef = useRef<number | null>(null);
+  const prevCallStatusRef = useRef(callStatus);
+
+  const clearTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setCountdown(null);
+  }, []);
+
+  // Trigger 3-Second Auto-Advance Countdown
+  const startAutoAdvanceCountdown = useCallback(() => {
+    if (!autoDialEnabled) return;
+
+    clearTimer();
+    let secondsLeft = 3;
+    setCountdown(secondsLeft);
+
+    timerRef.current = window.setInterval(() => {
+      secondsLeft -= 1;
+      if (secondsLeft <= 0) {
+        clearTimer();
+        // Advance queue
+        setActionSuccessMessage(null);
+        setQueueIndex((prev) => prev + 1);
+      } else {
+        setCountdown(secondsLeft);
+      }
+    }, 1000);
+  }, [autoDialEnabled, clearTimer]);
+
+  // Listen for WebRTC Disconnects (e.g. AMD VM Drop or Call End)
+  useEffect(() => {
+    const prevStatus = prevCallStatusRef.current;
+
+    // If call just ended (dialing/ringing/connected -> ready/uninitialized)
+    if (
+      ['dialing', 'ringing', 'connected'].includes(prevStatus) &&
+      ['ready', 'uninitialized'].includes(callStatus)
+    ) {
+      // If we aren't holding the screen open for an In-Call Action (like Cash Offer)
+      if (!actionSuccessMessage) {
+        startAutoAdvanceCountdown();
+      }
+    }
+
+    prevCallStatusRef.current = callStatus;
+  }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown]);
+
+  // Auto-Dial current contact when queueIndex changes (if autoDial is ON)
+  useEffect(() => {
+    if (autoDialEnabled && queue.length > 0 && queueIndex < queue.length) {
+      const currentEntity = queue[queueIndex];
+      if (currentEntity && currentEntity.owner_phone || currentEntity.phone) {
+        const phone = isAgentList ? currentEntity.phone : currentEntity.owner_phone;
+        if (phone && callStatus === 'ready') {
+          handleCall(phone);
+        }
+      }
+    }
+  }, [queueIndex, autoDialEnabled]);
 
   // ✅ NEW: End active call when moving to the next lead
   const autoHangup = useCallback(() => {
@@ -455,6 +521,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onToggleMute={toggleMute}
         actionSuccessMessage={actionSuccessMessage}
         onNextLead={handleNextLead}
+        autoDialEnabled={autoDialEnabled}
+        onToggleAutoDial={setAutoDialEnabled}
+        countdown={countdown}
+        onPauseCountdown={clearTimer}
       />
       
       <FollowUpModal
