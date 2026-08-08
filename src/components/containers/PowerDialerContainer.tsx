@@ -364,7 +364,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         lead_id: targetLeadId,
         offer_type: 'Cash',
         purchase_price: parseFloat(price),
-        earnest_money_deposit: 100, // Hardcoded default
+        earnest_money_deposit: 1000, // Hardcoded default
         closing_date: closingDate.toISOString().split('T')[0], // YYYY-MM-DD
         due_diligence_days: 30 // Hardcoded default
       };
