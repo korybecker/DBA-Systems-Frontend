@@ -39,7 +39,7 @@ export function OfferModal({
     try {
       const token = localStorage.getItem('access_token');
       
-      // Step 1: Draft contract
+      // Step 1: Draft contract purely in memory
       const draftRes = await fetch('/api/documenso/draft-offer', {
         method: 'POST',
         headers: {
@@ -57,20 +57,12 @@ export function OfferModal({
       if (!draftRes.ok) throw new Error('Failed to draft contract');
       const draftData = await draftRes.json();
 
-      // Step 2: Send via Documenso immediately while caller is on the line
-      const sendRes = await fetch('/api/documenso/send-offer', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          lead_id: draftData.lead_id,
-          recipient_email: email,
-        }),
-      });
-
-      if (!sendRes.ok) throw new Error('Failed to dispatch Documenso offer');
+      // ⚡ Pop contract open instantly in browser RAM (No server disk storage!)
+      if (draftData.html_content) {
+        const blob = new Blob([draftData.html_content], { type: 'text/html' });
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, '_blank');
+      }
 
       if (onSuccess) onSuccess();
       onClose();
