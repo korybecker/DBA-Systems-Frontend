@@ -91,11 +91,11 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
             </span>
           </div>
 
-          {log.recording_url && (
+          {log.recording_sid && (
             <div class="mt-1">
               <audio 
                 controls 
-                src={`/api/twilio/recordings/${log.recording_sid}/audio`} 
+                src={`/api/twilio/recordings/${log.recording_sid}/audio?token=${getToken()}`} 
                 preload="none" 
                 class="w-full h-8" 
               />
