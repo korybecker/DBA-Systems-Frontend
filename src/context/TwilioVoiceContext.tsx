@@ -2,6 +2,7 @@ import { createContext, ComponentChildren } from 'preact';
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import { Device, Call } from '@twilio/voice-sdk';
 import { CallStatus, CallOptions, TwilioVoiceContextType } from './TwilioVoiceContext.types';
+import { IncomingCallModal } from '../components/common/IncomingCallModal';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -11,6 +12,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const [callDuration, setCallDuration] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeContact, setActiveContact] = useState<{ name?: string; phone: string } | null>(null);
+  const [incomingCall, setIncomingCall] = useState<any | null>(null);
 
   // Persistent WebRTC refs (prevents re-triggering re-renders or breaking calls)
   const deviceRef = useRef<Device | null>(null);
@@ -36,6 +38,14 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         codecPreferences: [Call.Codec.Opus, Call.Codec.PCMU],
       });
 
+      device.on('incoming', (call: any) => {
+        setIncomingCall(call);
+
+        // Auto-clear state if caller hangs up before answer
+        call.on('cancel', () => setIncomingCall(null));
+        call.on('disconnect', () => setIncomingCall(null));
+      });
+
       device.on('registered', () => {
         setStatus('ready');
         setErrorMessage(null);
@@ -54,6 +64,44 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       setStatus('error');
     }
   }, []);
+
+  const handleAcceptIncoming = useCallback(() => {
+    if (!incomingCall) return;
+
+    const call = incomingCall;
+    currentCallRef.current = call;
+    setStatus('connected');
+    setIsMuted(false);
+    startTimer();
+
+    // Attach call lifecycle listeners to the incoming call
+    call.on('disconnect', () => {
+      setStatus('ready');
+      setActiveContact(null);
+      setIsMuted(false);
+      stopTimer();
+      currentCallRef.current = null;
+    });
+
+    call.on('error', (err: any) => {
+      console.error('Incoming Call Error:', err);
+      setStatus('ready');
+      setActiveContact(null);
+      stopTimer();
+      setErrorMessage(err.message);
+      currentCallRef.current = null;
+    });
+
+    call.accept();
+    setIncomingCall(null);
+  }, [incomingCall]);
+
+  const handleRejectIncoming = () => {
+    if (incomingCall) {
+      incomingCall.reject();
+      setIncomingCall(null);
+    }
+  };
 
   useEffect(() => {
     initDevice();
@@ -181,6 +229,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       }}
     >
       {children}
+      <IncomingCallModal
+        incomingCall={incomingCall}
+        onAccept={handleAcceptIncoming}
+        onReject={handleRejectIncoming}
+      />
     </TwilioVoiceContext.Provider>
   );
 }
