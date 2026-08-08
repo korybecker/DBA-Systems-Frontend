@@ -18,6 +18,38 @@ export interface PowerDialerContainerProps {
   isAgentList?: boolean; // NEW PROP
 }
 
+/**
+ * Resolves the target phone number and contact name from either direct fields
+ * or DealMachine's potential_contacts JSON array.
+ */
+function getPrimaryPhoneDetails(entity: any, isAgent: boolean): { phone: string | null; name: string | null } {
+  if (!entity) return { phone: null, name: null };
+  if (isAgent) return { phone: entity.phone || null, name: entity.full_name || null };
+
+  if (entity.owner_phone) {
+    return { phone: entity.owner_phone, name: entity.owner_name || null };
+  }
+
+  if (entity.potential_contacts) {
+    try {
+      const parsed = JSON.parse(entity.potential_contacts);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const primaryContact = parsed[0];
+        if (primaryContact && Array.isArray(primaryContact.phones) && primaryContact.phones.length > 0) {
+          return {
+            phone: primaryContact.phones[0],
+            name: primaryContact.name || null,
+          };
+        }
+      }
+    } catch {
+      // Ignore JSON parsing errors
+    }
+  }
+
+  return { phone: null, name: null };
+}
+
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { listId, isAgentList = false } = props;
 
@@ -93,14 +125,48 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown]);
 
   // ✅ NEW: Trigger a Twilio WebRTC Call
-  const handleCall = useCallback((phoneNumber: string) => {
+  // Trigger a Twilio WebRTC Call (Auto-promotes unverified DealMachine contacts)
+  const handleCall = useCallback(async (phoneNumber?: string) => {
     const currentEntity = queue[queueIndex];
     if (!currentEntity) return;
 
+    let targetPhone = phoneNumber || '';
+
+    // If calling a prospect that doesn't have owner_phone set yet (DealMachine lead)
+    if (!isAgentList && !currentEntity.owner_phone) {
+      const { phone: resolvedPhone, name: resolvedName } = getPrimaryPhoneDetails(currentEntity, false);
+      targetPhone = phoneNumber || resolvedPhone || '';
+
+      if (targetPhone) {
+        const promotedName = resolvedName || 'Primary Contact';
+        // Auto-promote first contact to verified owner_phone & owner_name
+        try {
+          await apiUpdateLead(currentEntity.id, {
+            owner_name: promotedName,
+            owner_phone: targetPhone,
+            potential_contacts: null,
+          });
+
+          // Update local state so UI instantly converts to standard verified view
+          setQueue((prev) =>
+            prev.map((item, idx) =>
+              idx === queueIndex
+                ? { ...item, owner_name: promotedName, owner_phone: targetPhone, potential_contacts: null }
+                : item
+            )
+          );
+        } catch (err) {
+          console.error('Failed to auto-verify contact on call:', err);
+        }
+      }
+    }
+
+    if (!targetPhone) return;
+
     if (isAgentList) {
-      makeCall(phoneNumber, { agentId: currentEntity.id });
+      makeCall(targetPhone, { agentId: currentEntity.id });
     } else {
-      makeCall(phoneNumber, { leadId: currentEntity.id });
+      makeCall(targetPhone, { leadId: currentEntity.id });
     }
   }, [queue, queueIndex, isAgentList, makeCall]);
 
@@ -111,7 +177,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (queue.length > 0 && queueIndex < queue.length) {
       const currentEntity = queue[queueIndex];
       if (currentEntity) {
-        const phone = isAgentList ? currentEntity.phone : currentEntity.owner_phone;
+        const { phone } = getPrimaryPhoneDetails(currentEntity, isAgentList);
         if (phone && callStatus === 'ready') {
           handleCall(phone);
         }
