@@ -476,9 +476,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   
   if (rawEntity) {
     if (isAgentList) {
-      // Divide by 100 to convert cents to dollars
-      const formattedPrice = rawEntity.property_price
-        ? ` ($${(Number(rawEntity.property_price) / 100).toLocaleString()})`
+      // Divide by 100 to convert cents to dollars (8900000 -> 89000)
+      const dollars = Math.round(Number(rawEntity.property_price || 0) / 100);
+      const formattedPrice = dollars > 0
+        ? ` ($${dollars.toLocaleString()})`
         : '';
 
       const propertyContext = rawEntity.property_address
