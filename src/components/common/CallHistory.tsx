@@ -9,6 +9,7 @@ import { getToken } from '../../lib/auth';
 
 interface CallLog {
   id: string;
+  recording_sid: string | null;
   direction: string;
   duration: number;
   recording_url: string | null;
@@ -92,7 +93,12 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
 
           {log.recording_url && (
             <div class="mt-1">
-              <audio controls src={log.recording_url} preload="none" class="w-full h-8" />
+              <audio 
+                controls 
+                src={`/api/twilio/recordings/${log.recording_sid}/audio`} 
+                preload="none" 
+                class="w-full h-8" 
+              />
             </div>
           )}
         </div>
