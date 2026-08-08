@@ -28,7 +28,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [autoDialEnabled, setAutoDialEnabled] = useState(true);
+  const [autoDialEnabled, setAutoDialEnabled] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
 
   // ── Modal state ─────────────────────────────────────────────
@@ -92,18 +92,32 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     prevCallStatusRef.current = callStatus;
   }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown]);
 
-  // Auto-Dial current contact when queueIndex changes (if autoDial is ON)
+  // ✅ NEW: Trigger a Twilio WebRTC Call
+  const handleCall = useCallback((phoneNumber: string) => {
+    const currentEntity = queue[queueIndex];
+    if (!currentEntity) return;
+
+    if (isAgentList) {
+      makeCall(phoneNumber, { agentId: currentEntity.id });
+    } else {
+      makeCall(phoneNumber, { leadId: currentEntity.id });
+    }
+  }, [queue, queueIndex, isAgentList, makeCall]);
+
+  // Auto-Dial current contact ONLY if autoDialEnabled is explicitly turned ON by user
   useEffect(() => {
-    if (autoDialEnabled && queue.length > 0 && queueIndex < queue.length) {
+    if (!autoDialEnabled) return;
+
+    if (queue.length > 0 && queueIndex < queue.length) {
       const currentEntity = queue[queueIndex];
-      if (currentEntity && currentEntity.owner_phone || currentEntity.phone) {
+      if (currentEntity) {
         const phone = isAgentList ? currentEntity.phone : currentEntity.owner_phone;
         if (phone && callStatus === 'ready') {
           handleCall(phone);
         }
       }
     }
-  }, [queueIndex, autoDialEnabled]);
+  }, [queueIndex, autoDialEnabled, callStatus, isAgentList, queue, handleCall]);
 
   // ✅ NEW: End active call when moving to the next lead
   const autoHangup = useCallback(() => {
@@ -192,18 +206,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       cancelled = true;
     };
   }, [listId, isAgentList]);
-
-  // ✅ NEW: Trigger a Twilio WebRTC Call
-  const handleCall = useCallback((phoneNumber: string) => {
-    const currentEntity = queue[queueIndex];
-    if (!currentEntity) return;
-
-    if (isAgentList) {
-      makeCall(phoneNumber, { agentId: currentEntity.id });
-    } else {
-      makeCall(phoneNumber, { leadId: currentEntity.id });
-    }
-  }, [queue, queueIndex, isAgentList, makeCall]);
 
   // ── Disposition handler ────────────────────────────────────
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
