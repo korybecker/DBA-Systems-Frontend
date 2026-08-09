@@ -15,7 +15,7 @@ import { useVoice } from '../../hooks/useVoice';
 
 export interface PowerDialerContainerProps {
   listId: string;
-  isAgentList?: boolean; // NEW PROP
+  isAgentList?: boolean;
 }
 
 /**
@@ -53,9 +53,9 @@ function getPrimaryPhoneDetails(entity: any, isAgent: boolean): { phone: string 
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { listId, isAgentList = false } = props;
 
-  const { status: callStatus, makeCall, hangup, isMuted, toggleMute } = useVoice()
+  const { status: callStatus, makeCall, hangup, isMuted, toggleMute } = useVoice();
 
-  const [queue, setQueue] = useState<any[]>([]); // Using any[] to hold both Leads or Agents natively
+  const [queue, setQueue] = useState<any[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,12 +70,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [isGeneratingOffer, setIsGeneratingOffer] = useState(false);
 
   const [notesDraft, setNotesDraft] = useState('');
-
-  // Track if an action was completed for the current lead
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
 
   const timerRef = useRef<number | null>(null);
   const prevCallStatusRef = useRef(callStatus);
+
+  // 👈 SYNCHRONOUS MEMORY GUARDS
+  const isTransitioningRef = useRef(false);
+  const lastDialedIndexRef = useRef<number | null>(null);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {
@@ -85,9 +87,17 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setCountdown(null);
   }, []);
 
+  // Reset transition guard whenever the index actually changes
+  useEffect(() => {
+    isTransitioningRef.current = false;
+  }, [queueIndex]);
+
   // Trigger 3-Second Auto-Advance Countdown
   const startAutoAdvanceCountdown = useCallback(() => {
     if (!autoDialEnabled) return;
+
+    // 👈 SYNCHRONOUS LOCK: Blocks auto-dial in this exact frame before re-render
+    isTransitioningRef.current = true;
 
     clearTimer();
     let secondsLeft = 3;
@@ -97,7 +107,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       secondsLeft -= 1;
       if (secondsLeft <= 0) {
         clearTimer();
-        // Advance queue
         setActionSuccessMessage(null);
         setQueueIndex((prev) => prev + 1);
       } else {
@@ -110,12 +119,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   useEffect(() => {
     const prevStatus = prevCallStatusRef.current;
 
-    // If call just ended (dialing/ringing/connected -> ready/uninitialized)
     if (
       ['dialing', 'ringing', 'connected'].includes(prevStatus) &&
       ['ready', 'uninitialized'].includes(callStatus)
     ) {
-      // If we aren't holding the screen open for an In-Call Action (like Cash Offer)
       if (!actionSuccessMessage) {
         startAutoAdvanceCountdown();
       }
@@ -124,7 +131,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     prevCallStatusRef.current = callStatus;
   }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown]);
 
-  // ✅ NEW: Trigger a Twilio WebRTC Call
   // Trigger a Twilio WebRTC Call (Auto-promotes unverified DealMachine contacts)
   const handleCall = useCallback(async (phoneNumber?: string) => {
     const currentEntity = queue[queueIndex];
@@ -132,14 +138,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
     let targetPhone = phoneNumber || '';
 
-    // If calling a prospect that doesn't have owner_phone set yet (DealMachine lead)
     if (!isAgentList && !currentEntity.owner_phone) {
       const { phone: resolvedPhone, name: resolvedName } = getPrimaryPhoneDetails(currentEntity, false);
       targetPhone = phoneNumber || resolvedPhone || '';
 
       if (targetPhone) {
         const promotedName = resolvedName || 'Primary Contact';
-        // Auto-promote first contact to verified owner_phone & owner_name
         try {
           await apiUpdateLead(currentEntity.id, {
             owner_name: promotedName,
@@ -147,7 +151,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
             potential_contacts: null,
           });
 
-          // Update local state so UI instantly converts to standard verified view
           setQueue((prev) =>
             prev.map((item, idx) =>
               idx === queueIndex
@@ -170,23 +173,27 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [queue, queueIndex, isAgentList, makeCall]);
 
-  // Auto-Dial current contact ONLY if autoDialEnabled is ON and not currently in a transition countdown
+  // 👈 FIX: Auto-Dial Effect with Synchronous Guard & Duplicate Protection
   useEffect(() => {
     if (!autoDialEnabled) return;
-    if (countdown !== null) return; // 🛑 CRITICAL GUARD: Prevents re-dialing during the 3s countdown!
+    if (isTransitioningRef.current) return; // 🛑 Blocked synchronously during countdown
 
     if (queue.length > 0 && queueIndex < queue.length) {
+      // 🛑 Block re-dialing the same queue index repeatedly
+      if (lastDialedIndexRef.current === queueIndex) return;
+
       const currentEntity = queue[queueIndex];
       if (currentEntity) {
         const { phone } = getPrimaryPhoneDetails(currentEntity, isAgentList);
         if (phone && callStatus === 'ready') {
+          lastDialedIndexRef.current = queueIndex;
           handleCall(phone);
         }
       }
     }
-  }, [queueIndex, autoDialEnabled, callStatus, isAgentList, queue, handleCall, countdown]);
+  }, [queueIndex, autoDialEnabled, callStatus, isAgentList, queue, handleCall]);
 
-  // ✅ NEW: End active call when moving to the next lead
+  // End active call when moving to the next lead
   const autoHangup = useCallback(() => {
     if (['dialing', 'ringing', 'connected'].includes(callStatus)) {
       hangup();
@@ -210,7 +217,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (currentEntity) {
       setNotesDraft(isAgentList ? (currentEntity.description || '') : (currentEntity.notes || ''));
     } else {
-      setNotesDraft(''); // Clear notes if queue is empty/done
+      setNotesDraft('');
     }
   }, [queue, queueIndex, isAgentList]);
 
@@ -222,25 +229,19 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setLoading(true);
       setError(null);
       setQueueIndex(0);
+      lastDialedIndexRef.current = null;
 
       try {
         const token = localStorage.getItem('access_token');
         
-        // Dynamic URL and Params based on list type
-        // Dynamic URL and Params based on list type
         let url = '';
         if (isAgentList) {
           const params = new URLSearchParams({ list_id: listId, per_page: '100' });
-          
-          // Only enforce 'Cold' status if this is a standard market list.
-          // System lists implicitly define their own status categories.
           if (!listId.startsWith('agent-')) {
             params.set('status', 'Cold');
           }
-          
           url = `/api/agents?${params.toString()}`;
         } else {
-          // Fetch Leads in Prospect stage
           const params = new URLSearchParams({ stage: 'Prospect', list_id: listId });
           url = `/api/leads?${params.toString()}`;
         }
@@ -281,7 +282,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       const token = localStorage.getItem('access_token');
       
       if (isAgentList) {
-        // 1. "Dead" Button -> Soft-Delete the Agent (Sends to Trash)
         if (newStage === 'Dead') {
           const res = await fetch(`/api/agents/${entityId}`, {
             method: 'DELETE',
@@ -289,7 +289,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           });
           if (!res.ok) throw new Error(`Failed to trash agent: ${res.status}`);
         } 
-        // 2. "Qualify to Lead" Button -> Move to Active Deals
         else if (newStage === 'Ingested') {
           const res = await fetch(`/api/agents/${entityId}`, {
             method: 'PATCH',
@@ -299,14 +298,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
             },
             body: JSON.stringify({ 
               connection_status: 'Active Deals',
-              list_id: 'agent-active-deals-list', // <-- Removes them from current list!
+              list_id: 'agent-active-deals-list',
               description: notesDraft 
             }),
           });
           if (!res.ok) throw new Error(`Failed to update agent: ${res.status}`);
         }
       } else {
-        // Standard Lead Disposition
         await fetch(`/api/leads/${entityId}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -386,8 +384,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
       setIsModalOpen(false);
       setModalEntityId(null);
-      
-      // ✅ SUCCESS: Stay on screen, show message, do NOT advance queue automatically!
       setActionSuccessMessage('Follow-up Scheduled Successfully!');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
@@ -396,15 +392,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // ── Offer Generation handler ───────────────────────────────
   const handleGenerateOffer = useCallback(async (price: string, email: string) => {
-    // 1. Read directly from the queue to avoid ReferenceErrors
     const currentEntity = queue[queueIndex];
     if (!currentEntity) return;
 
     setIsGeneratingOffer(true);
     try {
       const token = localStorage.getItem('access_token');
-      
-      // 2. Determine the Lead ID (Fetch it if we are looking at an Agent)
       let targetLeadId = currentEntity.id;
       
       if (isAgentList) {
@@ -419,11 +412,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         if (leads.length === 0) {
           throw new Error("No property found for this agent to write an offer against.");
         }
-        // Use the first property attached to the agent
         targetLeadId = leads[0].id;
       }
 
-      // 3. Calculate a strict 30-day default closing date
       const closingDate = new Date();
       closingDate.setDate(closingDate.getDate() + 30);
 
@@ -431,9 +422,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         lead_id: targetLeadId,
         offer_type: 'Cash',
         purchase_price: parseFloat(price),
-        earnest_money_deposit: 1000, // Hardcoded default
-        closing_date: closingDate.toISOString().split('T')[0], // YYYY-MM-DD
-        due_diligence_days: 30 // Hardcoded default
+        earnest_money_deposit: 1000,
+        closing_date: closingDate.toISOString().split('T')[0],
+        due_diligence_days: 30
       };
 
       const res = await fetch('/api/loi/generate', {
@@ -448,17 +439,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       if (!res.ok) throw new Error(`Failed to generate offer: ${res.status}`);
 
       const data = await res.json();
-      
-      // Open the generated PDF in a new tab
       window.open(data.pdf_url, '_blank');
       
-      // Close the modal
       setIsOfferModalOpen(false);
-
-      // ✅ SUCCESS: Show banner so user can walk seller through contract
       setActionSuccessMessage('Cash Offer Generated & Opened in New Tab!');
 
-      // (Phase 2 Note: The transactional email API call will go right here)
       console.log(`Phase 2: Emailing ${data.pdf_url} to ${email}`);
 
     } catch (err) {
@@ -474,7 +459,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       if (isAgentList) {
         const token = localStorage.getItem('access_token');
         
-        // Save notes and move to No Answer list, keeping status as Cold
         const res = await fetch(`/api/agents/${entityId}`, {
           method: 'PATCH',
           headers: {
@@ -504,7 +488,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // ── Verify Contact handler ──────────────────────────────
   const handleVerifyContact = useCallback(async (entityId: string, name: string, phone: string) => {
     try {
-      if (isAgentList) return; // Not applicable for agents
+      if (isAgentList) return;
       await apiUpdateLead(entityId, { owner_name: name, owner_phone: phone, potential_contacts: null });
       setQueue((prevQueue) => 
         prevQueue.map(item => 
@@ -520,7 +504,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // ── Back navigation ────────────────────────────────────────
   const handleBack = useCallback(() => {
-    // Dynamic routing back based on list context
     if (isAgentList) {
       window.location.href = '/agents';
     } else {
@@ -538,12 +521,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     ? Math.floor(((currentIndex + 1) / queueLength) * 100)
     : 0;
 
-  // The Presenter requires a `Lead` object. If we are dialing Agents, we spoof it!
   let currentLead = null;
   
   if (rawEntity) {
     if (isAgentList) {
-      // Divide by 100 to convert cents to dollars (8900000 -> 89000)
       const dollars = Math.round(Number(rawEntity.property_price || 0) / 100);
       const formattedPrice = dollars > 0
         ? ` ($${dollars.toLocaleString()})`
@@ -553,11 +534,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         ? `📍 Listed Property: ${rawEntity.property_address}${formattedPrice}`
         : `Email: ${rawEntity.email}`;
 
-      // Map Agent fields into standard Lead shape expected by Presenter
       currentLead = {
         id: rawEntity.id,
         address: `${rawEntity.full_name} (Agent)`,
-        owner_name: propertyContext, // 👈 Shows property address & price under agent name
+        owner_name: propertyContext,
         owner_phone: rawEntity.phone,
         potential_contacts: null,
       } as Lead;
@@ -591,7 +571,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onOpenFollowUpModal={handleOpenFollowUpModal}
         onNoAnswer={handleNoAnswer}
         onVerifyContact={handleVerifyContact}
-        // ALWAYS pass the open handler so the button renders for both Leads and Agents
         onOpenOfferModal={() => setIsOfferModalOpen(true)} 
         callStatus={callStatus}
         isMuted={isMuted}

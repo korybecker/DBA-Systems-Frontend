@@ -3,7 +3,7 @@
  *
  * Universal WebRTC Twilio Click-to-Call button component.
  * Automatically switches between "Call" and active call controls (Hangup / Mute)
- * based on TwilioVoiceContext status.
+ * based on TwilioVoiceContext status for this SPECIFIC phone number.
  */
 
 import { useVoice } from '../../hooks/useVoice';
@@ -25,9 +25,13 @@ export function CallButton({
   metadata,
   showFullControls = false,
 }: CallButtonProps) {
-  const { status: callStatus, makeCall, hangup, isMuted, toggleMute } = useVoice();
+  const { status: callStatus, activeContact, makeCall, hangup, isMuted, toggleMute } = useVoice();
 
-  const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus);
+  // 👈 FIX: Only mark THIS button active if its phone matches the active call
+  const isCallActive =
+    ['dialing', 'ringing', 'connected'].includes(callStatus) &&
+    activeContact?.phone === phoneNumber;
+
   const btnSizeClass = size ? `btn-${size}` : 'btn-sm';
   const displayLabel = label || `Call ${phoneNumber}`;
 
