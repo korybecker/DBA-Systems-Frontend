@@ -78,16 +78,26 @@ function formatAddress(addr) {
 }
 
 /**
- * Auto-generates a placeholder email from agent name.
- * Transforms 'Jane Agent' → 'jane.agent@scraped.com'
- * using name.replace(/\s+/g, '.').toLowerCase() + '@scraped.com'
- * @param {string} name
- * @returns {string} placeholder email
+ * Auto-generates a deterministic placeholder email from the agent's identity.
+ *
+ * The email MUST be stable across listings so the backend's conflict
+ * resolution can deduplicate agents: scraping the same agent from two
+ * different listings must produce the SAME placeholder email, otherwise
+ * a duplicate agent row is created for every listing.
+ *
+ * Identity key: normalized name + last 10 phone digits (when available).
+ *   'Jane Agent' + '(314) 555-1234' → 'jane.agent.3145551234@scraped.com'
+ *   'Jane Agent' + 'N/A'            → 'jane.agent@scraped.com'
+ *
+ * @param {string} name - Agent full name
+ * @param {string} phone - Agent phone in any format (or 'N/A')
+ * @returns {string} deterministic placeholder email
  */
-function generatePlaceholderEmail(name, zpid) {
+function generatePlaceholderEmail(name, phone) {
   const slug = (name || 'unknown').replace(/\s+/g, '.').toLowerCase();
-  const suffix = zpid || Date.now();
-  return `${slug}.${suffix}@scraped.com`;
+  const digits = (phone || '').replace(/\D/g, '');
+  const phoneKey = digits.length >= 10 ? digits.slice(-10) : '';
+  return phoneKey ? `${slug}.${phoneKey}@scraped.com` : `${slug}@scraped.com`;
 }
 
 // ─── Main Extraction ──────────────────────────────────────────────────────────
@@ -119,7 +129,7 @@ export async function extractLeadAndAgent() {
 
   const nextData = parseNextData(html);
   const props = nextData.props?.pageProps ?? {};
-  // Extract ZPID from URL for unique email generation
+  // Extract ZPID from URL (used to match the right property in gdpClientCache)
   const zpidMatch = window.location.href.match(/(\d+)_zpid/);
   const zpid = zpidMatch ? zpidMatch[1] : null;
 
@@ -207,7 +217,7 @@ export async function extractLeadAndAgent() {
     kanban_stage: 'Agent Listing',
     agent_name: agentName,
     agent_phone: parsedPhone,
-    agent_email: generatePlaceholderEmail(agentName, zpid),
+    agent_email: generatePlaceholderEmail(agentName, parsedPhone),
   };
 
   return lead;
