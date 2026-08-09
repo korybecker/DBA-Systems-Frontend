@@ -111,7 +111,13 @@ export function OfferModal({
       if (!res.ok) throw new Error(await extractErrorMessage(res, 'Failed to email draft'));
       const data = await res.json();
 
-      if (onSuccess) onSuccess(`Draft PDF emailed to ${data.draft_sent_to || agentEmail}`);
+      if (onSuccess) {
+        onSuccess(
+          data.mock
+            ? '⚠️ Mock mode: no Resend API key is configured on the server — the draft was logged but NOT actually emailed.'
+            : `Draft PDF emailed to ${data.draft_sent_to || agentEmail}`
+        );
+      }
       onClose();
     } catch (err: any) {
       setActionError(err?.message || 'Failed to email draft PDF.');
@@ -159,7 +165,13 @@ export function OfferModal({
       if (!res.ok) throw new Error(await extractErrorMessage(res, 'Failed to send envelope'));
       const data = await res.json();
 
-      if (onSuccess) onSuccess(`Official envelope sent via Documenso (Document ID: ${data.document_id})`);
+      if (onSuccess) {
+        onSuccess(
+          data.mock
+            ? '⚠️ Mock mode: no real Documenso API key is configured on the server — the envelope was logged but NOT actually sent.'
+            : `Official envelope sent via Documenso (Document ID: ${data.document_id})`
+        );
+      }
       onClose();
     } catch (err: any) {
       setActionError(err?.message || 'Failed to send Documenso envelope.');
@@ -273,23 +285,23 @@ export function OfferModal({
           )}
         </div>
 
-        <div class="modal-action">
+        <div class="modal-action flex-wrap">
           <button class="btn btn-ghost" onClick={onClose} disabled={isBusy}>Cancel</button>
           <button
-            class="btn btn-outline btn-info"
+            class="btn btn-outline btn-info whitespace-normal h-auto min-h-12 py-2 leading-tight"
             onClick={handleEmailDraft}
             disabled={isBusy || !prospectOrLeadId}
             title="Email a flat, token-free draft PDF to the agent for review (Resend)"
           >
-            {isDrafting ? <span class="loading loading-spinner loading-sm"></span> : '📧 Email Draft PDF to Agent'}
+            {isDrafting ? <span class="loading loading-spinner loading-sm"></span> : '📧 Email Draft to Agent'}
           </button>
           <button
-            class="btn btn-success"
+            class="btn btn-success whitespace-normal h-auto min-h-12 py-2 leading-tight"
             onClick={handleSendEnvelope}
             disabled={isBusy || !prospectOrLeadId}
             title="Dispatch the official e-signature envelope via Documenso"
           >
-            {isSending ? <span class="loading loading-spinner loading-sm"></span> : '✍️ Send Official Documenso Envelope'}
+            {isSending ? <span class="loading loading-spinner loading-sm"></span> : '✍️ Send Official Envelope'}
           </button>
         </div>
       </div>
