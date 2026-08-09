@@ -8,6 +8,7 @@
 import { getToken } from '../../lib/auth';
 import { apiGetCallLogs, type CallLog } from '../../api/client';
 import { useApiData } from '../../hooks/useApiData';
+import { Badge, Spinner } from '../ui';
 
 interface CallHistoryProps {
   leadId?: string | null;
@@ -40,7 +41,7 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
   if (isLoading) {
     return (
       <div class="flex justify-center p-4">
-        <span class="loading loading-spinner loading-sm"></span>
+        <Spinner size="sm" />
       </div>
     );
   }
@@ -58,11 +59,11 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
       {logs.map((log) => (
         <div key={log.id} class="bg-base-200 p-3 rounded-lg flex flex-col gap-2">
           <div class="flex items-center justify-between text-xs">
-            <span class={`badge badge-sm ${log.direction === 'inbound' ? 'badge-accent' : 'badge-neutral'}`}>
+            <Badge variant={log.direction === 'inbound' ? 'accent' : 'neutral'} size="sm">
               {log.direction.toUpperCase()}
-            </span>
+            </Badge>
             {log.disposition && (
-              <span class="badge badge-outline badge-sm">{log.disposition}</span>
+              <Badge variant="outline" size="sm">{log.disposition}</Badge>
             )}
             <span class="text-base-content/60">
               {new Date(log.created_at).toLocaleString([], {

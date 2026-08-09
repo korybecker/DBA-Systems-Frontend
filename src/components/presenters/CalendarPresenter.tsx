@@ -2,7 +2,10 @@
  * frontend/src/components/presenters/CalendarPresenter.tsx
  *
  * Pure UI: DaisyUI calendar grid, month navigator, day-cell badges.
+ * Built on the unified ui/ design-system primitives.
  */
+
+import { Badge, Button, EmptyState } from '../ui';
 
 interface CalendarPresenterProps {
   year: number;
@@ -66,8 +69,9 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
     <div class="p-4">
       {/* Month/Year Navigation Header */}
       <div class="flex items-center justify-between mb-4">
-        <button
-          class="btn btn-ghost btn-sm"
+        <Button
+          variant="ghost"
+          size="sm"
           data-testid="month-prev-btn"
           onClick={onPrevMonth}
           aria-label="Previous month"
@@ -75,14 +79,15 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd" />
           </svg>
-        </button>
+        </Button>
 
         <h2 class="text-xl font-semibold" data-testid="month-year-label">
           {monthLabel}
         </h2>
 
-        <button
-          class="btn btn-ghost btn-sm"
+        <Button
+          variant="ghost"
+          size="sm"
           data-testid="month-next-btn"
           onClick={onNextMonth}
           aria-label="Next month"
@@ -90,7 +95,7 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
             <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd" />
           </svg>
-        </button>
+        </Button>
       </div>
 
       {/* Calendar Grid */}
@@ -130,12 +135,13 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
             >
               <span class="text-sm">{day}</span>
               {count > 0 && (
-                <span
-                  class="badge badge-primary badge-sm"
-                  data-testid={`day-badge-${day}`}
+                <Badge
+                  variant="primary"
+                  size="sm"
+                  testId={`day-badge-${day}`}
                 >
                   {count}
-                </span>
+                </Badge>
               )}
             </div>
           );
@@ -149,9 +155,9 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
 
       {/* Empty State */}
       {showEmptyState && (
-        <div class="text-center py-8 text-base-content/50" data-testid="empty-state">
+        <EmptyState testId="empty-state">
           No follow-ups scheduled this month
-        </div>
+        </EmptyState>
       )}
     </div>
   );

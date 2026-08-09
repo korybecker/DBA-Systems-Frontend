@@ -1,6 +1,6 @@
 /**
  * frontend/src/pages/Login.tsx
- * 
+ *
  * Login page component with DaisyUI styling.
  * Handles authentication via POST /api/auth/login
  */
@@ -8,6 +8,7 @@
 import { useState } from 'preact/hooks';
 import { login } from '../lib/auth';
 import type { ProblemDetail } from '../lib/auth';
+import { Alert, Button, Card, CardBody, FormField, TextInput, ThemeSelector } from '../components/ui';
 
 /**
  * Login page component
@@ -37,71 +38,60 @@ export function Login() {
 
   return (
     <div class="min-h-screen flex items-center justify-center bg-base-200">
-      <div class="card w-full max-w-md bg-base-100 shadow-xl">
-        <div class="card-body">
+      {/* Theme selection is available pre-login so the preference sticks everywhere */}
+      <div class="absolute top-4 right-4">
+        <ThemeSelector />
+      </div>
+
+      <Card class="w-full max-w-md shadow-xl">
+        <CardBody>
           <h1 class="card-title text-2xl font-bold text-center mb-4">
             DBA System Login
           </h1>
-          
+
           <form onSubmit={handleSubmit}>
             {/* Username field */}
-            <div class="form-control">
-              <label class="label" for="username">
-                <span class="label-text">Username</span>
-              </label>
-              <input
+            <FormField label="Username">
+              <TextInput
                 id="username"
                 type="text"
-                class="input input-bordered"
                 placeholder="Enter username"
                 value={username}
                 onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
                 required
                 disabled={isLoading}
               />
-            </div>
+            </FormField>
 
             {/* Password field */}
-            <div class="form-control mt-4">
-              <label class="label" for="password">
-                <span class="label-text">Password</span>
-              </label>
-              <input
+            <FormField label="Password" className="mt-4">
+              <TextInput
                 id="password"
                 type="password"
-                class="input input-bordered"
                 placeholder="Enter password"
                 value={password}
                 onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
                 required
                 disabled={isLoading}
               />
-            </div>
+            </FormField>
 
             {/* Error message */}
             {error && (
-              <div class="alert alert-error mt-4" role="alert">
-                <span>{error}</span>
-              </div>
+              <Alert variant="error" className="mt-4" role="alert">
+                {error}
+              </Alert>
             )}
 
             {/* Submit button */}
             <div class="form-control mt-6">
-              <button
-                type="submit"
-                class="btn btn-primary"
-                disabled={isLoading}
-              >
-                {isLoading ? (
-                  <span class="loading loading-spinner loading-sm"></span>
-                ) : (
-                  'Sign In'
-                )}
-              </button>
+              <Button type="submit" loading={isLoading} block>
+                Sign In
+              </Button>
             </div>
           </form>
-        </div>
-      </div>
+        </CardBody>
+      </Card>
     </div>
   );
 }

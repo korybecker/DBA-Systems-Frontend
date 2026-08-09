@@ -10,6 +10,7 @@ import { DayLeadsModal } from '../presenters/DayLeadsModal';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
+import { Alert } from '../ui';
 
 export function CalendarContainer() {
   const {
@@ -95,9 +96,9 @@ export function CalendarContainer() {
       {/* Offer success toast */}
       {offerSuccessMessage && (
         <div class="toast toast-bottom toast-end z-50">
-          <div class="alert alert-success shadow-lg">
-            <span>{offerSuccessMessage}</span>
-          </div>
+          <Alert variant="success" className="shadow-lg">
+            {offerSuccessMessage}
+          </Alert>
         </div>
       )}
     </div>

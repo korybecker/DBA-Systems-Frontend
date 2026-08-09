@@ -24,56 +24,55 @@ import {
 } from '../api/client';
 import type { Lead, Agent, TrashEvent } from '../lib/types';
 import { useTrashSection, type TrashSectionConfig } from '../hooks/useTrashSection';
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  DataTable,
+  EmptyState,
+  LoadingBlock,
+  PageHeader,
+} from '../components/ui';
 
 type Section = 'leads' | 'prospects' | 'agents' | 'events';
+
+const SECTIONS: Array<{ id: Section; label: string }> = [
+  { id: 'leads', label: 'Leads' },
+  { id: 'prospects', label: 'Prospects' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'events', label: 'Events' },
+];
 
 export function Trash() {
   const [activeSection, setActiveSection] = useState<Section>('leads');
 
   return (
     <div class="space-y-6">
-      <h1 class="text-3xl font-bold">Trash</h1>
+      <PageHeader title="Trash" />
 
       {/* Section Tabs */}
       <div class="tabs tabs-boxed bg-base-200">
-        <button
-          type="button"
-          class={`tab ${activeSection === 'leads' ? 'tab-active font-bold' : ''}`}
-          onClick={() => setActiveSection('leads')}
-        >
-          Leads
-        </button>
-        <button
-          type="button"
-          class={`tab ${activeSection === 'prospects' ? 'tab-active font-bold' : ''}`}
-          onClick={() => setActiveSection('prospects')}
-        >
-          Prospects
-        </button>
-        <button
-          type="button"
-          class={`tab ${activeSection === 'agents' ? 'tab-active font-bold' : ''}`}
-          onClick={() => setActiveSection('agents')}
-        >
-          Agents
-        </button>
-        <button
-          type="button"
-          class={`tab ${activeSection === 'events' ? 'tab-active font-bold' : ''}`}
-          onClick={() => setActiveSection('events')}
-        >
-          Events
-        </button>
+        {SECTIONS.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            class={`tab ${activeSection === section.id ? 'tab-active font-bold' : ''}`}
+            onClick={() => setActiveSection(section.id)}
+          >
+            {section.label}
+          </button>
+        ))}
       </div>
 
-      <div class="card bg-base-100 shadow-xl border border-base-300">
-        <div class="card-body p-0">
+      <Card class="shadow-xl border border-base-300">
+        <CardBody class="p-0">
           {activeSection === 'leads' && <TrashedLeads isProspect={false} />}
           {activeSection === 'prospects' && <TrashedLeads isProspect={true} />}
           {activeSection === 'agents' && <TrashedAgents />}
           {activeSection === 'events' && <TrashedEvents />}
-        </div>
-      </div>
+        </CardBody>
+      </Card>
     </div>
   );
 }
@@ -88,8 +87,8 @@ function PaginationControls({ page, pages, onPageChange }: { page: number, pages
     <div class="flex justify-between items-center p-4 bg-base-200 rounded-b-2xl">
       <span class="text-sm text-base-content/70">Page {page} of {pages}</span>
       <div class="join">
-        <button class="join-item btn btn-sm" disabled={page === 1} onClick={() => onPageChange(page - 1)}>« Prev</button>
-        <button class="join-item btn btn-sm" disabled={page === pages} onClick={() => onPageChange(page + 1)}>Next »</button>
+        <button type="button" class="join-item btn btn-sm" disabled={page === 1} onClick={() => onPageChange(page - 1)}>« Prev</button>
+        <button type="button" class="join-item btn btn-sm" disabled={page === pages} onClick={() => onPageChange(page + 1)}>Next »</button>
       </div>
     </div>
   );
@@ -110,16 +109,16 @@ function ActionBar({
     <div class="flex justify-between items-center p-4 bg-base-200 border-b border-base-300 rounded-t-2xl">
       <div class="flex gap-2 items-center">
         <span class="text-sm font-semibold mr-2">{selectedCount} Selected</span>
-        <button class="btn btn-sm btn-success" disabled={selectedCount === 0} onClick={onRestore}>
+        <Button variant="success" size="sm" disabled={selectedCount === 0} onClick={onRestore}>
           Restore Selected
-        </button>
-        <button class="btn btn-sm btn-error" disabled={selectedCount === 0} onClick={onDelete}>
+        </Button>
+        <Button variant="error" size="sm" disabled={selectedCount === 0} onClick={onDelete}>
           Delete Selected
-        </button>
+        </Button>
       </div>
-      <button class="btn btn-sm btn-outline btn-error" onClick={onEmpty}>
+      <Button variant="error" outline size="sm" onClick={onEmpty}>
         🗑️ Empty Trash
-      </button>
+      </Button>
     </div>
   );
 }
@@ -159,34 +158,31 @@ function TrashSection<T extends { id: string }>({
     handleEmptyTrash,
   } = useTrashSection(config, deps);
 
-  if (loading) return <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>;
-  if (total === 0) return <div class="text-center py-12 text-base-content/50">Trash is empty.</div>;
+  if (loading) return <LoadingBlock height="py-12" />;
+  if (total === 0) return <EmptyState className="py-12">Trash is empty.</EmptyState>;
 
   return (
     <div class="flex flex-col">
       <ActionBar selectedCount={selectedIds.size} onRestore={handleBulkRestore} onDelete={handleBulkDelete} onEmpty={handleEmptyTrash} />
-      <div class="overflow-x-auto">
-        <table class="table table-zebra w-full">
-          <thead>
-            <tr>
-              <th><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.size === items.length && items.length > 0} onChange={(e: any) => toggleSelectAll(e.target.checked)} /></th>
-              {columns.map((col) => (
-                <th key={col.header}>{col.header}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.has(item.id)} onChange={(e: any) => toggleSelect(item.id, e.target.checked)} /></td>
-                {columns.map((col) => (
-                  <td key={col.header} class={col.className}>{col.render(item)}</td>
-                ))}
-              </tr>
+      <DataTable
+        head={
+          <>
+            <th><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.size === items.length && items.length > 0} onChange={(e: any) => toggleSelectAll(e.target.checked)} /></th>
+            {columns.map((col) => (
+              <th key={col.header}>{col.header}</th>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </>
+        }
+      >
+        {items.map((item) => (
+          <tr key={item.id}>
+            <td><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.has(item.id)} onChange={(e: any) => toggleSelect(item.id, e.target.checked)} /></td>
+            {columns.map((col) => (
+              <td key={col.header} class={col.className}>{col.render(item)}</td>
+            ))}
+          </tr>
+        ))}
+      </DataTable>
       <PaginationControls page={page} pages={pages} onPageChange={fetchPage} />
     </div>
   );
@@ -199,7 +195,7 @@ function TrashSection<T extends { id: string }>({
 const leadColumns: ColumnDef<Lead>[] = [
   { header: 'Address', className: 'font-medium', render: (lead) => lead.address },
   { header: 'Price', render: (lead) => (lead.listed_price ? `$${(lead.listed_price / 100).toLocaleString()}` : '-') },
-  { header: 'Stage', render: (lead) => <span class="badge badge-ghost">{lead.kanban_stage}</span> },
+  { header: 'Stage', render: (lead) => <Badge variant="ghost">{lead.kanban_stage}</Badge> },
 ];
 
 function TrashedLeads({ isProspect }: { isProspect: boolean }) {
@@ -266,9 +262,9 @@ const eventColumns: ColumnDef<TrashEvent>[] = [
   {
     header: 'Type',
     render: (event) => (
-      <span class="badge badge-outline badge-sm">
+      <Badge variant="outline" size="sm">
         {event.lead_id ? 'Lead Follow-up' : 'Agent Meeting'}
-      </span>
+      </Badge>
     ),
   },
 ];

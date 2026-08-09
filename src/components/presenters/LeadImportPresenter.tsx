@@ -3,8 +3,20 @@
  *
  * Presenter component for the CSV bulk import page.
  * Pure UI — receives all data and callbacks as props.
- * Uses DaisyUI classes for all styling.
+ * Built on the unified ui/ design-system primitives.
  */
+
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardTitle,
+  DataTable,
+  FormField,
+  PageHeader,
+  TextInput,
+} from '../ui';
 
 interface CsvColumn {
   name: string;
@@ -46,29 +58,22 @@ export function LeadImportPresenter({
   return (
     <form data-testid="import-form" onSubmit={(e) => { e.preventDefault(); onImport(); }}>
       <div class="p-4 max-w-3xl mx-auto space-y-6">
-      <h1 class="text-2xl font-bold">Bulk Lead Import</h1>
+      <PageHeader title="Bulk Lead Import" />
 
       {/* Campaign List Name */}
-      <div class="form-control w-full">
-        <label class="label">
-          <span class="label-text">Campaign List Name</span>
-        </label>
-        <input
+      <FormField label="Campaign List Name">
+        <TextInput
           type="text"
           name="list_name"
-          class="input input-bordered w-full"
           placeholder="e.g., Propwire Denver Jan 2026"
           value={listName}
           onInput={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
           onChange={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
         />
-      </div>
+      </FormField>
 
       {/* CSV File Dropzone */}
-      <div class="form-control w-full">
-        <label class="label">
-          <span class="label-text">CSV File</span>
-        </label>
+      <FormField label="CSV File">
         <div
           class="border-2 border-dashed border-base-300 rounded-xl p-8 text-center hover:border-primary transition-colors cursor-pointer"
           onClick={() => document.querySelector<HTMLInputElement>('input[type="file"]')?.click()}
@@ -93,71 +98,61 @@ export function LeadImportPresenter({
             onChange={handleFileChange}
           />
         </div>
-      </div>
+      </FormField>
 
       {/* Column Mapping Preview */}
       {parsedColumns.length > 0 && (
-        <div class="card bg-base-200 shadow-sm">
-          <div class="card-body">
-            <h2 class="card-title">Column Preview</h2>
+        <Card class="bg-base-200 shadow-sm">
+          <CardBody>
+            <CardTitle>Column Preview</CardTitle>
             <p class="text-sm text-base-content/60">
               <span data-testid="row-count">{parsedRowCount} rows detected</span>
             </p>
-            <div class="overflow-x-auto">
-              <table class="table table-zebra table-sm">
-                <thead>
-                  <tr>
-                    <th>Column Name</th>
-                    <th>Type</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {parsedColumns.map((col) => (
-                    <tr key={col.name}>
-                      <td class="font-mono text-sm">{col.name}</td>
-                      <td class="text-sm text-base-content/70">
-                        {col.sample.length > 0 ? 'text' : '(empty)'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+            <DataTable
+              className="table-sm"
+              head={
+                <>
+                  <th>Column Name</th>
+                  <th>Type</th>
+                </>
+              }
+            >
+              {parsedColumns.map((col) => (
+                <tr key={col.name}>
+                  <td class="font-mono text-sm">{col.name}</td>
+                  <td class="text-sm text-base-content/70">
+                    {col.sample.length > 0 ? 'text' : '(empty)'}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+          </CardBody>
+        </Card>
       )}
 
       {/* Import Button */}
-      <button
+      <Button
         type="submit"
         data-testid="import-submit-btn"
-        class="btn btn-primary w-full"
-        disabled={isImporting || !listName || parsedColumns.length === 0}
+        block
+        loading={isImporting}
+        disabled={!listName || parsedColumns.length === 0}
       >
-        {isImporting ? (
-          <span class="loading loading-spinner loading-sm"></span>
-        ) : null}
         {isImporting ? 'Submitting...' : 'Submit'}
-      </button>
+      </Button>
 
       {/* Success Message */}
       {importResult && (
-        <div role="alert" class="alert alert-success">
-          <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span>Successfully imported {importResult.imported_count} leads!</span>
-        </div>
+        <Alert variant="success" role="alert">
+          Successfully imported {importResult.imported_count} leads!
+        </Alert>
       )}
 
       {/* Error Message */}
       {error && (
-        <div role="alert" class="alert alert-error">
-          <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span>{error}</span>
-        </div>
+        <Alert variant="error" role="alert">
+          {error}
+        </Alert>
       )}
       </div>
     </form>

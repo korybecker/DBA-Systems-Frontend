@@ -19,6 +19,20 @@ import {
 } from '@dnd-kit/core';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
 import { useAgentSearch } from '../hooks/useAgentSearch';
+import {
+  Alert,
+  Badge,
+  Button,
+  DataTable,
+  FormField,
+  LoadingBlock,
+  Modal,
+  PageHeader,
+  Pagination,
+  SelectInput,
+  TableEmptyRow,
+  TextInput,
+} from '../components/ui';
 
 interface DraggableCardProps {
   lead: Lead;
@@ -96,7 +110,7 @@ function DroppableColumn({ stage, leads }: DroppableColumnProps) {
       <div class="bg-base-300 rounded-t-lg px-4 py-2 font-semibold">
         <div class="flex justify-between items-center">
           <span>{stage}</span>
-          <span class="badge badge-ghost">{leads.length}</span>
+          <Badge variant="ghost">{leads.length}</Badge>
         </div>
       </div>
 
@@ -203,209 +217,165 @@ function AddLeadModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div class="modal modal-open" role="dialog" aria-modal="true">
-      <div class="modal-box max-w-lg">
-        <h3 class="font-bold text-lg mb-4">Add Lead</h3>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Add Lead"
+      maxWidth="lg"
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="add-lead-form"
+            loading={submitting}
+            disabled={!address}
+          >
+            Create Lead
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <Alert variant="error" className="mb-4">
+          {error}
+        </Alert>
+      )}
 
-        {error && (
-          <div class="alert alert-error mb-4">
-            <span>{error}</span>
-          </div>
+      <form id="add-lead-form" onSubmit={handleSubmit}>
+        <FormField label="Address *" className="mb-3">
+          <TextInput
+            type="text"
+            placeholder="123 Main St"
+            value={address}
+            onInput={(e: any) => setAddress(e.currentTarget.value)}
+            required
+          />
+        </FormField>
+
+        <FormField label="Listed Price ($)" className="mb-3">
+          <TextInput
+            type="number"
+            placeholder="250000"
+            value={listedPrice}
+            onInput={(e: any) => setListedPrice(e.currentTarget.value)}
+            min="0"
+            step="0.01"
+          />
+        </FormField>
+
+        <FormField label="Lead Source" className="mb-3">
+          <SelectInput
+            value={leadSource}
+            onChange={(e: any) => setLeadSource(e.currentTarget.value)}
+          >
+            <option value="">Select source...</option>
+            {LEAD_SOURCES.map((src) => (
+              <option key={src} value={src}>{src}</option>
+            ))}
+          </SelectInput>
+        </FormField>
+
+        {showAgentSearch && (
+          <FormField label="Search Agent" className="mb-3">
+            {selectedAgent ? (
+              <div class="flex items-center gap-2 p-2 bg-base-200 rounded-box">
+                <span class="flex-1">{selectedAgent.full_name} ({selectedAgent.email})</span>
+                <Button variant="ghost" size="xs" onClick={() => selectAgent(null)}>
+                  Clear
+                </Button>
+              </div>
+            ) : (
+              <div class="relative">
+                <TextInput
+                  type="text"
+                  placeholder="Type agent name..."
+                  value={agentSearch}
+                  onInput={(e: any) => setAgentSearch(e.currentTarget.value)}
+                  onFocus={() => {
+                    if (agentResults.length > 0) setShowAgentDropdown(true);
+                  }}
+                  onBlur={() => {
+                    setTimeout(() => setShowAgentDropdown(false), 200);
+                  }}
+                />
+                {agentSearching && (
+                  <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+                )}
+                {showAgentDropdown && agentResults.length > 0 && (
+                  <ul class="menu bg-base-200 rounded-box mt-1 max-h-40 overflow-y-auto absolute w-full z-10 shadow-lg">
+                    {agentResults.map((agent) => (
+                      <li key={agent.id}>
+                        <button
+                          type="button"
+                          class="text-left"
+                          onMouseDown={() => selectAgent(agent)}
+                        >
+                          {agent.full_name}
+                          <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </FormField>
         )}
 
-        <form onSubmit={handleSubmit}>
-          <div class="form-control mb-3">
-            <label class="label">
-              <span class="label-text">Address *</span>
-            </label>
-            <input
-              type="text"
-              class="input input-bordered w-full"
-              placeholder="123 Main St"
-              value={address}
-              onInput={(e: any) => setAddress(e.currentTarget.value)}
-              required
-            />
-          </div>
-
-          <div class="form-control mb-3">
-            <label class="label">
-              <span class="label-text">Listed Price ($)</span>
-            </label>
-            <input
+        <div class="grid grid-cols-3 gap-3 mb-3">
+          <FormField label="Beds">
+            <TextInput
               type="number"
-              class="input input-bordered w-full"
-              placeholder="250000"
-              value={listedPrice}
-              onInput={(e: any) => setListedPrice(e.currentTarget.value)}
+              placeholder="3"
+              value={beds}
+              onInput={(e: any) => setBeds(e.currentTarget.value)}
               min="0"
-              step="0.01"
             />
-          </div>
-
-          <div class="form-control mb-3">
-            <label class="label">
-              <span class="label-text">Lead Source</span>
-            </label>
-            <select
-              class="select select-bordered w-full"
-              value={leadSource}
-              onChange={(e: any) => setLeadSource(e.currentTarget.value)}
-            >
-              <option value="">Select source...</option>
-              {LEAD_SOURCES.map((src) => (
-                <option key={src} value={src}>{src}</option>
-              ))}
-            </select>
-          </div>
-
-          {showAgentSearch && (
-            <div class="form-control mb-3">
-              <label class="label">
-                <span class="label-text">Search Agent</span>
-              </label>
-              {selectedAgent ? (
-                <div class="flex items-center gap-2 p-2 bg-base-200 rounded-box">
-                  <span class="flex-1">{selectedAgent.full_name} ({selectedAgent.email})</span>
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs"
-                    onClick={() => selectAgent(null)}
-                  >
-                    Clear
-                  </button>
-                </div>
-              ) : (
-                <div class="relative">
-                  <input
-                    type="text"
-                    class="input input-bordered w-full"
-                    placeholder="Type agent name..."
-                    value={agentSearch}
-                    onInput={(e: any) => setAgentSearch(e.currentTarget.value)}
-                    onFocus={() => {
-                      if (agentResults.length > 0) setShowAgentDropdown(true);
-                    }}
-                    onBlur={() => {
-                      setTimeout(() => setShowAgentDropdown(false), 200);
-                    }}
-                  />
-                  {agentSearching && (
-                    <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
-                  )}
-                  {showAgentDropdown && agentResults.length > 0 && (
-                    <ul class="menu bg-base-200 rounded-box mt-1 max-h-40 overflow-y-auto absolute w-full z-10 shadow-lg">
-                      {agentResults.map((agent) => (
-                        <li key={agent.id}>
-                          <button
-                            type="button"
-                            class="text-left"
-                            onMouseDown={() => selectAgent(agent)}
-                          >
-                            {agent.full_name}
-                            <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div class="grid grid-cols-3 gap-3 mb-3">
-            <div class="form-control">
-              <label class="label">
-                <span class="label-text">Beds</span>
-              </label>
-              <input
-                type="number"
-                class="input input-bordered w-full"
-                placeholder="3"
-                value={beds}
-                onInput={(e: any) => setBeds(e.currentTarget.value)}
-                min="0"
-              />
-            </div>
-            <div class="form-control">
-              <label class="label">
-                <span class="label-text">Baths</span>
-              </label>
-              <input
-                type="number"
-                class="input input-bordered w-full"
-                placeholder="2"
-                value={baths}
-                onInput={(e: any) => setBaths(e.currentTarget.value)}
-                min="0"
-                step="0.5"
-              />
-            </div>
-            <div class="form-control">
-              <label class="label">
-                <span class="label-text">Sq Ft</span>
-              </label>
-              <input
-                type="number"
-                class="input input-bordered w-full"
-                placeholder="1500"
-                value={sqft}
-                onInput={(e: any) => setSqft(e.currentTarget.value)}
-                min="0"
-              />
-            </div>
-          </div>
-
-          <div class="form-control mb-3">
-            <label class="label">
-              <span class="label-text">Owner Name</span>
-            </label>
-            <input
-              type="text"
-              class="input input-bordered w-full"
-              placeholder="John Doe"
-              value={ownerName}
-              onInput={(e: any) => setOwnerName(e.currentTarget.value)}
+          </FormField>
+          <FormField label="Baths">
+            <TextInput
+              type="number"
+              placeholder="2"
+              value={baths}
+              onInput={(e: any) => setBaths(e.currentTarget.value)}
+              min="0"
+              step="0.5"
             />
-          </div>
-
-          <div class="form-control mb-6">
-            <label class="label">
-              <span class="label-text">Owner Phone</span>
-            </label>
-            <input
-              type="text"
-              class="input input-bordered w-full"
-              placeholder="555-0123"
-              value={ownerPhone}
-              onInput={(e: any) => setOwnerPhone(e.currentTarget.value)}
+          </FormField>
+          <FormField label="Sq Ft">
+            <TextInput
+              type="number"
+              placeholder="1500"
+              value={sqft}
+              onInput={(e: any) => setSqft(e.currentTarget.value)}
+              min="0"
             />
-          </div>
+          </FormField>
+        </div>
 
-          <div class="modal-action">
-            <button type="button" class="btn btn-ghost" onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              class="btn btn-primary"
-              disabled={submitting || !address}
-            >
-              {submitting ? (
-                <span class="loading loading-spinner loading-sm"></span>
-              ) : (
-                'Create Lead'
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-      <div class="modal-backdrop" onClick={onClose}></div>
-    </div>
+        <FormField label="Owner Name" className="mb-3">
+          <TextInput
+            type="text"
+            placeholder="John Doe"
+            value={ownerName}
+            onInput={(e: any) => setOwnerName(e.currentTarget.value)}
+          />
+        </FormField>
+
+        <FormField label="Owner Phone">
+          <TextInput
+            type="text"
+            placeholder="555-0123"
+            value={ownerPhone}
+            onInput={(e: any) => setOwnerPhone(e.currentTarget.value)}
+          />
+        </FormField>
+      </form>
+    </Modal>
   );
 }
 
@@ -439,44 +409,37 @@ export function Leads() {
   } = useLeads();
 
   if (isLoading) {
-    return (
-      <div class="flex justify-center items-center h-64">
-        <span class="loading loading-spinner loading-lg"></span>
-      </div>
-    );
+    return <LoadingBlock />;
   }
 
   if (error) {
-    return (
-      <div class="alert alert-error">
-        <span>{error}</span>
-      </div>
-    );
+    return <Alert variant="error">{error}</Alert>;
   }
 
   return (
     <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h1 class="text-3xl font-bold">Leads Pipeline</h1>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            data-testid="add-lead-btn"
-            onClick={() => setShowAddModal(true)}
-          >
-            Add Lead
-          </button>
-          <button
-            type="button"
-            data-testid="view-mode-toggle"
-            class="btn btn-ghost btn-sm"
-            onClick={toggleViewMode}
-          >
-            {viewMode === 'board' ? 'List View' : 'Board View'}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Leads Pipeline"
+        actions={
+          <>
+            <Button
+              size="sm"
+              data-testid="add-lead-btn"
+              onClick={() => setShowAddModal(true)}
+            >
+              Add Lead
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              data-testid="view-mode-toggle"
+              onClick={toggleViewMode}
+            >
+              {viewMode === 'board' ? 'List View' : 'Board View'}
+            </Button>
+          </>
+        }
+      />
 
       {viewMode === 'board' ? (
         <>
@@ -512,17 +475,17 @@ export function Leads() {
           {/* Filters */}
           <div class="flex flex-wrap gap-3 mb-4">
             <div class="form-control">
-              <input
+              <TextInput
                 type="text"
-                class="input input-bordered input-sm"
+                className="input-sm"
                 placeholder="Search address..."
                 value={filterSearch}
                 onInput={(e: any) => setFilterSearch(e.currentTarget.value)}
               />
             </div>
             <div class="form-control">
-              <select
-                class="select select-bordered select-sm"
+              <SelectInput
+                className="select-sm"
                 value={filterStage}
                 onChange={(e: any) => setFilterStage(e.currentTarget.value)}
               >
@@ -530,11 +493,11 @@ export function Leads() {
                 {KANBAN_STAGES.map((stage) => (
                   <option key={stage} value={stage}>{stage}</option>
                 ))}
-              </select>
+              </SelectInput>
             </div>
             <div class="form-control">
-              <select
-                class="select select-bordered select-sm"
+              <SelectInput
+                className="select-sm"
                 value={filterSource}
                 onChange={(e: any) => setFilterSource(e.currentTarget.value)}
               >
@@ -542,117 +505,95 @@ export function Leads() {
                 {LEAD_SOURCES.map((src) => (
                   <option key={src} value={src}>{src}</option>
                 ))}
-              </select>
+              </SelectInput>
             </div>
           </div>
 
           {/* Table */}
-          <div class="overflow-x-auto">
-            <table class="table table-zebra table-pin-rows">
-              <thead>
-                <tr>
-                  <th
-                    class="cursor-pointer hover:text-primary"
-                    onClick={() => handleSort('address')}
-                  >
-                    Address{sortArrow('address')}
-                  </th>
-                  <th
-                    class="cursor-pointer hover:text-primary"
-                    onClick={() => handleSort('listed_price')}
-                  >
-                    Listed Price{sortArrow('listed_price')}
-                  </th>
-                  <th
-                    class="cursor-pointer hover:text-primary"
-                    onClick={() => handleSort('lead_source')}
-                  >
-                    Source{sortArrow('lead_source')}
-                  </th>
-                  <th
-                    class="cursor-pointer hover:text-primary"
-                    onClick={() => handleSort('kanban_stage')}
-                  >
-                    Stage{sortArrow('kanban_stage')}
-                  </th>
-                  <th
-                    class="cursor-pointer hover:text-primary"
-                    onClick={() => handleSort('created_at')}
-                  >
-                    Created{sortArrow('created_at')}
-                  </th>
-                  <th>Actions</th>
+          <DataTable
+            pinRows
+            head={
+              <>
+                <th
+                  class="cursor-pointer hover:text-primary"
+                  onClick={() => handleSort('address')}
+                >
+                  Address{sortArrow('address')}
+                </th>
+                <th
+                  class="cursor-pointer hover:text-primary"
+                  onClick={() => handleSort('listed_price')}
+                >
+                  Listed Price{sortArrow('listed_price')}
+                </th>
+                <th
+                  class="cursor-pointer hover:text-primary"
+                  onClick={() => handleSort('lead_source')}
+                >
+                  Source{sortArrow('lead_source')}
+                </th>
+                <th
+                  class="cursor-pointer hover:text-primary"
+                  onClick={() => handleSort('kanban_stage')}
+                >
+                  Stage{sortArrow('kanban_stage')}
+                </th>
+                <th
+                  class="cursor-pointer hover:text-primary"
+                  onClick={() => handleSort('created_at')}
+                >
+                  Created{sortArrow('created_at')}
+                </th>
+                <th>Actions</th>
+              </>
+            }
+          >
+            {paginatedLeads.length === 0 ? (
+              <TableEmptyRow colSpan={6} message="No leads match the current filters." />
+            ) : (
+              paginatedLeads.map((lead) => (
+                <tr key={lead.id} class="hover">
+                  <td>
+                    <Link href={`/leads/${lead.id}`} class="link link-hover">
+                      {lead.address}
+                    </Link>
+                  </td>
+                  <td class="text-primary font-semibold">
+                    {lead.listed_price ? formatPrice(lead.listed_price) : '-'}
+                  </td>
+                  <td>{lead.lead_source || '-'}</td>
+                  <td>
+                    <Badge variant="ghost">{lead.kanban_stage}</Badge>
+                  </td>
+                  <td class="text-sm text-base-content/60">
+                    {new Date(lead.created_at).toLocaleDateString()}
+                  </td>
+                  <td>
+                    <Button
+                      variant="error"
+                      size="xs"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteLead(lead.id);
+                      }}
+                    >
+                      Trash
+                    </Button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {paginatedLeads.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} class="text-center text-base-content/50 py-8">
-                      No leads match the current filters.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedLeads.map((lead) => (
-                    <tr key={lead.id} class="hover">
-                      <td>
-                        <Link href={`/leads/${lead.id}`} class="link link-hover">
-                          {lead.address}
-                        </Link>
-                      </td>
-                      <td class="text-primary font-semibold">
-                        {lead.listed_price ? formatPrice(lead.listed_price) : '-'}
-                      </td>
-                      <td>{lead.lead_source || '-'}</td>
-                      <td>
-                        <span class="badge badge-ghost">{lead.kanban_stage}</span>
-                      </td>
-                      <td class="text-sm text-base-content/60">
-                        {new Date(lead.created_at).toLocaleDateString()}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          class="btn btn-error btn-xs"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            deleteLead(lead.id);
-                          }}
-                        >
-                          Trash
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+              ))
+            )}
+          </DataTable>
 
           <div class="flex items-center justify-between mt-2">
             <p class="text-sm text-base-content/50">
               Showing {paginatedLeads.length} of {filteredLeads.length} leads
             </p>
-            {totalPages > 1 && (
-              <div class="join">
-                <button
-                  class="join-item btn btn-sm"
-                  disabled={listPage <= 1}
-                  onClick={() => setListPage((p) => Math.max(1, p - 1))}
-                >
-                  Prev
-                </button>
-                <span class="join-item btn btn-sm btn-disabled">
-                  Page {listPage} of {totalPages}
-                </span>
-                <button
-                  class="join-item btn btn-sm"
-                  disabled={listPage >= totalPages}
-                  onClick={() => setListPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <Pagination
+              page={listPage}
+              totalPages={totalPages}
+              onPageChange={(p) => setListPage(() => Math.min(totalPages, Math.max(1, p)))}
+            />
           </div>
         </div>
       )}

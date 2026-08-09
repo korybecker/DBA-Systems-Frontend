@@ -4,11 +4,13 @@
  * DaisyUI modal for the Market Search Engine.
  * Displays active markets as quick-select badges, a combobox for filtering,
  * and a Launch button that opens Zillow with the selected market's filters.
+ * Built on the unified ui/ design-system primitives (theme-safe colors only).
  */
 
 import { useState } from 'preact/hooks';
 import type { Market } from '../../lib/types';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
+import { Badge, Button, FormField, Modal, TextInput } from '../ui';
 
 export interface MarketSearchModalProps {
   isOpen: boolean;
@@ -70,109 +72,98 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
     // e.g., "San Antonio", "TX" -> "san-antonio-tx"
     const citySlug = selectedMarket.city.toLowerCase().replace(/\s+/g, '-');
     const stateSlug = selectedMarket.state.toLowerCase();
-    
+
     // Construct the direct region URL to bypass Zillow's cookie cache
     const url = `https://www.zillow.com/${citySlug}-${stateSlug}/?searchQueryState=${encodeURIComponent(JSON.stringify(queryObject))}`;
-    
+
     window.open(url, '_blank');
   };
 
-  if (!isOpen) {
-    return null;
-  }
-
   return (
-    <div class="modal modal-open" role="dialog" aria-modal="true">
-      <div class="modal-box max-w-2xl">
-        <h3 class="font-bold text-lg mb-4">Market Search</h3>
-
-        {/* Quick-Select Zone: active market badges */}
-        {activeMarkets.length > 0 && (
-          <div class="mb-4">
-            <p class="text-sm text-gray-500 mb-2">Quick-Select Markets</p>
-            <div class="flex flex-wrap gap-2">
-              {activeMarkets.map((market) => {
-                const cityName = market.city;
-                return (
-                  <span
-                    key={market.id}
-                    class={`badge badge-lg cursor-pointer ${
-                      selectedMarketId === market.id
-                        ? 'badge-primary'
-                        : 'badge-outline'
-                    }`}
-                    onClick={() => handleSelectMarket(market.id)}
-                  >
-                    {cityName}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Combobox Zone: search + filter list */}
-        <div class="form-control mb-4">
-          <label class="label">
-            <span class="label-text">Search Markets</span>
-          </label>
-          <input
-            type="text"
-            class="input input-bordered w-full"
-            placeholder="Type to search markets..."
-            value={searchQuery}
-            onInput={(e: any) => setSearchQuery(e.currentTarget.value)}
-          />
-          {searchQuery && filteredMarkets.length > 0 && (
-            <ul class="menu bg-base-200 rounded-box mt-2 max-h-40 overflow-y-auto">
-              {filteredMarkets.map((market) => (
-                <li key={market.id}>
-                  <button
-                    type="button"
-                    class={selectedMarketId === market.id ? 'active' : ''}
-                    onClick={() => handleSelectMarket(market.id)}
-                  >
-                    {`${market.city}, ${market.state}`}
-                    {!market.is_active && (
-                      <span class="badge badge-ghost badge-sm ml-2">Inactive</span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          {searchQuery && filteredMarkets.length === 0 && (
-            <p class="text-sm text-gray-400 mt-1">No markets match your search.</p>
-          )}
-        </div>
-
-        {/* Selected market indicator */}
-        {selectedMarket && (
-          <div class="mb-4 p-3 bg-base-200 rounded-box">
-            <p class="text-sm font-semibold">
-              Selected Market: {`${selectedMarket.city}, ${selectedMarket.state}`}
-            </p>
-            <p class="text-xs text-gray-500">
-              Max Price: ${(selectedMarket.median_price / 100).toLocaleString()}
-            </p>
-          </div>
-        )}
-
-        <div class="modal-action">
-          <button type="button" class="btn btn-ghost" onClick={onClose}>
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Market Search"
+      maxWidth="2xl"
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary"
+          </Button>
+          <Button
             disabled={!selectedMarket}
             onClick={handleLaunch}
           >
             Launch Zillow Search
-          </button>
+          </Button>
+        </>
+      }
+    >
+      {/* Quick-Select Zone: active market badges */}
+      {activeMarkets.length > 0 && (
+        <div class="mb-4">
+          <p class="text-sm text-base-content/60 mb-2">Quick-Select Markets</p>
+          <div class="flex flex-wrap gap-2">
+            {activeMarkets.map((market) => {
+              const cityName = market.city;
+              return (
+                <Badge
+                  key={market.id}
+                  size="lg"
+                  variant={selectedMarketId === market.id ? 'primary' : 'outline'}
+                  className="cursor-pointer"
+                  onClick={() => handleSelectMarket(market.id)}
+                >
+                  {cityName}
+                </Badge>
+              );
+            })}
+          </div>
         </div>
-      </div>
-      <div class="modal-backdrop" onClick={onClose}></div>
-    </div>
+      )}
+
+      {/* Combobox Zone: search + filter list */}
+      <FormField label="Search Markets" className="mb-4">
+        <TextInput
+          type="text"
+          placeholder="Type to search markets..."
+          value={searchQuery}
+          onInput={(e: any) => setSearchQuery(e.currentTarget.value)}
+        />
+        {searchQuery && filteredMarkets.length > 0 && (
+          <ul class="menu bg-base-200 rounded-box mt-2 max-h-40 overflow-y-auto">
+            {filteredMarkets.map((market) => (
+              <li key={market.id}>
+                <button
+                  type="button"
+                  class={selectedMarketId === market.id ? 'active' : ''}
+                  onClick={() => handleSelectMarket(market.id)}
+                >
+                  {`${market.city}, ${market.state}`}
+                  {!market.is_active && (
+                    <Badge variant="ghost" size="sm" className="ml-2">Inactive</Badge>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {searchQuery && filteredMarkets.length === 0 && (
+          <p class="text-sm text-base-content/40 mt-1">No markets match your search.</p>
+        )}
+      </FormField>
+
+      {/* Selected market indicator */}
+      {selectedMarket && (
+        <div class="mb-4 p-3 bg-base-200 rounded-box">
+          <p class="text-sm font-semibold">
+            Selected Market: {`${selectedMarket.city}, ${selectedMarket.state}`}
+          </p>
+          <p class="text-xs text-base-content/60">
+            Max Price: ${(selectedMarket.median_price / 100).toLocaleString()}
+          </p>
+        </div>
+      )}
+    </Modal>
   );
 }

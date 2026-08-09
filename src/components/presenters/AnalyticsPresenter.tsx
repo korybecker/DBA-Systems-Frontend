@@ -1,11 +1,22 @@
 /**
  * frontend/src/components/presenters/AnalyticsPresenter.tsx
  *
- * Pure UI for the Analytics page. DaisyUI / Tailwind only.
+ * Pure UI for the Analytics page.
  * Sections: Activity, Lead Funnel, Agent Funnel, Speed, Sources, Operators.
+ * Built on the unified ui/ design-system primitives.
  */
 
 import type { AnalyticsPeriod } from '../../api/client';
+import {
+  Alert,
+  ButtonGroup,
+  DataTable,
+  LoadingBlock,
+  PageHeader,
+  StatItem,
+  Stats,
+  TableEmptyRow,
+} from '../ui';
 
 interface AnalyticsPresenterProps {
   period: AnalyticsPeriod;
@@ -44,19 +55,11 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
   const { period, setPeriod, activity, funnel, sources, operators, error, isLoading } = props;
 
   if (isLoading) {
-    return (
-      <div class="flex justify-center items-center h-64">
-        <span class="loading loading-spinner loading-lg"></span>
-      </div>
-    );
+    return <LoadingBlock />;
   }
 
   if (error) {
-    return (
-      <div class="alert alert-error">
-        <span>{error}</span>
-      </div>
-    );
+    return <Alert variant="error">{error}</Alert>;
   }
 
   const periodLabel = period === 'daily' ? 'Today' : period === 'weekly' ? 'This Week' : 'This Month';
@@ -64,82 +67,74 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
   return (
     <div class="space-y-10">
       {/* ── Header + Period Toggle ─────────────────────────────── */}
-      <div class="flex items-center justify-between">
-        <h1 class="text-3xl font-bold">Analytics</h1>
-        <div class="join">
-          {(['daily', 'weekly', 'monthly'] as AnalyticsPeriod[]).map((p) => (
-            <button
-              key={p}
-              class={`join-item btn btn-sm ${period === p ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setPeriod(p)}
-            >
-              {p.charAt(0).toUpperCase() + p.slice(1)}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title="Analytics"
+        actions={
+          <ButtonGroup<AnalyticsPeriod>
+            options={(['daily', 'weekly', 'monthly'] as AnalyticsPeriod[]).map((p) => ({
+              value: p,
+              label: p.charAt(0).toUpperCase() + p.slice(1),
+            }))}
+            value={period}
+            onChange={setPeriod}
+          />
+        }
+      />
 
       {/* ── Activity Section ───────────────────────────────────── */}
       {activity && (
         <section class="space-y-4">
           <h2 class="text-2xl font-bold">Activity — {periodLabel}</h2>
 
-          <div class="stats stats-vertical lg:stats-horizontal shadow w-full">
-            <div class="stat">
-              <div class="stat-title">Dials</div>
-              <div class="stat-value text-primary">{activity.calls.total_dials}</div>
-              <div class="stat-desc">
-                {activity.calls.prospect_dials} prospects · {activity.calls.agent_dials} agents
-              </div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Conversations</div>
-              <div class="stat-value text-secondary">{activity.calls.conversations}</div>
-              <div class="stat-desc">
-                {pct(activity.calls.contact_rate)} contact rate · avg {fmtDuration(activity.calls.avg_conversation_seconds)}
-              </div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Offers Submitted</div>
-              <div class="stat-value text-accent">{activity.offers.offers_submitted}</div>
-              <div class="stat-desc">
-                {activity.offers.drafts_sent} drafts · {activity.offers.offers_sent} envelopes sent
-              </div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Contracts Signed</div>
-              <div class="stat-value text-success">{activity.offers.contracts_signed}</div>
-              <div class="stat-desc">{periodLabel.toLowerCase()}</div>
-            </div>
-          </div>
+          <Stats>
+            <StatItem
+              title="Dials"
+              value={activity.calls.total_dials}
+              desc={`${activity.calls.prospect_dials} prospects · ${activity.calls.agent_dials} agents`}
+              variant="primary"
+            />
+            <StatItem
+              title="Conversations"
+              value={activity.calls.conversations}
+              desc={`${pct(activity.calls.contact_rate)} contact rate · avg ${fmtDuration(activity.calls.avg_conversation_seconds)}`}
+              variant="secondary"
+            />
+            <StatItem
+              title="Offers Submitted"
+              value={activity.offers.offers_submitted}
+              desc={`${activity.offers.drafts_sent} drafts · ${activity.offers.offers_sent} envelopes sent`}
+              variant="accent"
+            />
+            <StatItem
+              title="Contracts Signed"
+              value={activity.offers.contracts_signed}
+              desc={periodLabel.toLowerCase()}
+              variant="success"
+            />
+          </Stats>
 
-          <div class="stats stats-vertical lg:stats-horizontal shadow w-full">
-            <div class="stat">
-              <div class="stat-title">Agents Scraped</div>
-              <div class="stat-value text-lg">{activity.sourcing.agents_scraped}</div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Prospects Imported</div>
-              <div class="stat-value text-lg">{activity.sourcing.prospects_imported}</div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">SMS Sent</div>
-              <div class="stat-value text-lg">{activity.sourcing.sms_sent}</div>
-              <div class="stat-desc">{activity.sourcing.sms_failed} failed</div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Inbound Calls</div>
-              <div class="stat-value text-lg">{activity.calls.inbound_calls}</div>
-              <div class="stat-desc">{activity.calls.missed_inbound} missed · {activity.calls.vm_drops} VM drops</div>
-            </div>
-            <div class="stat">
-              <div class="stat-title">Follow-ups</div>
-              <div class="stat-value text-lg">{activity.scheduling.followups_scheduled}</div>
-              <div class="stat-desc">
-                {activity.scheduling.followups_completed} completed · {activity.scheduling.followups_overdue} overdue
-              </div>
-            </div>
-          </div>
+          <Stats>
+            <StatItem compact title="Agents Scraped" value={activity.sourcing.agents_scraped} />
+            <StatItem compact title="Prospects Imported" value={activity.sourcing.prospects_imported} />
+            <StatItem
+              compact
+              title="SMS Sent"
+              value={activity.sourcing.sms_sent}
+              desc={`${activity.sourcing.sms_failed} failed`}
+            />
+            <StatItem
+              compact
+              title="Inbound Calls"
+              value={activity.calls.inbound_calls}
+              desc={`${activity.calls.missed_inbound} missed · ${activity.calls.vm_drops} VM drops`}
+            />
+            <StatItem
+              compact
+              title="Follow-ups"
+              value={activity.scheduling.followups_scheduled}
+              desc={`${activity.scheduling.followups_completed} completed · ${activity.scheduling.followups_overdue} overdue`}
+            />
+          </Stats>
         </section>
       )}
 
@@ -148,28 +143,25 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
         <section class="space-y-4">
           <h2 class="text-2xl font-bold">Lead Funnel — Last {funnel.days} Days</h2>
 
-          <div class="overflow-x-auto">
-            <table class="table table-zebra w-full">
-              <thead>
-                <tr>
-                  <th>Stage</th>
-                  <th>Currently In Stage</th>
-                  <th>Entries (window)</th>
-                  <th>Unique Leads</th>
-                </tr>
-              </thead>
-              <tbody>
-                {funnel.lead_funnel.map((s: any) => (
-                  <tr key={s.stage} class={s.stage === 'Under Contract' ? 'font-bold' : ''}>
-                    <td>{s.stage}</td>
-                    <td>{s.current_count}</td>
-                    <td>{s.entries}</td>
-                    <td>{s.unique_leads}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            head={
+              <>
+                <th>Stage</th>
+                <th>Currently In Stage</th>
+                <th>Entries (window)</th>
+                <th>Unique Leads</th>
+              </>
+            }
+          >
+            {funnel.lead_funnel.map((s: any) => (
+              <tr key={s.stage} class={s.stage === 'Under Contract' ? 'font-bold' : ''}>
+                <td>{s.stage}</td>
+                <td>{s.current_count}</td>
+                <td>{s.entries}</td>
+                <td>{s.unique_leads}</td>
+              </tr>
+            ))}
+          </DataTable>
 
           <h3 class="text-lg font-bold mt-4">Stage-to-Stage Conversion</h3>
           <div class="space-y-3">
@@ -196,37 +188,43 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
         <section class="grid gap-6 lg:grid-cols-2">
           <div class="space-y-4">
             <h2 class="text-2xl font-bold">Agent Pipeline</h2>
-            <div class="stats stats-vertical shadow w-full">
+            <Stats responsive="none" class="stats-vertical">
               {funnel.agent_funnel.map((s: any) => (
-                <div class="stat" key={s.status}>
-                  <div class="stat-title">{s.status}</div>
-                  <div class="stat-value text-lg">{s.current_count}</div>
-                  <div class="stat-desc">{s.transitions_in} transitions in (window)</div>
-                </div>
+                <StatItem
+                  key={s.status}
+                  compact
+                  title={s.status}
+                  value={s.current_count}
+                  desc={`${s.transitions_in} transitions in (window)`}
+                />
               ))}
-              <div class="stat">
-                <div class="stat-title">Pocket Listings / Active Agent</div>
-                <div class="stat-value text-lg">{funnel.pocket_listings_per_active_agent.toFixed(2)}</div>
-              </div>
-            </div>
+              <StatItem
+                compact
+                title="Pocket Listings / Active Agent"
+                value={funnel.pocket_listings_per_active_agent.toFixed(2)}
+              />
+            </Stats>
           </div>
 
           <div class="space-y-4">
             <h2 class="text-2xl font-bold">Speed</h2>
-            <div class="stats stats-vertical shadow w-full">
-              <div class="stat">
-                <div class="stat-title">Median Time to First Call</div>
-                <div class="stat-value text-lg">{fmtHours(funnel.speed.median_hours_to_first_call)}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-title">Median Time to Offer</div>
-                <div class="stat-value text-lg">{fmtDays(funnel.speed.median_days_to_offer)}</div>
-              </div>
-              <div class="stat">
-                <div class="stat-title">Median Offer → Contract</div>
-                <div class="stat-value text-lg">{fmtDays(funnel.speed.median_days_offer_to_contract)}</div>
-              </div>
-            </div>
+            <Stats responsive="none" class="stats-vertical">
+              <StatItem
+                compact
+                title="Median Time to First Call"
+                value={fmtHours(funnel.speed.median_hours_to_first_call)}
+              />
+              <StatItem
+                compact
+                title="Median Time to Offer"
+                value={fmtDays(funnel.speed.median_days_to_offer)}
+              />
+              <StatItem
+                compact
+                title="Median Offer → Contract"
+                value={fmtDays(funnel.speed.median_days_offer_to_contract)}
+              />
+            </Stats>
           </div>
         </section>
       )}
@@ -235,41 +233,38 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {sources && (
         <section class="space-y-4">
           <h2 class="text-2xl font-bold">Source ROI — Last {sources.days} Days</h2>
-          <div class="overflow-x-auto">
-            <table class="table table-zebra w-full">
-              <thead>
-                <tr>
-                  <th>Source</th>
-                  <th>Leads</th>
-                  <th>Dials</th>
-                  <th>Contact Rate</th>
-                  <th>Offers</th>
-                  <th>Offer Rate</th>
-                  <th>Contracts</th>
-                  <th>Contract Rate</th>
-                  <th>Avg Days to Offer</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sources.sources.length === 0 && (
-                  <tr><td colSpan={9} class="text-center text-base-content/50">No leads in window.</td></tr>
-                )}
-                {sources.sources.map((s: any) => (
-                  <tr key={s.lead_source}>
-                    <td class="font-semibold">{s.lead_source}</td>
-                    <td>{s.leads}</td>
-                    <td>{s.dials}</td>
-                    <td>{pct(s.contact_rate)}</td>
-                    <td>{s.offers}</td>
-                    <td>{pct(s.offer_rate)}</td>
-                    <td class="font-bold">{s.contracts}</td>
-                    <td>{pct(s.contract_rate)}</td>
-                    <td>{fmtDays(s.avg_days_to_offer)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            head={
+              <>
+                <th>Source</th>
+                <th>Leads</th>
+                <th>Dials</th>
+                <th>Contact Rate</th>
+                <th>Offers</th>
+                <th>Offer Rate</th>
+                <th>Contracts</th>
+                <th>Contract Rate</th>
+                <th>Avg Days to Offer</th>
+              </>
+            }
+          >
+            {sources.sources.length === 0 && (
+              <TableEmptyRow colSpan={9} message="No leads in window." />
+            )}
+            {sources.sources.map((s: any) => (
+              <tr key={s.lead_source}>
+                <td class="font-semibold">{s.lead_source}</td>
+                <td>{s.leads}</td>
+                <td>{s.dials}</td>
+                <td>{pct(s.contact_rate)}</td>
+                <td>{s.offers}</td>
+                <td>{pct(s.offer_rate)}</td>
+                <td class="font-bold">{s.contracts}</td>
+                <td>{pct(s.contract_rate)}</td>
+                <td>{fmtDays(s.avg_days_to_offer)}</td>
+              </tr>
+            ))}
+          </DataTable>
         </section>
       )}
 
@@ -277,39 +272,36 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {operators && (
         <section class="space-y-4">
           <h2 class="text-2xl font-bold">Operator Leaderboard — {periodLabel}</h2>
-          <div class="overflow-x-auto">
-            <table class="table table-zebra w-full">
-              <thead>
-                <tr>
-                  <th>Operator</th>
-                  <th>Dials</th>
-                  <th>Conversations</th>
-                  <th>Contact Rate</th>
-                  <th>Avg Call</th>
-                  <th>Follow-ups</th>
-                  <th>Offers</th>
-                  <th>Contracts</th>
-                </tr>
-              </thead>
-              <tbody>
-                {operators.operators.length === 0 && (
-                  <tr><td colSpan={8} class="text-center text-base-content/50">No operator activity in window.</td></tr>
-                )}
-                {operators.operators.map((o: any) => (
-                  <tr key={o.operator_id}>
-                    <td class="font-semibold">{o.operator_id}</td>
-                    <td>{o.dials}</td>
-                    <td>{o.conversations}</td>
-                    <td>{pct(o.contact_rate)}</td>
-                    <td>{fmtDuration(o.avg_conversation_seconds)}</td>
-                    <td>{o.followups_scheduled}</td>
-                    <td>{o.offers_submitted}</td>
-                    <td class="font-bold">{o.contracts_signed}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            head={
+              <>
+                <th>Operator</th>
+                <th>Dials</th>
+                <th>Conversations</th>
+                <th>Contact Rate</th>
+                <th>Avg Call</th>
+                <th>Follow-ups</th>
+                <th>Offers</th>
+                <th>Contracts</th>
+              </>
+            }
+          >
+            {operators.operators.length === 0 && (
+              <TableEmptyRow colSpan={8} message="No operator activity in window." />
+            )}
+            {operators.operators.map((o: any) => (
+              <tr key={o.operator_id}>
+                <td class="font-semibold">{o.operator_id}</td>
+                <td>{o.dials}</td>
+                <td>{o.conversations}</td>
+                <td>{pct(o.contact_rate)}</td>
+                <td>{fmtDuration(o.avg_conversation_seconds)}</td>
+                <td>{o.followups_scheduled}</td>
+                <td>{o.offers_submitted}</td>
+                <td class="font-bold">{o.contracts_signed}</td>
+              </tr>
+            ))}
+          </DataTable>
         </section>
       )}
     </div>

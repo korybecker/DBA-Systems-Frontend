@@ -4,10 +4,12 @@
  * Pure UI: DaisyUI modal side-panel listing events for selected day.
  * Supports polymorphic events — lead events (address/kanban_stage)
  * and agent events (agent_name/agent_phone).
+ * Built on the unified ui/ design-system primitives.
  */
 
 import type { CalendarDayItem } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
+import { Badge, Button, Card, CardBody, CardTitle } from '../ui';
 
 interface DayLeadsModalProps {
   date: string;
@@ -52,8 +54,10 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
           <h3 class="text-lg font-semibold">
             {date}
           </h3>
-          <button
-            class="btn btn-ghost btn-sm btn-square"
+          <Button
+            variant="ghost"
+            size="sm"
+            className="btn-square"
             data-testid="day-leads-modal-close"
             onClick={onClose}
             aria-label="Close modal"
@@ -61,7 +65,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
             </svg>
-          </button>
+          </Button>
         </div>
 
         {/* Event Cards */}
@@ -74,13 +78,13 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             const time = formatTime(item.event_time);
 
             return (
-              <div
+              <Card
                 key={item.id}
-                class="card card-bordered bg-base-100 shadow-sm"
+                class="card-bordered shadow-sm"
               >
-                <div class="card-body p-4">
+                <CardBody class="p-4">
                   {/* Title */}
-                  <h4 class="card-title text-base">{title}</h4>
+                  <CardTitle size="base">{title}</CardTitle>
 
                   {/* Scheduled Time */}
                   <p class="text-sm text-base-content/70">
@@ -90,16 +94,16 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                   {/* Agent-specific info */}
                   {isAgentEvent && (
                     <div>
-                      <span class="badge badge-outline badge-sm">Agent Meeting</span>
+                      <Badge variant="outline" size="sm">Agent Meeting</Badge>
                     </div>
                   )}
 
                   {/* Lead-specific info */}
                   {!isAgentEvent && stage && (
                     <div>
-                      <span class="badge badge-outline badge-sm">
+                      <Badge variant="outline" size="sm">
                         {stage}
-                      </span>
+                      </Badge>
                     </div>
                   )}
 
@@ -127,31 +131,36 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                       />
                     )}
                     {onSendOffer && (item.lead_id || item.agent_id) && (
-                      <button
-                        class="btn btn-success btn-sm flex-1"
+                      <Button
+                        variant="success"
+                        size="sm"
+                        className="flex-1"
                         aria-label="Send Offer"
                         onClick={() => onSendOffer(item)}
                       >
                         ⚡ Send Offer
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      class="btn btn-ghost btn-sm flex-1"
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="flex-1"
                       aria-label="Reschedule"
                       onClick={() => onReschedule(item)}
                     >
                       Reschedule
-                    </button>
-                    <button
-                      class="btn btn-error btn-sm"
+                    </Button>
+                    <Button
+                      variant="error"
+                      size="sm"
                       aria-label="Delete Event"
                       onClick={() => onDeleteEvent(item.id)}
                     >
                       Trash
-                    </button>
+                    </Button>
                   </div>
-                </div>
-              </div>
+                </CardBody>
+              </Card>
             );
           })}
         </div>

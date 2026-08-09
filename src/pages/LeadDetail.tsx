@@ -10,6 +10,18 @@ import { formatPrice, formatDateTime } from '../lib/format';
 import { useLeadDetail, type OfferType } from '../hooks/useLeadDetail';
 import { AgentCard } from '../components/presenters/AgentCard';
 import { CallHistory } from '../components/common/CallHistory';
+import {
+  Alert,
+  Button,
+  Card,
+  CardActions,
+  CardBody,
+  CardTitle,
+  FormField,
+  LoadingBlock,
+  SelectInput,
+  TextInput,
+} from '../components/ui';
 
 interface LeadDetailProps {
   params: { id: string };
@@ -67,36 +79,24 @@ export function LeadDetail({ params }: LeadDetailProps) {
   } = useLeadDetail(params.id);
 
   if (isLoading) {
-    return (
-      <div class="flex justify-center items-center h-64">
-        <span class="loading loading-spinner loading-lg"></span>
-      </div>
-    );
+    return <LoadingBlock />;
   }
 
   if (error) {
-    return (
-      <div class="alert alert-error">
-        <span>{error}</span>
-      </div>
-    );
+    return <Alert variant="error">{error}</Alert>;
   }
 
   if (!lead) {
-    return (
-      <div class="alert alert-error">
-        <span>Lead not found</span>
-      </div>
-    );
+    return <Alert variant="error">Lead not found</Alert>;
   }
 
   return (
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Left Column - Property Details & Deal Strategy */}
       <div class="space-y-6">
-        <div class="card bg-base-100 shadow">
-          <div class="card-body">
-            <h2 class="card-title text-2xl mb-4">{lead.address}</h2>
+        <Card>
+          <CardBody>
+            <CardTitle size="2xl" className="mb-4">{lead.address}</CardTitle>
             <div class="space-y-2">
               <div class="flex justify-between">
                 <span class="text-base-content/60">Beds:</span>
@@ -125,13 +125,13 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          </CardBody>
+        </Card>
 
         {/* Deal Strategy & Offer Card (merged Underwriting + LOI) */}
-        <div class="card bg-base-100 shadow">
-          <div class="card-body">
-            <h3 class="card-title text-lg">Deal Strategy & Offer</h3>
+        <Card>
+          <CardBody>
+            <CardTitle>Deal Strategy & Offer</CardTitle>
 
             {underwriting && (
               <div class="space-y-2 mb-4">
@@ -169,272 +169,196 @@ export function LeadDetail({ params }: LeadDetailProps) {
             )}
 
             {/* Run AI Underwriting Button */}
-            <div class="card-actions mb-4">
-              <button
-                class="btn btn-outline btn-info w-full"
+            <CardActions class="mb-4">
+              <Button
+                variant="info"
+                outline
+                block
                 onClick={handleRunUnderwriting}
-                disabled={isUnderwriting}
+                loading={isUnderwriting}
               >
-                {isUnderwriting ? (
-                  <span class="loading loading-spinner loading-sm"></span>
-                ) : (
-                  'Run AI Underwriting'
-                )}
-              </button>
-            </div>
+                Run AI Underwriting
+              </Button>
+            </CardActions>
 
             {/* Deal Type Selector */}
-            <div class="form-control mb-4">
-              <label class="label">
-                <span class="label-text">Deal Type</span>
-              </label>
-              <select
-                class="select select-bordered w-full"
+            <FormField label="Deal Type" className="mb-4">
+              <SelectInput
                 value={offerType}
                 onChange={(e) => setOfferType((e.target as HTMLSelectElement).value as OfferType)}
               >
                 <option value="Cash">Cash</option>
                 <option value="Subject-To">Subject-To</option>
                 <option value="Seller Finance">Seller Finance</option>
-              </select>
-            </div>
+              </SelectInput>
+            </FormField>
 
             {/* Cash Offer Form */}
             {offerType === 'Cash' && (
               <div class="space-y-3">
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">ARV Override</span>
-                  </label>
+                <FormField label="ARV Override">
                   <div class="join w-full">
-                    <input
+                    <TextInput
                       type="number"
-                      class="input input-bordered join-item w-full"
+                      className="join-item"
                       value={arvOverride}
                       onInput={(e) => setArvOverride((e.target as HTMLInputElement).value)}
                       onBlur={handleSaveArv}
                       placeholder="Enter ARV in dollars"
                     />
-                    <button
-                      class="btn btn-primary join-item"
+                    <Button
+                      className="join-item"
                       onClick={handleSaveArv}
-                      disabled={isSaving}
+                      loading={isSaving}
                     >
-                      {isSaving ? (
-                        <span class="loading loading-spinner loading-sm"></span>
-                      ) : (
-                        'Save'
-                      )}
-                    </button>
+                      Save
+                    </Button>
                   </div>
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Purchase Price</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Purchase Price">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={purchasePrice}
                     onInput={(e) => setPurchasePrice((e.target as HTMLInputElement).value)}
                     placeholder="Auto-populated from MAO"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Earnest Money Deposit</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Earnest Money Deposit">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={earnestMoney}
                     onInput={(e) => setEarnestMoney((e.target as HTMLInputElement).value)}
                     placeholder="Earnest money amount"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Closing Date</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Closing Date">
+                  <TextInput
                     type="date"
-                    class="input input-bordered"
                     value={closingDate}
                     onInput={(e) => setClosingDate((e.target as HTMLInputElement).value)}
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Due Diligence Days</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Due Diligence Days">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={dueDiligenceDays}
                     onInput={(e) => setDueDiligenceDays((e.target as HTMLInputElement).value)}
                     min="1"
                     max="90"
                   />
-                </div>
+                </FormField>
               </div>
             )}
 
             {/* Subject-To Offer Form */}
             {offerType === 'Subject-To' && (
               <div class="space-y-3">
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Cash to Seller</span>
-                  </label>
-                  <input
+                <FormField label="Cash to Seller">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={cashToSeller}
                     onInput={(e) => setCashToSeller((e.target as HTMLInputElement).value)}
                     placeholder="Cash to seller at closing"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Arrears to be Paid</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Arrears to be Paid">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={arrearsToBePaid}
                     onInput={(e) => setArrearsToBePaid((e.target as HTMLInputElement).value)}
                     placeholder="Back payments to cover"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Existing Monthly Payment</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Existing Monthly Payment">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={existingMonthlyPayment}
                     onInput={(e) => setExistingMonthlyPayment((e.target as HTMLInputElement).value)}
                     placeholder="Current mortgage payment"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Estimated Principal Balance</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Estimated Principal Balance">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={estimatedPrincipalBalance}
                     onInput={(e) => setEstimatedPrincipalBalance((e.target as HTMLInputElement).value)}
                     placeholder="Outstanding loan balance"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Closing Date</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Closing Date">
+                  <TextInput
                     type="date"
-                    class="input input-bordered"
                     value={closingDate}
                     onInput={(e) => setClosingDate((e.target as HTMLInputElement).value)}
                   />
-                </div>
+                </FormField>
               </div>
             )}
 
             {/* Seller Finance Offer Form */}
             {offerType === 'Seller Finance' && (
               <div class="space-y-3">
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Total Purchase Price</span>
-                  </label>
-                  <input
+                <FormField label="Total Purchase Price">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={totalPurchasePrice}
                     onInput={(e) => setTotalPurchasePrice((e.target as HTMLInputElement).value)}
                     placeholder="Total price"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Down Payment</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Down Payment">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={downPayment}
                     onInput={(e) => setDownPayment((e.target as HTMLInputElement).value)}
                     placeholder="Down payment amount"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Financed Amount</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Financed Amount">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={financedAmount}
                     onInput={(e) => setFinancedAmount((e.target as HTMLInputElement).value)}
                     placeholder="Amount to finance"
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Interest Rate (%)</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Interest Rate (%)">
+                  <TextInput
                     type="number"
                     step="0.1"
-                    class="input input-bordered"
                     value={interestRate}
                     onInput={(e) => setInterestRate((e.target as HTMLInputElement).value)}
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Amortization Months</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Amortization Months">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={amortizationMonths}
                     onInput={(e) => setAmortizationMonths((e.target as HTMLInputElement).value)}
                   />
-                </div>
-                <div class="form-control">
-                  <label class="label">
-                    <span class="label-text">Balloon Months</span>
-                  </label>
-                  <input
+                </FormField>
+                <FormField label="Balloon Months">
+                  <TextInput
                     type="number"
-                    class="input input-bordered"
                     value={balloonMonths}
                     onInput={(e) => setBalloonMonths((e.target as HTMLInputElement).value)}
                   />
-                </div>
+                </FormField>
               </div>
             )}
 
-            <div class="card-actions mt-4">
-              <button
-                class="btn btn-secondary w-full"
+            <CardActions class="mt-4">
+              <Button
+                variant="secondary"
+                block
                 onClick={handleGenerateLoi}
-                disabled={isGenerating}
+                loading={isGenerating}
               >
-                {isGenerating ? (
-                  <span class="loading loading-spinner loading-sm"></span>
-                ) : (
-                  `Generate ${offerType} LOI`
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
+                {`Generate ${offerType} LOI`}
+              </Button>
+            </CardActions>
+          </CardBody>
+        </Card>
       </div>
 
       {/* Right Column - Actions */}
@@ -442,18 +366,18 @@ export function LeadDetail({ params }: LeadDetailProps) {
         {/* Agent / Broker Card */}
         <AgentCard agent={agent} />
 
-        <div class="card bg-base-100 shadow">
-          <div class="card-body">
-            <h3 class="card-title text-lg">Call History</h3>
+        <Card>
+          <CardBody>
+            <CardTitle>Call History</CardTitle>
             <CallHistory leadId={lead.id} />
-          </div>
-        </div>
+          </CardBody>
+        </Card>
 
         {/* Direct Contact Card */}
         {communications && (
-          <div class="card bg-base-100 shadow">
-            <div class="card-body">
-              <h3 class="card-title text-lg">Direct Contact</h3>
+          <Card>
+            <CardBody>
+              <CardTitle>Direct Contact</CardTitle>
               <div class="space-y-2">
                 {communications.email_links.map((link) => (
                   <a
@@ -476,27 +400,22 @@ export function LeadDetail({ params }: LeadDetailProps) {
                   </a>
                 ))}
               </div>
-            </div>
-          </div>
+            </CardBody>
+          </Card>
         )}
 
         {/* Drip Campaigns Card */}
-        <div class="card bg-base-100 shadow">
-          <div class="card-body">
-            <h3 class="card-title text-lg">Drip Campaigns</h3>
-            <div class="card-actions mt-4">
-              <button
-                class="btn btn-primary"
+        <Card>
+          <CardBody>
+            <CardTitle>Drip Campaigns</CardTitle>
+            <CardActions class="mt-4">
+              <Button
                 onClick={handleScheduleDrip}
-                disabled={isSchedulingDrip}
+                loading={isSchedulingDrip}
               >
-                {isSchedulingDrip ? (
-                  <span class="loading loading-spinner loading-sm"></span>
-                ) : (
-                  'Schedule Default Drip'
-                )}
-              </button>
-            </div>
+                Schedule Default Drip
+              </Button>
+            </CardActions>
             {(drip?.timeline?.length ?? 0) > 0 && (
               <div class="mt-4 space-y-2">
                 {drip?.timeline?.map((action) => (
@@ -512,8 +431,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 ))}
               </div>
             )}
-          </div>
-        </div>
+          </CardBody>
+        </Card>
 
       </div>
     </div>

@@ -4,10 +4,12 @@
  * DaisyUI modal for scheduling a follow-up on a lead or agent.
  * Real-time day agenda fetching and 30-minute conflict detection live in
  * hooks/useFollowUpAgenda.ts — this component owns only the form inputs.
+ * Built on the unified ui/ design-system primitives.
  */
 
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useFollowUpAgenda } from '../../hooks/useFollowUpAgenda';
+import { Alert, Button, FormField, Modal, Spinner, TextArea, TextInput } from '../ui';
 
 export interface FollowUpModalProps {
   isOpen: boolean;
@@ -58,125 +60,116 @@ export function FollowUpModal(props: FollowUpModalProps) {
   };
 
   return (
-    <div class="modal modal-open" data-testid="follow-up-modal">
-      <div class="modal-box max-w-2xl">
-        <h3 class="font-bold text-lg mb-4">Schedule Follow-up</h3>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Left Column: Inputs */}
-          <div>
-            <div class="form-control mb-3">
-              <label class="label">
-                <span class="label-text font-semibold">Date</span>
-              </label>
-              <input
-                type="date"
-                class="input input-bordered w-full"
-                data-testid="follow-up-date-input"
-                value={date}
-                onInput={(e: any) => {
-                  dateValRef.current = e.currentTarget.value;
-                  setDate(e.currentTarget.value);
-                }}
-              />
-            </div>
-
-            <div class="form-control mb-3">
-              <label class="label">
-                <span class="label-text font-semibold">Time</span>
-              </label>
-              <input
-                type="time"
-                class="input input-bordered w-full"
-                data-testid="follow-up-time-input"
-                value={time}
-                onInput={(e: any) => {
-                  timeValRef.current = e.currentTarget.value;
-                  setTime(e.currentTarget.value);
-                }}
-              />
-            </div>
-
-            <div class="form-control mb-4">
-              <label class="label">
-                <span class="label-text font-semibold">Notes</span>
-              </label>
-              <textarea
-                class="textarea textarea-bordered w-full"
-                rows={3}
-                data-testid="follow-up-notes-textarea"
-                value={notes}
-                onInput={(e: any) => {
-                  notesValRef.current = e.currentTarget.value;
-                  setNotes(e.currentTarget.value);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Right Column: Day's Agenda Sidebar */}
-          <div class="bg-base-200 p-3 rounded-lg flex flex-col justify-between min-h-[220px]">
-            <div>
-              <h4 class="font-bold text-sm mb-2 text-base-content/80">
-                📅 Agenda for {date || 'Selected Date'}
-              </h4>
-
-              {isLoadingAgenda ? (
-                <div class="flex justify-center py-6">
-                  <span class="loading loading-spinner loading-sm"></span>
-                </div>
-              ) : dayEvents.length === 0 ? (
-                <p class="text-xs text-base-content/50 py-4 text-center">
-                  {date ? 'No existing events for this day.' : 'Select a date to view agenda.'}
-                </p>
-              ) : (
-                <ul class="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {dayEvents.map((ev) => {
-                    const timeOnly = ev.event_time.split('T')[1]?.substring(0, 5) || '';
-                    return (
-                      <li key={ev.id} class="bg-base-100 p-2 rounded border border-base-300 text-xs">
-                        <span class="font-bold text-primary mr-2">{timeOnly}</span>
-                        <span class="text-base-content/80">{ev.notes || 'Follow-up'}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-
-            {/* Clear Slot Indicator */}
-            {time && !conflictWarning && date && (
-              <div class="mt-2 text-xs font-semibold text-success flex items-center gap-1 bg-success/10 p-2 rounded">
-                <span>✅ Time slot is open.</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Conflict Warning Banner */}
-        {conflictWarning && (
-          <div class="alert alert-warning text-xs mt-3 py-2 font-semibold">
-            <span>{conflictWarning}</span>
-          </div>
-        )}
-
-        <div class="modal-action mt-4">
-          <button
-            class="btn btn-ghost"
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Schedule Follow-up"
+      maxWidth="2xl"
+      testId="follow-up-modal"
+      actionsClassName="mt-4"
+      actions={
+        <>
+          <Button
+            variant="ghost"
             data-testid="follow-up-cancel-btn"
             onClick={onClose}
           >
             Cancel
-          </button>
-          <button
-            class="btn btn-primary"
+          </Button>
+          <Button
             data-testid="follow-up-confirm-btn"
             onClick={handleConfirm}
           >
             Confirm & Schedule
-          </button>
+          </Button>
+        </>
+      }
+    >
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Left Column: Inputs */}
+        <div>
+          <FormField label="Date" className="mb-3">
+            <TextInput
+              type="date"
+              data-testid="follow-up-date-input"
+              value={date}
+              onInput={(e: any) => {
+                dateValRef.current = e.currentTarget.value;
+                setDate(e.currentTarget.value);
+              }}
+            />
+          </FormField>
+
+          <FormField label="Time" className="mb-3">
+            <TextInput
+              type="time"
+              data-testid="follow-up-time-input"
+              value={time}
+              onInput={(e: any) => {
+                timeValRef.current = e.currentTarget.value;
+                setTime(e.currentTarget.value);
+              }}
+            />
+          </FormField>
+
+          <FormField label="Notes" className="mb-4">
+            <TextArea
+              rows={3}
+              data-testid="follow-up-notes-textarea"
+              value={notes}
+              onInput={(e: any) => {
+                notesValRef.current = e.currentTarget.value;
+                setNotes(e.currentTarget.value);
+              }}
+            />
+          </FormField>
+        </div>
+
+        {/* Right Column: Day's Agenda Sidebar */}
+        <div class="bg-base-200 p-3 rounded-lg flex flex-col justify-between min-h-[220px]">
+          <div>
+            <h4 class="font-bold text-sm mb-2 text-base-content/80">
+              📅 Agenda for {date || 'Selected Date'}
+            </h4>
+
+            {isLoadingAgenda ? (
+              <div class="flex justify-center py-6">
+                <Spinner size="sm" />
+              </div>
+            ) : dayEvents.length === 0 ? (
+              <p class="text-xs text-base-content/50 py-4 text-center">
+                {date ? 'No existing events for this day.' : 'Select a date to view agenda.'}
+              </p>
+            ) : (
+              <ul class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                {dayEvents.map((ev) => {
+                  const timeOnly = ev.event_time.split('T')[1]?.substring(0, 5) || '';
+                  return (
+                    <li key={ev.id} class="bg-base-100 p-2 rounded border border-base-300 text-xs">
+                      <span class="font-bold text-primary mr-2">{timeOnly}</span>
+                      <span class="text-base-content/80">{ev.notes || 'Follow-up'}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {/* Clear Slot Indicator */}
+          {time && !conflictWarning && date && (
+            <div class="mt-2 text-xs font-semibold text-success flex items-center gap-1 bg-success/10 p-2 rounded">
+              <span>✅ Time slot is open.</span>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+
+      {/* Conflict Warning Banner */}
+      {conflictWarning && (
+        <Alert variant="warning" icon={false} className="text-xs mt-3 py-2 font-semibold">
+          {conflictWarning}
+        </Alert>
+      )}
+    </Modal>
   );
 }

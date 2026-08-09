@@ -2,11 +2,25 @@
  * frontend/src/components/presenters/DashboardPresenter.tsx
  *
  * Pure UI: renders metrics stats, today's battle plan, and recent activity.
- * Uses strictly DaisyUI and Tailwind CSS classes.
+ * Built on the unified ui/ design-system primitives.
  */
 
 import type { CalendarDayItem, Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
+import {
+  Alert,
+  Badge,
+  ButtonGroup,
+  Card,
+  CardActions,
+  CardBody,
+  CardTitle,
+  DataTable,
+  LoadingBlock,
+  PageHeader,
+  StatItem,
+  Stats,
+} from '../ui';
 
 interface TimeBucket {
   count: number;
@@ -52,19 +66,11 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
   const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, dailyActivity } = props;
 
   if (isLoading) {
-    return (
-      <div class="flex justify-center items-center h-64">
-        <span class="loading loading-spinner loading-lg"></span>
-      </div>
-    );
+    return <LoadingBlock />;
   }
 
   if (error) {
-    return (
-      <div class="alert alert-error">
-        <span>{error}</span>
-      </div>
-    );
+    return <Alert variant="error">{error}</Alert>;
   }
 
   if (!data) {
@@ -78,35 +84,28 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
   return (
     <div class="space-y-6">
       {/* ── Metrics Section ──────────────────────────────────── */}
-      <div class="flex items-center justify-between">
-        <h1 class="text-3xl font-bold">Dashboard</h1>
-        <div class="join">
-          <button
-            class={`join-item btn btn-sm ${timeframe === 'daily' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setTimeframe('daily')}
-          >
-            Daily
-          </button>
-          <button
-            class={`join-item btn btn-sm ${timeframe === 'monthly' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setTimeframe('monthly')}
-          >
-            Monthly
-          </button>
-          <button
-            class={`join-item btn btn-sm ${timeframe === 'yearly' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setTimeframe('yearly')}
-          >
-            Yearly
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Dashboard"
+        actions={
+          <ButtonGroup<Timeframe>
+            options={[
+              { value: 'daily', label: 'Daily' },
+              { value: 'monthly', label: 'Monthly' },
+              { value: 'yearly', label: 'Yearly' },
+            ]}
+            value={timeframe}
+            onChange={setTimeframe}
+          />
+        }
+      />
 
-      <div class="stats stats-vertical lg:stats-horizontal shadow w-full">
-        <div class="stat">
-          <div class="stat-title">{timeframeLabel} Offers</div>
-          <div class="stat-value text-primary">{offersBucket.count}</div>
-          <div class="stat-desc">of {offersBucket.target} target</div>
+      <Stats>
+        <StatItem
+          title={`${timeframeLabel} Offers`}
+          value={offersBucket.count}
+          desc={`of ${offersBucket.target} target`}
+          variant="primary"
+        >
           <div class="mt-2">
             <progress
               class="progress progress-primary w-full"
@@ -116,12 +115,14 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
             ></progress>
           </div>
           <div class="stat-desc mt-1">{offersBucket.progress_percent.toFixed(1)}% complete</div>
-        </div>
+        </StatItem>
 
-        <div class="stat">
-          <div class="stat-title">{timeframeLabel} Contracts</div>
-          <div class="stat-value text-secondary">{contractsBucket.count}</div>
-          <div class="stat-desc">of {contractsBucket.target} target</div>
+        <StatItem
+          title={`${timeframeLabel} Contracts`}
+          value={contractsBucket.count}
+          desc={`of ${contractsBucket.target} target`}
+          variant="secondary"
+        >
           <div class="mt-2">
             <progress
               class="progress progress-secondary w-full"
@@ -131,8 +132,8 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
             ></progress>
           </div>
           <div class="stat-desc mt-1">{contractsBucket.progress_percent.toFixed(1)}% complete</div>
-        </div>
-      </div>
+        </StatItem>
+      </Stats>
 
       {timeframe === 'daily' && (
         <p class="text-sm text-base-content/60">
@@ -142,29 +143,31 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
 
       {/* ── Today's Activity Strip ───────────────────────────── */}
       {dailyActivity && (
-        <div class="stats stats-vertical sm:stats-horizontal shadow w-full">
-          <div class="stat py-3">
-            <div class="stat-title">Dials Today</div>
-            <div class="stat-value text-lg">{dailyActivity.calls.total_dials}</div>
-            <div class="stat-desc">
-              {dailyActivity.calls.prospect_dials} prospects · {dailyActivity.calls.agent_dials} agents
-            </div>
-          </div>
-          <div class="stat py-3">
-            <div class="stat-title">Conversations</div>
-            <div class="stat-value text-lg">{dailyActivity.calls.conversations}</div>
-            <div class="stat-desc">{(dailyActivity.calls.contact_rate * 100).toFixed(1)}% contact rate</div>
-          </div>
-          <div class="stat py-3">
-            <div class="stat-title">Drafts Sent</div>
-            <div class="stat-value text-lg">{dailyActivity.offers.drafts_sent}</div>
-          </div>
-          <div class="stat py-3">
-            <div class="stat-title">Follow-ups Scheduled</div>
-            <div class="stat-value text-lg">{dailyActivity.scheduling.followups_scheduled}</div>
-            <div class="stat-desc">{dailyActivity.scheduling.followups_overdue} overdue</div>
-          </div>
-        </div>
+        <Stats responsive="sm">
+          <StatItem
+            compact
+            title="Dials Today"
+            value={dailyActivity.calls.total_dials}
+            desc={`${dailyActivity.calls.prospect_dials} prospects · ${dailyActivity.calls.agent_dials} agents`}
+          />
+          <StatItem
+            compact
+            title="Conversations"
+            value={dailyActivity.calls.conversations}
+            desc={`${(dailyActivity.calls.contact_rate * 100).toFixed(1)}% contact rate`}
+          />
+          <StatItem
+            compact
+            title="Drafts Sent"
+            value={dailyActivity.offers.drafts_sent}
+          />
+          <StatItem
+            compact
+            title="Follow-ups Scheduled"
+            value={dailyActivity.scheduling.followups_scheduled}
+            desc={`${dailyActivity.scheduling.followups_overdue} overdue`}
+          />
+        </Stats>
       )}
 
       {/* ── Today's Battle Plan ──────────────────────────────── */}
@@ -181,24 +184,24 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                 const title = isAgentEvent ? event.agent_name : event.address;
                 const phone = isAgentEvent ? event.agent_phone : (event.owner_phone || null);
                 return (
-                  <div key={event.id} class="card bg-base-100 shadow-md">
-                    <div class="card-body p-4">
-                      <h3 class="card-title text-lg">{title}</h3>
+                  <Card key={event.id} class="shadow-md">
+                    <CardBody class="p-4">
+                      <CardTitle>{title}</CardTitle>
                       <p class="text-sm text-base-content/70">
                         Scheduled at {formatTime(event.event_time)}
                       </p>
                       {phone && (
-                        <div class="card-actions mt-2">
+                        <CardActions class="mt-2">
                           <CallButton
                             phoneNumber={phone}
                             label="Call"
                             size="sm"
                             metadata={isAgentEvent ? { agentId: event.agent_id } : { leadId: event.lead_id || event.id }}
                           />
-                        </div>
+                        </CardActions>
                       )}
-                    </div>
-                  </div>
+                    </CardBody>
+                  </Card>
                 );
               })}
             </div>
@@ -214,32 +217,30 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
           {recentActivity.length === 0 ? (
             <p class="text-base-content/50 py-4">No recent activity.</p>
           ) : (
-            <div class="overflow-x-auto mt-4">
-              <table class="table table-zebra w-full">
-                <thead>
-                  <tr>
-                    <th>Address</th>
-                    <th>Stage</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentActivity.map((lead) => (
-                    <tr key={lead.id}>
-                      <td>{lead.address}</td>
-                      <td>
-                        {lead.offer_submitted_at ? (
-                          <span class="badge badge-success badge-sm">
-                            Offer Submitted
-                          </span>
-                        ) : (
-                          <span>{lead.kanban_stage}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable
+              className="mt-4"
+              head={
+                <>
+                  <th>Address</th>
+                  <th>Stage</th>
+                </>
+              }
+            >
+              {recentActivity.map((lead) => (
+                <tr key={lead.id}>
+                  <td>{lead.address}</td>
+                  <td>
+                    {lead.offer_submitted_at ? (
+                      <Badge variant="success" size="sm">
+                        Offer Submitted
+                      </Badge>
+                    ) : (
+                      <span>{lead.kanban_stage}</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
           )}
         </section>
       )}

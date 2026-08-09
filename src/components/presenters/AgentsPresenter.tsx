@@ -3,11 +3,20 @@
  *
  * Presenter component for the IDE-style Agents layout.
  * Pure UI — receives all data and callbacks as props.
- * Uses DaisyUI classes for all styling.
+ * Built on the unified ui/ design-system primitives.
  */
 
 import { Link } from 'wouter-preact';
 import type { Agent } from '../../lib/types';
+import {
+  Badge,
+  Button,
+  DataTable,
+  Pagination,
+  TableEmptyRow,
+  TableLoadingRow,
+  type BadgeVariant,
+} from '../ui';
 
 interface CampaignList {
   id: string;
@@ -32,12 +41,12 @@ interface AgentsPresenterProps {
   onAddAgent: () => void;
 }
 
-function getStatusBadgeClass(status: string): string {
+function getStatusBadgeVariant(status: string): BadgeVariant {
   switch (status) {
-    case 'Active Deals': return 'badge-success';
-    case 'Nurture': return 'badge-warning';
-    case 'Cold': return 'badge-ghost';
-    default: return 'badge-ghost';
+    case 'Active Deals': return 'success';
+    case 'Nurture': return 'warning';
+    case 'Cold': return 'ghost';
+    default: return 'ghost';
   }
 }
 
@@ -99,7 +108,7 @@ export function AgentsPresenter({
               </button>
             ))}
           </div>
-          
+
           {/* Action Buttons */}
           <div class="flex items-center gap-2 flex-shrink-0 ml-4">
             {activeListId && agents.length > 0 && (
@@ -107,88 +116,63 @@ export function AgentsPresenter({
                 📞 Start Dialing
               </Link>
             )}
-            <button class="btn btn-outline btn-sm" onClick={onOpenMarketSearch}>
+            <Button variant="neutral" outline size="sm" onClick={onOpenMarketSearch}>
               Market Search
-            </button>
-            <button class="btn btn-primary btn-sm" onClick={onAddAgent}>
+            </Button>
+            <Button size="sm" onClick={onAddAgent}>
               + Add Agent
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Data Grid */}
         <div class="flex-1 overflow-auto p-4 bg-base-200">
-          <div class="bg-base-100 rounded-box shadow overflow-x-auto w-full">
-            <table class="table table-zebra table-pin-rows">
-              <thead>
-                <tr>
-                  <th>Full Name</th>
-                  <th>Email</th>
-                  <th>Phone</th>
-                  <th>Status</th>
+          <DataTable
+            framed
+            pinRows
+            head={
+              <>
+                <th>Full Name</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Status</th>
+              </>
+            }
+          >
+            {isLoading ? (
+              <TableLoadingRow colSpan={4} />
+            ) : agents.length === 0 ? (
+              <TableEmptyRow colSpan={4} message="No agents found in this list." />
+            ) : (
+              agents.map((agent) => (
+                <tr
+                  key={agent.id}
+                  onClick={() => onRowClick(agent)}
+                  class="cursor-pointer hover:bg-base-200 transition-colors"
+                >
+                  <td class="font-medium">{agent.full_name}</td>
+                  <td>{agent.email}</td>
+                  <td>{agent.phone}</td>
+                  <td>
+                    <Badge variant={getStatusBadgeVariant(agent.connection_status)}>
+                      {agent.connection_status}
+                    </Badge>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {isLoading ? (
-                  <tr>
-                    <td colSpan={4} class="text-center py-12">
-                      <span class="loading loading-spinner loading-md"></span>
-                    </td>
-                  </tr>
-                ) : agents.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} class="text-center py-12 text-base-content/50">
-                      No agents found in this list.
-                    </td>
-                  </tr>
-                ) : (
-                  agents.map((agent) => (
-                    <tr 
-                      key={agent.id} 
-                      onClick={() => onRowClick(agent)}
-                      class="cursor-pointer hover:bg-base-200 transition-colors"
-                    >
-                      <td class="font-medium">{agent.full_name}</td>
-                      <td>{agent.email}</td>
-                      <td>{agent.phone}</td>
-                      <td>
-                        <span class={`badge ${getStatusBadgeClass(agent.connection_status)}`}>
-                          {agent.connection_status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+              ))
+            )}
+          </DataTable>
 
           {/* Row Count Footer */}
           <div class="flex items-center justify-between mt-4 px-1">
             <div class="text-sm text-base-content/50">
               Total: {totalCount} agent{totalCount !== 1 ? 's' : ''}
             </div>
-            {totalPages > 1 && (
-              <div class="join">
-                <button
-                  class="join-item btn btn-sm"
-                  disabled={currentPage <= 1}
-                  onClick={() => onPageChange(currentPage - 1)}
-                >
-                  Prev
-                </button>
-                <span class="join-item btn btn-sm btn-disabled">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  class="join-item btn btn-sm"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => onPageChange(currentPage + 1)}
-                >
-                  Next
-                </button>
-              </div>
-            )}
+            <Pagination
+              page={currentPage}
+              totalPages={totalPages}
+              onPageChange={onPageChange}
+            />
           </div>
         </div>
       </div>
@@ -250,8 +234,8 @@ export function AgentsPresenter({
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
               {campaignLists
-                .filter(list => 
-                  list.id !== 'agent-nurture-list' && 
+                .filter(list =>
+                  list.id !== 'agent-nurture-list' &&
                   list.id !== 'agent-active-deals-list' &&
                   list.id !== 'agent-no-answer-list' &&
                   list.id !== 'agent-callbacks-list'

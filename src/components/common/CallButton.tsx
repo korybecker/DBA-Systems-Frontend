@@ -7,6 +7,7 @@
  */
 
 import { useVoice } from '../../hooks/useVoice';
+import { Button } from '../ui';
 
 export interface CallButtonProps {
   phoneNumber: string;
@@ -32,49 +33,51 @@ export function CallButton({
     ['dialing', 'ringing', 'connected'].includes(callStatus) &&
     activeContact?.phone === phoneNumber;
 
-  const btnSizeClass = size ? `btn-${size}` : 'btn-sm';
   const displayLabel = label || `Call ${phoneNumber}`;
 
   if (isCallActive) {
     if (showFullControls) {
       return (
         <div class="flex gap-2 items-center w-full">
-          <button
-            type="button"
-            class={`btn ${btnSizeClass} ${isMuted ? 'btn-warning' : 'btn-neutral'} flex-1`}
+          <Button
+            variant={isMuted ? 'warning' : 'neutral'}
+            size={size}
+            className="flex-1"
             onClick={toggleMute}
           >
             {isMuted ? '🎙️ Unmute' : '🎙️ Mute'}
-          </button>
-          <button
-            type="button"
-            class={`btn btn-error ${btnSizeClass} flex-1`}
+          </Button>
+          <Button
+            variant="error"
+            size={size}
+            className="flex-1"
             onClick={hangup}
           >
             🛑 End ({callStatus})
-          </button>
+          </Button>
         </div>
       );
     }
 
     return (
-      <button
-        type="button"
-        class={`btn btn-error ${btnSizeClass} ${className}`}
+      <Button
+        variant="error"
+        size={size}
+        className={className}
         onClick={hangup}
       >
         🛑 End Call ({callStatus})
-      </button>
+      </Button>
     );
   }
 
   return (
-    <button
-      type="button"
-      class={`btn btn-primary ${btnSizeClass} ${className}`}
+    <Button
+      size={size}
+      className={className}
       onClick={() => makeCall(phoneNumber, metadata)}
     >
       📞 {displayLabel}
-    </button>
+    </Button>
   );
 }

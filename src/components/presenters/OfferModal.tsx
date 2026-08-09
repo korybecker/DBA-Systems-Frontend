@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'preact/hooks';
 import { apiDraftOffer, apiSendOffer } from '../../api/client';
+import { Alert, Button, FormField, Modal, TextInput, Toggle } from '../ui';
 
 export interface OfferModalProps {
   isOpen: boolean;
@@ -144,132 +145,120 @@ export function OfferModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div class="modal modal-open" role="dialog">
-      <div class="modal-box">
-        <button class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2" onClick={onClose} disabled={isBusy}>✕</button>
-        <h3 class="font-bold text-lg mb-4">
-          ⚡ Send {dialerSource === 'agents' ? 'On-Market Agent' : 'Direct Cash'} Offer
-        </h3>
-
-        <div class="space-y-4">
-          <div class="form-control">
-            <label class="label"><span class="label-text font-semibold">Purchase Price ($)</span></label>
-            <input
-              type="number"
-              class={`input input-bordered w-full ${fieldErrors.price ? 'input-error' : ''}`}
-              placeholder="e.g. 150000"
-              value={price}
-              onInput={(e: any) => { setPrice(e.target.value); clearFieldError('price'); }}
-              disabled={isBusy}
-            />
-            {fieldErrors.price && <span class="text-error text-xs mt-1">{fieldErrors.price}</span>}
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="form-control">
-              <label class="label"><span class="label-text font-semibold">Seller Name</span></label>
-              <input
-                type="text"
-                class={`input input-bordered w-full ${fieldErrors.sellerName ? 'input-error' : ''}`}
-                placeholder="John & Jane Smith"
-                value={sellerName}
-                onInput={(e: any) => { setSellerName(e.target.value); clearFieldError('sellerName'); }}
-                disabled={isBusy}
-              />
-              {fieldErrors.sellerName && <span class="text-error text-xs mt-1">{fieldErrors.sellerName}</span>}
-            </div>
-
-            <div class="form-control">
-              <label class="label"><span class="label-text font-semibold">Seller Email</span></label>
-              <input
-                type="email"
-                class={`input input-bordered w-full ${fieldErrors.sellerEmail ? 'input-error' : ''}`}
-                placeholder="seller@example.com"
-                value={sellerEmail}
-                onInput={(e: any) => { setSellerEmail(e.target.value); clearFieldError('sellerEmail'); }}
-                disabled={isBusy}
-              />
-              {fieldErrors.sellerEmail && <span class="text-error text-xs mt-1">{fieldErrors.sellerEmail}</span>}
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="form-control">
-              <label class="label"><span class="label-text font-semibold">Agent Name</span></label>
-              <input
-                type="text"
-                class={`input input-bordered w-full ${fieldErrors.agentName ? 'input-error' : ''}`}
-                placeholder="Listing agent name"
-                value={agentName}
-                onInput={(e: any) => { setAgentName(e.target.value); clearFieldError('agentName'); }}
-                disabled={isBusy}
-              />
-              {fieldErrors.agentName && <span class="text-error text-xs mt-1">{fieldErrors.agentName}</span>}
-            </div>
-
-            <div class="form-control">
-              <label class="label"><span class="label-text font-semibold">Agent Email</span></label>
-              <input
-                type="email"
-                class={`input input-bordered w-full ${fieldErrors.agentEmail ? 'input-error' : ''}`}
-                placeholder="agent@brokerage.com"
-                value={agentEmail}
-                onInput={(e: any) => { setAgentEmail(e.target.value); clearFieldError('agentEmail'); }}
-                disabled={isBusy}
-              />
-              {fieldErrors.agentEmail && <span class="text-error text-xs mt-1">{fieldErrors.agentEmail}</span>}
-            </div>
-          </div>
-
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-3">
-              <input
-                type="checkbox"
-                class="toggle toggle-primary"
-                checked={requireAgentSignature}
-                onChange={(e: any) => setRequireAgentSignature(e.target.checked)}
-                disabled={isBusy}
-              />
-              <span class="label-text font-semibold">Require listing agent signature on the official envelope</span>
-            </label>
-            {!requireAgentSignature && (
-              <span class="text-xs text-base-content/60 pl-1">
-                Off — the agent receives an acknowledgement-free envelope (Buyer + Seller only).
-              </span>
-            )}
-          </div>
-
-          {actionError && (
-            <div class="alert alert-error text-sm py-2">
-              <span>{actionError}</span>
-            </div>
-          )}
-        </div>
-
-        <div class="modal-action flex-wrap">
-          <button class="btn btn-ghost" onClick={onClose} disabled={isBusy}>Cancel</button>
-          <button
-            class="btn btn-outline btn-info whitespace-normal h-auto min-h-12 py-2 leading-tight"
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      lockClose={isBusy}
+      title={`⚡ Send ${dialerSource === 'agents' ? 'On-Market Agent' : 'Direct Cash'} Offer`}
+      actionsClassName="flex-wrap"
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={isBusy}>
+            Cancel
+          </Button>
+          <Button
+            variant="info"
+            outline
+            className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
             onClick={handleEmailDraft}
+            loading={isDrafting}
             disabled={isBusy || !prospectOrLeadId}
             title="Email a flat, token-free draft PDF to the agent for review (Resend)"
           >
-            {isDrafting ? <span class="loading loading-spinner loading-sm"></span> : '📧 Email Draft to Agent'}
-          </button>
-          <button
-            class="btn btn-success whitespace-normal h-auto min-h-12 py-2 leading-tight"
+            📧 Email Draft to Agent
+          </Button>
+          <Button
+            variant="success"
+            className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
             onClick={handleSendEnvelope}
+            loading={isSending}
             disabled={isBusy || !prospectOrLeadId}
             title="Dispatch the official e-signature envelope via Documenso"
           >
-            {isSending ? <span class="loading loading-spinner loading-sm"></span> : '✍️ Send Official Envelope'}
-          </button>
+            ✍️ Send Official Envelope
+          </Button>
+        </>
+      }
+    >
+      <div class="space-y-4">
+        <FormField label="Purchase Price ($)" error={fieldErrors.price}>
+          <TextInput
+            type="number"
+            error={!!fieldErrors.price}
+            placeholder="e.g. 150000"
+            value={price}
+            onInput={(e: any) => { setPrice(e.target.value); clearFieldError('price'); }}
+            disabled={isBusy}
+          />
+        </FormField>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <FormField label="Seller Name" error={fieldErrors.sellerName}>
+            <TextInput
+              type="text"
+              error={!!fieldErrors.sellerName}
+              placeholder="John & Jane Smith"
+              value={sellerName}
+              onInput={(e: any) => { setSellerName(e.target.value); clearFieldError('sellerName'); }}
+              disabled={isBusy}
+            />
+          </FormField>
+
+          <FormField label="Seller Email" error={fieldErrors.sellerEmail}>
+            <TextInput
+              type="email"
+              error={!!fieldErrors.sellerEmail}
+              placeholder="seller@example.com"
+              value={sellerEmail}
+              onInput={(e: any) => { setSellerEmail(e.target.value); clearFieldError('sellerEmail'); }}
+              disabled={isBusy}
+            />
+          </FormField>
         </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <FormField label="Agent Name" error={fieldErrors.agentName}>
+            <TextInput
+              type="text"
+              error={!!fieldErrors.agentName}
+              placeholder="Listing agent name"
+              value={agentName}
+              onInput={(e: any) => { setAgentName(e.target.value); clearFieldError('agentName'); }}
+              disabled={isBusy}
+            />
+          </FormField>
+
+          <FormField label="Agent Email" error={fieldErrors.agentEmail}>
+            <TextInput
+              type="email"
+              error={!!fieldErrors.agentEmail}
+              placeholder="agent@brokerage.com"
+              value={agentEmail}
+              onInput={(e: any) => { setAgentEmail(e.target.value); clearFieldError('agentEmail'); }}
+              disabled={isBusy}
+            />
+          </FormField>
+        </div>
+
+        <Toggle
+          label="Require listing agent signature on the official envelope"
+          checked={requireAgentSignature}
+          onChange={setRequireAgentSignature}
+          disabled={isBusy}
+          hint={
+            !requireAgentSignature
+              ? 'Off — the agent receives an acknowledgement-free envelope (Buyer + Seller only).'
+              : undefined
+          }
+        />
+
+        {actionError && (
+          <Alert variant="error" className="text-sm py-2">
+            {actionError}
+          </Alert>
+        )}
       </div>
-      <div class="modal-backdrop" onClick={!isBusy ? onClose : undefined}></div>
-    </div>
+    </Modal>
   );
 }

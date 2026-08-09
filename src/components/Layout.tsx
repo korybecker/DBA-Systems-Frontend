@@ -1,26 +1,29 @@
 /**
  * frontend/src/components/Layout.tsx
  * * Main layout component with DaisyUI top navbar.
- * Provides responsive navigation links and logout functionality.
+ * Provides responsive navigation links, the global ThemeSelector, and
+ * logout functionality.
  */
 
 import { Link, useLocation } from 'wouter-preact';
 import { logout } from '../lib/auth';
+import { Button, ThemeSelector } from './ui';
+
+const NAV_ITEMS = [
+  { href: '/dashboard', label: 'Dashboard', isActive: (loc: string) => loc === '/' || loc === '/dashboard' },
+  { href: '/leads', label: 'Leads', isActive: (loc: string) => loc.startsWith('/leads') },
+  { href: '/prospects', label: 'Prospects', isActive: (loc: string) => loc.startsWith('/prospects') },
+  { href: '/agents', label: 'Agents', isActive: (loc: string) => loc.startsWith('/agents') },
+  { href: '/calendar', label: 'Calendar', isActive: (loc: string) => loc.startsWith('/calendar') },
+  { href: '/analytics', label: 'Analytics', isActive: (loc: string) => loc.startsWith('/analytics') },
+  { href: '/trash', label: 'Trash', isActive: (loc: string) => loc.startsWith('/trash') },
+];
 
 /**
  * Layout component with top navbar
  */
 export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
-
-  // Dynamically determine which tab is active
-  const isDashboard = location === '/' || location === '/dashboard';
-  const isLeads = location.startsWith('/leads');
-  const isAgents = location.startsWith('/agents');
-  const isProspects = location.startsWith('/prospects');
-  const isCalendar = location.startsWith('/calendar');
-  const isAnalytics = location.startsWith('/analytics');
-  const isTrash = location.startsWith('/trash');
 
   const handleLogout = () => {
     logout();
@@ -40,40 +43,41 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
               </svg>
             </div>
             <ul tabIndex={0} class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-52">
-              <li><Link href="/dashboard" class={isDashboard ? "active" : ""}>Dashboard</Link></li>
-              <li><Link href="/leads" class={isLeads ? "active" : ""}>Leads</Link></li>
-              <li><Link href="/prospects" class={isProspects ? "active" : ""}>Prospects</Link></li>
-              <li><Link href="/agents" class={isAgents ? "active" : ""}>Agents</Link></li>
-              <li><Link href="/calendar" class={isCalendar ? "active" : ""}>Calendar</Link></li>
-              <li><Link href="/analytics" class={isAnalytics ? "active" : ""}>Analytics</Link></li>
-              <li><Link href="/trash" class={isTrash ? "active" : ""}>Trash</Link></li>
+              {NAV_ITEMS.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
           {/* Logo */}
           <span class="btn btn-ghost text-xl font-bold">DBA System</span>
         </div>
-        
+
         {/* Desktop Menu */}
         <div class="navbar-center hidden lg:flex">
           <ul class="menu menu-horizontal px-1 space-x-2">
-            <li><Link href="/dashboard" class={isDashboard ? "active" : ""}>Dashboard</Link></li>
-            <li><Link href="/leads" class={isLeads ? "active" : ""}>Leads</Link></li>
-            <li><Link href="/prospects" class={isProspects ? "active" : ""}>Prospects</Link></li>
-            <li><Link href="/agents" class={isAgents ? "active" : ""}>Agents</Link></li>
-            <li><Link href="/calendar" class={isCalendar ? "active" : ""}>Calendar</Link></li>
-            <li><Link href="/analytics" class={isAnalytics ? "active" : ""}>Analytics</Link></li>
-            <li><Link href="/trash" class={isTrash ? "active" : ""}>Trash</Link></li>
+            {NAV_ITEMS.map((item) => (
+              <li key={item.href}>
+                <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
+                  {item.label}
+                </Link>
+              </li>
+            ))}
           </ul>
         </div>
-        
-        {/* Logout */}
-        <div class="navbar-end">
-          <button onClick={handleLogout} class="btn btn-ghost">
+
+        {/* Theme Selector + Logout */}
+        <div class="navbar-end gap-1">
+          <ThemeSelector />
+          <Button variant="ghost" onClick={handleLogout}>
             Logout
-          </button>
+          </Button>
         </div>
       </div>
-      
+
       {/* Main Content Area */}
       <main class="flex-grow p-4 lg:p-8 max-w-7xl mx-auto w-full">
         {children}

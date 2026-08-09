@@ -25,6 +25,7 @@ import {
 } from '../../api/client';
 import type { Lead } from '../../lib/types';
 import { useVoice } from '../../hooks/useVoice';
+import { Alert } from '../ui';
 
 export interface PowerDialerContainerProps {
   listId: string;
@@ -496,8 +497,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // ── Error state ─────────
   if (error) {
     return (
-      <div class="alert alert-error" data-testid="power-dialer-container">
-        <span>{error}</span>
+      <div data-testid="power-dialer-container">
+        <Alert variant="error">{error}</Alert>
       </div>
     );
   }

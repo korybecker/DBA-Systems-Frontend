@@ -5,11 +5,12 @@
  * Renders agent details (name, connection_status badge, tel: and sms: links)
  * or a "Direct to Seller" empty state when no agent is available.
  *
- * Styled exclusively with DaisyUI and Tailwind utility classes.
+ * Built on the unified ui/ design-system primitives.
  */
 
 import type { Agent } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
+import { Badge, Card, CardBody, CardTitle } from '../ui';
 
 export interface AgentCardProps {
   agent: Agent | null;
@@ -18,21 +19,21 @@ export interface AgentCardProps {
 export function AgentCard({ agent }: AgentCardProps) {
   if (!agent) {
     return (
-      <div class="card bg-base-100 shadow">
-        <div class="card-body">
-          <h3 class="card-title text-lg">Agent / Broker</h3>
+      <Card>
+        <CardBody>
+          <CardTitle>Agent / Broker</CardTitle>
           <p class="text-base-content/60 italic">Direct to Seller</p>
-        </div>
-      </div>
+        </CardBody>
+      </Card>
     );
   }
 
   return (
-    <div class="card bg-base-100 shadow">
-      <div class="card-body">
-        <h3 class="card-title text-lg">Agent / Broker</h3>
+    <Card>
+      <CardBody>
+        <CardTitle>Agent / Broker</CardTitle>
         <p class="font-semibold text-xl">{agent.full_name}</p>
-        <div class="badge badge-primary mt-1 mb-3">{agent.connection_status}</div>
+        <Badge variant="primary" className="mt-1 mb-3">{agent.connection_status}</Badge>
         <div class="flex flex-col gap-2">
           <CallButton
             phoneNumber={agent.phone}
@@ -48,7 +49,7 @@ export function AgentCard({ agent }: AgentCardProps) {
             SMS
           </a>
         </div>
-      </div>
-    </div>
+      </CardBody>
+    </Card>
   );
 }

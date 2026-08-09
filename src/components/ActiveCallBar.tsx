@@ -1,4 +1,13 @@
+/**
+ * frontend/src/components/ActiveCallBar.tsx
+ *
+ * Global floating active-call indicator. Shows the live contact, call state,
+ * and mute / hangup controls whenever a WebRTC call is in flight.
+ * Built on the unified ui/ design-system primitives.
+ */
+
 import { useVoice } from '../hooks/useVoice';
+import { Button, Card } from './ui';
 
 export function ActiveCallBar() {
   const { status, activeContact, callDuration, isMuted, toggleMute, hangup } = useVoice();
@@ -15,59 +24,37 @@ export function ActiveCallBar() {
   };
 
   return (
-    <div style={{
-      position: 'fixed',
-      bottom: '20px',
-      right: '20px',
-      backgroundColor: '#1f2937',
-      color: '#fff',
-      padding: '16px 24px',
-      borderRadius: '8px',
-      boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.3)',
-      display: 'flex',
-      alignItems: 'center',
-      gap: '16px',
-      zIndex: 9999,
-    }}>
-      <div>
-        <div style={{ fontWeight: 'bold' }}>
-          {activeContact?.name || activeContact?.phone}
-        </div>
-        <div style={{ fontSize: '12px', color: '#9ca3af' }}>
-          {status === 'dialing' && 'Dialing...'}
-          {status === 'ringing' && 'Ringing...'}
-          {status === 'connected' && `Connected (${formatTime(callDuration)})`}
-        </div>
-      </div>
+    <div class="fixed bottom-5 right-5 z-[9999]">
+      <Card class="bg-neutral text-neutral-content shadow-xl">
+        <div class="card-body flex-row items-center gap-4 px-6 py-4">
+          <div>
+            <div class="font-bold">
+              {activeContact?.name || activeContact?.phone}
+            </div>
+            <div class="text-xs text-neutral-content/60">
+              {status === 'dialing' && 'Dialing...'}
+              {status === 'ringing' && 'Ringing...'}
+              {status === 'connected' && `Connected (${formatTime(callDuration)})`}
+            </div>
+          </div>
 
-      <button
-        onClick={toggleMute}
-        style={{
-          padding: '8px 12px',
-          backgroundColor: isMuted ? '#f59e0b' : '#374151',
-          border: 'none',
-          borderRadius: '4px',
-          color: '#fff',
-          cursor: 'pointer',
-        }}
-      >
-        {isMuted ? 'Unmute' : 'Mute'}
-      </button>
+          <Button
+            variant={isMuted ? 'warning' : 'ghost'}
+            size="sm"
+            onClick={toggleMute}
+          >
+            {isMuted ? 'Unmute' : 'Mute'}
+          </Button>
 
-      <button
-        onClick={hangup}
-        style={{
-          padding: '8px 16px',
-          backgroundColor: '#ef4444',
-          border: 'none',
-          borderRadius: '4px',
-          color: '#fff',
-          fontWeight: 'bold',
-          cursor: 'pointer',
-        }}
-      >
-        End Call
-      </button>
+          <Button
+            variant="error"
+            size="sm"
+            onClick={hangup}
+          >
+            End Call
+          </Button>
+        </div>
+      </Card>
     </div>
   );
 }
