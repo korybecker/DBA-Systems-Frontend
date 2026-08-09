@@ -9,6 +9,7 @@ import {
   DragOverlay,
   type DragEndEvent,
 } from '@dnd-kit/core';
+import { useWindowFocusSync } from '../hooks/useWindowFocusSync';
 
 interface Lead {
   id: string;
@@ -543,6 +544,10 @@ export function Leads() {
   useEffect(() => {
     fetchLeads();
   }, []);
+
+  useWindowFocusSync(() => {
+    fetchLeads();
+  });
 
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
