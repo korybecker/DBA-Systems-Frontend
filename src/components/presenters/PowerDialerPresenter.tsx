@@ -39,10 +39,19 @@ export interface PowerDialerPresenterProps {
   onOpenOfferModal?: () => void;
   actionSuccessMessage?: string | null;
   onNextLead?: () => void;
+
+  agentProperties?: Lead[];
+  selectedPropertyId?: string | null;
+  onSelectProperty?: (id: string) => void;
+  isAddPropertyModalOpen?: boolean;
+  setAddPropertyModalOpen?: (open: boolean) => void;
+  newPropertyAddress?: string;
+  setNewPropertyAddress?: (address: string) => void;
+  onAddPocketListing?: () => void;
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -197,6 +206,37 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
               )}
 
+              {/* Dynamic Property Association UI for Agents */}
+              {currentLead.address.includes('(Agent)') && agentProperties && (
+                <div class="w-full bg-base-200 rounded-lg p-4 mb-6 text-left border border-base-300">
+                  <h3 class="font-bold text-lg mb-3">Associated Properties</h3>
+                  {agentProperties.length === 0 ? (
+                    <p class="text-sm text-base-content/60 italic mb-4">No properties found for this agent.</p>
+                  ) : (
+                    <div class="flex flex-col gap-2 mb-4">
+                      {agentProperties.map((prop) => (
+                        <label key={prop.id} class="cursor-pointer flex items-center gap-3 bg-base-100 rounded-md p-3 shadow-sm border border-transparent hover:border-primary transition-colors">
+                          <input
+                            type="radio"
+                            name="selectedProperty"
+                            class="radio radio-primary radio-sm"
+                            checked={selectedPropertyId === prop.id}
+                            onChange={() => onSelectProperty?.(prop.id)}
+                          />
+                          <span class="label-text font-semibold text-base">{prop.address}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    class="btn btn-sm btn-outline btn-primary w-full shadow-sm"
+                    onClick={() => setAddPropertyModalOpen?.(true)}
+                  >
+                    + Add Pocket Listing
+                  </button>
+                </div>
+              )}
+
               {isTextMessageList ? (
                 <a
                   href={`sms:${currentLead.owner_phone}`}
@@ -299,6 +339,32 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           )}
         </div>
       </div>
+      {/* Add Pocket Listing Modal */}
+      {isAddPropertyModalOpen && (
+        <div class="modal modal-open">
+          <div class="modal-box text-left">
+            <h3 class="font-bold text-xl mb-4">Add Pocket Listing</h3>
+            <div class="form-control mb-6">
+              <label class="label"><span class="label-text font-semibold">Property Address</span></label>
+              <input
+                type="text"
+                class="input input-bordered w-full"
+                placeholder="123 Main St, Nashville, TN"
+                value={newPropertyAddress}
+                onInput={(e: any) => setNewPropertyAddress?.(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div class="modal-action">
+              <button class="btn btn-ghost" onClick={() => setAddPropertyModalOpen?.(false)}>Cancel</button>
+              <button class="btn btn-primary" disabled={!newPropertyAddress} onClick={onAddPocketListing}>
+                Create & Select
+              </button>
+            </div>
+          </div>
+          <div class="modal-backdrop" onClick={() => setAddPropertyModalOpen?.(false)}></div>
+        </div>
+      )}
     </div>
   );
 }

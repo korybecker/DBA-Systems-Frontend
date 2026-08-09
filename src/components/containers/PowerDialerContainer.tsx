@@ -72,6 +72,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [notesDraft, setNotesDraft] = useState('');
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
 
+  // ── Property Association State ──────────────────────────────
+  const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
+  const [isAddPropertyModalOpen, setIsAddPropertyModalOpen] = useState(false);
+  const [newPropertyAddress, setNewPropertyAddress] = useState('');
+
   const timerRef = useRef<number | null>(null);
   const prevCallStatusRef = useRef(callStatus);
 
@@ -275,6 +281,35 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     };
   }, [listId, isAgentList]);
 
+  // ── Fetch Agent Properties ──────────────────────────────────
+  useEffect(() => {
+    if (!isAgentList) return;
+    const currentEntity = queue[queueIndex];
+    if (!currentEntity) return;
+
+    const fetchProperties = async () => {
+      try {
+        const token = localStorage.getItem('access_token');
+        const res = await fetch(`/api/leads?agent_id=${currentEntity.id}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setAgentProperties(data.items || []);
+          // Auto-select the first property if it exists
+          if (data.items && data.items.length > 0) {
+            setSelectedPropertyId(data.items[0].id);
+          } else {
+            setSelectedPropertyId(null);
+          }
+        }
+      } catch (err) {
+        console.error("Failed to fetch agent properties:", err);
+      }
+    };
+    fetchProperties();
+  }, [queueIndex, queue, isAgentList]);
+
   // ── Disposition handler ────────────────────────────────────
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
     autoHangup();
@@ -389,6 +424,41 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
     }
   }, [isAgentList, notesDraft]);
+
+  // ── Add Pocket Listing Handler ──────────────────────────────
+  const handleAddPocketListing = useCallback(async () => {
+    const currentEntity = queue[queueIndex];
+    if (!currentEntity || !newPropertyAddress) return;
+
+    try {
+      const token = localStorage.getItem('access_token');
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          address: newPropertyAddress,
+          agent_id: currentEntity.id,
+          kanban_stage: 'Agent Listing',
+          owner_name: currentEntity.full_name,
+          owner_phone: currentEntity.phone
+        })
+      });
+
+      if (res.ok) {
+        const newLead = await res.json();
+        // Immediately push to state and auto-select it
+        setAgentProperties(prev => [...prev, newLead]);
+        setSelectedPropertyId(newLead.id);
+        setIsAddPropertyModalOpen(false);
+        setNewPropertyAddress('');
+      }
+    } catch (err) {
+      console.error("Failed to add pocket listing:", err);
+    }
+  }, [queue, queueIndex, newPropertyAddress]);
 
   // ── Offer Generation handler ───────────────────────────────
   const handleGenerateOffer = useCallback(async (price: string, email: string) => {
@@ -583,6 +653,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onToggleAutoDial={setAutoDialEnabled}
         countdown={countdown}
         onPauseCountdown={clearTimer}
+        agentProperties={agentProperties}
+        selectedPropertyId={selectedPropertyId}
+        onSelectProperty={setSelectedPropertyId}
+        isAddPropertyModalOpen={isAddPropertyModalOpen}
+        setAddPropertyModalOpen={setIsAddPropertyModalOpen}
+        newPropertyAddress={newPropertyAddress}
+        setNewPropertyAddress={setNewPropertyAddress}
+        onAddPocketListing={handleAddPocketListing}
       />
       
       <FollowUpModal
@@ -595,13 +673,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
       <OfferModal
         isOpen={isOfferModalOpen}
-        prospectOrLeadId={rawEntity?.id}
+        prospectOrLeadId={isAgentList ? (selectedPropertyId || undefined) : rawEntity?.id}
         dialerSource={isAgentList ? 'agents' : 'prospects'}
         defaultEmail={rawEntity?.email || rawEntity?.owner_email || ''}
         onClose={() => setIsOfferModalOpen(false)}
         onSuccess={() => {
           setIsOfferModalOpen(false);
-          setActionSuccessMessage('Offer Sent via Documenso! Walking recipient through signing on call...');
+          setActionSuccessMessage('Offer Sent via Documenso!');
         }}
       />
     </div>
