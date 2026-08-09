@@ -186,8 +186,8 @@ export async function apiCreateEvent(params: {
 /**
  * Fetch all trashed leads.
  */
-export async function apiGetTrashedLeads(): Promise<LeadListResponse> {
-  const response = await fetch(`${BASE_URL}/api/leads/trash`, {
+export async function apiGetTrashedLeads(isProspect: boolean = false, page: number = 1, perPage: number = 50): Promise<LeadListResponse> {
+  const response = await fetch(`${BASE_URL}/api/leads/trash?is_prospect=${isProspect}&page=${page}&per_page=${perPage}`, {
     headers: authHeaders(),
   });
   return handleResponse<LeadListResponse>(response);
@@ -235,8 +235,8 @@ export async function apiDeleteLead(leadId: string): Promise<void> {
 /**
  * Fetch all trashed agents.
  */
-export async function apiGetTrashedAgents(): Promise<{ items: Agent[]; total: number }> {
-  const response = await fetch(`${BASE_URL}/api/agents/trash`, {
+export async function apiGetTrashedAgents(page: number = 1, perPage: number = 50): Promise<{ items: Agent[]; total: number; page: number; per_page: number; pages: number }> {
+  const response = await fetch(`${BASE_URL}/api/agents/trash?page=${page}&per_page=${perPage}`, {
     headers: authHeaders(),
   });
   return handleResponse(response);
@@ -270,11 +270,11 @@ export async function apiPermanentDeleteAgent(agentId: string): Promise<void> {
 /**
  * Fetch all trashed events.
  */
-export async function apiGetTrashedEvents(): Promise<TrashEvent[]> {
-  const response = await fetch(`${BASE_URL}/api/events/trash`, {
+export async function apiGetTrashedEvents(page: number = 1, perPage: number = 50): Promise<{ items: TrashEvent[]; total: number; page: number; per_page: number; pages: number }> {
+  const response = await fetch(`${BASE_URL}/api/events/trash?page=${page}&per_page=${perPage}`, {
     headers: authHeaders(),
   });
-  return handleResponse<TrashEvent[]>(response);
+  return handleResponse(response);
 }
 
 /**
@@ -339,3 +339,28 @@ export async function apiUpdateAgent(agentId: string, updates: Record<string, un
   });
   return handleResponse<Agent>(response);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BULK TRASH ACTIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+async function _bulkAction(url: string, payload: any) {
+  const response = await fetch(`${BASE_URL}${url}`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<any>(response);
+}
+
+export const apiBulkRestoreLeads = (ids: string[]) => _bulkAction('/api/leads/trash/bulk-restore', { ids });
+export const apiBulkPermanentDeleteLeads = (ids: string[]) => _bulkAction('/api/leads/trash/bulk-permanent-delete', { ids });
+export const apiEmptyLeadsTrash = (isProspect: boolean) => _bulkAction(`/api/leads/trash/empty?is_prospect=${isProspect}`, {});
+
+export const apiBulkRestoreAgents = (ids: string[]) => _bulkAction('/api/agents/trash/bulk-restore', { ids });
+export const apiBulkPermanentDeleteAgents = (ids: string[]) => _bulkAction('/api/agents/trash/bulk-permanent-delete', { ids });
+export const apiEmptyAgentsTrash = () => _bulkAction('/api/agents/trash/empty', {});
+
+export const apiBulkRestoreEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-restore', { ids });
+export const apiBulkPermanentDeleteEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-permanent-delete', { ids });
+export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', {});
