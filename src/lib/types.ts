@@ -10,6 +10,7 @@ export interface Lead {
   arv_override: number | null;
   owner_name: string | null;
   owner_phone: string | null;
+  owner_email: string | null;
   lead_source: string | null;
   agent_id: string | null;
   list_id: string | null;

@@ -67,7 +67,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalEntityId, setModalEntityId] = useState<string | null>(null);
   const [isOfferModalOpen, setIsOfferModalOpen] = useState(false);
-  const [isGeneratingOffer, setIsGeneratingOffer] = useState(false);
 
   const [notesDraft, setNotesDraft] = useState('');
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
@@ -460,69 +459,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [queue, queueIndex, newPropertyAddress]);
 
-  // ── Offer Generation handler ───────────────────────────────
-  const handleGenerateOffer = useCallback(async (price: string, email: string) => {
-    const currentEntity = queue[queueIndex];
-    if (!currentEntity) return;
-
-    setIsGeneratingOffer(true);
-    try {
-      const token = localStorage.getItem('access_token');
-      let targetLeadId = currentEntity.id;
-      
-      if (isAgentList) {
-        const propsRes = await fetch(`/api/leads?agent_id=${currentEntity.id}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (!propsRes.ok) throw new Error("Failed to fetch agent's property.");
-        
-        const propsData = await propsRes.json();
-        const leads = propsData.items || [];
-        
-        if (leads.length === 0) {
-          throw new Error("No property found for this agent to write an offer against.");
-        }
-        targetLeadId = leads[0].id;
-      }
-
-      const closingDate = new Date();
-      closingDate.setDate(closingDate.getDate() + 30);
-
-      const payload = {
-        lead_id: targetLeadId,
-        offer_type: 'Cash',
-        purchase_price: parseFloat(price),
-        earnest_money_deposit: 1000,
-        closing_date: closingDate.toISOString().split('T')[0],
-        due_diligence_days: 30
-      };
-
-      const res = await fetch('/api/loi/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) throw new Error(`Failed to generate offer: ${res.status}`);
-
-      const data = await res.json();
-      window.open(data.pdf_url, '_blank');
-      
-      setIsOfferModalOpen(false);
-      setActionSuccessMessage('Cash Offer Generated & Opened in New Tab!');
-
-      console.log(`Phase 2: Emailing ${data.pdf_url} to ${email}`);
-
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate offer');
-    } finally {
-      setIsGeneratingOffer(false);
-    }
-  }, [queue, queueIndex, isAgentList]);
-
   // ── No Answer handler ──────────────────────────────────────
   const handleNoAnswer = useCallback(async (entityId: string) => {
     try {
@@ -616,6 +552,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }
 
+  // Offer-modal prefill sources: in agents mode the seller identity comes from
+  // the selected property lead, the agent identity from the agent record; in
+  // prospects mode the lead carries the seller identity. All fields remain
+  // manually editable in the modal.
+  const selectedAgentProperty = isAgentList
+    ? agentProperties.find((p) => p.id === selectedPropertyId) || null
+    : null;
+
   // ── Error state ─────────
   if (error) {
     return (
@@ -675,11 +619,22 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isOpen={isOfferModalOpen}
         prospectOrLeadId={isAgentList ? (selectedPropertyId || undefined) : rawEntity?.id}
         dialerSource={isAgentList ? 'agents' : 'prospects'}
-        defaultEmail={rawEntity?.email || rawEntity?.owner_email || ''}
+        defaultEmail={
+          isAgentList
+            ? (selectedAgentProperty?.owner_email || '')
+            : (rawEntity?.owner_email || rawEntity?.email || '')
+        }
+        defaultSellerName={
+          isAgentList
+            ? (selectedAgentProperty?.owner_name || '')
+            : (rawEntity?.owner_name || '')
+        }
+        defaultAgentName={isAgentList ? (rawEntity?.full_name || '') : ''}
+        defaultAgentEmail={isAgentList ? (rawEntity?.email || '') : ''}
         onClose={() => setIsOfferModalOpen(false)}
-        onSuccess={() => {
+        onSuccess={(message) => {
           setIsOfferModalOpen(false);
-          setActionSuccessMessage('Offer Sent via Documenso!');
+          setActionSuccessMessage(message || 'Offer sent!');
         }}
       />
     </div>
