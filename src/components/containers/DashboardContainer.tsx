@@ -7,7 +7,7 @@
 
 import { useState, useEffect } from 'preact/hooks';
 import { getToken } from '../../lib/auth';
-import { apiGetCalendar, apiGetLeads } from '../../api/client';
+import { apiGetCalendar, apiGetLeads, apiGetAnalyticsActivity } from '../../api/client';
 import type { CalendarDayItem, Lead } from '../../lib/types';
 import { DashboardPresenter } from '../presenters/DashboardPresenter';
 
@@ -40,6 +40,7 @@ export function DashboardContainer() {
   const [timeframe, setTimeframe] = useState<Timeframe>('daily');
   const [todaysFollowUps, setTodaysFollowUps] = useState<CalendarDayItem[] | null>(null);
   const [recentActivity, setRecentActivity] = useState<Lead[] | null>(null);
+  const [dailyActivity, setDailyActivity] = useState<any | null>(null);
 
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -63,10 +64,11 @@ export function DashboardContainer() {
         setData(metricsData);
         setIsLoading(false);
 
-        // Step 2: Fetch calendar and leads in the background
-        const [calendarRes, leadsRes] = await Promise.all([
+        // Step 2: Fetch calendar, leads, and daily activity in the background
+        const [calendarRes, leadsRes, activityRes] = await Promise.all([
           apiGetCalendar(new Date().getFullYear(), new Date().getMonth() + 1),
           apiGetLeads(5),
+          apiGetAnalyticsActivity('daily').catch(() => null),
         ]);
 
         // Derive today's date string in UTC (YYYY-MM-DD)
@@ -77,8 +79,9 @@ export function DashboardContainer() {
         const todaysItems = calendarRes.days[todayStr] ?? [];
         setTodaysFollowUps(todaysItems);
 
-        // Store recent leads
+        // Store recent leads and daily activity
         setRecentActivity(leadsRes.items);
+        setDailyActivity(activityRes);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'An error occurred');
         setIsLoading(false);
@@ -97,6 +100,7 @@ export function DashboardContainer() {
       setTimeframe={setTimeframe}
       todaysFollowUps={todaysFollowUps}
       recentActivity={recentActivity}
+      dailyActivity={dailyActivity}
     />
   );
 }

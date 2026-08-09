@@ -14,6 +14,8 @@ export interface CallOptions {
   role?: 'agent' | 'whisper' | 'barge'; // Conference role
 }
 
+export type CallDisposition = 'Answered' | 'No Answer' | 'No Answer (VM Drop)' | 'Dead' | 'Follow-up' | 'missed';
+
 export interface TwilioVoiceContextType {
   status: CallStatus;
   callDuration: number; // Duration in seconds
@@ -24,4 +26,6 @@ export interface TwilioVoiceContextType {
   hangup: () => void;
   toggleMute: () => void;
   sendDTMF: (digit: string) => void;
+  /** Tag the most recent call with a canonical disposition for analytics. */
+  tagDisposition: (disposition: CallDisposition) => void;
 }

@@ -1,8 +1,9 @@
 import { createContext, ComponentChildren } from 'preact';
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import { Device, Call } from '@twilio/voice-sdk';
-import { CallStatus, CallOptions, TwilioVoiceContextType } from './TwilioVoiceContext.types';
+import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from './TwilioVoiceContext.types';
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
+import { getOperatorUsername } from '../lib/auth';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -18,6 +19,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const deviceRef = useRef<Device | null>(null);
   const currentCallRef = useRef<Call | null>(null);
   const timerRef = useRef<number | null>(null);
+  const lastCallSidRef = useRef<string | null>(null);
 
   // 1. Fetch Token & Initialize Device
   const initDevice = useCallback(async () => {
@@ -140,6 +142,9 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     setIsMuted(false);
 
     try {
+      // Operator attribution for analytics (JWT sub = username)
+      const operator = getOperatorUsername();
+
       // Pass custom parameters to TwiML endpoint on backend
       const params = {
         phoneNumber: phoneNumber, // 👈 Explicitly send phoneNumber so Twilio doesn't override it
@@ -148,10 +153,15 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         ...(options.agentId && { agent_id: options.agentId }),
         ...(options.conferenceRoom && { conference_room: options.conferenceRoom }),
         ...(options.role && { role: options.role }),
+        ...(operator && { operator }),
       };
 
       const call = await deviceRef.current.connect({ params });
       currentCallRef.current = call;
+
+      // Capture the CallSid for disposition tagging (analytics)
+      const callParams: any = (call as any).parameters || {};
+      lastCallSidRef.current = callParams.CallSid || callParams.callSid || null;
 
       // Call-level Event Listeners
       call.on('ringing', () => setStatus('ringing'));
@@ -214,6 +224,21 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     }
   }, []);
 
+  // 6. Tag the most recent call with a canonical disposition (analytics).
+  //    Fire-and-forget: disposition tagging must never block the dialer flow.
+  const tagDisposition = useCallback((disposition: CallDisposition) => {
+    const callSid = lastCallSidRef.current;
+    if (!callSid) return;
+    fetch('/api/twilio/disposition-cleanup', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${localStorage.getItem('access_token')}`,
+      },
+      body: JSON.stringify({ call_sid: callSid, disposition }),
+    }).catch((err) => console.warn('Disposition tagging failed:', err));
+  }, []);
+
   return (
     <TwilioVoiceContext.Provider
       value={{
@@ -226,6 +251,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         hangup,
         toggleMute,
         sendDTMF,
+        tagDisposition,
       }}
     >
       {children}

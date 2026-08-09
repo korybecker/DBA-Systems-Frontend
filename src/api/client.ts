@@ -364,3 +364,37 @@ export const apiEmptyAgentsTrash = () => _bulkAction('/api/agents/trash/empty', 
 export const apiBulkRestoreEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-restore', { ids });
 export const apiBulkPermanentDeleteEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-permanent-delete', { ids });
 export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', {});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ANALYTICS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly';
+
+export async function apiGetAnalyticsActivity(period: AnalyticsPeriod): Promise<any> {
+  const response = await fetch(`${BASE_URL}/api/analytics/activity?period=${period}`, {
+    headers: authHeaders(),
+  });
+  return handleResponse<any>(response);
+}
+
+export async function apiGetAnalyticsFunnel(days: number = 30): Promise<any> {
+  const response = await fetch(`${BASE_URL}/api/analytics/funnel?days=${days}`, {
+    headers: authHeaders(),
+  });
+  return handleResponse<any>(response);
+}
+
+export async function apiGetAnalyticsSources(days: number = 90): Promise<any> {
+  const response = await fetch(`${BASE_URL}/api/analytics/sources?days=${days}`, {
+    headers: authHeaders(),
+  });
+  return handleResponse<any>(response);
+}
+
+export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise<any> {
+  const response = await fetch(`${BASE_URL}/api/analytics/operators?period=${period}`, {
+    headers: authHeaders(),
+  });
+  return handleResponse<any>(response);
+}

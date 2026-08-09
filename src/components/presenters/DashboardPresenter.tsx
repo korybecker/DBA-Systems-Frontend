@@ -38,6 +38,7 @@ interface DashboardPresenterProps {
   setTimeframe: (t: Timeframe) => void;
   todaysFollowUps: CalendarDayItem[] | null;
   recentActivity: Lead[] | null;
+  dailyActivity?: any | null;
 }
 
 function formatTime(isoString: string): string {
@@ -48,7 +49,7 @@ function formatTime(isoString: string): string {
 }
 
 export function DashboardPresenter(props: DashboardPresenterProps) {
-  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity } = props;
+  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, dailyActivity } = props;
 
   if (isLoading) {
     return (
@@ -137,6 +138,33 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
         <p class="text-sm text-base-content/60">
           Resets at {new Date(data.reset_at).toLocaleTimeString()}
         </p>
+      )}
+
+      {/* ── Today's Activity Strip ───────────────────────────── */}
+      {dailyActivity && (
+        <div class="stats stats-vertical sm:stats-horizontal shadow w-full">
+          <div class="stat py-3">
+            <div class="stat-title">Dials Today</div>
+            <div class="stat-value text-lg">{dailyActivity.calls.total_dials}</div>
+            <div class="stat-desc">
+              {dailyActivity.calls.prospect_dials} prospects · {dailyActivity.calls.agent_dials} agents
+            </div>
+          </div>
+          <div class="stat py-3">
+            <div class="stat-title">Conversations</div>
+            <div class="stat-value text-lg">{dailyActivity.calls.conversations}</div>
+            <div class="stat-desc">{(dailyActivity.calls.contact_rate * 100).toFixed(1)}% contact rate</div>
+          </div>
+          <div class="stat py-3">
+            <div class="stat-title">Drafts Sent</div>
+            <div class="stat-value text-lg">{dailyActivity.offers.drafts_sent}</div>
+          </div>
+          <div class="stat py-3">
+            <div class="stat-title">Follow-ups Scheduled</div>
+            <div class="stat-value text-lg">{dailyActivity.scheduling.followups_scheduled}</div>
+            <div class="stat-desc">{dailyActivity.scheduling.followups_overdue} overdue</div>
+          </div>
+        </div>
       )}
 
       {/* ── Today's Battle Plan ──────────────────────────────── */}

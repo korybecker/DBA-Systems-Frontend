@@ -53,7 +53,7 @@ function getPrimaryPhoneDetails(entity: any, isAgent: boolean): { phone: string 
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { listId, isAgentList = false } = props;
 
-  const { status: callStatus, makeCall, hangup, isMuted, toggleMute } = useVoice();
+  const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition } = useVoice();
 
   const [queue, setQueue] = useState<any[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
@@ -312,6 +312,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // ── Disposition handler ────────────────────────────────────
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
     autoHangup();
+    // Tag the call for analytics before any async work
+    tagDisposition(newStage === 'Dead' ? 'Dead' : 'Answered');
     try {
       const token = localStorage.getItem('access_token');
       
@@ -360,7 +362,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to disposition');
     }
-  }, [isAgentList, notesDraft]);
+  }, [isAgentList, notesDraft, tagDisposition]);
 
   // ── Follow-up modal handlers ───────────────────────────────
   const handleOpenFollowUpModal = useCallback((entityId: string) => {
@@ -374,6 +376,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   }, []);
 
   const handleScheduleFollowUp = useCallback(async (leadId: string | null, agentId: string | null, followUpAt: string, notes: string) => {
+    tagDisposition('Follow-up');
     try {
       const targetId = isAgentList ? agentId : leadId;
       if (!targetId) return; 
@@ -422,7 +425,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
     }
-  }, [isAgentList, notesDraft]);
+  }, [isAgentList, notesDraft, tagDisposition]);
 
   // ── Add Pocket Listing Handler ──────────────────────────────
   const handleAddPocketListing = useCallback(async () => {
@@ -461,6 +464,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // ── No Answer handler ──────────────────────────────────────
   const handleNoAnswer = useCallback(async (entityId: string) => {
+    tagDisposition('No Answer');
     try {
       if (isAgentList) {
         const token = localStorage.getItem('access_token');
@@ -489,7 +493,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reassign No Answer');
     }
-  }, [listId, isAgentList, notesDraft]);
+  }, [listId, isAgentList, notesDraft, tagDisposition]);
 
   // ── Verify Contact handler ──────────────────────────────
   const handleVerifyContact = useCallback(async (entityId: string, name: string, phone: string) => {

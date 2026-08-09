@@ -19,6 +19,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
   const isAgents = location.startsWith('/agents');
   const isProspects = location.startsWith('/prospects');
   const isCalendar = location.startsWith('/calendar');
+  const isAnalytics = location.startsWith('/analytics');
   const isTrash = location.startsWith('/trash');
 
   const handleLogout = () => {
@@ -44,6 +45,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
               <li><Link href="/prospects" class={isProspects ? "active" : ""}>Prospects</Link></li>
               <li><Link href="/agents" class={isAgents ? "active" : ""}>Agents</Link></li>
               <li><Link href="/calendar" class={isCalendar ? "active" : ""}>Calendar</Link></li>
+              <li><Link href="/analytics" class={isAnalytics ? "active" : ""}>Analytics</Link></li>
               <li><Link href="/trash" class={isTrash ? "active" : ""}>Trash</Link></li>
             </ul>
           </div>
@@ -59,6 +61,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
             <li><Link href="/prospects" class={isProspects ? "active" : ""}>Prospects</Link></li>
             <li><Link href="/agents" class={isAgents ? "active" : ""}>Agents</Link></li>
             <li><Link href="/calendar" class={isCalendar ? "active" : ""}>Calendar</Link></li>
+            <li><Link href="/analytics" class={isAnalytics ? "active" : ""}>Analytics</Link></li>
             <li><Link href="/trash" class={isTrash ? "active" : ""}>Trash</Link></li>
           </ul>
         </div>

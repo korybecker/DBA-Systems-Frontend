@@ -17,6 +17,7 @@ import { Prospects } from './pages/Prospects';
 import { LeadImport } from './pages/LeadImport';
 import { PowerDialer } from './pages/PowerDialer';
 import { CalendarPage } from './pages/Calendar';
+import { Analytics } from './pages/Analytics';
 import { Trash } from './pages/Trash';
 import { Layout } from './components/Layout';
 
@@ -51,6 +52,7 @@ export function App() {
         <Route path="/import"><LeadImport /></Route>
         <Route path="/dialer/:listId">{(params) => <PowerDialer listId={params?.listId} />}</Route>
         <Route path="/calendar"><CalendarPage /></Route>
+        <Route path="/analytics"><Analytics /></Route>
         <Route path="/trash"><Trash /></Route>
         <Route path="/"><Redirect to="/dashboard" /></Route>
       </Layout>

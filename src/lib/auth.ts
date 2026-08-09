@@ -61,6 +61,22 @@ export function getToken(): string | null {
 }
 
 /**
+ * Decode the current JWT and return the operator username (`sub` claim).
+ * Returns null when no valid token is present. Used for analytics attribution.
+ */
+export function getOperatorUsername(): string | null {
+  const token = getToken();
+  if (!token) return null;
+  try {
+    const payload = token.split('.')[1];
+    const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    return decoded.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Remove JWT token from localStorage and clear auth state
  */
 export function removeToken(): void {
