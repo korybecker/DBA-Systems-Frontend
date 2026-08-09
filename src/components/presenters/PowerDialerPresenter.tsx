@@ -291,12 +291,20 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               <div class="alert alert-success text-lg font-semibold shadow-md">
                 <span>✅ {actionSuccessMessage}</span>
               </div>
-              <button
-                class="btn btn-primary btn-lg w-full text-xl py-4"
-                onClick={onNextLead}
-              >
-                Next Lead ➔
-              </button>
+              <div class="flex flex-col sm:flex-row gap-3 w-full">
+                <button
+                  class="btn btn-outline btn-warning flex-1"
+                  onClick={() => onOpenFollowUpModal(currentLead.id)}
+                >
+                  Follow-up
+                </button>
+                <button
+                  class="btn btn-primary btn-lg flex-1 text-xl py-4"
+                  onClick={onNextLead}
+                >
+                  Next Lead ➔
+                </button>
+              </div>
             </div>
           ) : (
             /* Standard Disposition buttons */
