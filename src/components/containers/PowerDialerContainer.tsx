@@ -170,9 +170,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [queue, queueIndex, isAgentList, makeCall]);
 
-  // Auto-Dial current contact ONLY if autoDialEnabled is explicitly turned ON by user
+  // Auto-Dial current contact ONLY if autoDialEnabled is ON and not currently in a transition countdown
   useEffect(() => {
     if (!autoDialEnabled) return;
+    if (countdown !== null) return; // 🛑 CRITICAL GUARD: Prevents re-dialing during the 3s countdown!
 
     if (queue.length > 0 && queueIndex < queue.length) {
       const currentEntity = queue[queueIndex];
@@ -183,7 +184,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         }
       }
     }
-  }, [queueIndex, autoDialEnabled, callStatus, isAgentList, queue, handleCall]);
+  }, [queueIndex, autoDialEnabled, callStatus, isAgentList, queue, handleCall, countdown]);
 
   // ✅ NEW: End active call when moving to the next lead
   const autoHangup = useCallback(() => {
