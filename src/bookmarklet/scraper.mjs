@@ -14,7 +14,7 @@
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const API_BASE = 'http://localhost:8000';
+const API_BASE = 'https://dba-systems-backend.onrender.com';
 const LEAD_ENDPOINT = `${API_BASE}/api/webhook/ingest`;
 
 // ─── Hostname Validation ──────────────────────────────────────────────────────
