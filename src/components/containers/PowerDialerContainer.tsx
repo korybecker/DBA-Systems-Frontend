@@ -9,7 +9,20 @@ import { useEffect, useState, useCallback, useRef } from 'preact/hooks';
 import { PowerDialerPresenter } from '../presenters/PowerDialerPresenter';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
-import { apiCreateEvent, apiScheduleFollowUp, apiAssignToNoAnswerList, apiUpdateLead, NO_ANSWER_LIST_ID, NO_ANSWER_TEXT_LIST_ID } from '../../api/client';
+import {
+  apiCreateEvent,
+  apiScheduleFollowUp,
+  apiAssignToNoAnswerList,
+  apiUpdateLead,
+  apiUpdateLeadStage,
+  apiCreateLead,
+  apiGetAgents,
+  apiGetLeadsFiltered,
+  apiUpdateAgent,
+  apiDeleteAgent,
+  NO_ANSWER_LIST_ID,
+  NO_ANSWER_TEXT_LIST_ID,
+} from '../../api/client';
 import type { Lead } from '../../lib/types';
 import { useVoice } from '../../hooks/useVoice';
 
@@ -237,29 +250,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       lastDialedIndexRef.current = null;
 
       try {
-        const token = localStorage.getItem('access_token');
-        
-        let url = '';
-        if (isAgentList) {
-          const params = new URLSearchParams({ list_id: listId, per_page: '100' });
-          if (!listId.startsWith('agent-')) {
-            params.set('status', 'Cold');
-          }
-          url = `/api/agents?${params.toString()}`;
-        } else {
-          const params = new URLSearchParams({ stage: 'Prospect', list_id: listId });
-          url = `/api/leads?${params.toString()}`;
-        }
-
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-
-        if (!res.ok) {
-          throw new Error(`Failed to fetch data: ${res.status}`);
-        }
-
-        const data = await res.json();
+        const data = isAgentList
+          ? await apiGetAgents({
+              list_id: listId,
+              per_page: 100,
+              ...(listId.startsWith('agent-') ? {} : { status: 'Cold' }),
+            })
+          : await apiGetLeadsFiltered({ stage: 'Prospect', list_id: listId });
 
         if (!cancelled) {
           setQueue(data.items || []);
@@ -288,19 +285,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
     const fetchProperties = async () => {
       try {
-        const token = localStorage.getItem('access_token');
-        const res = await fetch(`/api/leads?agent_id=${currentEntity.id}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setAgentProperties(data.items || []);
-          // Auto-select the first property if it exists
-          if (data.items && data.items.length > 0) {
-            setSelectedPropertyId(data.items[0].id);
-          } else {
-            setSelectedPropertyId(null);
-          }
+        const data = await apiGetLeadsFiltered({ agent_id: currentEntity.id });
+        setAgentProperties(data.items || []);
+        // Auto-select the first property if it exists
+        if (data.items && data.items.length > 0) {
+          setSelectedPropertyId(data.items[0].id);
+        } else {
+          setSelectedPropertyId(null);
         }
       } catch (err) {
         console.error("Failed to fetch agent properties:", err);
@@ -315,47 +306,20 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     // Tag the call for analytics before any async work
     tagDisposition(newStage === 'Dead' ? 'Dead' : 'Answered');
     try {
-      const token = localStorage.getItem('access_token');
-      
       if (isAgentList) {
         if (newStage === 'Dead') {
-          const res = await fetch(`/api/agents/${entityId}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` }
-          });
-          if (!res.ok) throw new Error(`Failed to trash agent: ${res.status}`);
-        } 
+          await apiDeleteAgent(entityId);
+        }
         else if (newStage === 'Ingested') {
-          const res = await fetch(`/api/agents/${entityId}`, {
-            method: 'PATCH',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ 
-              connection_status: 'Active Deals',
-              list_id: 'agent-active-deals-list',
-              description: notesDraft 
-            }),
+          await apiUpdateAgent(entityId, {
+            connection_status: 'Active Deals',
+            list_id: 'agent-active-deals-list',
+            description: notesDraft
           });
-          if (!res.ok) throw new Error(`Failed to update agent: ${res.status}`);
         }
       } else {
-        await fetch(`/api/leads/${entityId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ notes: notesDraft }),
-        });
-        
-        const res = await fetch(`/api/leads/${entityId}/stage`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ kanban_stage: newStage }),
-        });
-        if (!res.ok) throw new Error(`Failed to update stage: ${res.status}`);
+        await apiUpdateLead(entityId, { notes: notesDraft });
+        await apiUpdateLeadStage(entityId, newStage);
       }
 
       setQueueIndex((prev) => prev + 1);
@@ -379,9 +343,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     tagDisposition('Follow-up');
     try {
       const targetId = isAgentList ? agentId : leadId;
-      if (!targetId) return; 
-      
-      const token = localStorage.getItem('access_token');
+      if (!targetId) return;
 
       if (isAgentList) {
         await apiCreateEvent({
@@ -390,25 +352,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           event_time: followUpAt,
           notes,
         });
-        
-        await fetch(`/api/agents/${targetId}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ 
-            connection_status: 'Nurture',
-            list_id: 'agent-nurture-list',
-            description: notesDraft 
-          }),
+
+        await apiUpdateAgent(targetId, {
+          connection_status: 'Nurture',
+          list_id: 'agent-nurture-list',
+          description: notesDraft
         });
       } else {
-        await fetch(`/api/leads/${targetId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ notes: notesDraft }),
-        });
+        await apiUpdateLead(targetId, { notes: notesDraft });
 
         await apiScheduleFollowUp(targetId, followUpAt);
         await apiCreateEvent({
@@ -433,30 +384,19 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (!currentEntity || !newPropertyAddress) return;
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch('/api/leads', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          address: newPropertyAddress,
-          agent_id: currentEntity.id,
-          kanban_stage: 'Agent Listing',
-          owner_name: currentEntity.full_name,
-          owner_phone: currentEntity.phone
-        })
+      const newLead = await apiCreateLead({
+        address: newPropertyAddress,
+        agent_id: currentEntity.id,
+        kanban_stage: 'Agent Listing',
+        owner_name: currentEntity.full_name,
+        owner_phone: currentEntity.phone
       });
 
-      if (res.ok) {
-        const newLead = await res.json();
-        // Immediately push to state and auto-select it
-        setAgentProperties(prev => [...prev, newLead]);
-        setSelectedPropertyId(newLead.id);
-        setIsAddPropertyModalOpen(false);
-        setNewPropertyAddress('');
-      }
+      // Immediately push to state and auto-select it
+      setAgentProperties(prev => [...prev, newLead]);
+      setSelectedPropertyId(newLead.id);
+      setIsAddPropertyModalOpen(false);
+      setNewPropertyAddress('');
     } catch (err) {
       console.error("Failed to add pocket listing:", err);
     }
@@ -467,22 +407,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     tagDisposition('No Answer');
     try {
       if (isAgentList) {
-        const token = localStorage.getItem('access_token');
-        
-        const res = await fetch(`/api/agents/${entityId}`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ 
-            list_id: 'agent-no-answer-list',
-            description: notesDraft 
-          }),
+        await apiUpdateAgent(entityId, {
+          list_id: 'agent-no-answer-list',
+          description: notesDraft
         });
-        
-        if (!res.ok) throw new Error(`Failed to update agent: ${res.status}`);
-        
+
         setQueueIndex((prev) => prev + 1);
         return;
       }

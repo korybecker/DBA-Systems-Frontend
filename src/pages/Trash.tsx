@@ -1,4 +1,13 @@
-import { useEffect, useState, useCallback } from 'preact/hooks';
+/**
+ * frontend/src/pages/Trash.tsx
+ *
+ * Trash page with four sections (leads, prospects, agents, events).
+ * All fetch/selection/bulk-action logic lives in hooks/useTrashSection.ts;
+ * each section only declares its API config and table columns.
+ */
+
+import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 import {
   apiGetTrashedLeads,
   apiBulkRestoreLeads,
@@ -14,6 +23,7 @@ import {
   apiEmptyEventsTrash,
 } from '../api/client';
 import type { Lead, Agent, TrashEvent } from '../lib/types';
+import { useTrashSection, type TrashSectionConfig } from '../hooks/useTrashSection';
 
 type Section = 'leads' | 'prospects' | 'agents' | 'events';
 
@@ -85,16 +95,16 @@ function PaginationControls({ page, pages, onPageChange }: { page: number, pages
   );
 }
 
-function ActionBar({ 
-  selectedCount, 
-  onRestore, 
-  onDelete, 
-  onEmpty 
-}: { 
-  selectedCount: number, 
-  onRestore: () => void, 
-  onDelete: () => void, 
-  onEmpty: () => void 
+function ActionBar({
+  selectedCount,
+  onRestore,
+  onDelete,
+  onEmpty
+}: {
+  selectedCount: number,
+  onRestore: () => void,
+  onDelete: () => void,
+  onEmpty: () => void
 }) {
   return (
     <div class="flex justify-between items-center p-4 bg-base-200 border-b border-base-300 rounded-t-2xl">
@@ -115,61 +125,39 @@ function ActionBar({
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Trashed Leads & Prospects
+// Generic Trash Section
 // ─────────────────────────────────────────────────────────────────────────────
 
-function TrashedLeads({ isProspect }: { isProspect: boolean }) {
-  const [items, setItems] = useState<Lead[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
+interface ColumnDef<T> {
+  header: string;
+  /** Optional class applied to the body <td> (matches the original markup). */
+  className?: string;
+  render: (item: T) => ComponentChildren;
+}
 
-  const fetchLeads = useCallback(async (p: number) => {
-    setLoading(true);
-    try {
-      const data = await apiGetTrashedLeads(isProspect, p, 50);
-      setItems(data.items);
-      setTotal(data.total);
-      setPages(data.pages);
-      setPage(data.page);
-      setSelectedIds(new Set());
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [isProspect]);
-
-  useEffect(() => { fetchLeads(1); }, [fetchLeads]);
-
-  const toggleSelectAll = (checked: boolean) => {
-    setSelectedIds(checked ? new Set(items.map(i => i.id)) : new Set());
-  };
-
-  const toggleSelect = (id: string, checked: boolean) => {
-    const next = new Set(selectedIds);
-    checked ? next.add(id) : next.delete(id);
-    setSelectedIds(next);
-  };
-
-  const handleBulkRestore = async () => {
-    await apiBulkRestoreLeads(Array.from(selectedIds));
-    fetchLeads(page);
-  };
-
-  const handleBulkDelete = async () => {
-    if (!confirm('Permanently delete selected items? This cannot be undone.')) return;
-    await apiBulkPermanentDeleteLeads(Array.from(selectedIds));
-    fetchLeads(page);
-  };
-
-  const handleEmptyTrash = async () => {
-    if (!confirm(`Permanently delete ALL trashed ${isProspect ? 'prospects' : 'leads'}? This cannot be undone.`)) return;
-    await apiEmptyLeadsTrash(isProspect);
-    fetchLeads(1);
-  };
+function TrashSection<T extends { id: string }>({
+  config,
+  columns,
+  deps = [],
+}: {
+  config: TrashSectionConfig<T>;
+  columns: ColumnDef<T>[];
+  deps?: readonly unknown[];
+}) {
+  const {
+    items,
+    total,
+    page,
+    pages,
+    selectedIds,
+    loading,
+    fetchPage,
+    toggleSelectAll,
+    toggleSelect,
+    handleBulkRestore,
+    handleBulkDelete,
+    handleEmptyTrash,
+  } = useTrashSection(config, deps);
 
   if (loading) return <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>;
   if (total === 0) return <div class="text-center py-12 text-base-content/50">Trash is empty.</div>;
@@ -182,25 +170,54 @@ function TrashedLeads({ isProspect }: { isProspect: boolean }) {
           <thead>
             <tr>
               <th><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.size === items.length && items.length > 0} onChange={(e: any) => toggleSelectAll(e.target.checked)} /></th>
-              <th>Address</th>
-              <th>Price</th>
-              <th>Stage</th>
+              {columns.map((col) => (
+                <th key={col.header}>{col.header}</th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {items.map((lead) => (
-              <tr key={lead.id}>
-                <td><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.has(lead.id)} onChange={(e: any) => toggleSelect(lead.id, e.target.checked)} /></td>
-                <td class="font-medium">{lead.address}</td>
-                <td>{lead.listed_price ? `$${(lead.listed_price / 100).toLocaleString()}` : '-'}</td>
-                <td><span class="badge badge-ghost">{lead.kanban_stage}</span></td>
+            {items.map((item) => (
+              <tr key={item.id}>
+                <td><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.has(item.id)} onChange={(e: any) => toggleSelect(item.id, e.target.checked)} /></td>
+                {columns.map((col) => (
+                  <td key={col.header} class={col.className}>{col.render(item)}</td>
+                ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <PaginationControls page={page} pages={pages} onPageChange={fetchLeads} />
+      <PaginationControls page={page} pages={pages} onPageChange={fetchPage} />
     </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Trashed Leads & Prospects
+// ─────────────────────────────────────────────────────────────────────────────
+
+const leadColumns: ColumnDef<Lead>[] = [
+  { header: 'Address', className: 'font-medium', render: (lead) => lead.address },
+  { header: 'Price', render: (lead) => (lead.listed_price ? `$${(lead.listed_price / 100).toLocaleString()}` : '-') },
+  { header: 'Stage', render: (lead) => <span class="badge badge-ghost">{lead.kanban_stage}</span> },
+];
+
+function TrashedLeads({ isProspect }: { isProspect: boolean }) {
+  return (
+    <TrashSection<Lead>
+      config={{
+        fetchPage: (p, perPage) => apiGetTrashedLeads(isProspect, p, perPage),
+        bulkRestore: apiBulkRestoreLeads,
+        bulkPermanentDelete: apiBulkPermanentDeleteLeads,
+        emptyTrash: () => apiEmptyLeadsTrash(isProspect),
+        confirms: {
+          deleteSelected: 'Permanently delete selected items? This cannot be undone.',
+          empty: `Permanently delete ALL trashed ${isProspect ? 'prospects' : 'leads'}? This cannot be undone.`,
+        },
+      }}
+      columns={leadColumns}
+      deps={[isProspect]}
+    />
   );
 }
 
@@ -208,81 +225,27 @@ function TrashedLeads({ isProspect }: { isProspect: boolean }) {
 // Trashed Agents
 // ─────────────────────────────────────────────────────────────────────────────
 
+const agentColumns: ColumnDef<Agent>[] = [
+  { header: 'Name', className: 'font-medium', render: (agent) => agent.full_name },
+  { header: 'Email', render: (agent) => agent.email },
+  { header: 'Phone', render: (agent) => agent.phone },
+];
+
 function TrashedAgents() {
-  const [items, setItems] = useState<Agent[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-
-  const fetchAgents = useCallback(async (p: number) => {
-    setLoading(true);
-    try {
-      const data = await apiGetTrashedAgents(p, 50);
-      setItems(data.items);
-      setTotal(data.total);
-      setPages(data.pages);
-      setPage(data.page);
-      setSelectedIds(new Set());
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { fetchAgents(1); }, [fetchAgents]);
-
-  const toggleSelectAll = (checked: boolean) => setSelectedIds(checked ? new Set(items.map(i => i.id)) : new Set());
-  const toggleSelect = (id: string, checked: boolean) => {
-    const next = new Set(selectedIds);
-    checked ? next.add(id) : next.delete(id);
-    setSelectedIds(next);
-  };
-
-  const handleBulkRestore = async () => { await apiBulkRestoreAgents(Array.from(selectedIds)); fetchAgents(page); };
-  const handleBulkDelete = async () => {
-    if (!confirm('Permanently delete selected agents? This cannot be undone.')) return;
-    await apiBulkPermanentDeleteAgents(Array.from(selectedIds));
-    fetchAgents(page);
-  };
-  const handleEmptyTrash = async () => {
-    if (!confirm('Permanently delete ALL trashed agents? This cannot be undone.')) return;
-    await apiEmptyAgentsTrash();
-    fetchAgents(1);
-  };
-
-  if (loading) return <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>;
-  if (total === 0) return <div class="text-center py-12 text-base-content/50">Trash is empty.</div>;
-
   return (
-    <div class="flex flex-col">
-      <ActionBar selectedCount={selectedIds.size} onRestore={handleBulkRestore} onDelete={handleBulkDelete} onEmpty={handleEmptyTrash} />
-      <div class="overflow-x-auto">
-        <table class="table table-zebra w-full">
-          <thead>
-            <tr>
-              <th><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.size === items.length && items.length > 0} onChange={(e: any) => toggleSelectAll(e.target.checked)} /></th>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Phone</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((agent) => (
-              <tr key={agent.id}>
-                <td><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.has(agent.id)} onChange={(e: any) => toggleSelect(agent.id, e.target.checked)} /></td>
-                <td class="font-medium">{agent.full_name}</td>
-                <td>{agent.email}</td>
-                <td>{agent.phone}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <PaginationControls page={page} pages={pages} onPageChange={fetchAgents} />
-    </div>
+    <TrashSection<Agent>
+      config={{
+        fetchPage: apiGetTrashedAgents,
+        bulkRestore: apiBulkRestoreAgents,
+        bulkPermanentDelete: apiBulkPermanentDeleteAgents,
+        emptyTrash: apiEmptyAgentsTrash,
+        confirms: {
+          deleteSelected: 'Permanently delete selected agents? This cannot be undone.',
+          empty: 'Permanently delete ALL trashed agents? This cannot be undone.',
+        },
+      }}
+      columns={agentColumns}
+    />
   );
 }
 
@@ -290,91 +253,40 @@ function TrashedAgents() {
 // Trashed Events
 // ─────────────────────────────────────────────────────────────────────────────
 
+function formatEventDateTime(iso: string): string {
+  const d = new Date(iso);
+  const h = String(d.getUTCHours()).padStart(2, '0');
+  const m = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} ${h}:${m}`;
+}
+
+const eventColumns: ColumnDef<TrashEvent>[] = [
+  { header: 'Date/Time', className: 'font-medium', render: (event) => formatEventDateTime(event.event_time) },
+  { header: 'Notes', className: 'truncate max-w-xs', render: (event) => event.notes },
+  {
+    header: 'Type',
+    render: (event) => (
+      <span class="badge badge-outline badge-sm">
+        {event.lead_id ? 'Lead Follow-up' : 'Agent Meeting'}
+      </span>
+    ),
+  },
+];
+
 function TrashedEvents() {
-  const [items, setItems] = useState<TrashEvent[]>([]);
-  const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(true);
-
-  const fetchEvents = useCallback(async (p: number) => {
-    setLoading(true);
-    try {
-      const data = await apiGetTrashedEvents(p, 50);
-      setItems(data.items);
-      setTotal(data.total);
-      setPages(data.pages);
-      setPage(data.page);
-      setSelectedIds(new Set());
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { fetchEvents(1); }, [fetchEvents]);
-
-  const toggleSelectAll = (checked: boolean) => setSelectedIds(checked ? new Set(items.map(i => i.id)) : new Set());
-  const toggleSelect = (id: string, checked: boolean) => {
-    const next = new Set(selectedIds);
-    checked ? next.add(id) : next.delete(id);
-    setSelectedIds(next);
-  };
-
-  const handleBulkRestore = async () => { await apiBulkRestoreEvents(Array.from(selectedIds)); fetchEvents(page); };
-  const handleBulkDelete = async () => {
-    if (!confirm('Permanently delete selected events? This cannot be undone.')) return;
-    await apiBulkPermanentDeleteEvents(Array.from(selectedIds));
-    fetchEvents(page);
-  };
-  const handleEmptyTrash = async () => {
-    if (!confirm('Permanently delete ALL trashed events? This cannot be undone.')) return;
-    await apiEmptyEventsTrash();
-    fetchEvents(1);
-  };
-
-  const formatDateTime = (iso: string) => {
-    const d = new Date(iso);
-    const h = String(d.getUTCHours()).padStart(2, '0');
-    const m = String(d.getUTCMinutes()).padStart(2, '0');
-    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} ${h}:${m}`;
-  };
-
-  if (loading) return <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>;
-  if (total === 0) return <div class="text-center py-12 text-base-content/50">Trash is empty.</div>;
-
   return (
-    <div class="flex flex-col">
-      <ActionBar selectedCount={selectedIds.size} onRestore={handleBulkRestore} onDelete={handleBulkDelete} onEmpty={handleEmptyTrash} />
-      <div class="overflow-x-auto">
-        <table class="table table-zebra w-full">
-          <thead>
-            <tr>
-              <th><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.size === items.length && items.length > 0} onChange={(e: any) => toggleSelectAll(e.target.checked)} /></th>
-              <th>Date/Time</th>
-              <th>Notes</th>
-              <th>Type</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((event) => (
-              <tr key={event.id}>
-                <td><input type="checkbox" class="checkbox checkbox-sm" checked={selectedIds.has(event.id)} onChange={(e: any) => toggleSelect(event.id, e.target.checked)} /></td>
-                <td class="font-medium">{formatDateTime(event.event_time)}</td>
-                <td class="truncate max-w-xs">{event.notes}</td>
-                <td>
-                  <span class="badge badge-outline badge-sm">
-                    {event.lead_id ? 'Lead Follow-up' : 'Agent Meeting'}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <PaginationControls page={page} pages={pages} onPageChange={fetchEvents} />
-    </div>
+    <TrashSection<TrashEvent>
+      config={{
+        fetchPage: apiGetTrashedEvents,
+        bulkRestore: apiBulkRestoreEvents,
+        bulkPermanentDelete: apiBulkPermanentDeleteEvents,
+        emptyTrash: apiEmptyEventsTrash,
+        confirms: {
+          deleteSelected: 'Permanently delete selected events? This cannot be undone.',
+          empty: 'Permanently delete ALL trashed events? This cannot be undone.',
+        },
+      }}
+      columns={eventColumns}
+    />
   );
 }

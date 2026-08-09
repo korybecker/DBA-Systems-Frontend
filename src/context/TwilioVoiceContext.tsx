@@ -4,6 +4,7 @@ import { Device, Call } from '@twilio/voice-sdk';
 import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from './TwilioVoiceContext.types';
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
 import { getOperatorUsername } from '../lib/auth';
+import { apiGetTwilioToken, apiTagDisposition } from '../api/client';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -25,14 +26,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const initDevice = useCallback(async () => {
     try {
       // Pull JWT token from backend endpoint
-      const res = await fetch('/api/twilio/token', {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('access_token')}`, // or your auth store
-        },
-      });
-
-      if (!res.ok) throw new Error('Failed to fetch Twilio voice token');
-      const { token } = await res.json();
+      const { token } = await apiGetTwilioToken();
 
       // Instantiate Twilio Device
       const device = new Device(token, {
@@ -229,14 +223,9 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const tagDisposition = useCallback((disposition: CallDisposition) => {
     const callSid = lastCallSidRef.current;
     if (!callSid) return;
-    fetch('/api/twilio/disposition-cleanup', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${localStorage.getItem('access_token')}`,
-      },
-      body: JSON.stringify({ call_sid: callSid, disposition }),
-    }).catch((err) => console.warn('Disposition tagging failed:', err));
+    apiTagDisposition(callSid, disposition).catch((err) =>
+      console.warn('Disposition tagging failed:', err),
+    );
   }, []);
 
   return (

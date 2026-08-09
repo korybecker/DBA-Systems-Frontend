@@ -2,20 +2,12 @@
  * frontend/src/components/common/CallHistory.tsx
  *
  * Displays call history timeline with native audio players for saved recordings.
+ * Data loading is standardized through hooks/useApiData + the API client.
  */
 
-import { useEffect, useState } from 'preact/hooks';
 import { getToken } from '../../lib/auth';
-
-interface CallLog {
-  id: string;
-  recording_sid: string | null;
-  direction: string;
-  duration: number;
-  recording_url: string | null;
-  disposition: string | null;
-  created_at: string;
-}
+import { apiGetCallLogs, type CallLog } from '../../api/client';
+import { useApiData } from '../../hooks/useApiData';
 
 interface CallHistoryProps {
   leadId?: string | null;
@@ -30,25 +22,22 @@ function formatDuration(seconds: number): string {
 }
 
 export function CallHistory({ leadId, agentId }: CallHistoryProps) {
-  const [logs, setLogs] = useState<CallLog[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data, isLoading } = useApiData<CallLog[]>(
+    () => {
+      if (!leadId && !agentId) return Promise.resolve([]);
+      return apiGetCallLogs({ leadId, agentId })
+        .then((logs) => logs || [])
+        .catch((err) => {
+          console.error('Failed to load call logs:', err);
+          return [];
+        });
+    },
+    [leadId, agentId],
+  );
 
-  useEffect(() => {
-    if (!leadId && !agentId) return;
+  const logs = data ?? [];
 
-    const token = getToken();
-    const query = leadId ? `lead_id=${leadId}` : `agent_id=${agentId}`;
-
-    fetch(`/api/twilio/call-logs?${query}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    })
-      .then((res) => res.json())
-      .then((data) => setLogs(data || []))
-      .catch((err) => console.error("Failed to load call logs:", err))
-      .finally(() => setLoading(false));
-  }, [leadId, agentId]);
-
-  if (loading) {
+  if (isLoading) {
     return (
       <div class="flex justify-center p-4">
         <span class="loading loading-spinner loading-sm"></span>
@@ -93,11 +82,11 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
 
           {log.recording_sid && (
             <div class="mt-1">
-              <audio 
-                controls 
-                src={`/api/twilio/recordings/${log.recording_sid}/audio?token=${getToken()}`} 
-                preload="none" 
-                class="w-full h-8" 
+              <audio
+                controls
+                src={`/api/twilio/recordings/${log.recording_sid}/audio?token=${getToken()}`}
+                preload="none"
+                class="w-full h-8"
               />
             </div>
           )}

@@ -1,0 +1,212 @@
+/**
+ * frontend/src/hooks/useAgents.ts
+ *
+ * All state, side effects, and API interactions for the IDE-style
+ * Agents page: campaign lists, tabbed navigation, paginated agents,
+ * agent details modal data, market search, and meeting scheduling.
+ */
+
+import { useState, useCallback } from 'preact/hooks';
+import {
+  apiGetCampaignLists,
+  apiGetAgents,
+  apiGetLeadsFiltered,
+  apiGetAgentEvents,
+  apiGetMarkets,
+  apiCreateEvent,
+  apiUpdateEvent,
+  apiUpdateAgent,
+  type AgentListResponse,
+  type EventRecord,
+} from '../api/client';
+import type { Lead, Market } from '../lib/types';
+import { useApiData } from './useApiData';
+import { useTabbedLists } from './useTabbedLists';
+
+const PER_PAGE = 50;
+
+const SYSTEM_AGENT_LISTS: Record<string, string> = {
+  'agent-nurture-list': 'Nurture',
+  'agent-active-deals-list': 'Active Deals',
+  'agent-no-answer-list': 'No Answer',
+  'agent-callbacks-list': 'Callbacks',
+};
+
+export function useAgents() {
+  // Fetch failures log to the console and preserve previously loaded data.
+  const { data: campaignListsData } = useApiData(
+    () =>
+      apiGetCampaignLists('AGENT').catch((e) => {
+        console.error('Failed to fetch lists', e);
+        throw e;
+      }),
+    [],
+  );
+  const campaignLists = campaignListsData ?? [];
+
+  const { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab } =
+    useTabbedLists(campaignLists, SYSTEM_AGENT_LISTS, 'AGENT');
+
+  const {
+    data: agentsData,
+    isLoading,
+    setData: setAgentsData,
+  } = useApiData<AgentListResponse>(
+    () =>
+      apiGetAgents({
+        page: currentPage,
+        per_page: PER_PAGE,
+        ...(activeListId ? { list_id: activeListId } : {}),
+      }).catch((e) => {
+        console.error(e);
+        throw e;
+      }),
+    [activeListId, currentPage],
+  );
+
+  const agents = agentsData?.items ?? [];
+  const totalCount = agentsData?.total ?? 0;
+  const totalPages = agentsData?.pages ?? 1;
+
+  // ── Modal state ─────────────────────────────────────────────
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
+  const [isMarketModalOpen, setIsMarketModalOpen] = useState(false);
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+
+  const [selectedAgent, setSelectedAgent] = useState<AgentListResponse['items'][number] | null>(null);
+  const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
+  const [agentEvent, setAgentEvent] = useState<EventRecord | null>(null);
+  const [markets, setMarkets] = useState<Market[]>([]);
+
+  // Open the details modal and load the agent's associated data.
+  const handleRowClick = useCallback(async (agent: AgentListResponse['items'][number]) => {
+    setSelectedAgent(agent);
+    setAgentEvent(null); // Reset event state
+    setIsDetailsModalOpen(true);
+
+    try {
+      // Fetch associated properties
+      const propsData = await apiGetLeadsFiltered({ agent_id: agent.id });
+      setAgentProperties(propsData.items || []);
+
+      // Fetch associated events
+      const eventsData = await apiGetAgentEvents(agent.id);
+      const eventsList = Array.isArray(eventsData) ? eventsData : eventsData.items || [];
+      if (eventsList.length > 0) {
+        setAgentEvent(eventsList[0]); // Grab the first pending event
+      }
+    } catch (e) {
+      console.error('Failed to fetch agent data:', e);
+      setAgentProperties([]);
+    }
+  }, []);
+
+  const handleOpenMarketSearch = useCallback(async () => {
+    setIsMarketModalOpen(true);
+    if (markets.length === 0) {
+      const res = await apiGetMarkets();
+      setMarkets(res ?? []);
+    }
+  }, [markets.length]);
+
+  const handleScheduleEvent = useCallback(
+    async (_leadId: string | null, agentId: string | null, datetime: string, notes: string) => {
+      try {
+        if (agentEvent) {
+          // Reschedule (PATCH existing event)
+          await apiUpdateEvent(agentEvent.id, { event_time: datetime, notes });
+        } else {
+          // Schedule (POST new event)
+          await apiCreateEvent({ lead_id: null, agent_id: agentId, event_time: datetime, notes });
+        }
+
+        setIsScheduleModalOpen(false);
+        setIsDetailsModalOpen(false); // Close details so they can see Nurture tab update
+      } catch (err) {
+        console.error('Failed to schedule/reschedule meeting', err);
+      }
+    },
+    [agentEvent],
+  );
+
+  const handleSaveAgent = useCallback(
+    async (agentId: string, updates: any) => {
+      try {
+        // Fire the PATCH request to the backend
+        await apiUpdateAgent(agentId, updates);
+
+        // Update the main agents list in the background so it stays in sync
+        setAgentsData((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updates } : a)),
+              }
+            : prev,
+        );
+      } catch (err) {
+        console.error('Failed to update agent:', err);
+        // Optional: Add a toast or error state here
+      }
+    },
+    [setAgentsData],
+  );
+
+  const handlePromoteToActiveDeals = useCallback(
+    async (agentId: string) => {
+      // Uses the existing handleSaveAgent to sync to backend and update local array!
+      await handleSaveAgent(agentId, {
+        connection_status: 'Active Deals',
+        list_id: 'agent-active-deals-list',
+      });
+      setIsDetailsModalOpen(false); // Close modal on success
+    },
+    [handleSaveAgent],
+  );
+
+  const handleScheduleMeeting = useCallback(
+    (id: string) => {
+      setSelectedAgent(agents.find((a) => a.id === id) || null);
+      setIsScheduleModalOpen(true);
+    },
+    [agents],
+  );
+
+  return {
+    // List data
+    campaignLists,
+    activeListId,
+    agents,
+    openTabs,
+    totalCount,
+    currentPage,
+    totalPages,
+    isLoading,
+    // Tab/page handlers
+    onSelectList: selectList,
+    onCloseTab: closeTab,
+    onPageChange: setCurrentPage,
+    // Modals
+    isAddModalOpen,
+    setIsAddModalOpen,
+    isDetailsModalOpen,
+    setIsDetailsModalOpen,
+    isMarketModalOpen,
+    setIsMarketModalOpen,
+    isScheduleModalOpen,
+    setIsScheduleModalOpen,
+    // Selected agent data
+    selectedAgent,
+    agentProperties,
+    agentEvent,
+    markets,
+    // Actions
+    handleRowClick,
+    handleOpenMarketSearch,
+    handleScheduleEvent,
+    handleSaveAgent,
+    handlePromoteToActiveDeals,
+    handleScheduleMeeting,
+  };
+}

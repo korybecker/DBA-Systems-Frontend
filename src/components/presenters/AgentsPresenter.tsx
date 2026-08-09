@@ -7,7 +7,7 @@
  */
 
 import { Link } from 'wouter-preact';
-import type { Agent } from '../../pages/Agents';
+import type { Agent } from '../../lib/types';
 
 interface CampaignList {
   id: string;

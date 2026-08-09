@@ -2,17 +2,10 @@
  * frontend/src/components/common/IncomingCallModal.tsx
  *
  * Global floating modal overlay that alerts the user when an inbound WebRTC call arrives.
+ * Caller identity resolution lives in hooks/useCallerLookup.ts.
  */
 
-import { useEffect, useState } from 'preact/hooks';
-import { getToken } from '../../lib/auth';
-
-interface CallerDetails {
-  type: 'agent' | 'prospect' | 'unknown';
-  name: string;
-  detail: string;
-  id: string | null;
-}
+import { useCallerLookup } from '../../hooks/useCallerLookup';
 
 interface IncomingCallModalProps {
   incomingCall: any | null; // Active Twilio Call object
@@ -21,34 +14,7 @@ interface IncomingCallModalProps {
 }
 
 export function IncomingCallModal({ incomingCall, onAccept, onReject }: IncomingCallModalProps) {
-  const [caller, setCaller] = useState<CallerDetails | null>(null);
-
-  useEffect(() => {
-    if (!incomingCall) {
-      setCaller(null);
-      return;
-    }
-
-    // Extract raw caller phone from Twilio parameters
-    const rawFrom = incomingCall.parameters?.From || incomingCall.customParameters?.get('From') || '';
-    
-    if (rawFrom) {
-      const token = getToken();
-      fetch(`/api/twilio/caller-lookup?phone=${encodeURIComponent(rawFrom)}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-        .then((res) => res.json())
-        .then((data) => setCaller(data))
-        .catch(() => {
-          setCaller({
-            type: 'unknown',
-            name: 'Incoming Call',
-            detail: rawFrom,
-            id: null
-          });
-        });
-    }
-  }, [incomingCall]);
+  const caller = useCallerLookup(incomingCall);
 
   if (!incomingCall) return null;
 

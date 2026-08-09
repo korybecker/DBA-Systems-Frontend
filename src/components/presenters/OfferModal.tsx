@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'preact/hooks';
+import { apiDraftOffer, apiSendOffer } from '../../api/client';
 
 export interface OfferModalProps {
   isOpen: boolean;
@@ -63,21 +64,6 @@ export function OfferModal({
     setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
   };
 
-  const extractErrorMessage = async (res: Response, fallback: string): Promise<string> => {
-    try {
-      const data = await res.json();
-      const detail = data?.detail;
-      if (typeof detail === 'string') return detail;
-      if (detail?.detail) return detail.detail;
-      if (Array.isArray(data?.errors) && data.errors.length > 0) {
-        return data.errors.map((e: any) => e.message || e).join(', ');
-      }
-    } catch {
-      // Non-JSON error body — fall through to the generic message.
-    }
-    return `${fallback} (HTTP ${res.status})`;
-  };
-
   // ── Action A: Email Draft PDF to Agent (Resend draft path) ──────────────
   const handleEmailDraft = async () => {
     const errors: FieldErrors = {};
@@ -90,26 +76,15 @@ export function OfferModal({
     setActionError(null);
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch('/api/documenso/draft-offer', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          prospect_or_lead_id: prospectOrLeadId,
-          dialer_source: dialerSource,
-          purchase_price: parseFloat(price),
-          seller_name: sellerName.trim() || undefined,
-          seller_email: sellerEmail.trim() || undefined,
-          agent_name: agentName.trim() || undefined,
-          agent_email: agentEmail.trim(),
-        }),
+      const data = await apiDraftOffer({
+        prospect_or_lead_id: prospectOrLeadId,
+        dialer_source: dialerSource,
+        purchase_price: parseFloat(price),
+        seller_name: sellerName.trim() || undefined,
+        seller_email: sellerEmail.trim() || undefined,
+        agent_name: agentName.trim() || undefined,
+        agent_email: agentEmail.trim(),
       });
-
-      if (!res.ok) throw new Error(await extractErrorMessage(res, 'Failed to email draft'));
-      const data = await res.json();
 
       if (onSuccess) {
         onSuccess(
@@ -143,27 +118,16 @@ export function OfferModal({
     setActionError(null);
 
     try {
-      const token = localStorage.getItem('access_token');
-      const res = await fetch('/api/documenso/send-offer', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          prospect_or_lead_id: prospectOrLeadId,
-          dialer_source: dialerSource,
-          purchase_price: parseFloat(price),
-          seller_name: sellerName.trim(),
-          seller_email: sellerEmail.trim(),
-          agent_name: agentName.trim() || undefined,
-          agent_email: agentEmail.trim() || undefined,
-          require_agent_signature: requireAgentSignature,
-        }),
+      const data = await apiSendOffer({
+        prospect_or_lead_id: prospectOrLeadId,
+        dialer_source: dialerSource,
+        purchase_price: parseFloat(price),
+        seller_name: sellerName.trim(),
+        seller_email: sellerEmail.trim(),
+        agent_name: agentName.trim() || undefined,
+        agent_email: agentEmail.trim() || undefined,
+        require_agent_signature: requireAgentSignature,
       });
-
-      if (!res.ok) throw new Error(await extractErrorMessage(res, 'Failed to send envelope'));
-      const data = await res.json();
 
       if (onSuccess) {
         onSuccess(

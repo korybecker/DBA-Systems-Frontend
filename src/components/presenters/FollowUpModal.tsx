@@ -2,11 +2,12 @@
  * frontend/src/components/presenters/FollowUpModal.tsx
  *
  * DaisyUI modal for scheduling a follow-up on a lead or agent.
- * Features real-time day agenda fetching and 30-minute conflict detection.
+ * Real-time day agenda fetching and 30-minute conflict detection live in
+ * hooks/useFollowUpAgenda.ts — this component owns only the form inputs.
  */
 
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { getToken } from '../../lib/auth';
+import { useFollowUpAgenda } from '../../hooks/useFollowUpAgenda';
 
 export interface FollowUpModalProps {
   isOpen: boolean;
@@ -19,12 +20,6 @@ export interface FollowUpModalProps {
   onSchedule: (leadId: string | null, agentId: string | null, datetime: string, notes: string) => void;
 }
 
-interface ExistingEvent {
-  id: string;
-  event_time: string;
-  notes: string;
-}
-
 export function FollowUpModal(props: FollowUpModalProps) {
   const { isOpen, leadId, agentId, initialDate = '', initialTime = '', initialNotes = '', onClose, onSchedule } = props;
 
@@ -32,10 +27,8 @@ export function FollowUpModal(props: FollowUpModalProps) {
   const [time, setTime] = useState(initialTime);
   const [notes, setNotes] = useState(initialNotes);
 
-  // Real-time conflict & agenda state
-  const [dayEvents, setDayEvents] = useState<ExistingEvent[]>([]);
-  const [conflictWarning, setConflictWarning] = useState<string | null>(null);
-  const [isLoadingAgenda, setIsLoadingAgenda] = useState(false);
+  // Real-time conflict & agenda state (fetch + derivation in the hook)
+  const { dayEvents, conflictWarning, isLoadingAgenda } = useFollowUpAgenda(isOpen, date, time);
 
   const dateValRef = useRef(initialDate);
   const timeValRef = useRef(initialTime);
@@ -48,73 +41,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
     dateValRef.current = initialDate;
     timeValRef.current = initialTime;
     notesValRef.current = initialNotes;
-    setConflictWarning(null);
   }, [isOpen, initialDate, initialTime, initialNotes]);
-
-  // 1. Fetch agenda for selected date
-  useEffect(() => {
-    if (!isOpen || !date) {
-      setDayEvents([]);
-      return;
-    }
-
-    const fetchDayAgenda = async () => {
-      setIsLoadingAgenda(true);
-      try {
-        const token = getToken();
-        const res = await fetch(`/api/events?date=${encodeURIComponent(date)}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setDayEvents(data.items || []);
-        }
-      } catch (e) {
-        console.error('Failed to fetch day agenda:', e);
-      } finally {
-        setIsLoadingAgenda(false);
-      }
-    };
-
-    fetchDayAgenda();
-  }, [isOpen, date]);
-
-  // 2. Evaluate 30-minute proximity conflicts
-  useEffect(() => {
-    if (!time || dayEvents.length === 0) {
-      setConflictWarning(null);
-      return;
-    }
-
-    const [selectedHours, selectedMins] = time.split(':').map(Number);
-    const selectedTotalMins = selectedHours * 60 + selectedMins;
-
-    let conflict: ExistingEvent | null = null;
-
-    for (const event of dayEvents) {
-      // Parse ISO timestamp time portion (HH:MM)
-      const eventTimeStr = event.event_time.split('T')[1];
-      if (!eventTimeStr) continue;
-
-      const [eHours, eMins] = eventTimeStr.split(':').map(Number);
-      const eventTotalMins = eHours * 60 + eMins;
-
-      // Check if within 30-minute buffer
-      if (Math.abs(selectedTotalMins - eventTotalMins) < 30) {
-        conflict = event;
-        break;
-      }
-    }
-
-    if (conflict) {
-      const conflictTimeStr = conflict.event_time.split('T')[1]?.substring(0, 5) || '';
-      setConflictWarning(
-        `⚠️ Scheduling Conflict: An event ("${conflict.notes || 'Scheduled Call'}") is set for ${conflictTimeStr} (within 30 mins).`
-      );
-    } else {
-      setConflictWarning(null);
-    }
-  }, [time, dayEvents]);
 
   if (!isOpen || (!leadId && !agentId)) {
     return null;

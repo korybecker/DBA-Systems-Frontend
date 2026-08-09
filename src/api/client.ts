@@ -3,6 +3,9 @@
  *
  * Typed API client functions for the DBA System backend.
  * Every function injects the JWT auth token from localStorage.
+ *
+ * This module is the SINGLE source of truth for all backend communication.
+ * Components and hooks must never call fetch() directly — add a function here.
  */
 
 import type { Agent, CalendarResponse, Lead, LeadListResponse, Market, TrashEvent } from '../lib/types';
@@ -53,38 +56,101 @@ async function handleResponse<T>(res: Response): Promise<T> {
 }
 
 /**
- * Fetch a single agent by ID.
- * Returns the Agent on success, throws on non-ok response.
+ * Handle a response that returns no JSON body (e.g. 204 No Content).
+ * Applies the same 401 redirect and error semantics as handleResponse.
  */
-export async function apiGetAgent(id: string): Promise<Agent> {
-  const response = await fetch(`${BASE_URL}/api/agents/${id}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<Agent>(response);
+async function handleVoidResponse(res: Response): Promise<void> {
+  if (res.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new APIError(body || `Request failed: ${res.status}`, res.status);
+  }
 }
 
-/**
- * Schedule a follow-up for a lead by setting next_follow_up_at.
- * PATCH /api/leads/{leadId} with { next_follow_up_at: string }
- */
-export async function apiScheduleFollowUp(leadId: string, followUpAt: string): Promise<Lead> {
-  const response = await fetch(`${BASE_URL}/api/leads/${leadId}`, {
+// ─────────────────────────────────────────────────────────────────────────────
+// REQUEST HELPERS — standardized auth + error handling for every endpoint
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** GET that parses a JSON response. */
+async function get<T>(path: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: authHeaders(),
+  });
+  return handleResponse<T>(response);
+}
+
+/** GET that parses a JSON response, with no-store cache semantics. */
+async function getNoStore<T>(path: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: authHeaders(),
+    cache: 'no-store',
+  });
+  return handleResponse<T>(response);
+}
+
+/** POST with a JSON body that parses a JSON response. */
+async function post<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return handleResponse<T>(response);
+}
+
+/** POST with a JSON body and no response body expected. */
+async function postVoid(path: string, body?: unknown): Promise<void> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return handleVoidResponse(response);
+}
+
+/** PATCH with a JSON body that parses a JSON response. */
+async function patch<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ next_follow_up_at: followUpAt }),
+    body: JSON.stringify(body),
   });
-  return handleResponse<Lead>(response);
+  return handleResponse<T>(response);
 }
 
-/**
- * Fetch calendar data for a given year/month.
- * Returns the CalendarResponse with day_counts for badge indicators.
- */
-export async function apiGetCalendar(year: number, month: number): Promise<CalendarResponse> {
-  const response = await fetch(`${BASE_URL}/api/calendar?year=${year}&month=${month}`, {
+/** DELETE with no response body expected. */
+async function del(path: string): Promise<void> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'DELETE',
     headers: authHeaders(),
   });
-  return handleResponse<CalendarResponse>(response);
+  return handleVoidResponse(response);
+}
+
+/** Build a query string, skipping null/undefined/empty values. */
+function toQuery(params: Record<string, string | number | boolean | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === null || value === undefined || value === '') continue;
+    search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LEADS
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch a single lead by ID.
+ */
+export async function apiGetLead(id: string): Promise<Lead> {
+  return get<Lead>(`/api/leads/${id}`);
 }
 
 /**
@@ -93,10 +159,52 @@ export async function apiGetCalendar(year: number, month: number): Promise<Calen
  */
 export async function apiGetLeads(perPage?: number): Promise<LeadListResponse> {
   const url = perPage ? `/api/leads?per_page=${perPage}` : '/api/leads';
-  const response = await fetch(`${BASE_URL}${url}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<LeadListResponse>(response);
+  return get<LeadListResponse>(url);
+}
+
+/**
+ * Fetch leads with arbitrary filters (stage, list_id, agent_id, pagination).
+ */
+export async function apiGetLeadsFiltered(params: {
+  stage?: string;
+  list_id?: string;
+  agent_id?: string;
+  page?: number;
+  per_page?: number;
+}): Promise<LeadListResponse> {
+  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
+}
+
+/**
+ * Create a new lead manually.
+ * POST /api/leads with lead data.
+ */
+export async function apiCreateLead(data: Record<string, unknown>): Promise<Lead> {
+  return post<Lead>('/api/leads', data);
+}
+
+/**
+ * Update arbitrary fields on a lead.
+ * PATCH /api/leads/{leadId} with the provided partial body.
+ */
+export async function apiUpdateLead(leadId: string, updates: Record<string, unknown>): Promise<Lead> {
+  return patch<Lead>(`/api/leads/${leadId}`, updates);
+}
+
+/**
+ * Update a lead's kanban stage (drag-and-drop / disposition).
+ * PATCH /api/leads/{leadId}/stage with { kanban_stage: string }
+ */
+export async function apiUpdateLeadStage(leadId: string, kanbanStage: string): Promise<Lead> {
+  return patch<Lead>(`/api/leads/${leadId}/stage`, { kanban_stage: kanbanStage });
+}
+
+/**
+ * Schedule a follow-up for a lead by setting next_follow_up_at.
+ * PATCH /api/leads/{leadId} with { next_follow_up_at: string }
+ */
+export async function apiScheduleFollowUp(leadId: string, followUpAt: string): Promise<Lead> {
+  return patch<Lead>(`/api/leads/${leadId}`, { next_follow_up_at: followUpAt });
 }
 
 /**
@@ -105,51 +213,97 @@ export async function apiGetLeads(perPage?: number): Promise<LeadListResponse> {
  * The kanban_stage is NOT changed — remains as Prospect.
  */
 export async function apiAssignToNoAnswerList(leadId: string, listId: string): Promise<Lead> {
-  const response = await fetch(`${BASE_URL}/api/leads/${leadId}`, {
-    method: 'PATCH',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ list_id: listId }),
-  });
-  return handleResponse<Lead>(response);
+  return patch<Lead>(`/api/leads/${leadId}`, { list_id: listId });
 }
 
 /**
- * Update arbitrary fields on a lead.
- * PATCH /api/leads/{leadId} with the provided partial body.
+ * Soft-delete a lead.
  */
-export async function apiUpdateLead(leadId: string, updates: Record<string, unknown>): Promise<Lead> {
-  const response = await fetch(`${BASE_URL}/api/leads/${leadId}`, {
-    method: 'PATCH',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates),
-  });
-  return handleResponse<Lead>(response);
+export async function apiDeleteLead(leadId: string): Promise<void> {
+  return del(`/api/leads/${leadId}`);
 }
 
 /**
- * Fetch all markets for the Market Search Engine.
- * GET /api/markets
+ * Bulk-import leads from a parsed CSV.
+ * POST /api/leads/import with { list_name, leads }
+ * Preserves the backend's RFC 7807 detail message on failure.
  */
-export async function apiGetMarkets(): Promise<Market[]> {
-  const response = await fetch(`${BASE_URL}/api/markets`, {
-    headers: authHeaders(),
-  });
-  // Extract the 'items' array from the backend response wrapper
-  const data = await handleResponse<{ items: Market[] }>(response);
-  return data.items;
+export interface BulkImportResponse {
+  list_id: string;
+  list_name: string;
+  imported_count: number;
+  lead_ids: string[];
 }
 
-/**
- * Create a new lead manually.
- * POST /api/leads with lead data.
- */
-export async function apiCreateLead(data: Record<string, unknown>): Promise<Lead> {
-  const response = await fetch(`${BASE_URL}/api/leads`, {
+export async function apiImportLeads(listName: string, leads: Record<string, unknown>[]): Promise<BulkImportResponse> {
+  const response = await fetch(`${BASE_URL}/api/leads/import`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+    body: JSON.stringify({ list_name: listName, leads }),
   });
-  return handleResponse<Lead>(response);
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || 'Import failed';
+    throw new APIError(typeof detail === 'string' ? detail : 'Import failed', response.status);
+  }
+  return response.json() as Promise<BulkImportResponse>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CAMPAIGN LISTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CampaignList {
+  id: string;
+  name: string;
+  list_type?: string;
+  created_at: string;
+}
+
+/**
+ * Fetch campaign lists for the IDE-style list sidebars.
+ * GET /api/prospects/lists?list_type=PROSPECT|AGENT
+ */
+export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promise<CampaignList[]> {
+  return get<CampaignList[]>(`/api/prospects/lists?list_type=${listType}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AGENTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface AgentListResponse {
+  items: Agent[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+/**
+ * Fetch a single agent by ID.
+ * Returns the Agent on success, throws on non-ok response.
+ */
+export async function apiGetAgent(id: string): Promise<Agent> {
+  return get<Agent>(`/api/agents/${id}`);
+}
+
+/**
+ * Fetch agents with optional list filter and pagination.
+ * GET /api/agents?list_id=&status=&page=&per_page=
+ */
+export async function apiGetAgents(params: {
+  list_id?: string;
+  status?: string;
+  page?: number;
+  per_page?: number;
+}): Promise<AgentListResponse> {
+  return get<AgentListResponse>(`/api/agents${toQuery(params)}`);
 }
 
 /**
@@ -157,11 +311,35 @@ export async function apiCreateLead(data: Record<string, unknown>): Promise<Lead
  * GET /api/agents?search=...&per_page=10
  */
 export async function apiSearchAgents(search: string): Promise<Agent[]> {
-  const response = await fetch(`${BASE_URL}/api/agents?search=${encodeURIComponent(search)}&per_page=10`, {
-    headers: authHeaders(),
-  });
-  const data = await handleResponse<{ items: Agent[] }>(response);
+  const data = await get<{ items: Agent[] }>(`/api/agents?search=${encodeURIComponent(search)}&per_page=10`);
   return data.items;
+}
+
+/**
+ * Update an agent (e.g., saving notes/descriptions in the modal)
+ */
+export async function apiUpdateAgent(agentId: string, updates: Record<string, unknown>): Promise<Agent> {
+  return patch<Agent>(`/api/agents/${agentId}`, updates);
+}
+
+/**
+ * Soft-delete an agent.
+ */
+export async function apiDeleteAgent(agentId: string): Promise<void> {
+  return del(`/api/agents/${agentId}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// EVENTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface EventRecord {
+  id: string;
+  lead_id: string | null;
+  agent_id: string | null;
+  event_time: string;
+  notes: string;
+  created_at?: string;
 }
 
 /**
@@ -175,169 +353,381 @@ export async function apiCreateEvent(params: {
   event_time: string;
   notes: string;
 }): Promise<{ id: string; lead_id: string | null; agent_id: string | null; event_time: string; notes: string; created_at: string }> {
-  const response = await fetch(`${BASE_URL}/api/events`, {
-    method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
-  return handleResponse(response);
+  return post('/api/events', params);
 }
 
 /**
- * Fetch all trashed leads.
+ * Fetch events for a single day (agenda sidebar / conflict detection).
+ * GET /api/events?date=YYYY-MM-DD
  */
-export async function apiGetTrashedLeads(isProspect: boolean = false, page: number = 1, perPage: number = 50): Promise<LeadListResponse> {
-  const response = await fetch(`${BASE_URL}/api/leads/trash?is_prospect=${isProspect}&page=${page}&per_page=${perPage}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<LeadListResponse>(response);
+export async function apiGetEventsByDate(date: string): Promise<{ items: EventRecord[] }> {
+  return get<{ items: EventRecord[] }>(`/api/events?date=${encodeURIComponent(date)}`);
 }
 
 /**
- * Restore a trashed lead.
+ * Fetch events for an agent. The backend may return a bare array or an
+ * { items } wrapper — callers normalize via the `items ?? data ?? []` pattern.
+ * GET /api/events?agent_id=...
  */
-export async function apiRestoreLead(leadId: string): Promise<Lead> {
-  const response = await fetch(`${BASE_URL}/api/leads/${leadId}/restore`, {
-    method: 'POST',
-    headers: authHeaders(),
-  });
-  return handleResponse<Lead>(response);
-}
-
-/**
- * Permanently delete a trashed lead.
- */
-export async function apiPermanentDeleteLead(leadId: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/leads/${leadId}/permanent`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${response.status}`, response.status);
-  }
-}
-
-/**
- * Soft-delete a lead.
- */
-export async function apiDeleteLead(leadId: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/leads/${leadId}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${response.status}`, response.status);
-  }
-}
-
-/**
- * Fetch all trashed agents.
- */
-export async function apiGetTrashedAgents(page: number = 1, perPage: number = 50): Promise<{ items: Agent[]; total: number; page: number; per_page: number; pages: number }> {
-  const response = await fetch(`${BASE_URL}/api/agents/trash?page=${page}&per_page=${perPage}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(response);
-}
-
-/**
- * Restore a trashed agent.
- */
-export async function apiRestoreAgent(agentId: string): Promise<Agent> {
-  const response = await fetch(`${BASE_URL}/api/agents/${agentId}/restore`, {
-    method: 'POST',
-    headers: authHeaders(),
-  });
-  return handleResponse<Agent>(response);
-}
-
-/**
- * Permanently delete a trashed agent.
- */
-export async function apiPermanentDeleteAgent(agentId: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/agents/${agentId}/permanent`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${response.status}`, response.status);
-  }
-}
-
-/**
- * Fetch all trashed events.
- */
-export async function apiGetTrashedEvents(page: number = 1, perPage: number = 50): Promise<{ items: TrashEvent[]; total: number; page: number; per_page: number; pages: number }> {
-  const response = await fetch(`${BASE_URL}/api/events/trash?page=${page}&per_page=${perPage}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse(response);
-}
-
-/**
- * Soft-delete an event.
- */
-export async function apiDeleteEvent(eventId: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/events/${eventId}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${response.status}`, response.status);
-  }
-}
-
-/**
- * Restore a trashed event.
- */
-export async function apiRestoreEvent(eventId: string): Promise<TrashEvent> {
-  const response = await fetch(`${BASE_URL}/api/events/${eventId}/restore`, {
-    method: 'POST',
-    headers: authHeaders(),
-  });
-  return handleResponse<TrashEvent>(response);
-}
-
-/**
- * Permanently delete a trashed event.
- */
-export async function apiPermanentDeleteEvent(eventId: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/events/${eventId}/permanent`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${response.status}`, response.status);
-  }
+export async function apiGetAgentEvents(agentId: string): Promise<{ items?: EventRecord[] } | EventRecord[]> {
+  return get(`/api/events?agent_id=${encodeURIComponent(agentId)}`);
 }
 
 /**
  * Update an existing event (e.g., editing notes)
  */
 export async function apiUpdateEvent(eventId: string, updates: { notes?: string; event_time?: string }): Promise<any> {
-  const response = await fetch(`${BASE_URL}/api/events/${eventId}`, {
-    method: 'PATCH',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates),
-  });
-  return handleResponse(response);
+  return patch(`/api/events/${eventId}`, updates);
 }
 
 /**
- * Update an agent (e.g., saving notes/descriptions in the modal)
+ * Soft-delete an event.
  */
-export async function apiUpdateAgent(agentId: string, updates: Record<string, unknown>): Promise<Agent> {
-  const response = await fetch(`${BASE_URL}/api/agents/${agentId}`, {
-    method: 'PATCH',
+export async function apiDeleteEvent(eventId: string): Promise<void> {
+  return del(`/api/events/${eventId}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKETS
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch all markets for the Market Search Engine.
+ * GET /api/markets
+ */
+export async function apiGetMarkets(): Promise<Market[]> {
+  // Extract the 'items' array from the backend response wrapper
+  const data = await get<{ items: Market[] }>('/api/markets');
+  return data.items;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UNDERWRITING / COMMUNICATIONS / DRIP / LOI
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface UnderwritingResponse {
+  lead_id: string;
+  as_is_value: number;
+  arv: number;
+  repair_costs: number;
+  wholesale_fee: number;
+  mao: number;
+  is_manual_override: boolean;
+}
+
+export interface EmailLink {
+  template_key: string;
+  label: string;
+  href: string;
+}
+
+export interface SmsLink {
+  template_key: string;
+  label: string;
+  href: string;
+}
+
+export interface CommunicationsResponse {
+  lead_id: string;
+  email_links: EmailLink[];
+  sms_links: SmsLink[];
+}
+
+export interface DripAction {
+  id: string;
+  action_type: string;
+  template_key: string;
+  scheduled_at: string;
+  executed_at: string | null;
+  is_past_due: boolean;
+}
+
+export interface DripResponse {
+  lead_id: string;
+  timeline: DripAction[];
+}
+
+/**
+ * Fetch the underwriting analysis for a lead.
+ * GET /api/underwriting/{leadId}
+ */
+export async function apiGetUnderwriting(leadId: string): Promise<UnderwritingResponse> {
+  return get<UnderwritingResponse>(`/api/underwriting/${leadId}`);
+}
+
+/**
+ * Trigger AI underwriting for a lead.
+ * POST /api/leads/{leadId}/underwrite
+ */
+export async function apiRunUnderwriting(leadId: string): Promise<void> {
+  return postVoid(`/api/leads/${leadId}/underwrite`);
+}
+
+/**
+ * Fetch direct-contact links (email/sms templates) for a lead.
+ * GET /api/leads/{leadId}/communications
+ */
+export async function apiGetCommunications(leadId: string): Promise<CommunicationsResponse> {
+  return get<CommunicationsResponse>(`/api/leads/${leadId}/communications`);
+}
+
+/**
+ * Fetch the drip campaign timeline for a lead.
+ * GET /api/drip/{leadId}
+ */
+export async function apiGetDrip(leadId: string): Promise<DripResponse> {
+  return get<DripResponse>(`/api/drip/${leadId}`);
+}
+
+/**
+ * Schedule drip campaign actions for a lead.
+ * POST /api/leads/{leadId}/drip
+ */
+export async function apiScheduleDrip(
+  leadId: string,
+  actions: Array<{ type: string; template_key: string; scheduled_at: string }>,
+): Promise<DripResponse> {
+  return post<DripResponse>(`/api/leads/${leadId}/drip`, { actions });
+}
+
+/**
+ * Generate a Letter of Intent PDF.
+ * POST /api/loi/generate
+ */
+export async function apiGenerateLoi(body: Record<string, unknown>): Promise<{ pdf_url: string }> {
+  return post<{ pdf_url: string }>('/api/loi/generate', body);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DASHBOARD
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface TimeBucket {
+  count: number;
+  target: number;
+  progress_percent: number;
+}
+
+export interface MetricsResponse {
+  offers: {
+    daily: TimeBucket;
+    monthly: TimeBucket;
+    yearly: TimeBucket;
+  };
+  contracts: {
+    daily: TimeBucket;
+    monthly: TimeBucket;
+    yearly: TimeBucket;
+  };
+  reset_at: string;
+}
+
+/**
+ * Fetch dashboard KPI metrics.
+ * GET /api/dashboard/metrics
+ */
+export async function apiGetDashboardMetrics(): Promise<MetricsResponse> {
+  return get<MetricsResponse>('/api/dashboard/metrics');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TWILIO VOICE
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CallLog {
+  id: string;
+  recording_sid: string | null;
+  direction: string;
+  duration: number;
+  recording_url: string | null;
+  disposition: string | null;
+  created_at: string;
+}
+
+export interface CallerDetails {
+  type: 'agent' | 'prospect' | 'unknown';
+  name: string;
+  detail: string;
+  id: string | null;
+}
+
+/**
+ * Fetch a Twilio Voice access token for the WebRTC Device.
+ * GET /api/twilio/token
+ */
+export async function apiGetTwilioToken(): Promise<{ token: string }> {
+  return get<{ token: string }>('/api/twilio/token');
+}
+
+/**
+ * Fetch call history logs for a lead or agent.
+ * GET /api/twilio/call-logs?lead_id=|agent_id=
+ */
+export async function apiGetCallLogs(params: { leadId?: string | null; agentId?: string | null }): Promise<CallLog[]> {
+  const query = params.leadId
+    ? `lead_id=${encodeURIComponent(params.leadId)}`
+    : `agent_id=${encodeURIComponent(params.agentId ?? '')}`;
+  return get<CallLog[]>(`/api/twilio/call-logs?${query}`);
+}
+
+/**
+ * Look up CRM identity for an inbound caller's phone number.
+ * GET /api/twilio/caller-lookup?phone=
+ */
+export async function apiLookupCaller(phone: string): Promise<CallerDetails> {
+  return get<CallerDetails>(`/api/twilio/caller-lookup?phone=${encodeURIComponent(phone)}`);
+}
+
+/**
+ * Tag a call with a canonical disposition for analytics.
+ * POST /api/twilio/disposition-cleanup
+ */
+export async function apiTagDisposition(callSid: string, disposition: string): Promise<void> {
+  return postVoid('/api/twilio/disposition-cleanup', { call_sid: callSid, disposition });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DOCUMENSO OFFERS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface OfferRequest {
+  prospect_or_lead_id: string;
+  dialer_source: 'prospects' | 'agents';
+  purchase_price: number;
+  seller_name?: string;
+  seller_email?: string;
+  agent_name?: string;
+  agent_email?: string;
+  require_agent_signature?: boolean;
+}
+
+export interface DraftOfferResponse {
+  mock?: boolean;
+  draft_sent_to?: string;
+}
+
+export interface SendOfferResponse {
+  mock?: boolean;
+  document_id?: string;
+}
+
+/**
+ * Extract a human-readable error message from a failed offer response.
+ * Handles RFC 7807 detail strings/objects and validation error arrays.
+ */
+async function extractOfferError(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = await res.json();
+    const detail = data?.detail;
+    if (typeof detail === 'string') return detail;
+    if (detail?.detail) return detail.detail;
+    if (Array.isArray(data?.errors) && data.errors.length > 0) {
+      return data.errors.map((e: any) => e.message || e).join(', ');
+    }
+  } catch {
+    // Non-JSON error body — fall through to the generic message.
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
+async function postOffer<T>(path: string, body: OfferRequest, fallback: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(updates),
+    body: JSON.stringify(body),
   });
-  return handleResponse<Agent>(response);
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    throw new APIError(await extractOfferError(response, fallback), response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
+/**
+ * Email a flat draft offer PDF to the listing agent (Resend draft path).
+ * POST /api/documenso/draft-offer
+ */
+export async function apiDraftOffer(body: OfferRequest): Promise<DraftOfferResponse> {
+  return postOffer<DraftOfferResponse>('/api/documenso/draft-offer', body, 'Failed to email draft');
+}
+
+/**
+ * Dispatch the official e-signature envelope via Documenso.
+ * POST /api/documenso/send-offer
+ */
+export async function apiSendOffer(body: OfferRequest): Promise<SendOfferResponse> {
+  return postOffer<SendOfferResponse>('/api/documenso/send-offer', body, 'Failed to send envelope');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TRASH
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch all trashed leads.
+ */
+export async function apiGetTrashedLeads(isProspect: boolean = false, page: number = 1, perPage: number = 50): Promise<LeadListResponse> {
+  return get<LeadListResponse>(`/api/leads/trash?is_prospect=${isProspect}&page=${page}&per_page=${perPage}`);
+}
+
+/**
+ * Restore a trashed lead.
+ */
+export async function apiRestoreLead(leadId: string): Promise<Lead> {
+  return post<Lead>(`/api/leads/${leadId}/restore`);
+}
+
+/**
+ * Permanently delete a trashed lead.
+ */
+export async function apiPermanentDeleteLead(leadId: string): Promise<void> {
+  return del(`/api/leads/${leadId}/permanent`);
+}
+
+/**
+ * Fetch all trashed agents.
+ */
+export async function apiGetTrashedAgents(page: number = 1, perPage: number = 50): Promise<{ items: Agent[]; total: number; page: number; per_page: number; pages: number }> {
+  return get(`/api/agents/trash?page=${page}&per_page=${perPage}`);
+}
+
+/**
+ * Restore a trashed agent.
+ */
+export async function apiRestoreAgent(agentId: string): Promise<Agent> {
+  return post<Agent>(`/api/agents/${agentId}/restore`);
+}
+
+/**
+ * Permanently delete a trashed agent.
+ */
+export async function apiPermanentDeleteAgent(agentId: string): Promise<void> {
+  return del(`/api/agents/${agentId}/permanent`);
+}
+
+/**
+ * Fetch all trashed events.
+ */
+export async function apiGetTrashedEvents(page: number = 1, perPage: number = 50): Promise<{ items: TrashEvent[]; total: number; page: number; per_page: number; pages: number }> {
+  return get(`/api/events/trash?page=${page}&per_page=${perPage}`);
+}
+
+/**
+ * Restore a trashed event.
+ */
+export async function apiRestoreEvent(eventId: string): Promise<TrashEvent> {
+  return post<TrashEvent>(`/api/events/${eventId}/restore`);
+}
+
+/**
+ * Permanently delete a trashed event.
+ */
+export async function apiPermanentDeleteEvent(eventId: string): Promise<void> {
+  return del(`/api/events/${eventId}/permanent`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -345,12 +735,7 @@ export async function apiUpdateAgent(agentId: string, updates: Record<string, un
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function _bulkAction(url: string, payload: any) {
-  const response = await fetch(`${BASE_URL}${url}`, {
-    method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  return handleResponse<any>(response);
+  return post<any>(url, payload);
 }
 
 export const apiBulkRestoreLeads = (ids: string[]) => _bulkAction('/api/leads/trash/bulk-restore', { ids });
@@ -372,29 +757,29 @@ export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', 
 export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly';
 
 export async function apiGetAnalyticsActivity(period: AnalyticsPeriod): Promise<any> {
-  const response = await fetch(`${BASE_URL}/api/analytics/activity?period=${period}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<any>(response);
+  return get<any>(`/api/analytics/activity?period=${period}`);
 }
 
 export async function apiGetAnalyticsFunnel(days: number = 30): Promise<any> {
-  const response = await fetch(`${BASE_URL}/api/analytics/funnel?days=${days}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<any>(response);
+  return get<any>(`/api/analytics/funnel?days=${days}`);
 }
 
 export async function apiGetAnalyticsSources(days: number = 90): Promise<any> {
-  const response = await fetch(`${BASE_URL}/api/analytics/sources?days=${days}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<any>(response);
+  return get<any>(`/api/analytics/sources?days=${days}`);
 }
 
 export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise<any> {
-  const response = await fetch(`${BASE_URL}/api/analytics/operators?period=${period}`, {
-    headers: authHeaders(),
-  });
-  return handleResponse<any>(response);
+  return get<any>(`/api/analytics/operators?period=${period}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CALENDAR
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch calendar data for a given year/month.
+ * Returns the CalendarResponse with day_counts for badge indicators.
+ */
+export async function apiGetCalendar(year: number, month: number): Promise<CalendarResponse> {
+  return get<CalendarResponse>(`/api/calendar?year=${year}&month=${month}`);
 }

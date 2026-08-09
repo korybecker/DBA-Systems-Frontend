@@ -1,77 +1,24 @@
-import { useEffect, useState } from 'preact/hooks';
+/**
+ * frontend/src/pages/Leads.tsx
+ *
+ * Leads pipeline page (kanban board + list view).
+ * Pure presentation — all state, side effects, and API calls live in
+ * hooks/useLeads.ts and hooks/useAgentSearch.ts.
+ */
+
+import { useState, useEffect } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { getToken } from '../lib/auth';
-import { apiDeleteLead } from '../api/client';
+import { apiCreateLead } from '../api/client';
+import type { Lead } from '../lib/types';
+import { formatPrice } from '../lib/format';
 import {
   DndContext,
   useDraggable,
   useDroppable,
   DragOverlay,
-  type DragEndEvent,
 } from '@dnd-kit/core';
-import { useWindowFocusSync } from '../hooks/useWindowFocusSync';
-
-interface Lead {
-  id: string;
-  address: string;
-  listed_price: number;
-  kanban_stage: string;
-  created_at: string;
-  lead_source: string | null;
-  owner_name: string | null;
-  owner_phone: string | null;
-  agent_id: string | null;
-  beds: number | null;
-  baths: number | null;
-  sqft: number | null;
-}
-
-interface Agent {
-  id: string;
-  full_name: string;
-  email: string;
-  phone: string;
-}
-
-interface LeadsResponse {
-  items: Lead[];
-  total: number;
-  page: number;
-  size: number;
-}
-
-const KANBAN_STAGES = [
-  'Ingested',
-  'Underwriting',
-  'Offer Generated',
-  'Offer Submitted',
-  'Under Contract',
-  'Dead',
-] as const;
-
-const LEAD_SOURCES = [
-  'Agent Listing',
-  'Zillow',
-  'Propwire',
-  'DealMachine',
-  'Referral',
-  'Drive for Dollars',
-  'Other',
-] as const;
-
-type SortKey = 'address' | 'listed_price' | 'lead_source' | 'kanban_stage' | 'created_at';
-type SortDir = 'asc' | 'desc';
-
-const PER_PAGE = 50;
-
-function formatPrice(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(cents);
-}
+import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
+import { useAgentSearch } from '../hooks/useAgentSearch';
 
 interface DraggableCardProps {
   lead: Lead;
@@ -99,6 +46,7 @@ function DraggableCard({ lead }: DraggableCardProps) {
       <div
         {...listeners}
         {...attributes}
+        role={attributes.role as any}
         data-testid="drag-handle"
         class="flex justify-center cursor-grab active:cursor-grabbing py-1 text-base-content/30 hover:text-base-content/50 transition-colors"
         aria-label="Drag to reorder"
@@ -122,7 +70,7 @@ function DraggableCard({ lead }: DraggableCardProps) {
           <div class="card-body p-2 md:p-4 cursor-pointer">
           <h3 class="card-title text-sm">{lead.address}</h3>
           <p class="text-primary font-semibold">
-            {formatPrice(lead.listed_price)}
+            {formatPrice(lead.listed_price ?? 0)}
           </p>
           <p class="text-xs text-base-content/60">
             {new Date(lead.created_at).toLocaleDateString()}
@@ -191,11 +139,17 @@ function AddLeadModal({
   const [error, setError] = useState<string | null>(null);
   const [showAgentSearch, setShowAgentSearch] = useState(false);
 
-  const [agentSearch, setAgentSearch] = useState('');
-  const [agentResults, setAgentResults] = useState<Agent[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
-  const [agentSearching, setAgentSearching] = useState(false);
-  const [showAgentDropdown, setShowAgentDropdown] = useState(false);
+  const {
+    agentSearch,
+    setAgentSearch,
+    agentResults,
+    selectedAgent,
+    selectAgent,
+    agentSearching,
+    showAgentDropdown,
+    setShowAgentDropdown,
+    reset: resetAgentSearch,
+  } = useAgentSearch();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -209,11 +163,8 @@ function AddLeadModal({
     setSqft('');
     setSubmitting(false);
     setError(null);
-    setAgentSearch('');
-    setAgentResults([]);
-    setSelectedAgent(null);
+    resetAgentSearch();
     setShowAgentSearch(false);
-    setShowAgentDropdown(false);
   }, [isOpen]);
 
   useEffect(() => {
@@ -221,34 +172,9 @@ function AddLeadModal({
       setShowAgentSearch(true);
     } else {
       setShowAgentSearch(false);
-      setAgentSearch('');
-      setAgentResults([]);
-      setSelectedAgent(null);
-      setShowAgentDropdown(false);
+      resetAgentSearch();
     }
   }, [leadSource]);
-
-  useEffect(() => {
-    if (!agentSearch || agentSearch.length < 2) {
-      setAgentResults([]);
-      setShowAgentDropdown(false);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      setAgentSearching(true);
-      try {
-        const { apiSearchAgents } = await import('../api/client');
-        const results = await apiSearchAgents(agentSearch);
-        setAgentResults(results);
-        setShowAgentDropdown(results.length > 0);
-      } catch {
-        setAgentResults([]);
-      } finally {
-        setAgentSearching(false);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [agentSearch]);
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
@@ -257,7 +183,6 @@ function AddLeadModal({
     setError(null);
 
     try {
-      const { apiCreateLead } = await import('../api/client');
       await apiCreateLead({
         address,
         listed_price: listedPrice ? parseFloat(listedPrice) : null,
@@ -348,10 +273,7 @@ function AddLeadModal({
                   <button
                     type="button"
                     class="btn btn-ghost btn-xs"
-                    onClick={() => {
-                      setSelectedAgent(null);
-                      setAgentSearch('');
-                    }}
+                    onClick={() => selectAgent(null)}
                   >
                     Clear
                   </button>
@@ -381,11 +303,7 @@ function AddLeadModal({
                           <button
                             type="button"
                             class="text-left"
-                            onMouseDown={() => {
-                              setSelectedAgent(agent);
-                              setAgentSearch(agent.full_name);
-                              setShowAgentDropdown(false);
-                            }}
+                            onMouseDown={() => selectAgent(agent)}
                           >
                             {agent.full_name}
                             <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
@@ -492,161 +410,33 @@ function AddLeadModal({
 }
 
 export function Leads() {
-  const [leads, setLeads] = useState<Lead[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
-  const [showAddModal, setShowAddModal] = useState(false);
-
-  const [filterSearch, setFilterSearch] = useState('');
-  const [filterStage, setFilterStage] = useState('');
-  const [filterSource, setFilterSource] = useState('');
-  const [sortKey, setSortKey] = useState<SortKey>('created_at');
-  const [sortDir, setSortDir] = useState<SortDir>('desc');
-  const [listPage, setListPage] = useState(1);
-
-  const handleDeleteLead = async (leadId: string) => {
-    if (!confirm('Move this lead to trash?')) return;
-    try {
-      await apiDeleteLead(leadId);
-      fetchLeads();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete lead');
-    }
-  };
-
-  const fetchLeads = async () => {
-    try {
-      const token = getToken();
-      const response = await fetch('/api/leads', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch leads');
-      }
-
-      const result: LeadsResponse = await response.json();
-      const filtered = result.items.filter(
-        (lead) => lead.kanban_stage !== 'Prospect' && lead.kanban_stage !== 'Agent Listing',
-      );
-      setLeads(filtered);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'An error occurred');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLeads();
-  }, []);
-
-  useWindowFocusSync(() => {
-    fetchLeads();
-  });
-
-  const handleDragEnd = async (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (!over) return;
-
-    const leadId = active.id as string;
-    const newStage = over.id as string;
-
-    const draggedLead = leads.find((l) => l.id === leadId);
-    if (!draggedLead) return;
-
-    if (draggedLead.kanban_stage === newStage) return;
-
-    const oldStage = draggedLead.kanban_stage;
-
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === leadId ? { ...l, kanban_stage: newStage } : l,
-      ),
-    );
-
-    try {
-      const token = getToken();
-      const response = await fetch(`/api/leads/${leadId}/stage`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ kanban_stage: newStage }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to update lead stage');
-      }
-    } catch {
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === leadId ? { ...l, kanban_stage: oldStage } : l,
-        ),
-      );
-      setError('Failed to update lead stage. Please try again.');
-    }
-  };
-
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortKey(key);
-      setSortDir('asc');
-    }
-  };
-
-  const sortArrow = (key: SortKey) => {
-    if (sortKey !== key) return '';
-    return sortDir === 'asc' ? ' ▲' : ' ▼';
-  };
-
-  const filteredLeads = leads
-    .filter((lead) => {
-      if (filterSearch) {
-        const q = filterSearch.toLowerCase();
-        if (!lead.address.toLowerCase().includes(q)) return false;
-      }
-      if (filterStage && lead.kanban_stage !== filterStage) return false;
-      if (filterSource && lead.lead_source !== filterSource) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      const dir = sortDir === 'asc' ? 1 : -1;
-      let cmp = 0;
-      switch (sortKey) {
-        case 'address':
-          cmp = a.address.localeCompare(b.address);
-          break;
-        case 'listed_price':
-          cmp = (a.listed_price ?? 0) - (b.listed_price ?? 0);
-          break;
-        case 'lead_source':
-          cmp = (a.lead_source ?? '').localeCompare(b.lead_source ?? '');
-          break;
-        case 'kanban_stage':
-          cmp = a.kanban_stage.localeCompare(b.kanban_stage);
-          break;
-        case 'created_at':
-          cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-          break;
-      }
-      return cmp * dir;
-    });
-
-  const totalPages = Math.ceil(filteredLeads.length / PER_PAGE) || 1;
-  const paginatedLeads = filteredLeads.slice((listPage - 1) * PER_PAGE, listPage * PER_PAGE);
-
-  useEffect(() => {
-    setListPage(1);
-  }, [filterSearch, filterStage, filterSource]);
+  const {
+    leadsByStage,
+    paginatedLeads,
+    filteredLeads,
+    totalPages,
+    activeLead,
+    error,
+    isLoading,
+    setActiveId,
+    viewMode,
+    toggleViewMode,
+    showAddModal,
+    setShowAddModal,
+    filterSearch,
+    setFilterSearch,
+    filterStage,
+    setFilterStage,
+    filterSource,
+    setFilterSource,
+    listPage,
+    setListPage,
+    handleSort,
+    sortArrow,
+    fetchLeads,
+    deleteLead,
+    handleDragEnd,
+  } = useLeads();
 
   if (isLoading) {
     return (
@@ -663,17 +453,6 @@ export function Leads() {
       </div>
     );
   }
-
-  const leadsByStage = KANBAN_STAGES.reduce((acc, stage) => {
-    acc[stage] = leads.filter((lead) => lead.kanban_stage === stage);
-    return acc;
-  }, {} as Record<string, Lead[]>);
-
-  const activeLead = activeId ? leads.find((l) => l.id === activeId) : null;
-
-  const toggleViewMode = () => {
-    setViewMode(viewMode === 'board' ? 'list' : 'board');
-  };
 
   return (
     <div class="space-y-4">
@@ -721,7 +500,7 @@ export function Leads() {
                 <div class="card bg-base-100 shadow-lg p-3 w-72">
                   <h3 class="card-title text-sm">{activeLead.address}</h3>
                   <p class="text-primary font-semibold">
-                    {formatPrice(activeLead.listed_price)}
+                    {formatPrice(activeLead.listed_price ?? 0)}
                   </p>
                 </div>
               ) : null}
@@ -836,7 +615,7 @@ export function Leads() {
                           class="btn btn-error btn-xs"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleDeleteLead(lead.id);
+                            deleteLead(lead.id);
                           }}
                         >
                           Trash

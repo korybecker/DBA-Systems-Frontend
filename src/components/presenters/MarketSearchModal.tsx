@@ -6,8 +6,9 @@
  * and a Launch button that opens Zillow with the selected market's filters.
  */
 
-import { useState, useEffect } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import type { Market } from '../../lib/types';
+import { useLocalStorageState } from '../../hooks/useLocalStorageState';
 
 export interface MarketSearchModalProps {
   isOpen: boolean;
@@ -19,22 +20,15 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
   const { isOpen, markets, onClose } = props;
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedMarketId, setSelectedMarketId] = useState<string | null>(null);
-
-  // Sticky state: read dba_active_market from localStorage on mount
-  useEffect(() => {
-    if (isOpen) {
-      const stored = localStorage.getItem('dba_active_market');
-      if (stored) {
-        setSelectedMarketId(stored);
-      }
-    }
-  }, [isOpen]);
+  // Sticky state: dba_active_market persists across sessions via localStorage
+  const [selectedMarketId, setSelectedMarketId] = useLocalStorageState<string | null>(
+    'dba_active_market',
+    null,
+  );
 
   // When a market is selected, persist to localStorage
   const handleSelectMarket = (marketId: string) => {
     setSelectedMarketId(marketId);
-    localStorage.setItem('dba_active_market', marketId);
     setSearchQuery('');
   };
 

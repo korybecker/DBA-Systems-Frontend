@@ -1,6 +1,13 @@
-import { useEffect, useState } from 'preact/hooks';
-import { getToken } from '../lib/auth';
-import type { Agent } from '../lib/types';
+/**
+ * frontend/src/pages/LeadDetail.tsx
+ *
+ * Lead detail page (property info, deal strategy, communications, drip).
+ * Pure presentation — all state, side effects, and API calls live in
+ * hooks/useLeadDetail.ts.
+ */
+
+import { formatPrice, formatDateTime } from '../lib/format';
+import { useLeadDetail, type OfferType } from '../hooks/useLeadDetail';
 import { AgentCard } from '../components/presenters/AgentCard';
 import { CallHistory } from '../components/common/CallHistory';
 
@@ -8,331 +15,56 @@ interface LeadDetailProps {
   params: { id: string };
 }
 
-interface Lead {
-  id: string;
-  address: string;
-  listed_price: number;
-  beds: number;
-  baths: number;
-  sqft: number;
-  arv_override: number | null;
-  kanban_stage: string;
-  agent_id: string | null;
-}
-
-interface UnderwritingResponse {
-  lead_id: string;
-  as_is_value: number;
-  arv: number;
-  repair_costs: number;
-  wholesale_fee: number;
-  mao: number;
-  is_manual_override: boolean;
-}
-
-interface EmailLink {
-  template_key: string;
-  label: string;
-  href: string;
-}
-
-interface SmsLink {
-  template_key: string;
-  label: string;
-  href: string;
-}
-
-interface CommunicationsResponse {
-  lead_id: string;
-  email_links: EmailLink[];
-  sms_links: SmsLink[];
-}
-
-interface DripAction {
-  id: string;
-  action_type: string;
-  template_key: string;
-  scheduled_at: string;
-  executed_at: string | null;
-  is_past_due: boolean;
-}
-
-interface DripResponse {
-  lead_id: string;
-  timeline: DripAction[];
-}
-
-type OfferType = 'Cash' | 'Subject-To' | 'Seller Finance';
-
-function formatPrice(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(cents);
-}
-
-function formatDate(dateString: string): string {
-  return new Date(dateString).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 export function LeadDetail({ params }: LeadDetailProps) {
-  const [lead, setLead] = useState<Lead | null>(null);
-  const [underwriting, setUnderwriting] = useState<UnderwritingResponse | null>(null);
-  const [communications, setCommunications] = useState<CommunicationsResponse | null>(null);
-  const [drip, setDrip] = useState<DripResponse | null>(null);
-  const [agent, setAgent] = useState<Agent | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [arvOverride, setArvOverride] = useState<string>('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [isSchedulingDrip, setIsSchedulingDrip] = useState(false);
-  const [isUnderwriting, setIsUnderwriting] = useState(false);
-  const [offerType, setOfferType] = useState<OfferType>('Cash');
-
-  const [purchasePrice, setPurchasePrice] = useState<string>('');
-  const [earnestMoney, setEarnestMoney] = useState<string>('');
-  const [closingDate, setClosingDate] = useState<string>('');
-  const [dueDiligenceDays, setDueDiligenceDays] = useState<string>('30');
-
-  const [cashToSeller, setCashToSeller] = useState<string>('');
-  const [arrearsToBePaid, setArrearsToBePaid] = useState<string>('');
-  const [existingMonthlyPayment, setExistingMonthlyPayment] = useState<string>('');
-  const [estimatedPrincipalBalance, setEstimatedPrincipalBalance] = useState<string>('');
-
-  const [totalPurchasePrice, setTotalPurchasePrice] = useState<string>('');
-  const [downPayment, setDownPayment] = useState<string>('');
-  const [financedAmount, setFinancedAmount] = useState<string>('');
-  const [interestRate, setInterestRate] = useState<string>('4.0');
-  const [amortizationMonths, setAmortizationMonths] = useState<string>('360');
-  const [balloonMonths, setBalloonMonths] = useState<string>('60');
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const token = getToken();
-
-        const leadResponse = await fetch(`/api/leads/${params.id}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!leadResponse.ok) {
-          throw new Error('Failed to fetch lead');
-        }
-        const leadData: Lead = await leadResponse.json();
-        setLead(leadData);
-        if (leadData.arv_override !== null) {
-          setArvOverride((leadData.arv_override / 100).toString());
-        }
-
-        try {
-          const underwritingResponse = await fetch(`/api/underwriting/${params.id}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (underwritingResponse.ok) {
-            const underwritingData: UnderwritingResponse = await underwritingResponse.json();
-            setUnderwriting(underwritingData);
-          }
-        } catch {
-        }
-
-        try {
-          const communicationsResponse = await fetch(`/api/leads/${params.id}/communications`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (communicationsResponse.ok) {
-            const communicationsData: CommunicationsResponse = await communicationsResponse.json();
-            setCommunications(communicationsData);
-          }
-        } catch {
-        }
-
-        try {
-          const dripResponse = await fetch(`/api/drip/${params.id}`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (dripResponse.ok) {
-            const dripData: DripResponse = await dripResponse.json();
-            setDrip(dripData);
-          }
-        } catch {
-        }
-
-        // Fetch agent details if lead has a referring agent
-        if (leadData.agent_id) {
-          try {
-            const agentResponse = await fetch(`/api/agents/${leadData.agent_id}`, {
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            if (agentResponse.ok) {
-              const agentData: Agent = await agentResponse.json();
-              setAgent(agentData);
-            }
-          } catch {
-            // Gracefully degrade — agent stays null
-          }
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'An error occurred');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [params.id]);
-
-  useEffect(() => {
-    if (underwriting?.mao) {
-      setPurchasePrice(underwriting.mao.toString());
-    }
-  }, [underwriting?.mao]);
-
-  const handleSaveArv = async () => {
-    if (!lead) return;
-    setIsSaving(true);
-    try {
-      const token = getToken();
-      const arvCents = Math.round(parseFloat(arvOverride) * 100);
-      const response = await fetch(`/api/leads/${params.id}`, {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ arv_override: arvCents }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to update ARV');
-      }
-
-      const updated: Lead = await response.json();
-      setLead(updated);
-
-      const underwritingResponse = await fetch(`/api/underwriting/${params.id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (underwritingResponse.ok) {
-        const underwritingData: UnderwritingResponse = await underwritingResponse.json();
-        setUnderwriting(underwritingData);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save ARV');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleRunUnderwriting = async () => {
-    setIsUnderwriting(true);
-    try {
-      const token = getToken();
-      await fetch(`/api/leads/${params.id}/underwrite`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-
-      const underwritingResponse = await fetch(`/api/underwriting/${params.id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (underwritingResponse.ok) {
-        const underwritingData: UnderwritingResponse = await underwritingResponse.json();
-        setUnderwriting(underwritingData);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to run underwriting');
-    } finally {
-      setIsUnderwriting(false);
-    }
-  };
-
-  const handleGenerateLoi = async () => {
-    setIsGenerating(true);
-    try {
-      const token = getToken();
-      let body: Record<string, unknown> = {
-        lead_id: params.id,
-        offer_type: offerType,
-      };
-
-      if (offerType === 'Cash') {
-        body.purchase_price = parseFloat(purchasePrice);
-        body.earnest_money_deposit = parseFloat(earnestMoney);
-        body.closing_date = closingDate;
-        body.due_diligence_days = parseInt(dueDiligenceDays, 10);
-      } else if (offerType === 'Subject-To') {
-        body.cash_to_seller = parseFloat(cashToSeller);
-        body.arrears_to_be_paid = parseFloat(arrearsToBePaid);
-        body.existing_monthly_payment = parseFloat(existingMonthlyPayment);
-        body.estimated_principal_balance = parseFloat(estimatedPrincipalBalance);
-      } else if (offerType === 'Seller Finance') {
-        body.total_purchase_price = parseFloat(totalPurchasePrice);
-        body.down_payment = parseFloat(downPayment);
-        body.financed_amount = parseFloat(financedAmount);
-        body.interest_rate = parseFloat(interestRate);
-        body.amortization_months = parseInt(amortizationMonths, 10);
-        body.balloon_months = parseInt(balloonMonths, 10);
-      }
-
-      const response = await fetch('/api/loi/generate', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(body),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to generate LOI');
-      }
-
-      const data = await response.json();
-      window.open(data.pdf_url, '_blank');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate LOI');
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleScheduleDrip = async () => {
-    setIsSchedulingDrip(true);
-    try {
-      const token = getToken();
-      const response = await fetch(`/api/leads/${params.id}/drip`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          actions: [
-            { type: 'email', template_key: 'follow_up_1', scheduled_at: '2026-05-05T12:00:00Z' },
-          ],
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to schedule drip');
-      }
-
-      const dripData: DripResponse = await response.json();
-      setDrip(dripData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to schedule drip');
-    } finally {
-      setIsSchedulingDrip(false);
-    }
-  };
+  const {
+    lead,
+    underwriting,
+    communications,
+    drip,
+    agent,
+    error,
+    isLoading,
+    isSaving,
+    isGenerating,
+    isSchedulingDrip,
+    isUnderwriting,
+    arvOverride,
+    setArvOverride,
+    offerType,
+    setOfferType,
+    purchasePrice,
+    setPurchasePrice,
+    earnestMoney,
+    setEarnestMoney,
+    closingDate,
+    setClosingDate,
+    dueDiligenceDays,
+    setDueDiligenceDays,
+    cashToSeller,
+    setCashToSeller,
+    arrearsToBePaid,
+    setArrearsToBePaid,
+    existingMonthlyPayment,
+    setExistingMonthlyPayment,
+    estimatedPrincipalBalance,
+    setEstimatedPrincipalBalance,
+    totalPurchasePrice,
+    setTotalPurchasePrice,
+    downPayment,
+    setDownPayment,
+    financedAmount,
+    setFinancedAmount,
+    interestRate,
+    setInterestRate,
+    amortizationMonths,
+    setAmortizationMonths,
+    balloonMonths,
+    setBalloonMonths,
+    handleSaveArv,
+    handleRunUnderwriting,
+    handleGenerateLoi,
+    handleScheduleDrip,
+  } = useLeadDetail(params.id);
 
   if (isLoading) {
     return (
@@ -381,7 +113,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
               <div class="flex justify-between">
                 <span class="text-base-content/60">Listed Price:</span>
                 <span class="font-semibold text-primary">
-                  {formatPrice(lead.listed_price)}
+                  {formatPrice(lead.listed_price ?? 0)}
                 </span>
               </div>
               {lead.arv_override !== null && (
@@ -774,7 +506,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
                       <span class="text-sm text-base-content/60">{action.template_key}</span>
                     </div>
                     <div class="text-sm text-base-content/60 mt-1">
-                      {formatDate(action.scheduled_at)}
+                      {formatDateTime(action.scheduled_at)}
                     </div>
                   </div>
                 ))}
