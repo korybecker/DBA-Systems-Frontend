@@ -55,11 +55,13 @@ export interface CalendarDayItem {
   kanban_stage: string | null;
   owner_name: string | null;
   owner_phone: string | null;
+  owner_email: string | null;
   listed_price: number | null;
   lead_source: string | null;
   lead_notes: string | null;
   agent_name: string | null;
   agent_phone: string | null;
+  agent_email: string | null;
 }
 
 export interface CalendarResponse {

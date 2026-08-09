@@ -15,6 +15,7 @@ interface DayLeadsModalProps {
   onClose: () => void;
   onReschedule: (lead: CalendarDayItem) => void;
   onDeleteEvent: (eventId: string) => void;
+  onSendOffer?: (item: CalendarDayItem) => void;
 }
 
 /**
@@ -28,7 +29,7 @@ function formatTime(isoString: string): string {
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {
-  const { date, leads, onClose, onReschedule, onDeleteEvent } = props;
+  const { date, leads, onClose, onReschedule, onDeleteEvent, onSendOffer } = props;
 
   if (!leads || leads.length === 0) return null;
 
@@ -115,7 +116,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                   )}
 
                   {/* Action Buttons */}
-                  <div class="flex gap-2 mt-2">
+                  <div class="flex flex-wrap gap-2 mt-2">
                     {phone && (
                       <CallButton
                         phoneNumber={phone}
@@ -124,6 +125,15 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         className="flex-1"
                         metadata={isAgentEvent ? { agentId: item.agent_id } : { leadId: item.lead_id || item.id }}
                       />
+                    )}
+                    {onSendOffer && (item.lead_id || item.agent_id) && (
+                      <button
+                        class="btn btn-success btn-sm flex-1"
+                        aria-label="Send Offer"
+                        onClick={() => onSendOffer(item)}
+                      >
+                        ⚡ Send Offer
+                      </button>
                     )}
                     <button
                       class="btn btn-ghost btn-sm flex-1"

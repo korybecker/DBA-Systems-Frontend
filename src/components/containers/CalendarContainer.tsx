@@ -10,6 +10,7 @@ import type { CalendarResponse, CalendarDayItem } from '../../lib/types';
 import { CalendarPresenter } from '../presenters/CalendarPresenter';
 import { DayLeadsModal } from '../presenters/DayLeadsModal';
 import { FollowUpModal } from '../presenters/FollowUpModal';
+import { OfferModal } from '../presenters/OfferModal';
 
 export function CalendarContainer() {
   // Use fixed defaults matching the test expectations (August 2026).
@@ -23,6 +24,17 @@ export function CalendarContainer() {
   const [followUpInitialDate, setFollowUpInitialDate] = useState('');
   const [followUpInitialTime, setFollowUpInitialTime] = useState('');
   const [followUpInitialNotes, setFollowUpInitialNotes] = useState('');
+
+  // ── Offer modal state (send draft/official offer straight from a day event) ──
+  const [offerTarget, setOfferTarget] = useState<CalendarDayItem | null>(null);
+  const [offerSuccessMessage, setOfferSuccessMessage] = useState<string | null>(null);
+
+  // Auto-dismiss the offer success toast
+  useEffect(() => {
+    if (!offerSuccessMessage) return;
+    const t = window.setTimeout(() => setOfferSuccessMessage(null), 6000);
+    return () => clearTimeout(t);
+  }, [offerSuccessMessage]);
 
   // Fetch calendar data whenever year/month changes
   useEffect(() => {
@@ -148,6 +160,7 @@ export function CalendarContainer() {
           onClose={onCloseDayModal}
           onReschedule={handleReschedule}
           onDeleteEvent={handleDeleteEvent}
+          onSendOffer={setOfferTarget}
         />
       )}
 
@@ -160,6 +173,41 @@ export function CalendarContainer() {
         onClose={handleFollowUpClose}
         onSchedule={handleFollowUpSchedule}
       />
+
+      {/* Send Offer straight from a calendar event. Lead events resolve the
+          lead directly (prospects flow); agent events pass the agent id and
+          use the backend's agents flow (find-or-create lead from the agent
+          record). Identity fields prefill from the event's joined data and
+          remain manually editable in the modal. */}
+      <OfferModal
+        isOpen={offerTarget !== null}
+        prospectOrLeadId={
+          offerTarget
+            ? (offerTarget.agent_id != null
+                ? offerTarget.agent_id
+                : offerTarget.lead_id || undefined)
+            : undefined
+        }
+        dialerSource={offerTarget?.agent_id != null ? 'agents' : 'prospects'}
+        defaultEmail={offerTarget?.owner_email || ''}
+        defaultSellerName={offerTarget?.owner_name || ''}
+        defaultAgentName={offerTarget?.agent_name || ''}
+        defaultAgentEmail={offerTarget?.agent_email || ''}
+        onClose={() => setOfferTarget(null)}
+        onSuccess={(message) => {
+          setOfferTarget(null);
+          setOfferSuccessMessage(message || 'Offer sent!');
+        }}
+      />
+
+      {/* Offer success toast */}
+      {offerSuccessMessage && (
+        <div class="toast toast-bottom toast-end z-50">
+          <div class="alert alert-success shadow-lg">
+            <span>{offerSuccessMessage}</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
