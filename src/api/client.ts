@@ -263,6 +263,9 @@ export interface CampaignList {
   name: string;
   list_type?: string;
   created_at: string;
+  claimed_by_user_id?: string | null;
+  claimed_by_name?: string | null;
+  claimed_at?: string | null;
 }
 
 /**
@@ -271,6 +274,185 @@ export interface CampaignList {
  */
 export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promise<CampaignList[]> {
   return get<CampaignList[]>(`/api/prospects/lists?list_type=${listType}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LIST CLAIMING
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface ClaimState {
+  list_id: string;
+  list_name: string;
+  claimed_by_user_id: string | null;
+  claimed_by_name: string | null;
+  claimed_at: string | null;
+  message: string;
+}
+
+/**
+ * POST helper that preserves the backend's RFC 7807 detail message on failure
+ * (used by the claim endpoints so limit/conflict alerts read cleanly).
+ */
+async function postWithProblemDetail<T>(path: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || `Request failed: ${response.status}`;
+    throw new APIError(typeof detail === 'string' ? detail : 'Request failed', response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
+/**
+ * Claim a campaign list for the current caller.
+ * POST /api/lists/{listId}/claim
+ */
+export async function apiClaimList(listId: string): Promise<ClaimState> {
+  return postWithProblemDetail<ClaimState>(`/api/lists/${listId}/claim`);
+}
+
+/**
+ * Release a claimed list (owner unclaim, or admin force release).
+ * POST /api/lists/{listId}/unclaim
+ */
+export async function apiUnclaimList(listId: string): Promise<ClaimState> {
+  return postWithProblemDetail<ClaimState>(`/api/lists/${listId}/unclaim`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ORGANIZATION ONBOARDING (PUBLIC)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface OrgSignupRequest {
+  organization_name: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+}
+
+export interface OrgSignupResponse {
+  organization_id: string;
+  organization_name: string;
+  is_approved: boolean;
+  message: string;
+}
+
+/**
+ * Register a new organization (public — no auth token required).
+ * POST /api/organizations/signup
+ */
+export async function apiSignupOrganization(body: OrgSignupRequest): Promise<OrgSignupResponse> {
+  const response = await fetch(`${BASE_URL}/api/organizations/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || 'Registration failed';
+    throw new APIError(typeof detail === 'string' ? detail : 'Registration failed', response.status);
+  }
+  return response.json() as Promise<OrgSignupResponse>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ADMIN TEAM MANAGEMENT
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface TeamEmployee {
+  id: string;
+  first_name: string | null;
+  last_name: string | null;
+  display_name: string;
+  email: string | null;
+  username: string;
+  role: 'ADMIN' | 'COLD_CALLER';
+  is_active: boolean;
+  prospect_dialer_access: boolean;
+  agent_dialer_access: boolean;
+  claimed_lists: Array<{ id: string; name: string; list_type: string }>;
+  created_at: string;
+}
+
+export interface EmployeeCreatePayload {
+  first_name: string;
+  last_name: string;
+  email: string;
+  password: string;
+  role: 'ADMIN' | 'COLD_CALLER';
+  prospect_dialer_access: boolean;
+  agent_dialer_access: boolean;
+}
+
+export interface EmployeeUpdatePayload {
+  is_active?: boolean;
+  role?: 'ADMIN' | 'COLD_CALLER';
+  prospect_dialer_access?: boolean;
+  agent_dialer_access?: boolean;
+}
+
+/**
+ * Fetch all team members (ADMIN only).
+ * GET /api/admin/team
+ */
+export async function apiGetTeam(): Promise<TeamEmployee[]> {
+  return get<TeamEmployee[]>('/api/admin/team');
+}
+
+/**
+ * Create an employee account (ADMIN only).
+ * POST /api/admin/team
+ */
+export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise<TeamEmployee> {
+  const response = await fetch(`${BASE_URL}/api/admin/team`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || 'Failed to create employee';
+    throw new APIError(typeof detail === 'string' ? detail : 'Failed to create employee', response.status);
+  }
+  return response.json() as Promise<TeamEmployee>;
+}
+
+/**
+ * Update an employee's activation state, role, or scopes (ADMIN only).
+ * PATCH /api/admin/team/{employeeId}
+ * Preserves the backend's RFC 7807 detail message on failure.
+ */
+export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpdatePayload): Promise<TeamEmployee> {
+  const response = await fetch(`${BASE_URL}/api/admin/team/${employeeId}`, {
+    method: 'PATCH',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || 'Failed to update employee';
+    throw new APIError(typeof detail === 'string' ? detail : 'Failed to update employee', response.status);
+  }
+  return response.json() as Promise<TeamEmployee>;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

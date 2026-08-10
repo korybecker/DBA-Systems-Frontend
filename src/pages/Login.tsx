@@ -6,9 +6,9 @@
  */
 
 import { useState } from 'preact/hooks';
-import { login } from '../lib/auth';
-import type { ProblemDetail } from '../lib/auth';
+import { login, extractAuthError } from '../lib/auth';
 import { Alert, Button, Card, CardBody, FormField, TextInput, ThemeSelector } from '../components/ui';
+import { PendingApproval } from './PendingApproval';
 
 /**
  * Login page component
@@ -18,6 +18,10 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  // PoC global lock: set when the backend rejects the login with
+  // 403 "Organization pending activation".
+  const [pendingOrgName, setPendingOrgName] = useState<string | null>(null);
+  const [showPending, setShowPending] = useState(false);
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
@@ -29,12 +33,26 @@ export function Login() {
       // Navigate to dashboard on success
       window.location.href = '/dashboard';
     } catch (err) {
-      const problemDetail = err as ProblemDetail;
-      setError(problemDetail.detail || 'Authentication failed. Please try again.');
+      const { message, code, organizationName } = extractAuthError(err);
+      if (code === 'ORG_PENDING') {
+        setPendingOrgName(organizationName);
+        setShowPending(true);
+      } else {
+        setError(message || 'Authentication failed. Please try again.');
+      }
     } finally {
       setIsLoading(false);
     }
   };
+
+  if (showPending) {
+    return (
+      <PendingApproval
+        organizationName={pendingOrgName}
+        onBack={() => setShowPending(false)}
+      />
+    );
+  }
 
   return (
     <div class="min-h-screen flex items-center justify-center bg-base-200">
@@ -50,12 +68,12 @@ export function Login() {
           </h1>
 
           <form onSubmit={handleSubmit}>
-            {/* Username field */}
-            <FormField label="Username">
+            {/* Username / email field */}
+            <FormField label="Username or Email">
               <TextInput
                 id="username"
                 type="text"
-                placeholder="Enter username"
+                placeholder="Enter username or email"
                 value={username}
                 onInput={(e) => setUsername((e.target as HTMLInputElement).value)}
                 required
@@ -90,6 +108,13 @@ export function Login() {
               </Button>
             </div>
           </form>
+
+          {/* Back to public landing page */}
+          <div class="text-center mt-4">
+            <a href="/" class="link link-hover text-sm text-base-content/60">
+              ← Back to home
+            </a>
+          </div>
         </CardBody>
       </Card>
     </div>

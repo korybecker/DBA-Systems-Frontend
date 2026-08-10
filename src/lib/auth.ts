@@ -27,19 +27,47 @@ export interface TokenResponse {
   token_type: string;
 }
 
+// Operator profile returned by GET /api/auth/me
+export interface OperatorProfile {
+  username: string;
+  id: string;
+  email: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  role: 'ADMIN' | 'COLD_CALLER';
+  prospect_dialer_access: boolean;
+  agent_dialer_access: boolean;
+  organization: {
+    id: string;
+    name: string;
+    is_approved: boolean;
+  } | null;
+}
+
 // Authentication state signal
 export const authState = signal<{
   isAuthenticated: boolean;
   token: string | null;
   username: string | null;
+  profile: OperatorProfile | null;
 }>({
   isAuthenticated: false,
   token: localStorage.getItem(ACCESS_TOKEN_KEY),
   username: null,
+  profile: null,
 });
 
 // Computed signal for isAuthenticated
 export const isAuthenticated = computed(() => authState.value.isAuthenticated);
+
+// Computed role helpers for UI gating (admin nav, claim buttons, etc.)
+export const isAdmin = computed(() => authState.value.profile?.role === 'ADMIN');
+export const operatorDisplayName = computed(() => {
+  const profile = authState.value.profile;
+  if (!profile) return authState.value.username ?? '';
+  const full = `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim();
+  return full || profile.username;
+});
 
 /**
  * Save JWT token to localStorage and update auth state
@@ -85,6 +113,52 @@ export function removeToken(): void {
     isAuthenticated: false,
     token: null,
     username: null,
+    profile: null,
+  };
+}
+
+/**
+ * Fetch the current operator profile (role, scopes, organization) and store
+ * it in the auth state. Keeps UI gating in sync with live backend state.
+ */
+export async function fetchMe(): Promise<OperatorProfile | null> {
+  const token = getToken();
+  if (!token) return null;
+  try {
+    const response = await fetch(`${API_BASE_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const profile: OperatorProfile = await response.json();
+    authState.value = {
+      ...authState.value,
+      username: profile.username,
+      profile,
+    };
+    return profile;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extract a human-readable message from a failed auth request.
+ * FastAPI wraps RFC 7807 problem details in { detail: {...} }.
+ */
+export function extractAuthError(err: unknown): { message: string; code: string | null; organizationName: string | null } {
+  const body = err as any;
+  const detail = body?.detail;
+  if (detail && typeof detail === 'object') {
+    return {
+      message: typeof detail.detail === 'string' ? detail.detail : (detail.title || 'Request failed.'),
+      code: typeof detail.code === 'string' ? detail.code : null,
+      organizationName: typeof detail.organization_name === 'string' ? detail.organization_name : null,
+    };
+  }
+  return {
+    message: typeof detail === 'string' ? detail : 'Request failed. Please try again.',
+    code: null,
+    organizationName: null,
   };
 }
 
@@ -108,6 +182,8 @@ export async function login(username: string, password: string): Promise<TokenRe
 
   const data: TokenResponse = await response.json();
   saveToken(data.access_token);
+  // Hydrate role/scope profile for UI gating (admin nav, claim buttons).
+  await fetchMe();
   return data;
 }
 

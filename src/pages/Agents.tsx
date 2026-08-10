@@ -42,6 +42,14 @@ export function Agents() {
     handlePromoteToActiveDeals,
     handleScheduleMeeting,
     setIsAddModalOpen,
+    canClaimHere,
+    claimBusyListId,
+    claimError,
+    onClearClaimError,
+    onClaimList,
+    onUnclaimList,
+    isClaimedByMe,
+    canAdminRelease,
   } = useAgents();
 
   return (
@@ -61,6 +69,14 @@ export function Agents() {
         onRowClick={handleRowClick}
         onOpenMarketSearch={handleOpenMarketSearch}
         onAddAgent={() => setIsAddModalOpen(true)}
+        canClaimHere={canClaimHere}
+        claimBusyListId={claimBusyListId}
+        claimError={claimError}
+        onClearClaimError={onClearClaimError}
+        onClaimList={onClaimList}
+        onUnclaimList={onUnclaimList}
+        isClaimedByMe={isClaimedByMe}
+        canAdminRelease={canAdminRelease}
       />
 
       <AgentDetailsModal

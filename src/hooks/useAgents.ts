@@ -20,8 +20,10 @@ import {
   type EventRecord,
 } from '../api/client';
 import type { Lead, Market } from '../lib/types';
+import { authState } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
+import { useListClaims } from './useListClaims';
 
 const PER_PAGE = 50;
 
@@ -34,7 +36,7 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
 
 export function useAgents() {
   // Fetch failures log to the console and preserve previously loaded data.
-  const { data: campaignListsData } = useApiData(
+  const { data: campaignListsData, refetch: refetchCampaignLists } = useApiData(
     () =>
       apiGetCampaignLists('AGENT').catch((e) => {
         console.error('Failed to fetch lists', e);
@@ -43,6 +45,10 @@ export function useAgents() {
     [],
   );
   const campaignLists = campaignListsData ?? [];
+
+  // List claiming engine (max 2 active claimed lists per caller).
+  const claims = useListClaims(refetchCampaignLists);
+  const canClaimHere = authState.value.profile?.agent_dialer_access ?? true;
 
   const { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab } =
     useTabbedLists(campaignLists, SYSTEM_AGENT_LISTS, 'AGENT');
@@ -208,5 +214,14 @@ export function useAgents() {
     handleSaveAgent,
     handlePromoteToActiveDeals,
     handleScheduleMeeting,
+    // List claiming
+    canClaimHere,
+    claimBusyListId: claims.busyListId,
+    claimError: claims.claimError,
+    onClearClaimError: claims.clearClaimError,
+    onClaimList: claims.claimList,
+    onUnclaimList: claims.unclaimList,
+    isClaimedByMe: claims.isClaimedByMe,
+    canAdminRelease: claims.canAdminRelease,
   };
 }

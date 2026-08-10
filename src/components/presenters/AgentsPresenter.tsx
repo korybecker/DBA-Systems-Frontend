@@ -9,6 +9,7 @@
 import { Link } from 'wouter-preact';
 import type { Agent } from '../../lib/types';
 import {
+  Alert,
   Badge,
   Button,
   DataTable,
@@ -17,11 +18,15 @@ import {
   TableLoadingRow,
   type BadgeVariant,
 } from '../ui';
+import { ListClaimControls } from '../common/ListClaimControls';
 
 interface CampaignList {
   id: string;
   name: string;
   created_at: string;
+  claimed_by_user_id?: string | null;
+  claimed_by_name?: string | null;
+  claimed_at?: string | null;
 }
 
 interface AgentsPresenterProps {
@@ -39,6 +44,15 @@ interface AgentsPresenterProps {
   onRowClick: (agent: Agent) => void;
   onOpenMarketSearch: () => void;
   onAddAgent: () => void;
+  // List claiming
+  canClaimHere: boolean;
+  claimBusyListId: string | null;
+  claimError: string | null;
+  onClearClaimError: () => void;
+  onClaimList: (listId: string) => void;
+  onUnclaimList: (listId: string) => void;
+  isClaimedByMe: (claimedByUserId: string | null | undefined) => boolean;
+  canAdminRelease: boolean;
 }
 
 function getStatusBadgeVariant(status: string): BadgeVariant {
@@ -65,7 +79,21 @@ export function AgentsPresenter({
   onRowClick,
   onOpenMarketSearch,
   onAddAgent,
+  canClaimHere,
+  claimBusyListId,
+  claimError,
+  onClearClaimError,
+  onClaimList,
+  onUnclaimList,
+  isClaimedByMe,
+  canAdminRelease,
 }: AgentsPresenterProps) {
+  // The power dialer is exclusive to the claiming caller: block launching
+  // into a list another caller has claimed.
+  const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
+  const activeListClaimedByOther =
+    !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
+
   return (
     <div class="drawer lg:drawer-open" data-testid="agents-drawer">
       <input id="agents-drawer-toggle" type="checkbox" class="drawer-toggle" />
@@ -111,10 +139,15 @@ export function AgentsPresenter({
 
           {/* Action Buttons */}
           <div class="flex items-center gap-2 flex-shrink-0 ml-4">
-            {activeListId && agents.length > 0 && (
+            {activeListId && agents.length > 0 && !activeListClaimedByOther && (
               <Link href={`/dialer/${activeListId}?type=agent`} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
+            )}
+            {activeListId && activeListClaimedByOther && (
+              <span class="text-xs text-warning px-2">
+                Claimed by {activeList?.claimed_by_name || 'another caller'}
+              </span>
             )}
             <Button variant="neutral" outline size="sm" onClick={onOpenMarketSearch}>
               Market Search
@@ -184,6 +217,21 @@ export function AgentsPresenter({
           <div class="p-4 border-b border-base-300">
             <h2 class="font-bold text-xl">Agent Markets</h2>
           </div>
+          {claimError && (
+            <div class="p-2">
+              <Alert variant="warning" className="text-sm" role="alert">
+                {claimError}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs ml-2"
+                  onClick={onClearClaimError}
+                  aria-label="Dismiss"
+                >
+                  ✕
+                </button>
+              </Alert>
+            </div>
+          )}
           <div class="p-2 overflow-y-auto flex-1">
             <ul class="menu menu-md rounded-box">
               <li>
@@ -249,6 +297,15 @@ export function AgentsPresenter({
                     >
                       📍 {list.name}
                     </button>
+                    <ListClaimControls
+                      list={list}
+                      busyListId={claimBusyListId}
+                      canClaimHere={canClaimHere}
+                      canAdminRelease={canAdminRelease}
+                      isClaimedByMe={isClaimedByMe}
+                      onClaimList={onClaimList}
+                      onUnclaimList={onUnclaimList}
+                    />
                 </li>
               ))}
             </ul>

@@ -6,7 +6,7 @@
  */
 
 import { Link, useLocation } from 'wouter-preact';
-import { logout } from '../lib/auth';
+import { logout, isAdmin, operatorDisplayName } from '../lib/auth';
 import { Button, ThemeSelector } from './ui';
 
 const NAV_ITEMS = [
@@ -19,11 +19,18 @@ const NAV_ITEMS = [
   { href: '/trash', label: 'Trash', isActive: (loc: string) => loc.startsWith('/trash') },
 ];
 
+const ADMIN_NAV_ITEMS = [
+  { href: '/admin/team', label: 'Team', isActive: (loc: string) => loc.startsWith('/admin') },
+];
+
 /**
  * Layout component with top navbar
  */
 export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
+
+  // The Team page is ADMIN-only; keep it hidden from cold callers entirely.
+  const navItems = isAdmin.value ? [...NAV_ITEMS, ...ADMIN_NAV_ITEMS] : NAV_ITEMS;
 
   const handleLogout = () => {
     logout();
@@ -43,7 +50,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
               </svg>
             </div>
             <ul tabIndex={0} class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-52">
-              {NAV_ITEMS.map((item) => (
+              {navItems.map((item) => (
                 <li key={item.href}>
                   <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
                     {item.label}
@@ -59,7 +66,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
         {/* Desktop Menu */}
         <div class="navbar-center hidden lg:flex">
           <ul class="menu menu-horizontal px-1 space-x-2">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <li key={item.href}>
                 <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
                   {item.label}
@@ -71,6 +78,11 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
 
         {/* Theme Selector + Logout */}
         <div class="navbar-end gap-1">
+          {operatorDisplayName.value && (
+            <span class="text-sm text-base-content/60 hidden xl:inline">
+              {operatorDisplayName.value}
+            </span>
+          )}
           <ThemeSelector />
           <Button variant="ghost" onClick={handleLogout}>
             Logout
