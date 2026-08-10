@@ -16,14 +16,17 @@ import {
   apiCreateEvent,
   apiUpdateEvent,
   apiUpdateAgent,
+  apiCreateAgent,
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
-import type { Lead, Market } from '../lib/types';
+import type { Agent, Lead, Market } from '../lib/types';
 import { authState } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
 import { useListClaims } from './useListClaims';
+import { useAgentSearch } from './useAgentSearch';
+import type { NewAgentData } from '../components/presenters/AddAgentModal';
 
 const PER_PAGE = 50;
 
@@ -57,6 +60,7 @@ export function useAgents() {
     data: agentsData,
     isLoading,
     setData: setAgentsData,
+    refetch: refetchAgents,
   } = useApiData<AgentListResponse>(
     () =>
       apiGetAgents({
@@ -179,6 +183,36 @@ export function useAgents() {
     [agents],
   );
 
+  // ── Agent search bar (debounced autocomplete) ─────────────
+  const {
+    agentSearch,
+    setAgentSearch,
+    agentResults,
+    agentSearching,
+    showAgentDropdown,
+    setShowAgentDropdown,
+    reset: resetAgentSearch,
+  } = useAgentSearch();
+
+  // Picking a search result opens that agent's details modal.
+  const handleSearchSelectAgent = useCallback(
+    (agent: Agent) => {
+      resetAgentSearch();
+      handleRowClick(agent);
+    },
+    [resetAgentSearch, handleRowClick],
+  );
+
+  // ── Add Agent ─────────────────────────────────────────────
+  const handleCreateAgent = useCallback(
+    async (data: NewAgentData) => {
+      await apiCreateAgent(data);
+      setIsAddModalOpen(false);
+      await refetchAgents();
+    },
+    [refetchAgents],
+  );
+
   return {
     // List data
     campaignLists,
@@ -214,6 +248,16 @@ export function useAgents() {
     handleSaveAgent,
     handlePromoteToActiveDeals,
     handleScheduleMeeting,
+    // Agent search bar
+    agentSearch,
+    setAgentSearch,
+    agentResults,
+    agentSearching,
+    showAgentDropdown,
+    setShowAgentDropdown,
+    handleSearchSelectAgent,
+    // Add Agent
+    handleCreateAgent,
     // List claiming
     canClaimHere,
     claimBusyListId: claims.busyListId,

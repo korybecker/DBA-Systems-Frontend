@@ -81,6 +81,7 @@ export interface Agent {
   license_number: string | null;
   connection_status: 'Cold' | 'Nurture' | 'Active Deals';
   last_contacted_at: string | null;
+  source: string | null;
   created_at: string;
   updated_at: string;
 }

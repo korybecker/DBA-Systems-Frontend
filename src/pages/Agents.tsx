@@ -10,6 +10,7 @@ import { AgentsPresenter } from '../components/presenters/AgentsPresenter';
 import { AgentDetailsModal } from '../components/presenters/AgentDetailsModal';
 import { MarketSearchModal } from '../components/presenters/MarketSearchModal';
 import { FollowUpModal } from '../components/presenters/FollowUpModal';
+import { AddAgentModal } from '../components/presenters/AddAgentModal';
 import { useAgents } from '../hooks/useAgents';
 
 export function Agents() {
@@ -41,7 +42,16 @@ export function Agents() {
     handleSaveAgent,
     handlePromoteToActiveDeals,
     handleScheduleMeeting,
+    isAddModalOpen,
     setIsAddModalOpen,
+    agentSearch,
+    setAgentSearch,
+    agentResults,
+    agentSearching,
+    showAgentDropdown,
+    setShowAgentDropdown,
+    handleSearchSelectAgent,
+    handleCreateAgent,
     canClaimHere,
     claimBusyListId,
     claimError,
@@ -69,6 +79,13 @@ export function Agents() {
         onRowClick={handleRowClick}
         onOpenMarketSearch={handleOpenMarketSearch}
         onAddAgent={() => setIsAddModalOpen(true)}
+        agentSearch={agentSearch}
+        onAgentSearchChange={setAgentSearch}
+        agentResults={agentResults}
+        agentSearching={agentSearching}
+        showAgentDropdown={showAgentDropdown}
+        onShowAgentDropdown={setShowAgentDropdown}
+        onSearchSelectAgent={handleSearchSelectAgent}
         canClaimHere={canClaimHere}
         claimBusyListId={claimBusyListId}
         claimError={claimError}
@@ -105,6 +122,12 @@ export function Agents() {
         agentId={selectedAgent?.id || null}
         onClose={() => setIsScheduleModalOpen(false)}
         onSchedule={handleScheduleEvent}
+      />
+
+      <AddAgentModal
+        isOpen={isAddModalOpen}
+        onClose={() => setIsAddModalOpen(false)}
+        onSubmit={handleCreateAgent}
       />
     </>
   );

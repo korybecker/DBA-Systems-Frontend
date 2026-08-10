@@ -498,6 +498,38 @@ export async function apiSearchAgents(search: string): Promise<Agent[]> {
 }
 
 /**
+ * Create a new agent.
+ * POST /api/agents with { full_name, phone, email, source?, ... }
+ * Throws APIError with the server's detail message on 409 duplicate email.
+ */
+export async function apiCreateAgent(data: {
+  full_name: string;
+  phone: string;
+  email: string;
+  source?: string | null;
+  state_licensed?: boolean;
+  license_number?: string | null;
+  list_id?: string | null;
+}): Promise<Agent> {
+  const response = await fetch(`${BASE_URL}/api/agents`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || 'Failed to create agent';
+    throw new APIError(typeof detail === 'string' ? detail : 'Failed to create agent', response.status);
+  }
+  return response.json() as Promise<Agent>;
+}
+
+/**
  * Update an agent (e.g., saving notes/descriptions in the modal)
  */
 export async function apiUpdateAgent(agentId: string, updates: Record<string, unknown>): Promise<Agent> {

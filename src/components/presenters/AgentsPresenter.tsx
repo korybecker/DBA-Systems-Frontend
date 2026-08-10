@@ -16,6 +16,7 @@ import {
   Pagination,
   TableEmptyRow,
   TableLoadingRow,
+  TextInput,
   type BadgeVariant,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
@@ -44,6 +45,14 @@ interface AgentsPresenterProps {
   onRowClick: (agent: Agent) => void;
   onOpenMarketSearch: () => void;
   onAddAgent: () => void;
+  // Agent search bar (debounced autocomplete)
+  agentSearch: string;
+  onAgentSearchChange: (value: string) => void;
+  agentResults: Agent[];
+  agentSearching: boolean;
+  showAgentDropdown: boolean;
+  onShowAgentDropdown: (show: boolean) => void;
+  onSearchSelectAgent: (agent: Agent) => void;
   // List claiming
   canClaimHere: boolean;
   claimBusyListId: string | null;
@@ -79,6 +88,13 @@ export function AgentsPresenter({
   onRowClick,
   onOpenMarketSearch,
   onAddAgent,
+  agentSearch,
+  onAgentSearchChange,
+  agentResults,
+  agentSearching,
+  showAgentDropdown,
+  onShowAgentDropdown,
+  onSearchSelectAgent,
   canClaimHere,
   claimBusyListId,
   claimError,
@@ -160,6 +176,45 @@ export function AgentsPresenter({
 
         {/* Data Grid */}
         <div class="flex-1 overflow-auto p-4 bg-base-200">
+          {/* Agent Search Bar with debounced autocomplete */}
+          <div class="relative w-full max-w-md mb-4" data-testid="agent-search-bar">
+            <TextInput
+              type="text"
+              placeholder="🔍 Search agents by name..."
+              value={agentSearch}
+              onInput={(e: any) => onAgentSearchChange(e.currentTarget.value)}
+              onFocus={() => {
+                if (agentResults.length > 0) onShowAgentDropdown(true);
+              }}
+              onBlur={() => {
+                setTimeout(() => onShowAgentDropdown(false), 200);
+              }}
+              data-testid="agent-search-input"
+            />
+            {agentSearching && (
+              <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+            )}
+            {showAgentDropdown && agentResults.length > 0 && (
+              <ul
+                class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
+                data-testid="agent-search-dropdown"
+              >
+                {agentResults.map((agent) => (
+                  <li key={agent.id}>
+                    <button
+                      type="button"
+                      class="text-left"
+                      onMouseDown={() => onSearchSelectAgent(agent)}
+                    >
+                      {agent.full_name}
+                      <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <DataTable
             framed
             pinRows
