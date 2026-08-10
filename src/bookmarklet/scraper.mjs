@@ -78,6 +78,34 @@ function formatAddress(addr) {
 }
 
 /**
+ * Normalizes an agent phone number to E.164 (+1XXXXXXXXXX) for storage.
+ *
+ * Zillow returns phones in many shapes — '314-555-1234', '(314) 555-1234',
+ * '+1 314 555 1234', or an object {areacode, prefix, number} (which crashes
+ * Pydantic's .strip() on the backend if sent raw). The dialer needs one
+ * canonical form, and the backend's dedup keys on the last 10 digits, so
+ * every variant is collapsed to '+1' + 10-digit national number.
+ *
+ * Numbers that don't reduce to a 10-digit US national number fall back to
+ * the 'N/A' sentinel (same as a missing phone) — the backend treats it as
+ * "no usable phone" and dedups by name instead.
+ *
+ * @param {string|object|null} rawPhone - Phone in any Zillow format
+ * @returns {string} '+1XXXXXXXXXX' or 'N/A'
+ */
+function formatPhoneE164(rawPhone) {
+  if (!rawPhone) return 'N/A';
+  const rawString = typeof rawPhone === 'string' ? rawPhone
+    : typeof rawPhone === 'object' && rawPhone.areacode
+      ? `${rawPhone.areacode}${rawPhone.prefix}${rawPhone.number}`
+      : String(rawPhone);
+  const digits = rawString.replace(/\D/g, '');
+  // Strip a leading US country code so '+1 314...' and '314...' agree
+  const national = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+  return national.length === 10 ? `+1${national}` : 'N/A';
+}
+
+/**
  * Auto-generates a deterministic placeholder email from the agent's identity.
  *
  * The email MUST be stable across listings so the backend's conflict
@@ -191,17 +219,12 @@ export async function extractLeadAndAgent() {
     || contactRecipient?.name
     || 'Unknown Agent';
 
-  // Flatten phone: Zillow sometimes returns an object {areacode, prefix, number}
-  // instead of a string, which crashes Pydantic's .strip() on the backend.
+  // Normalize phone to E.164 (+1XXXXXXXXXX) — see formatPhoneE164 for why.
   const rawPhone = attributionInfo?.agentPhoneNumber
     || agentModule?.phone
     || contactRecipient?.phone
     || null;
-  const parsedPhone = !rawPhone ? 'N/A'
-    : typeof rawPhone === 'string' ? rawPhone
-    : typeof rawPhone === 'object' && rawPhone.areacode
-      ? `${rawPhone.areacode}-${rawPhone.prefix}-${rawPhone.number}`
-      : String(rawPhone);
+  const parsedPhone = formatPhoneE164(rawPhone);
 
   const lead = {
     source_url: window.location.href,

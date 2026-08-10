@@ -11,6 +11,7 @@ import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { CallButton } from '../common/CallButton';
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardActions,
@@ -23,6 +24,11 @@ import {
   TextInput,
   Toggle,
 } from '../ui';
+
+// ── Source-URL guard ─────────────────────────────────────────
+// source_url is webhook-ingested (Zillow), so only render http(s) links —
+// a javascript: href here would be a clickable XSS sink (OWASP A03).
+const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 
 export interface PowerDialerPresenterProps {
   currentLead: Lead | null;
@@ -276,6 +282,23 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                             onChange={() => onSelectProperty?.(prop.id)}
                           />
                           <span class="label-text font-semibold text-base">{prop.address}</span>
+                          {/* Source-link tag: opens the listing's source_url (Zillow) in a new tab.
+                              Anchors inside <label> don't toggle the radio per HTML activation rules,
+                              so clicking the tag never changes the property selection. */}
+                          {prop.source_url && isHttpUrl(prop.source_url) && (
+                            <a
+                              href={prop.source_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="ml-auto shrink-0"
+                              title="Open listing source in a new tab"
+                              data-testid={`source-url-tag-${prop.id}`}
+                            >
+                              <Badge variant="accent" size="sm" className="gap-1">
+                                Zillow ↗
+                              </Badge>
+                            </a>
+                          )}
                         </label>
                       ))}
                     </div>
