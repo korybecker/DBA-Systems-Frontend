@@ -26,7 +26,6 @@ export interface Lead {
   hvac_condition: string | null;
   roof_condition: string | null;
   motivation_level: string | null;
-  underwriting_error: boolean;
   offer_type: string | null;
   loi_pdf_path: string | null;
   offer_submitted_at: string | null;

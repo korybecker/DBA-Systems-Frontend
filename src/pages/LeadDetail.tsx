@@ -30,7 +30,6 @@ interface LeadDetailProps {
 export function LeadDetail({ params }: LeadDetailProps) {
   const {
     lead,
-    underwriting,
     communications,
     drip,
     agent,
@@ -39,7 +38,6 @@ export function LeadDetail({ params }: LeadDetailProps) {
     isSaving,
     isGenerating,
     isSchedulingDrip,
-    isUnderwriting,
     arvOverride,
     setArvOverride,
     offerType,
@@ -73,7 +71,6 @@ export function LeadDetail({ params }: LeadDetailProps) {
     balloonMonths,
     setBalloonMonths,
     handleSaveArv,
-    handleRunUnderwriting,
     handleGenerateLoi,
     handleScheduleDrip,
   } = useLeadDetail(params.id);
@@ -128,58 +125,10 @@ export function LeadDetail({ params }: LeadDetailProps) {
           </CardBody>
         </Card>
 
-        {/* Deal Strategy & Offer Card (merged Underwriting + LOI) */}
+        {/* Deal Strategy & Offer Card */}
         <Card>
           <CardBody>
             <CardTitle>Deal Strategy & Offer</CardTitle>
-
-            {underwriting && (
-              <div class="space-y-2 mb-4">
-                <div class="flex justify-between">
-                  <span class="text-base-content/60">As-Is Value:</span>
-                  <span class="font-semibold">
-                    {formatPrice(underwriting.as_is_value)}
-                  </span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-base-content/60">ARV:</span>
-                  <span class="font-semibold">
-                    {formatPrice(underwriting.arv)}
-                  </span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-base-content/60">Estimated Repairs:</span>
-                  <span class="font-semibold">
-                    {formatPrice(underwriting.repair_costs)}
-                  </span>
-                </div>
-                <div class="flex justify-between">
-                  <span class="text-base-content/60">Target Wholesale Fee:</span>
-                  <span class="font-semibold">
-                    {formatPrice(underwriting.wholesale_fee)}
-                  </span>
-                </div>
-                <div class="flex justify-between border-t border-base-300 pt-2 mt-2">
-                  <span class="text-base-content/60 font-semibold">MAO:</span>
-                  <span class="font-bold text-lg text-accent">
-                    {formatPrice(underwriting.mao)}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* Run AI Underwriting Button */}
-            <CardActions class="mb-4">
-              <Button
-                variant="info"
-                outline
-                block
-                onClick={handleRunUnderwriting}
-                loading={isUnderwriting}
-              >
-                Run AI Underwriting
-              </Button>
-            </CardActions>
 
             {/* Deal Type Selector */}
             <FormField label="Deal Type" className="mb-4">
@@ -220,7 +169,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
                     type="number"
                     value={purchasePrice}
                     onInput={(e) => setPurchasePrice((e.target as HTMLInputElement).value)}
-                    placeholder="Auto-populated from MAO"
+                    placeholder="Cash purchase price"
                   />
                 </FormField>
                 <FormField label="Earnest Money Deposit">

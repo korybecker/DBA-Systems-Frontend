@@ -13,7 +13,6 @@ import { useWindowFocusSync } from './useWindowFocusSync';
 
 export const KANBAN_STAGES = [
   'Ingested',
-  'Underwriting',
   'Offer Generated',
   'Offer Submitted',
   'Under Contract',

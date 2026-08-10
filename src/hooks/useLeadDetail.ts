@@ -2,22 +2,19 @@
  * frontend/src/hooks/useLeadDetail.ts
  *
  * All state, side effects, and API interactions for the Lead Detail page:
- * lead/underwriting/communications/drip/agent loading, ARV override,
- * AI underwriting, LOI generation, and drip scheduling.
+ * lead/communications/drip/agent loading, ARV override,
+ * LOI generation, and drip scheduling.
  */
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import {
   apiGetLead,
-  apiGetUnderwriting,
-  apiRunUnderwriting,
   apiGetCommunications,
   apiGetDrip,
   apiScheduleDrip,
   apiGetAgent,
   apiUpdateLead,
   apiGenerateLoi,
-  type UnderwritingResponse,
   type CommunicationsResponse,
   type DripResponse,
 } from '../api/client';
@@ -27,7 +24,6 @@ export type OfferType = 'Cash' | 'Subject-To' | 'Seller Finance';
 
 export function useLeadDetail(leadId: string) {
   const [lead, setLead] = useState<Lead | null>(null);
-  const [underwriting, setUnderwriting] = useState<UnderwritingResponse | null>(null);
   const [communications, setCommunications] = useState<CommunicationsResponse | null>(null);
   const [drip, setDrip] = useState<DripResponse | null>(null);
   const [agent, setAgent] = useState<Agent | null>(null);
@@ -37,7 +33,6 @@ export function useLeadDetail(leadId: string) {
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSchedulingDrip, setIsSchedulingDrip] = useState(false);
-  const [isUnderwriting, setIsUnderwriting] = useState(false);
   const [offerType, setOfferType] = useState<OfferType>('Cash');
 
   const [purchasePrice, setPurchasePrice] = useState<string>('');
@@ -57,15 +52,6 @@ export function useLeadDetail(leadId: string) {
   const [amortizationMonths, setAmortizationMonths] = useState<string>('360');
   const [balloonMonths, setBalloonMonths] = useState<string>('60');
 
-  const refetchUnderwriting = useCallback(async () => {
-    try {
-      const data = await apiGetUnderwriting(leadId);
-      setUnderwriting(data);
-    } catch {
-      // Underwriting may not exist yet — gracefully degrade.
-    }
-  }, [leadId]);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -79,10 +65,6 @@ export function useLeadDetail(leadId: string) {
         }
 
         // Optional sub-resources degrade gracefully and never block the page.
-        apiGetUnderwriting(leadId)
-          .then((data) => !cancelled && setUnderwriting(data))
-          .catch(() => {});
-
         apiGetCommunications(leadId)
           .then((data) => !cancelled && setCommunications(data))
           .catch(() => {});
@@ -114,13 +96,6 @@ export function useLeadDetail(leadId: string) {
     };
   }, [leadId]);
 
-  // Auto-populate the cash purchase price from the MAO once underwriting lands.
-  useEffect(() => {
-    if (underwriting?.mao) {
-      setPurchasePrice(underwriting.mao.toString());
-    }
-  }, [underwriting?.mao]);
-
   const handleSaveArv = useCallback(async () => {
     if (!lead) return;
     setIsSaving(true);
@@ -128,25 +103,12 @@ export function useLeadDetail(leadId: string) {
       const arvCents = Math.round(parseFloat(arvOverride) * 100);
       const updated = await apiUpdateLead(leadId, { arv_override: arvCents });
       setLead(updated);
-      await refetchUnderwriting();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save ARV');
     } finally {
       setIsSaving(false);
     }
-  }, [lead, leadId, arvOverride, refetchUnderwriting]);
-
-  const handleRunUnderwriting = useCallback(async () => {
-    setIsUnderwriting(true);
-    try {
-      await apiRunUnderwriting(leadId);
-      await refetchUnderwriting();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to run underwriting');
-    } finally {
-      setIsUnderwriting(false);
-    }
-  }, [leadId, refetchUnderwriting]);
+  }, [lead, leadId, arvOverride]);
 
   const handleGenerateLoi = useCallback(async () => {
     setIsGenerating(true);
@@ -218,7 +180,6 @@ export function useLeadDetail(leadId: string) {
   return {
     // Data
     lead,
-    underwriting,
     communications,
     drip,
     agent,
@@ -228,7 +189,6 @@ export function useLeadDetail(leadId: string) {
     isSaving,
     isGenerating,
     isSchedulingDrip,
-    isUnderwriting,
     // ARV
     arvOverride,
     setArvOverride,
@@ -265,7 +225,6 @@ export function useLeadDetail(leadId: string) {
     setBalloonMonths,
     // Actions
     handleSaveArv,
-    handleRunUnderwriting,
     handleGenerateLoi,
     handleScheduleDrip,
   };

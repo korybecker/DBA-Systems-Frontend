@@ -616,18 +616,8 @@ export async function apiGetMarkets(): Promise<Market[]> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// UNDERWRITING / COMMUNICATIONS / DRIP / LOI
+// COMMUNICATIONS / DRIP / LOI
 // ─────────────────────────────────────────────────────────────────────────────
-
-export interface UnderwritingResponse {
-  lead_id: string;
-  as_is_value: number;
-  arv: number;
-  repair_costs: number;
-  wholesale_fee: number;
-  mao: number;
-  is_manual_override: boolean;
-}
 
 export interface EmailLink {
   template_key: string;
@@ -659,22 +649,6 @@ export interface DripAction {
 export interface DripResponse {
   lead_id: string;
   timeline: DripAction[];
-}
-
-/**
- * Fetch the underwriting analysis for a lead.
- * GET /api/underwriting/{leadId}
- */
-export async function apiGetUnderwriting(leadId: string): Promise<UnderwritingResponse> {
-  return get<UnderwritingResponse>(`/api/underwriting/${leadId}`);
-}
-
-/**
- * Trigger AI underwriting for a lead.
- * POST /api/leads/{leadId}/underwrite
- */
-export async function apiRunUnderwriting(leadId: string): Promise<void> {
-  return postVoid(`/api/leads/${leadId}/underwrite`);
 }
 
 /**
