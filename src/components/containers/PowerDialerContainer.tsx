@@ -85,6 +85,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [notesDraft, setNotesDraft] = useState('');
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
 
+  // ── Agent email editing state ─────────────────────────────
+  const [emailDraft, setEmailDraft] = useState('');
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const [emailSaveMessage, setEmailSaveMessage] = useState<string | null>(null);
+  const [emailSaveError, setEmailSaveError] = useState(false);
+
   // ── Property Association State ──────────────────────────────
   const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
@@ -235,9 +241,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     const currentEntity = queue[queueIndex];
     if (currentEntity) {
       setNotesDraft(isAgentList ? (currentEntity.description || '') : (currentEntity.notes || ''));
+      setEmailDraft(isAgentList ? (currentEntity.email || '') : '');
     } else {
       setNotesDraft('');
+      setEmailDraft('');
     }
+    setEmailSaveMessage(null);
+    setEmailSaveError(false);
   }, [queue, queueIndex, isAgentList]);
 
   // ── Fetch leads or agents on mount / listId change ─────────
@@ -442,6 +452,32 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [isAgentList]);
 
+  // ── Save Agent Email handler ──────────────────────────────
+  const handleSaveEmail = useCallback(async (entityId: string, email: string) => {
+    if (!isAgentList) return;
+
+    setIsSavingEmail(true);
+    setEmailSaveMessage(null);
+    setEmailSaveError(false);
+    try {
+      const updated = await apiUpdateAgent(entityId, { email });
+      setQueue((prevQueue) =>
+        prevQueue.map(item =>
+          item.id === entityId
+            ? { ...item, email: updated.email }
+            : item
+        )
+      );
+      setEmailDraft(updated.email);
+      setEmailSaveMessage('Email saved.');
+    } catch (err) {
+      setEmailSaveError(true);
+      setEmailSaveMessage(err instanceof Error ? err.message : 'Failed to save email');
+    } finally {
+      setIsSavingEmail(false);
+    }
+  }, [isAgentList]);
+
   // ── Back navigation ────────────────────────────────────────
   const handleBack = useCallback(() => {
     if (isAgentList) {
@@ -539,6 +575,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         newPropertyAddress={newPropertyAddress}
         setNewPropertyAddress={setNewPropertyAddress}
         onAddPocketListing={handleAddPocketListing}
+        isAgentList={isAgentList}
+        agentEmail={emailDraft}
+        onAgentEmailChange={setEmailDraft}
+        onSaveAgentEmail={handleSaveEmail}
+        isSavingEmail={isSavingEmail}
+        emailSaveMessage={emailSaveMessage}
+        emailSaveError={emailSaveError}
       />
       
       <FollowUpModal

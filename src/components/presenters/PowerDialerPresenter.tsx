@@ -62,10 +62,19 @@ export interface PowerDialerPresenterProps {
   newPropertyAddress?: string;
   setNewPropertyAddress?: (address: string) => void;
   onAddPocketListing?: () => void;
+
+  // ── Agent email editing (agent lists only) ─────────────────
+  isAgentList?: boolean;
+  agentEmail?: string;
+  onAgentEmailChange?: (email: string) => void;
+  onSaveAgentEmail?: (agentId: string, email: string) => void;
+  isSavingEmail?: boolean;
+  emailSaveMessage?: string | null;
+  emailSaveError?: boolean;
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -213,6 +222,40 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 </Alert>
               ) : (
                 <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
+              )}
+
+              {/* Agent Email Editor (agent lists only) */}
+              {isAgentList && (
+                <div class="w-full max-w-xl mb-6">
+                  <FormField label="Agent Email" className="text-left">
+                    <div class="flex gap-2">
+                      <TextInput
+                        type="email"
+                        placeholder="agent@example.com"
+                        value={agentEmail || ''}
+                        onInput={(e: any) => onAgentEmailChange?.(e.target.value)}
+                        data-testid="agent-email-input"
+                      />
+                      <Button
+                        variant="primary"
+                        onClick={() => onSaveAgentEmail?.(currentLead.id, agentEmail || '')}
+                        loading={!!isSavingEmail}
+                        disabled={!agentEmail?.trim()}
+                        data-testid="save-email-button"
+                      >
+                        Save Email
+                      </Button>
+                    </div>
+                  </FormField>
+                  {emailSaveMessage && (
+                    <p
+                      class={`text-sm mt-1 ${emailSaveError ? 'text-error' : 'text-success'}`}
+                      data-testid="email-save-message"
+                    >
+                      {emailSaveMessage}
+                    </p>
+                  )}
+                </div>
               )}
 
               {/* Dynamic Property Association UI for Agents */}
