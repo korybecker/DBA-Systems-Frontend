@@ -3,10 +3,15 @@
  *
  * Displays call history timeline with native audio players for saved recordings.
  * Data loading is standardized through hooks/useApiData + the API client.
+ *
+ * Recording audio is fetched with the Bearer token in the Authorization
+ * header and played from a blob: object URL (P1-6) — the JWT never appears
+ * in a request URL, where it would leak into proxy/server access logs and
+ * browser history.
  */
 
-import { getToken } from '../../lib/auth';
-import { apiGetCallLogs, type CallLog } from '../../api/client';
+import { useEffect, useState } from 'preact/hooks';
+import { apiCreateRecordingAudioUrl, apiGetCallLogs, type CallLog } from '../../api/client';
 import { useApiData } from '../../hooks/useApiData';
 import { Badge, Spinner } from '../ui';
 
@@ -20,6 +25,51 @@ function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+}
+
+/**
+ * Authenticated audio player for one recording. Fetches the MP3 with the
+ * Authorization header, plays it from an object URL, and revokes the URL on
+ * unmount. preload="none" parity is preserved: the fetch only happens when
+ * the user expands the player via the "Load recording" affordance.
+ */
+function RecordingPlayer({ recordingSid }: { recordingSid: string }) {
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+    };
+  }, [audioUrl]);
+
+  const loadRecording = () => {
+    setIsLoading(true);
+    setLoadError(false);
+    apiCreateRecordingAudioUrl(recordingSid)
+      .then(setAudioUrl)
+      .catch((err) => {
+        console.error('Failed to load recording:', err);
+        setLoadError(true);
+      })
+      .finally(() => setIsLoading(false));
+  };
+
+  if (audioUrl) {
+    return <audio controls src={audioUrl} class="w-full h-8" />;
+  }
+
+  return (
+    <button
+      type="button"
+      class="btn btn-xs btn-outline"
+      onClick={loadRecording}
+      disabled={isLoading}
+    >
+      {isLoading ? 'Loading…' : loadError ? 'Retry recording' : 'Load recording'}
+    </button>
+  );
 }
 
 export function CallHistory({ leadId, agentId }: CallHistoryProps) {
@@ -83,12 +133,7 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
 
           {log.recording_sid && (
             <div class="mt-1">
-              <audio
-                controls
-                src={`/api/twilio/recordings/${log.recording_sid}/audio?token=${getToken()}`}
-                preload="none"
-                class="w-full h-8"
-              />
+              <RecordingPlayer recordingSid={log.recording_sid} />
             </div>
           )}
         </div>

@@ -767,6 +767,31 @@ export async function apiLookupCaller(phone: string): Promise<CallerDetails> {
 }
 
 /**
+ * Fetch a call recording's audio as an object URL for <audio> playback.
+ * GET /api/twilio/recordings/{recordingSid}/audio with the Bearer token in the
+ * Authorization header — never in the URL query string (P1-6: query-string
+ * tokens leak into proxy/server access logs and browser history).
+ *
+ * Returns a blob: object URL. The caller MUST revoke it with
+ * URL.revokeObjectURL() when the player unmounts.
+ */
+export async function apiCreateRecordingAudioUrl(recordingSid: string): Promise<string> {
+  const response = await fetch(`${BASE_URL}/api/twilio/recordings/${encodeURIComponent(recordingSid)}/audio`, {
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    throw new APIError(`Failed to load recording: ${response.status}`, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+/**
  * Tag a call with a canonical disposition for analytics.
  * POST /api/twilio/disposition-cleanup
  */
