@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dracula">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,15 +7,14 @@
     <script>
       // Pre-hydration theme bootstrap: apply the persisted DaisyUI theme
       // before first paint to avoid a flash of the wrong theme. Keep the
-      // storage key in sync with THEME_STORAGE_KEY in src/lib/theme.ts.
+      // storage key and default in sync with THEME_STORAGE_KEY and
+      // DEFAULT_THEME in src/lib/theme.ts.
       (function () {
-        var theme = 'light';
+        var theme = 'dracula';
         try {
           var stored = localStorage.getItem('dba-theme');
           if (stored) {
             theme = stored;
-          } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-            theme = 'dark';
           }
         } catch (e) { /* storage unavailable — keep default */ }
         document.documentElement.setAttribute('data-theme', theme);

@@ -9,7 +9,7 @@
 
 import { useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { Button, ThemeSelector } from '../components/ui';
+import { Button } from '../components/ui';
 import { OrgSignupModal } from '../components/OrgSignupModal';
 import { PendingApproval } from './PendingApproval';
 
@@ -48,22 +48,6 @@ export function Landing() {
 
   return (
     <div class="min-h-screen bg-base-200 flex flex-col">
-      {/* Top Navbar */}
-      <div class="navbar bg-base-100 shadow-sm sticky top-0 z-50">
-        <div class="navbar-start">
-          <span class="btn btn-ghost text-xl font-bold">DBA System</span>
-        </div>
-        <div class="navbar-end gap-2">
-          <ThemeSelector />
-          <Button variant="ghost" onClick={() => setLocation('/login')}>
-            Sign In
-          </Button>
-          <Button onClick={() => setIsSignupOpen(true)}>
-            Create Organization
-          </Button>
-        </div>
-      </div>
-
       {/* Hero */}
       <div class="hero flex-grow bg-gradient-to-br from-base-200 via-base-200 to-primary/10">
         <div class="hero-content text-center max-w-3xl py-16">

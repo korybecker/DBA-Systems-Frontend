@@ -80,7 +80,7 @@ export const THEMES: ThemeMeta[] = [
 const THEME_IDS = new Set(THEMES.map((t) => t.id));
 
 export const THEME_STORAGE_KEY = 'dba-theme';
-export const DEFAULT_THEME = 'light';
+export const DEFAULT_THEME = 'dracula';
 
 /** Global active-theme signal. Read `.value` in render to subscribe. */
 export const themeState = signal<string>(DEFAULT_THEME);
@@ -108,10 +108,10 @@ export function setTheme(themeId: string): void {
 }
 
 /**
- * Resolve the initial theme (localStorage → OS preference → default) and
- * apply it. Called once from main.tsx before the app mounts; index.html also
- * contains a pre-hydration snippet that applies the stored theme before first
- * paint to avoid a flash of the wrong theme.
+ * Resolve the initial theme (localStorage → default) and apply it. Called
+ * once from main.tsx before the app mounts; index.html also contains a
+ * pre-hydration snippet that applies the stored theme before first paint to
+ * avoid a flash of the wrong theme.
  */
 export function initTheme(): void {
   let initial = DEFAULT_THEME;
@@ -119,8 +119,6 @@ export function initTheme(): void {
     const stored = localStorage.getItem(THEME_STORAGE_KEY);
     if (stored && THEME_IDS.has(stored)) {
       initial = stored;
-    } else if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-      initial = 'dark';
     }
   } catch {
     // Storage unavailable — fall back to the default theme.
