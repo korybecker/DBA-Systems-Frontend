@@ -2,8 +2,8 @@
  * frontend/src/components/presenters/AnalyticsPresenter.tsx
  *
  * Pure UI for the Analytics page.
- * Sections: Activity, Lead Funnel, Agent Funnel, Speed, Sources, Operators.
- * Built on the unified ui/ design-system primitives.
+ * Sections: Activity, Lead Funnel, Agent Funnel, Speed, Sources (prospects
+ * and agents), Operators. Built on the unified ui/ design-system primitives.
  */
 
 import type { AnalyticsPeriod } from '../../api/client';
@@ -262,6 +262,41 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
                 <td class="font-bold">{s.contracts}</td>
                 <td>{pct(s.contract_rate)}</td>
                 <td>{fmtDays(s.avg_days_to_offer)}</td>
+              </tr>
+            ))}
+          </DataTable>
+        </section>
+      )}
+
+      {/* ── Agent Sources ──────────────────────────────────────── */}
+      {sources && (
+        <section class="space-y-4">
+          <h2 class="text-2xl font-bold">Agent Source ROI — Last {sources.days} Days</h2>
+          <DataTable
+            head={
+              <>
+                <th>Source</th>
+                <th>Agents</th>
+                <th>Dials</th>
+                <th>Contact Rate</th>
+                <th>Nurture</th>
+                <th>Active Deals</th>
+                <th>Conv. Rate</th>
+              </>
+            }
+          >
+            {(sources.agent_sources ?? []).length === 0 && (
+              <TableEmptyRow colSpan={7} message="No agents in window." />
+            )}
+            {(sources.agent_sources ?? []).map((s: any) => (
+              <tr key={s.source}>
+                <td class="font-semibold">{s.source}</td>
+                <td>{s.agents}</td>
+                <td>{s.dials}</td>
+                <td>{pct(s.contact_rate)}</td>
+                <td>{s.nurtured}</td>
+                <td class="font-bold">{s.active_deals}</td>
+                <td>{pct(s.conversion_rate)}</td>
               </tr>
             ))}
           </DataTable>
