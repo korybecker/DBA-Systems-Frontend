@@ -224,7 +224,25 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               {/* Owner / Property Context Banner */}
               {currentLead.owner_name?.startsWith('📍 Listed Property:') ? (
                 <Alert variant="info" icon={false} className="py-2 px-4 mb-6 shadow-sm font-semibold text-lg max-w-xl">
-                  {currentLead.owner_name}
+                  <span class="inline-flex items-center justify-center gap-3 flex-wrap">
+                    <span>{currentLead.owner_name}</span>
+                    {/* Source-link tag: opens the listed property's source_url (Zillow)
+                        in a new tab. Populated in agent mode from the agents
+                        LATERAL join (property_source_url → currentLead.source_url). */}
+                    {currentLead.source_url && isHttpUrl(currentLead.source_url) && (
+                      <a
+                        href={currentLead.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open listing source in a new tab"
+                        data-testid="listed-property-source-link"
+                      >
+                        <Badge variant="accent" size="sm" className="gap-1">
+                          Zillow ↗
+                        </Badge>
+                      </a>
+                    )}
+                  </span>
                 </Alert>
               ) : (
                 <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
@@ -282,23 +300,6 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                             onChange={() => onSelectProperty?.(prop.id)}
                           />
                           <span class="label-text font-semibold text-base">{prop.address}</span>
-                          {/* Source-link tag: opens the listing's source_url (Zillow) in a new tab.
-                              Anchors inside <label> don't toggle the radio per HTML activation rules,
-                              so clicking the tag never changes the property selection. */}
-                          {prop.source_url && isHttpUrl(prop.source_url) && (
-                            <a
-                              href={prop.source_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="ml-auto shrink-0"
-                              title="Open listing source in a new tab"
-                              data-testid={`source-url-tag-${prop.id}`}
-                            >
-                              <Badge variant="accent" size="sm" className="gap-1">
-                                Zillow ↗
-                              </Badge>
-                            </a>
-                          )}
                         </label>
                       ))}
                     </div>

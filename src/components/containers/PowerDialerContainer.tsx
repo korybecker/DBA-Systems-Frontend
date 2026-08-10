@@ -516,6 +516,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         owner_name: propertyContext,
         owner_phone: rawEntity.phone,
         potential_contacts: null,
+        // Latest listing's Zillow link — rendered as a tag on the
+        // "📍 Listed Property" banner in the presenter.
+        source_url: rawEntity.property_source_url ?? null,
       } as Lead;
     } else {
       currentLead = rawEntity as Lead;

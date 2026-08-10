@@ -83,6 +83,9 @@ export interface Agent {
   source: string | null;
   created_at: string;
   updated_at: string;
+  // From the GET /api/agents LATERAL join on the agent's latest lead
+  // (property_address/property_price are also on the wire but untyped here — known drift).
+  property_source_url?: string | null;
 }
 
 export interface Market {
