@@ -310,17 +310,17 @@ export function ProspectsPresenter({
                       class={activeListId === list.id ? 'active font-bold' : ''}
                       onClick={() => onSelectList(list.id)}
                     >
-                      📍 {list.name}
+                      <span class="flex-1 min-w-0 truncate text-left">{list.name}</span>
+                      <ListClaimControls
+                        list={list}
+                        busyListId={claimBusyListId}
+                        canClaimHere={canClaimHere}
+                        canAdminRelease={canAdminRelease}
+                        isClaimedByMe={isClaimedByMe}
+                        onClaimList={onClaimList}
+                        onUnclaimList={onUnclaimList}
+                      />
                     </button>
-                    <ListClaimControls
-                      list={list}
-                      busyListId={claimBusyListId}
-                      canClaimHere={canClaimHere}
-                      canAdminRelease={canAdminRelease}
-                      isClaimedByMe={isClaimedByMe}
-                      onClaimList={onClaimList}
-                      onUnclaimList={onUnclaimList}
-                    />
                   </li>
                 ))}
             </ul>

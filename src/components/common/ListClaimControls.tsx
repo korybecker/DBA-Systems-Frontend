@@ -1,15 +1,19 @@
 /**
  * frontend/src/components/common/ListClaimControls.tsx
  *
- * Claim status badge + action button for one campaign list in the
- * Prospects/Agents sidebars. Renders:
- *   - "Unclaimed" badge + 📌 Claim List button
- *   - "Claimed by You" badge + Unclaim button
- *   - "Claimed by <name>" badge + Admin Release button (ADMIN only)
+ * Inline claim status dot + action for one campaign list in the
+ * Prospects/Agents sidebars. Designed to render INSIDE the list's menu
+ * button, beside the list name:
+ *   - hollow green dot = Unclaimed (+ Claim button when allowed)
+ *   - solid green dot  = Claimed by You (+ Unclaim button)
+ *   - solid red dot    = Claimed by <name> (+ Admin Release button, ADMIN only)
+ *
+ * The action is a <span role="button"> rather than a <button> because the
+ * control lives inside the list-selection <button> and nested buttons are
+ * invalid HTML.
  */
 
 import type { CampaignList } from '../../api/client';
-import { Badge, Button } from '../ui';
 
 export interface ListClaimControlsProps {
   list: CampaignList;
@@ -43,61 +47,70 @@ export function ListClaimControls({
     e.stopPropagation();
   };
 
-  if (!claimedBy) {
-    return (
-      <span class="flex items-center gap-2 px-2 pb-2" onClick={stop}>
-        <Badge variant="ghost" size="sm">Unclaimed</Badge>
-        {canClaimHere && (
-          <Button
-            variant="ghost"
-            size="xs"
-            outline
-            loading={isBusy}
-            onClick={() => onClaimList(list.id)}
-            testId={`claim-list-${list.id}`}
-          >
-            📌 Claim List
-          </Button>
-        )}
-      </span>
-    );
-  }
+  const dot = !claimedBy ? (
+    <span
+      class="inline-block h-2.5 w-2.5 rounded-full border-2 border-success flex-shrink-0"
+      title="Unclaimed"
+      data-testid={`claim-status-${list.id}`}
+    />
+  ) : mine ? (
+    <span
+      class="inline-block h-2.5 w-2.5 rounded-full bg-success flex-shrink-0"
+      title="Claimed by you"
+      data-testid={`claim-status-${list.id}`}
+    />
+  ) : (
+    <span
+      class="inline-block h-2.5 w-2.5 rounded-full bg-error flex-shrink-0"
+      title={`Claimed by ${list.claimed_by_name || 'another caller'}`}
+      data-testid={`claim-status-${list.id}`}
+    />
+  );
 
-  if (mine) {
-    return (
-      <span class="flex items-center gap-2 px-2 pb-2" onClick={stop}>
-        <Badge variant="success" size="sm">Claimed by You</Badge>
-        <Button
-          variant="ghost"
-          size="xs"
-          outline
-          loading={isBusy}
-          onClick={() => onUnclaimList(list.id)}
-          testId={`unclaim-list-${list.id}`}
-        >
-          Unclaim
-        </Button>
-      </span>
+  const renderAction = (
+    label: string,
+    variantClass: string,
+    testId: string,
+    handler: () => void,
+  ) => (
+    <span
+      role="button"
+      tabIndex={0}
+      class={`btn ${variantClass} btn-xs`}
+      data-testid={testId}
+      onClick={handler}
+      onKeyDown={(e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handler();
+        }
+      }}
+    >
+      {label}
+    </span>
+  );
+
+  let action = null;
+  if (isBusy) {
+    action = <span class="loading loading-spinner loading-xs"></span>;
+  } else if (!claimedBy && canClaimHere) {
+    action = renderAction('Claim', 'btn-ghost btn-outline', `claim-list-${list.id}`, () =>
+      onClaimList(list.id),
+    );
+  } else if (claimedBy && mine) {
+    action = renderAction('Unclaim', 'btn-ghost btn-outline', `unclaim-list-${list.id}`, () =>
+      onUnclaimList(list.id),
+    );
+  } else if (claimedBy && !mine && canAdminRelease) {
+    action = renderAction('Release', 'btn-error btn-outline', `admin-release-list-${list.id}`, () =>
+      onUnclaimList(list.id),
     );
   }
 
   return (
-    <span class="flex items-center gap-2 px-2 pb-2" onClick={stop}>
-      <Badge variant="warning" size="sm">
-        Claimed by {list.claimed_by_name || 'another caller'}
-      </Badge>
-      {canAdminRelease && (
-        <Button
-          variant="error"
-          size="xs"
-          outline
-          loading={isBusy}
-          onClick={() => onUnclaimList(list.id)}
-          testId={`admin-release-list-${list.id}`}
-        >
-          Admin Release
-        </Button>
-      )}
+    <span class="ml-auto flex items-center gap-1.5 flex-shrink-0" onClick={stop}>
+      {dot}
+      {action}
     </span>
   );
 }
