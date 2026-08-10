@@ -14,7 +14,14 @@ export interface CallOptions {
   role?: 'agent' | 'whisper' | 'barge'; // Conference role
 }
 
-export type CallDisposition = 'Answered' | 'No Answer' | 'No Answer (VM Drop)' | 'Dead' | 'Follow-up' | 'missed';
+export type CallDisposition =
+  | 'Answered'
+  | 'No Answer'
+  | 'No Answer (VM Drop)'
+  | 'Dead'
+  | 'Follow-up'
+  | 'missed'
+  | 'busy';
 
 export interface TwilioVoiceContextType {
   status: CallStatus;
