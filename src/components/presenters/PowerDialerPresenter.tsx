@@ -176,8 +176,12 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
       {/* Lead Card */}
       <Card class="shadow-xl flex-1" testId="dialer-card">
         <CardBody class="items-center text-center">
-          {/* Massive property address */}
-          <h1 class="text-2xl md:text-4xl font-bold mb-2" data-testid="dialer-address">{currentLead.address}</h1>
+          {/* Massive property address — suppressed in agent mode, where the
+              agent name moves into the left column of the identity/listings
+              row below (name + email left, listed properties right). */}
+          {!isAgentList && (
+            <h1 class="text-2xl md:text-4xl font-bold mb-2" data-testid="dialer-address">{currentLead.address}</h1>
+          )}
 
           {potentialContacts ? (
             // ── Potential Contacts View (Staging) ────────────────
@@ -220,66 +224,121 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           ) : (
             // ── Standard Verified View ───────────────────────────
             <>
-              {/* Owner name */}
-              {/* Owner / Property Context Banner */}
-              {currentLead.owner_name?.startsWith('📍 Listed Property:') ? (
-                <Alert variant="info" icon={false} className="py-2 px-4 mb-6 shadow-sm font-semibold text-lg max-w-xl">
-                  <span class="inline-flex items-center justify-center gap-3 flex-wrap">
-                    <span>{currentLead.owner_name}</span>
-                    {/* Source-link tag: opens the listed property's source_url (Zillow)
-                        in a new tab. Populated in agent mode from the agents
-                        LATERAL join (property_source_url → currentLead.source_url). */}
-                    {currentLead.source_url && isHttpUrl(currentLead.source_url) && (
-                      <a
-                        href={currentLead.source_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open listing source in a new tab"
-                        data-testid="listed-property-source-link"
-                      >
-                        <Badge variant="accent" size="sm" className="gap-1">
-                          Zillow ↗
-                        </Badge>
-                      </a>
-                    )}
-                  </span>
-                </Alert>
-              ) : (
-                <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
-              )}
+              {isAgentList ? (
+                // ── Agent layout: identity left, listings right ────────────
+                // Every Agent Listing lead gets its own compact card here —
+                // previously only the latest listing surfaced, via the
+                // LATERAL-join "📍 Listed Property" owner_name banner.
+                <div class="w-full flex flex-col md:flex-row gap-6 mb-6">
+                  {/* Left column: agent name + email editor */}
+                  <div class="flex-1 text-left">
+                    <h1 class="text-2xl md:text-4xl font-bold mb-4" data-testid="dialer-address">{currentLead.address}</h1>
 
-              {/* Agent Email Editor (agent lists only) */}
-              {isAgentList && (
-                <div class="w-full max-w-xl mb-6">
-                  <FormField label="Agent Email" className="text-left">
-                    <div class="flex gap-2">
-                      <TextInput
-                        type="email"
-                        placeholder="agent@example.com"
-                        value={agentEmail || ''}
-                        onInput={(e: any) => onAgentEmailChange?.(e.target.value)}
-                        data-testid="agent-email-input"
-                      />
-                      <Button
-                        variant="primary"
-                        onClick={() => onSaveAgentEmail?.(currentLead.id, agentEmail || '')}
-                        loading={!!isSavingEmail}
-                        disabled={!agentEmail?.trim()}
-                        data-testid="save-email-button"
-                      >
-                        Save Email
-                      </Button>
+                    {/* Agent Email Editor */}
+                    <div class="w-full max-w-xl">
+                      <FormField label="Agent Email" className="text-left">
+                        <div class="flex gap-2">
+                          <TextInput
+                            type="email"
+                            placeholder="agent@example.com"
+                            value={agentEmail || ''}
+                            onInput={(e: any) => onAgentEmailChange?.(e.target.value)}
+                            data-testid="agent-email-input"
+                          />
+                          <Button
+                            variant="primary"
+                            onClick={() => onSaveAgentEmail?.(currentLead.id, agentEmail || '')}
+                            loading={!!isSavingEmail}
+                            disabled={!agentEmail?.trim()}
+                            data-testid="save-email-button"
+                          >
+                            Save Email
+                          </Button>
+                        </div>
+                      </FormField>
+                      {emailSaveMessage && (
+                        <p
+                          class={`text-sm mt-1 ${emailSaveError ? 'text-error' : 'text-success'}`}
+                          data-testid="email-save-message"
+                        >
+                          {emailSaveMessage}
+                        </p>
+                      )}
                     </div>
-                  </FormField>
-                  {emailSaveMessage && (
-                    <p
-                      class={`text-sm mt-1 ${emailSaveError ? 'text-error' : 'text-success'}`}
-                      data-testid="email-save-message"
-                    >
-                      {emailSaveMessage}
-                    </p>
-                  )}
+                  </div>
+
+                  {/* Right column: one compact card per listed property */}
+                  <div class="flex-1 text-left">
+                    <h3 class="font-bold text-lg mb-2">Listed Properties</h3>
+                    {(agentProperties ?? []).length === 0 ? (
+                      <p class="text-sm text-base-content/60 italic">No listed properties found for this agent.</p>
+                    ) : (
+                      <div class="flex flex-col gap-2">
+                        {(agentProperties ?? []).map((prop) => (
+                          <div
+                            key={prop.id}
+                            class="bg-base-100 rounded-md px-3 py-2 shadow-sm border border-base-300 text-sm leading-snug"
+                            data-testid="listed-property-card"
+                          >
+                            {/* Address, ($price) and the Zillow source link flow
+                                inline — no forced wraps, so the card stays one
+                                compact line wherever the address length allows.
+                                listed_price is dollars on the wire (LeadResponse
+                                cents→dollars validator), same convention as
+                                AgentDetailsModal. */}
+                            <span class="font-semibold">📍 {prop.address}</span>
+                            {prop.listed_price != null && prop.listed_price > 0 && (
+                              <span class="text-base-content/70"> (${Math.round(prop.listed_price).toLocaleString()})</span>
+                            )}
+                            {prop.source_url && isHttpUrl(prop.source_url) && (
+                              <a
+                                href={prop.source_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Open listing source in a new tab"
+                                data-testid="listed-property-source-link"
+                                class="inline-block ml-2 align-middle"
+                              >
+                                <Badge variant="accent" size="sm" className="gap-1">
+                                  Zillow ↗
+                                </Badge>
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
+              ) : (
+                // ── Prospect identity (owner name / listed-property banner) ──
+                <>
+                  {currentLead.owner_name?.startsWith('📍 Listed Property:') ? (
+                    <Alert variant="info" icon={false} className="py-2 px-4 mb-6 shadow-sm font-semibold text-lg max-w-xl">
+                      <span class="inline-flex items-center justify-center gap-3 flex-wrap">
+                        <span>{currentLead.owner_name}</span>
+                        {/* Source-link tag: opens the listed property's source_url (Zillow)
+                            in a new tab. Populated in agent mode from the agents
+                            LATERAL join (property_source_url → currentLead.source_url). */}
+                        {currentLead.source_url && isHttpUrl(currentLead.source_url) && (
+                          <a
+                            href={currentLead.source_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open listing source in a new tab"
+                            data-testid="listed-property-source-link"
+                          >
+                            <Badge variant="accent" size="sm" className="gap-1">
+                              Zillow ↗
+                            </Badge>
+                          </a>
+                        )}
+                      </span>
+                    </Alert>
+                  ) : (
+                    <p class="text-xl text-base-content/80 mb-6">{currentLead.owner_name}</p>
+                  )}
+                </>
               )}
 
               {/* Dynamic Property Association UI for Agents */}
