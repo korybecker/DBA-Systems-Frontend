@@ -368,6 +368,10 @@ export async function apiSignupOrganization(body: OrgSignupRequest): Promise<Org
 // ADMIN TEAM MANAGEMENT
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Mirrors the backend operators_role_check CHECK constraint (migration 013)
+// and the OperatorRole union in lib/auth.ts.
+export type TeamRole = 'admin' | 'manager' | 'employee';
+
 export interface TeamEmployee {
   id: string;
   first_name: string | null;
@@ -375,7 +379,7 @@ export interface TeamEmployee {
   display_name: string;
   email: string | null;
   username: string;
-  role: 'ADMIN' | 'COLD_CALLER';
+  role: TeamRole;
   is_active: boolean;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
@@ -388,14 +392,14 @@ export interface EmployeeCreatePayload {
   last_name: string;
   email: string;
   password: string;
-  role: 'ADMIN' | 'COLD_CALLER';
+  role: TeamRole;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
 }
 
 export interface EmployeeUpdatePayload {
   is_active?: boolean;
-  role?: 'ADMIN' | 'COLD_CALLER';
+  role?: TeamRole;
   prospect_dialer_access?: boolean;
   agent_dialer_access?: boolean;
 }

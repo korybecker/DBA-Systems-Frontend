@@ -70,7 +70,7 @@ export function AccountSettingsPresenter({
               <ProfileRow label="Username">{profile?.username ?? '—'}</ProfileRow>
               <ProfileRow label="Email">{profile?.email ?? '—'}</ProfileRow>
               <ProfileRow label="Role">
-                <Badge variant={profile?.role === 'ADMIN' ? 'primary' : 'neutral'} size="sm">
+                <Badge variant={profile?.role === 'admin' ? 'primary' : 'neutral'} size="sm">
                   {profile?.role ?? '—'}
                 </Badge>
               </ProfileRow>

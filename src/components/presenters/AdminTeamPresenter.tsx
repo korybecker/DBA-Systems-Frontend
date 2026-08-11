@@ -8,7 +8,7 @@
  */
 
 import { useState } from 'preact/hooks';
-import type { EmployeeCreatePayload, TeamEmployee } from '../../api/client';
+import type { EmployeeCreatePayload, TeamEmployee, TeamRole } from '../../api/client';
 import {
   Alert,
   Badge,
@@ -39,8 +39,16 @@ interface AdminTeamPresenterProps {
   toggleActive: (employee: TeamEmployee) => Promise<void>;
 }
 
+// Display metadata per role value (mirrors the backend role vocabulary).
+const ROLE_META: Record<TeamRole, { label: string; badge: 'primary' | 'info' | 'neutral' }> = {
+  admin: { label: 'Admin', badge: 'primary' },
+  manager: { label: 'Manager', badge: 'info' },
+  employee: { label: 'Employee', badge: 'neutral' },
+};
+
 function scopeBadges(employee: TeamEmployee) {
-  if (employee.role === 'ADMIN') {
+  // Admins bypass scope checks; managers/employees are scope-gated today.
+  if (employee.role === 'admin') {
     return <Badge variant="primary" size="sm">Full Access</Badge>;
   }
   return (
@@ -88,7 +96,7 @@ export function AdminTeamPresenter({
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'ADMIN' | 'COLD_CALLER'>('COLD_CALLER');
+  const [role, setRole] = useState<TeamRole>('employee');
   const [prospectAccess, setProspectAccess] = useState(true);
   const [agentAccess, setAgentAccess] = useState(true);
 
@@ -97,7 +105,7 @@ export function AdminTeamPresenter({
     setLastName('');
     setEmail('');
     setPassword('');
-    setRole('COLD_CALLER');
+    setRole('employee');
     setProspectAccess(true);
     setAgentAccess(true);
   };
@@ -171,8 +179,8 @@ export function AdminTeamPresenter({
                 </td>
                 <td>{employee.email || employee.username}</td>
                 <td>
-                  <Badge variant={employee.role === 'ADMIN' ? 'primary' : 'neutral'} size="sm">
-                    {employee.role === 'ADMIN' ? 'Admin' : 'Cold Caller'}
+                  <Badge variant={ROLE_META[employee.role]?.badge ?? 'neutral'} size="sm">
+                    {ROLE_META[employee.role]?.label ?? employee.role}
                   </Badge>
                 </td>
                 <td>{scopeBadges(employee)}</td>
@@ -271,16 +279,17 @@ export function AdminTeamPresenter({
             <SelectInput
               id="emp-role"
               value={role}
-              onChange={(e) => setRole((e.target as HTMLSelectElement).value as 'ADMIN' | 'COLD_CALLER')}
+              onChange={(e) => setRole((e.target as HTMLSelectElement).value as TeamRole)}
               disabled={isCreating}
             >
-              <option value="COLD_CALLER">Cold Caller</option>
-              <option value="ADMIN">Admin</option>
+              <option value="employee">Employee</option>
+              <option value="manager">Manager</option>
+              <option value="admin">Admin</option>
             </SelectInput>
           </FormField>
 
-          {/* Access scopes apply to cold callers; admins always have full access */}
-          {role === 'COLD_CALLER' && (
+          {/* Access scopes apply to employees and managers; admins always have full access */}
+          {role !== 'admin' && (
             <div class="mt-4 p-3 rounded-box bg-base-200">
               <div class="text-sm font-semibold mb-2">Access Scopes</div>
               <Toggle

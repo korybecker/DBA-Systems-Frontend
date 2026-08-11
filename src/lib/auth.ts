@@ -27,6 +27,10 @@ export interface TokenResponse {
   token_type: string;
 }
 
+// Operator role vocabulary — mirrors the backend operators_role_check CHECK
+// constraint (migration 013) and core.deps ROLE_* constants.
+export type OperatorRole = 'admin' | 'manager' | 'employee';
+
 // Operator profile returned by GET /api/auth/me
 export interface OperatorProfile {
   username: string;
@@ -34,7 +38,7 @@ export interface OperatorProfile {
   email: string | null;
   first_name: string | null;
   last_name: string | null;
-  role: 'ADMIN' | 'COLD_CALLER';
+  role: OperatorRole;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
   organization: {
@@ -61,7 +65,18 @@ export const authState = signal<{
 export const isAuthenticated = computed(() => authState.value.isAuthenticated);
 
 // Computed role helpers for UI gating (admin nav, claim buttons, etc.)
-export const isAdmin = computed(() => authState.value.profile?.role === 'ADMIN');
+export const isAdmin = computed(() => authState.value.profile?.role === 'admin');
+
+// Computed domain-scope helpers for UI gating (nav items, route guards).
+// Admins bypass scope checks (mirrors core.deps.require_*_access). Default
+// false while the profile is unhydrated — App.tsx waits for fetchMe()
+// (profileChecked) before evaluating any scope-gated route.
+export const canAccessProspects = computed(
+  () => isAdmin.value || (authState.value.profile?.prospect_dialer_access ?? false),
+);
+export const canAccessAgents = computed(
+  () => isAdmin.value || (authState.value.profile?.agent_dialer_access ?? false),
+);
 export const operatorDisplayName = computed(() => {
   const profile = authState.value.profile;
   if (!profile) return authState.value.username ?? '';

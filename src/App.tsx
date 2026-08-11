@@ -6,12 +6,23 @@
  *
  * Unauthenticated visitors get the public surface: the landing page at `/`
  * and the login page at `/login`. Authenticated operators get the CRM shell,
- * with `/admin/team` gated to the ADMIN role.
+ * with `/admin/*` gated to the admin role and the prospect/agent surfaces
+ * (`/leads`, `/prospects`, `/import`, `/agents`, `/dialer`, `/trash`) gated
+ * to the operator's domain scopes (admins bypass — mirrors the backend
+ * require_prospect_access / require_agent_access dependencies).
  */
 
 import { useEffect, useState } from 'preact/hooks';
 import { Route, Redirect, Switch } from 'wouter-preact';
-import { isAuthenticated, isAdmin, authState, getToken, fetchMe } from './lib/auth';
+import {
+  isAuthenticated,
+  isAdmin,
+  canAccessProspects,
+  canAccessAgents,
+  authState,
+  getToken,
+  fetchMe,
+} from './lib/auth';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
@@ -35,8 +46,8 @@ import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
  * App component with conditional routing based on authentication
  */
 export function App() {
-  // Role-gated routes (/admin/team) must wait for the profile fetch, or an
-  // admin reloading deep-linked into /admin/team would bounce to /dashboard.
+  // Role/scope-gated routes must wait for the profile fetch, or an operator
+  // reloading deep-linked into a gated page would bounce to /dashboard.
   const [profileChecked, setProfileChecked] = useState(false);
 
   // Sync state on initial load
@@ -76,15 +87,41 @@ export function App() {
       <Layout>
         <Switch>
           <Route path="/dashboard"><Dashboard /></Route>
-          <Route path="/leads"><Leads /></Route>
-          <Route path="/leads/:id">{(params) => <LeadDetail params={params!} />}</Route>
-          <Route path="/agents"><Agents /></Route>
-          <Route path="/prospects"><Prospects /></Route>
-          <Route path="/import"><LeadImport /></Route>
-          <Route path="/dialer/:listId">{(params) => <PowerDialer listId={params?.listId} />}</Route>
+          {/* Prospect domain — hidden from operators without prospect scope
+              (the backend 403s these API calls anyway; the guard keeps the
+              UI from rendering a permanently broken page). */}
+          <Route path="/leads">
+            {canAccessProspects.value ? <Leads /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/leads/:id">
+            {(params) => canAccessProspects.value ? <LeadDetail params={params!} /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/prospects">
+            {canAccessProspects.value ? <Prospects /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/import">
+            {canAccessProspects.value ? <LeadImport /> : <Redirect to="/dashboard" />}
+          </Route>
+          {/* Agent domain */}
+          <Route path="/agents">
+            {canAccessAgents.value ? <Agents /> : <Redirect to="/dashboard" />}
+          </Route>
+          {/* The dialer serves both domains; the ?type= param picks the
+              scope to check (defaults to prospect, matching the page). */}
+          <Route path="/dialer/:listId">
+            {(params) => {
+              const isAgentList = (new URLSearchParams(window.location.search).get('type') || 'prospect').toLowerCase() === 'agent';
+              const allowed = isAgentList ? canAccessAgents.value : canAccessProspects.value;
+              return allowed ? <PowerDialer listId={params?.listId} /> : <Redirect to="/dashboard" />;
+            }}
+          </Route>
           <Route path="/calendar"><CalendarPage /></Route>
           <Route path="/analytics"><Analytics /></Route>
-          <Route path="/trash"><Trash /></Route>
+          {/* Trash mixes both domains — visible with either scope; the page
+              itself filters its sections by scope. */}
+          <Route path="/trash">
+            {canAccessProspects.value || canAccessAgents.value ? <Trash /> : <Redirect to="/dashboard" />}
+          </Route>
           {/* Account Settings is available to every authenticated role —
               cold callers need API keys for the bookmarklet too. */}
           <Route path="/settings"><AccountSettings /></Route>

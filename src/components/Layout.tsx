@@ -7,17 +7,20 @@
  */
 
 import { Link, useLocation } from 'wouter-preact';
-import { authState, logout, isAdmin, operatorDisplayName } from '../lib/auth';
+import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, operatorDisplayName } from '../lib/auth';
 import { ThemeMenuList } from './ui';
 
+// `show` predicates hide nav items the operator's domain scopes exclude —
+// the matching routes are also guarded in App.tsx, and the backend enforces
+// the same scopes (defense in depth; the nav filter is pure UX).
 const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard', isActive: (loc: string) => loc === '/' || loc === '/dashboard' },
-  { href: '/leads', label: 'Leads', isActive: (loc: string) => loc.startsWith('/leads') },
-  { href: '/prospects', label: 'Prospects', isActive: (loc: string) => loc.startsWith('/prospects') },
-  { href: '/agents', label: 'Agents', isActive: (loc: string) => loc.startsWith('/agents') },
-  { href: '/calendar', label: 'Calendar', isActive: (loc: string) => loc.startsWith('/calendar') },
-  { href: '/analytics', label: 'Analytics', isActive: (loc: string) => loc.startsWith('/analytics') },
-  { href: '/trash', label: 'Trash', isActive: (loc: string) => loc.startsWith('/trash') },
+  { href: '/dashboard', label: 'Dashboard', isActive: (loc: string) => loc === '/' || loc === '/dashboard', show: () => true },
+  { href: '/leads', label: 'Leads', isActive: (loc: string) => loc.startsWith('/leads'), show: () => canAccessProspects.value },
+  { href: '/prospects', label: 'Prospects', isActive: (loc: string) => loc.startsWith('/prospects'), show: () => canAccessProspects.value },
+  { href: '/agents', label: 'Agents', isActive: (loc: string) => loc.startsWith('/agents'), show: () => canAccessAgents.value },
+  { href: '/calendar', label: 'Calendar', isActive: (loc: string) => loc.startsWith('/calendar'), show: () => true },
+  { href: '/analytics', label: 'Analytics', isActive: (loc: string) => loc.startsWith('/analytics'), show: () => true },
+  { href: '/trash', label: 'Trash', isActive: (loc: string) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value },
 ];
 
 const ADMIN_NAV_ITEMS = [
@@ -31,8 +34,12 @@ const ADMIN_NAV_ITEMS = [
 export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
 
-  // The Team page is ADMIN-only; keep it hidden from cold callers entirely.
-  const navItems = isAdmin.value ? [...NAV_ITEMS, ...ADMIN_NAV_ITEMS] : NAV_ITEMS;
+  // The Team/Billing pages are admin-only; scope-excluded items stay hidden
+  // entirely rather than rendering pages that would 403.
+  const navItems = [
+    ...NAV_ITEMS.filter((item) => item.show()),
+    ...(isAdmin.value ? ADMIN_NAV_ITEMS : []),
+  ];
 
   const profile = authState.value.profile;
   const displayName = operatorDisplayName.value;

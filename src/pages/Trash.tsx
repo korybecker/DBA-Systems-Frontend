@@ -4,10 +4,15 @@
  * Trash page with four sections (leads, prospects, agents, events).
  * All fetch/selection/bulk-action logic lives in hooks/useTrashSection.ts;
  * each section only declares its API config and table columns.
+ *
+ * Sections are filtered by the operator's domain scopes (admins bypass):
+ * leads/prospects need prospect access, agents need agent access — matching
+ * the backend scope gates on /api/leads/trash and /api/agents/trash.
  */
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { canAccessAgents, canAccessProspects } from '../lib/auth';
 import {
   apiGetTrashedLeads,
   apiBulkRestoreLeads,
@@ -37,15 +42,23 @@ import {
 
 type Section = 'leads' | 'prospects' | 'agents' | 'events';
 
-const SECTIONS: Array<{ id: Section; label: string }> = [
-  { id: 'leads', label: 'Leads' },
-  { id: 'prospects', label: 'Prospects' },
-  { id: 'agents', label: 'Agents' },
-  { id: 'events', label: 'Events' },
+// Events span both domains, so that section stays visible with either scope.
+const SECTIONS: Array<{ id: Section; label: string; show: () => boolean }> = [
+  { id: 'leads', label: 'Leads', show: () => canAccessProspects.value },
+  { id: 'prospects', label: 'Prospects', show: () => canAccessProspects.value },
+  { id: 'agents', label: 'Agents', show: () => canAccessAgents.value },
+  { id: 'events', label: 'Events', show: () => true },
 ];
 
 export function Trash() {
   const [activeSection, setActiveSection] = useState<Section>('leads');
+
+  const visibleSections = SECTIONS.filter((s) => s.show());
+  // Fall back to the first visible section when the active one is
+  // scope-hidden (e.g. an agent-only caller lands on the default tab).
+  const effectiveSection = visibleSections.some((s) => s.id === activeSection)
+    ? activeSection
+    : visibleSections[0].id;
 
   return (
     <div class="space-y-6">
@@ -53,11 +66,11 @@ export function Trash() {
 
       {/* Section Tabs */}
       <div class="tabs tabs-boxed bg-base-200">
-        {SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <button
             key={section.id}
             type="button"
-            class={`tab ${activeSection === section.id ? 'tab-active font-bold' : ''}`}
+            class={`tab ${effectiveSection === section.id ? 'tab-active font-bold' : ''}`}
             onClick={() => setActiveSection(section.id)}
           >
             {section.label}
@@ -67,10 +80,10 @@ export function Trash() {
 
       <Card class="shadow-xl border border-base-300">
         <CardBody class="p-0">
-          {activeSection === 'leads' && <TrashedLeads isProspect={false} />}
-          {activeSection === 'prospects' && <TrashedLeads isProspect={true} />}
-          {activeSection === 'agents' && <TrashedAgents />}
-          {activeSection === 'events' && <TrashedEvents />}
+          {effectiveSection === 'leads' && <TrashedLeads isProspect={false} />}
+          {effectiveSection === 'prospects' && <TrashedLeads isProspect={true} />}
+          {effectiveSection === 'agents' && <TrashedAgents />}
+          {effectiveSection === 'events' && <TrashedEvents />}
         </CardBody>
       </Card>
     </div>
@@ -117,7 +130,7 @@ function ActionBar({
         </Button>
       </div>
       <Button variant="error" outline size="sm" onClick={onEmpty}>
-        🗑️ Empty Trash
+        Empty Trash
       </Button>
     </div>
   );
