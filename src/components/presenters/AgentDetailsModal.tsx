@@ -10,7 +10,7 @@
 import type { Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
-import { Alert, Button, Modal, TextArea } from '../ui';
+import { Alert, Button, FormField, Modal, TextArea, TextInput } from '../ui';
 
 import { useState, useEffect } from 'preact/hooks';
 
@@ -40,6 +40,12 @@ interface AgentDetailsModalProps {
   onPromoteToActiveDeals: (agentId: string) => void; // <-- NEW PROP
   onScheduleMeeting: (agentId: string) => void;
   onSaveAgent?: (agentId: string, updates: any) => void;
+  /**
+   * Manual pocket-listing entry (mirrors the Power Dialer's "+ Add Pocket
+   * Listing" flow). Optional so existing consumers without the handler keep
+   * the read-only listings view. Reject/throw to keep the form open.
+   */
+  onAddPocketListing?: (address: string) => void | Promise<void>;
 }
 
 /**
@@ -55,15 +61,25 @@ function formatUTCDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onPromoteToLead, onPromoteToActiveDeals, onScheduleMeeting, onSaveAgent
+  isOpen, agent, properties, event, onClose, onDelete, onPromoteToLead, onPromoteToActiveDeals, onScheduleMeeting, onSaveAgent, onAddPocketListing
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
 
+  // ── Manual pocket-listing entry state ─────────────────────
+  const [isAddingListing, setIsAddingListing] = useState(false);
+  const [newListingAddress, setNewListingAddress] = useState('');
+  const [isSavingListing, setIsSavingListing] = useState(false);
+  const [addListingError, setAddListingError] = useState<string | null>(null);
+
   useEffect(() => {
     if (agent) setNotesDraft(agent.description || '');
     setIsEditingNotes(false);
+    // Reset the add-listing form whenever a different agent is opened.
+    setIsAddingListing(false);
+    setNewListingAddress('');
+    setAddListingError(null);
   }, [agent]);
 
   if (!isOpen || !agent) return null;
@@ -75,6 +91,24 @@ export function AgentDetailsModal({
     // Optimistically update local state visually
     agent.description = notesDraft;
     setIsEditingNotes(false);
+  };
+
+  // Await the handler so a failed create keeps the form open with the
+  // typed address intact (same UX as the Power Dialer's add flow).
+  const handleAddListing = async () => {
+    const address = newListingAddress.trim();
+    if (!address || !onAddPocketListing || isSavingListing) return;
+    setIsSavingListing(true);
+    setAddListingError(null);
+    try {
+      await onAddPocketListing(address);
+      setNewListingAddress('');
+      setIsAddingListing(false);
+    } catch (err) {
+      setAddListingError(err instanceof Error ? err.message : 'Failed to add pocket listing');
+    } finally {
+      setIsSavingListing(false);
+    }
   };
 
   return (
@@ -220,9 +254,58 @@ export function AgentDetailsModal({
       {/* ============================================ */}
       {/* Bottom Section — Agent Listing Properties     */}
       {/* ============================================ */}
-      <h3 class="font-bold text-lg mb-2">Agent Listings</h3>
+      <div class="flex justify-between items-center mb-2">
+        <h3 class="font-bold text-lg">Agent Listings</h3>
+        {onAddPocketListing && !isAddingListing && (
+          <Button variant="primary" outline size="xs" onClick={() => setIsAddingListing(true)}>
+            + Add Pocket Listing
+          </Button>
+        )}
+      </div>
 
-      {properties.length === 0 && (
+      {/* Manual pocket-listing entry — creates an 'Agent Listing' lead */}
+      {onAddPocketListing && isAddingListing && (
+        <div class="card card-bordered bg-base-200 p-4 mb-3">
+          <FormField label="Property Address">
+            <TextInput
+              type="text"
+              placeholder="123 Main St, Nashville, TN"
+              value={newListingAddress}
+              onInput={(e: any) => setNewListingAddress(e.target.value)}
+              onKeyDown={(e: any) => {
+                if (e.key === 'Enter') handleAddListing();
+              }}
+              autoFocus
+            />
+          </FormField>
+          {addListingError && (
+            <Alert variant="error" className="mt-2">{addListingError}</Alert>
+          )}
+          <div class="flex justify-end gap-2 mt-3">
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => {
+                setIsAddingListing(false);
+                setNewListingAddress('');
+                setAddListingError(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              size="xs"
+              loading={isSavingListing}
+              disabled={!newListingAddress.trim()}
+              onClick={handleAddListing}
+            >
+              Add Listing
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {properties.length === 0 && !isAddingListing && (
         <div class="text-center py-6 text-base-content/50">
           No Agent Listing properties found for this agent.
         </div>

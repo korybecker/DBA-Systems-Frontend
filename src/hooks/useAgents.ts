@@ -17,6 +17,7 @@ import {
   apiUpdateEvent,
   apiUpdateAgent,
   apiCreateAgent,
+  apiCreateLead,
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
@@ -183,6 +184,26 @@ export function useAgents() {
     [agents],
   );
 
+  // ── Add Pocket Listing ────────────────────────────────────
+  // Manual entry from the details modal; mirrors the Power Dialer's
+  // handleAddPocketListing contract (address-only 'Agent Listing' lead
+  // linked to the agent). Errors propagate so the modal keeps the form
+  // open with the typed address intact.
+  const handleAddPocketListing = useCallback(
+    async (address: string) => {
+      if (!selectedAgent) return;
+      const newLead = await apiCreateLead({
+        address,
+        agent_id: selectedAgent.id,
+        kanban_stage: 'Agent Listing',
+        owner_name: selectedAgent.full_name,
+        owner_phone: selectedAgent.phone,
+      });
+      setAgentProperties((prev) => [...prev, newLead]);
+    },
+    [selectedAgent],
+  );
+
   // ── Agent search bar (debounced autocomplete) ─────────────
   const {
     agentSearch,
@@ -248,6 +269,7 @@ export function useAgents() {
     handleSaveAgent,
     handlePromoteToActiveDeals,
     handleScheduleMeeting,
+    handleAddPocketListing,
     // Agent search bar
     agentSearch,
     setAgentSearch,

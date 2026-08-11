@@ -42,6 +42,7 @@ export function Agents() {
     handleSaveAgent,
     handlePromoteToActiveDeals,
     handleScheduleMeeting,
+    handleAddPocketListing,
     isAddModalOpen,
     setIsAddModalOpen,
     agentSearch,
@@ -108,6 +109,7 @@ export function Agents() {
         onPromoteToActiveDeals={handlePromoteToActiveDeals}
         onScheduleMeeting={handleScheduleMeeting}
         onSaveAgent={handleSaveAgent}
+        onAddPocketListing={handleAddPocketListing}
       />
 
       <MarketSearchModal
