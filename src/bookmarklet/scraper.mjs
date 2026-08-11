@@ -233,7 +233,23 @@ export async function extractLeadAndAgent() {
     || agentModule?.phone
     || contactRecipient?.phone
     || null;
-  const parsedPhone = formatPhoneE164(rawPhone);
+  let parsedPhone = formatPhoneE164(rawPhone);
+
+  // DOM Fallback: if __NEXT_DATA__ didn't have the phone, pull it from the Listed by DOM block
+  if (parsedPhone === 'N/A') {
+    const attributionEl = document.querySelector('[data-testid="attribution-title"]');
+    if (attributionEl) {
+      const parent = attributionEl.closest('[data-c11n-component="Box"]') || attributionEl.parentElement;
+      const text = parent ? (parent.innerText || parent.textContent) : '';
+      const match = text.match(/(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/);
+      if (match) {
+        parsedPhone = formatPhoneE164(match[0]);
+      }
+    }
+  }
+
+  // Re-generate email using the newly resolved phone number
+  const agentEmail = generatePlaceholderEmail(agentName, parsedPhone);
 
   const lead = {
     source_url: window.location.href,
@@ -252,7 +268,7 @@ export async function extractLeadAndAgent() {
     lead_source: 'Zillow',
     agent_name: agentName,
     agent_phone: parsedPhone,
-    agent_email: generatePlaceholderEmail(agentName, parsedPhone),
+    agent_email: agentEmail,
   };
 
   return lead;
