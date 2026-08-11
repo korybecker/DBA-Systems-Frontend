@@ -8,7 +8,7 @@
  * Components and hooks must never call fetch() directly — add a function here.
  */
 
-import type { Agent, CalendarResponse, Lead, LeadListResponse, Market, TrashEvent } from '../lib/types';
+import type { Agent, CalendarResponse, EventStatus, Lead, LeadListResponse, Market, TrashEvent } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
 
 const BASE_URL = '';
@@ -553,6 +553,8 @@ export interface EventRecord {
   agent_id: string | null;
   event_time: string;
   notes: string;
+  // Optional at the boundary: older payloads may omit it — treat missing as 'Pending'.
+  status?: EventStatus;
   created_at?: string;
 }
 
@@ -588,9 +590,11 @@ export async function apiGetAgentEvents(agentId: string): Promise<{ items?: Even
 }
 
 /**
- * Update an existing event (e.g., editing notes)
+ * Update an existing event: notes, event_time (reschedule), or an explicit
+ * lifecycle status ('Completed' for finished meetings/calls, 'Canceled' for
+ * called-off ones, 'Pending' to reopen). Status changes never trash the event.
  */
-export async function apiUpdateEvent(eventId: string, updates: { notes?: string; event_time?: string }): Promise<any> {
+export async function apiUpdateEvent(eventId: string, updates: { notes?: string; event_time?: string; status?: EventStatus }): Promise<any> {
   return patch(`/api/events/${eventId}`, updates);
 }
 

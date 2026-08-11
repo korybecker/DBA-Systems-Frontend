@@ -104,8 +104,12 @@ export function useAgents() {
       // Fetch associated events
       const eventsData = await apiGetAgentEvents(agent.id);
       const eventsList = Array.isArray(eventsData) ? eventsData : eventsData.items || [];
-      if (eventsList.length > 0) {
-        setAgentEvent(eventsList[0]); // Grab the first pending event
+      // Grab the first pending event — Completed/Canceled meetings are
+      // history, not an "Upcoming Meeting" (DIAGRAMS.md 6c). Missing status
+      // on older payloads is treated as Pending.
+      const pendingEvent = eventsList.find((e) => (e.status ?? 'Pending') === 'Pending');
+      if (pendingEvent) {
+        setAgentEvent(pendingEvent);
       }
     } catch (e) {
       console.error('Failed to fetch agent data:', e);

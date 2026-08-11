@@ -44,10 +44,17 @@ export interface LeadListResponse {
   pages: number;
 }
 
+/**
+ * Event lifecycle status — mirrors the events.status CHECK constraint in
+ * backend/db/connection.py and VALID_EVENT_STATUSES in backend/events/schemas.py.
+ * Update every copy together.
+ */
+export type EventStatus = 'Pending' | 'Completed' | 'Canceled';
+
 export interface CalendarDayItem {
   id: string;
   event_time: string;
-  status: string;
+  status: EventStatus;
   lead_id: string | null;
   agent_id: string | null;
   address: string | null;

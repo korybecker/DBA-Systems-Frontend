@@ -4,10 +4,16 @@
  * Pure UI: DaisyUI modal side-panel listing events for selected day.
  * Supports polymorphic events — lead events (address/kanban_stage)
  * and agent events (agent_name/agent_phone).
+ *
+ * Lifecycle display (DIAGRAMS.md 6c): Completed events stay visible with a
+ * muted card + checkmark badge; Canceled events render with strikethrough;
+ * Pending events offer Complete/Cancel actions. Events are never hidden or
+ * auto-trashed for being in the past.
+ *
  * Built on the unified ui/ design-system primitives.
  */
 
-import type { CalendarDayItem } from '../../lib/types';
+import type { CalendarDayItem, EventStatus } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
 import { Badge, Button, Card, CardBody, CardTitle } from '../ui';
 
@@ -17,6 +23,7 @@ interface DayLeadsModalProps {
   onClose: () => void;
   onReschedule: (lead: CalendarDayItem) => void;
   onDeleteEvent: (eventId: string) => void;
+  onSetEventStatus: (eventId: string, status: EventStatus) => void;
   onSendOffer?: (item: CalendarDayItem) => void;
 }
 
@@ -31,7 +38,7 @@ function formatTime(isoString: string): string {
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {
-  const { date, leads, onClose, onReschedule, onDeleteEvent, onSendOffer } = props;
+  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onSendOffer } = props;
 
   if (!leads || leads.length === 0) return null;
 
@@ -77,17 +84,48 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             const stage = isAgentEvent ? null : item.kanban_stage;
             const time = formatTime(item.event_time);
 
+            // Lifecycle styling: defensive `?? 'Pending'` for older payloads
+            // that predate the status field on the wire.
+            const status = item.status ?? 'Pending';
+            const isCompleted = status === 'Completed';
+            const isCanceled = status === 'Canceled';
+
             return (
               <Card
                 key={item.id}
-                class="card-bordered shadow-sm"
+                class={`card-bordered shadow-sm ${
+                  isCompleted ? 'bg-base-200/60' : ''
+                } ${isCanceled ? 'opacity-70' : ''}`}
               >
                 <CardBody class="p-4">
-                  {/* Title */}
-                  <CardTitle size="base">{title}</CardTitle>
+                  {/* Status Badge — completed checkmark / canceled marker */}
+                  {isCompleted && (
+                    <div class="mb-1">
+                      <Badge variant="success" size="sm" testId={`event-completed-${item.id}`}>
+                        ✓ Completed
+                      </Badge>
+                    </div>
+                  )}
+                  {isCanceled && (
+                    <div class="mb-1">
+                      <Badge variant="error" size="sm" testId={`event-canceled-${item.id}`}>
+                        Canceled
+                      </Badge>
+                    </div>
+                  )}
+
+                  {/* Title — strikethrough when canceled, grayed when completed */}
+                  <CardTitle
+                    size="base"
+                    class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${
+                      isCompleted ? 'text-base-content/60' : ''
+                    }`}
+                  >
+                    {title}
+                  </CardTitle>
 
                   {/* Scheduled Time */}
-                  <p class="text-sm text-base-content/70">
+                  <p class={`text-sm text-base-content/70 ${isCanceled ? 'line-through' : ''}`}>
                     {time}
                   </p>
 
@@ -121,7 +159,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
 
                   {/* Action Buttons */}
                   <div class="flex flex-wrap gap-2 mt-2">
-                    {phone && (
+                    {phone && !isCanceled && (
                       <CallButton
                         phoneNumber={phone}
                         label="Call Now"
@@ -130,7 +168,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         metadata={isAgentEvent ? { agentId: item.agent_id } : { leadId: item.lead_id || item.id }}
                       />
                     )}
-                    {onSendOffer && (item.lead_id || item.agent_id) && (
+                    {onSendOffer && !isCanceled && (item.lead_id || item.agent_id) && (
                       <Button
                         variant="success"
                         size="sm"
@@ -139,6 +177,46 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         onClick={() => onSendOffer(item)}
                       >
                         ⚡ Send Offer
+                      </Button>
+                    )}
+                    {/* Lifecycle actions — explicit status updates, never trashing */}
+                    {!isCompleted && !isCanceled && (
+                      <>
+                        <Button
+                          variant="success"
+                          outline
+                          size="sm"
+                          className="flex-1"
+                          aria-label="Mark Completed"
+                          data-testid={`event-complete-${item.id}`}
+                          onClick={() => onSetEventStatus(item.id, 'Completed')}
+                        >
+                          ✓ Complete
+                        </Button>
+                        <Button
+                          variant="warning"
+                          outline
+                          size="sm"
+                          className="flex-1"
+                          aria-label="Cancel Event"
+                          data-testid={`event-cancel-${item.id}`}
+                          onClick={() => onSetEventStatus(item.id, 'Canceled')}
+                        >
+                          Cancel Event
+                        </Button>
+                      </>
+                    )}
+                    {isCanceled && (
+                      <Button
+                        variant="info"
+                        outline
+                        size="sm"
+                        className="flex-1"
+                        aria-label="Restore to Pending"
+                        data-testid={`event-restore-${item.id}`}
+                        onClick={() => onSetEventStatus(item.id, 'Pending')}
+                      >
+                        Restore
                       </Button>
                     )}
                     <Button

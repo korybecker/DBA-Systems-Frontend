@@ -8,7 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import { apiGetCalendar, apiUpdateEvent, apiDeleteEvent } from '../api/client';
-import type { CalendarResponse, CalendarDayItem } from '../lib/types';
+import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -133,6 +133,21 @@ export function useCalendar() {
     [year, month],
   );
 
+  // Explicit lifecycle transition (DIAGRAMS.md 6c): mark a finished meeting
+  // 'Completed', a called-off one 'Canceled', or reopen back to 'Pending'.
+  // The event stays on the calendar — only its status styling changes.
+  const handleSetEventStatus = useCallback(
+    async (eventId: string, status: EventStatus) => {
+      try {
+        await apiUpdateEvent(eventId, { status });
+        apiGetCalendar(year, month).then(setData);
+      } catch {
+        // Handle silent
+      }
+    },
+    [year, month],
+  );
+
   const handleOfferSuccess = useCallback((message?: string) => {
     setOfferTarget(null);
     setOfferSuccessMessage(message || 'Offer sent!');
@@ -165,6 +180,7 @@ export function useCalendar() {
     handleFollowUpSchedule,
     handleFollowUpClose,
     handleDeleteEvent,
+    handleSetEventStatus,
     handleOfferSuccess,
     refresh,
   };

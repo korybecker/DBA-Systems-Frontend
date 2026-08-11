@@ -183,14 +183,31 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                 const isAgentEvent = 'agent_id' in event && event.agent_id;
                 const title = isAgentEvent ? event.agent_name : event.address;
                 const phone = isAgentEvent ? event.agent_phone : (event.owner_phone || null);
+                // Lifecycle display (DIAGRAMS.md 6c): completed events stay
+                // visible with a checkmark; canceled ones get strikethrough.
+                const status = event.status ?? 'Pending';
+                const isCompleted = status === 'Completed';
+                const isCanceled = status === 'Canceled';
                 return (
-                  <Card key={event.id} class="shadow-md">
+                  <Card key={event.id} class={`shadow-md ${isCompleted ? 'bg-base-200/60' : ''} ${isCanceled ? 'opacity-70' : ''}`}>
                     <CardBody class="p-4">
-                      <CardTitle>{title}</CardTitle>
-                      <p class="text-sm text-base-content/70">
+                      {isCompleted && (
+                        <Badge variant="success" size="sm" className="mb-1">
+                          ✓ Completed
+                        </Badge>
+                      )}
+                      {isCanceled && (
+                        <Badge variant="error" size="sm" className="mb-1">
+                          Canceled
+                        </Badge>
+                      )}
+                      <CardTitle class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${isCompleted ? 'text-base-content/60' : ''}`}>
+                        {title}
+                      </CardTitle>
+                      <p class={`text-sm text-base-content/70 ${isCanceled ? 'line-through' : ''}`}>
                         Scheduled at {formatTime(event.event_time)}
                       </p>
-                      {phone && (
+                      {phone && !isCanceled && (
                         <CardActions class="mt-2">
                           <CallButton
                             phoneNumber={phone}

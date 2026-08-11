@@ -34,6 +34,7 @@ export function CalendarContainer() {
     handleFollowUpSchedule,
     handleFollowUpClose,
     handleDeleteEvent,
+    handleSetEventStatus,
     handleOfferSuccess,
   } = useCalendar();
 
@@ -56,6 +57,7 @@ export function CalendarContainer() {
           onClose={onCloseDayModal}
           onReschedule={handleReschedule}
           onDeleteEvent={handleDeleteEvent}
+          onSetEventStatus={handleSetEventStatus}
           onSendOffer={setOfferTarget}
         />
       )}
