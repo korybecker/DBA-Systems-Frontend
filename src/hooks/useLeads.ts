@@ -11,9 +11,12 @@ import { apiGetLeads, apiUpdateLeadStage, apiDeleteLead } from '../api/client';
 import type { Lead } from '../lib/types';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
+// Mirrors backend STAGE_ORDER / VALID_KANBAN_STAGES / the leads.kanban_stage
+// CHECK constraint. 'Offer Generated' was removed (migration 010): an offer
+// cannot be generated without being submitted, so leads skip straight to
+// 'Offer Submitted' when an offer is sent.
 export const KANBAN_STAGES = [
   'Ingested',
-  'Offer Generated',
   'Offer Submitted',
   'Under Contract',
   'Dead',

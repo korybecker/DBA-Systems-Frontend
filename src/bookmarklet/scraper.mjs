@@ -176,7 +176,16 @@ export async function extractLeadAndAgent() {
           ? Object.values(cache).filter(v => v?.property)
           : matches;
         if (fallbackMatches.length > 0) {
-          const merged = Object.assign({}, ...fallbackMatches.map(v => v.property));
+          // Explicit key-by-key merge (later cache entries win) — identical
+          // semantics to Object.assign but without dynamic spread-merge.
+          const merged = {};
+          for (const entry of fallbackMatches) {
+            if (entry && entry.property) {
+              for (const [key, value] of Object.entries(entry.property)) {
+                merged[key] = value;
+              }
+            }
+          }
           property = merged;
           if (!agentModule) {
             agentModule = property.contactFormRenderData?.data?.agent_module;
@@ -238,6 +247,9 @@ export async function extractLeadAndAgent() {
     raw_description: property.description || property.raw_description || null,
     price_cuts: priceCuts,
     kanban_stage: 'Agent Listing',
+    // Every bookmarklet scrape is a Zillow listing by construction (the
+    // hostname gate above rejects every other site) — attribute the source.
+    lead_source: 'Zillow',
     agent_name: agentName,
     agent_phone: parsedPhone,
     agent_email: generatePlaceholderEmail(agentName, parsedPhone),
