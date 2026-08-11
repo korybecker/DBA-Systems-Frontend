@@ -2,21 +2,17 @@
  * frontend/src/hooks/useLeadDetail.ts
  *
  * All state, side effects, and API interactions for the Lead Detail page:
- * lead/communications/drip/agent loading, ARV override,
- * LOI generation, and drip scheduling.
+ * lead/communications/agent loading, ARV override, and LOI generation.
  */
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import {
   apiGetLead,
   apiGetCommunications,
-  apiGetDrip,
-  apiScheduleDrip,
   apiGetAgent,
   apiUpdateLead,
   apiGenerateLoi,
   type CommunicationsResponse,
-  type DripResponse,
 } from '../api/client';
 import type { Agent, Lead } from '../lib/types';
 
@@ -25,14 +21,12 @@ export type OfferType = 'Cash' | 'Subject-To' | 'Seller Finance';
 export function useLeadDetail(leadId: string) {
   const [lead, setLead] = useState<Lead | null>(null);
   const [communications, setCommunications] = useState<CommunicationsResponse | null>(null);
-  const [drip, setDrip] = useState<DripResponse | null>(null);
   const [agent, setAgent] = useState<Agent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [arvOverride, setArvOverride] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isSchedulingDrip, setIsSchedulingDrip] = useState(false);
   const [offerType, setOfferType] = useState<OfferType>('Cash');
 
   const [purchasePrice, setPurchasePrice] = useState<string>('');
@@ -67,10 +61,6 @@ export function useLeadDetail(leadId: string) {
         // Optional sub-resources degrade gracefully and never block the page.
         apiGetCommunications(leadId)
           .then((data) => !cancelled && setCommunications(data))
-          .catch(() => {});
-
-        apiGetDrip(leadId)
-          .then((data) => !cancelled && setDrip(data))
           .catch(() => {});
 
         // Fetch agent details if lead has a referring agent
@@ -163,32 +153,16 @@ export function useLeadDetail(leadId: string) {
     balloonMonths,
   ]);
 
-  const handleScheduleDrip = useCallback(async () => {
-    setIsSchedulingDrip(true);
-    try {
-      const dripData = await apiScheduleDrip(leadId, [
-        { type: 'email', template_key: 'follow_up_1', scheduled_at: '2026-05-05T12:00:00Z' },
-      ]);
-      setDrip(dripData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to schedule drip');
-    } finally {
-      setIsSchedulingDrip(false);
-    }
-  }, [leadId]);
-
   return {
     // Data
     lead,
     communications,
-    drip,
     agent,
     // Status
     error,
     isLoading,
     isSaving,
     isGenerating,
-    isSchedulingDrip,
     // ARV
     arvOverride,
     setArvOverride,
@@ -226,6 +200,5 @@ export function useLeadDetail(leadId: string) {
     // Actions
     handleSaveArv,
     handleGenerateLoi,
-    handleScheduleDrip,
   };
 }

@@ -702,45 +702,12 @@ export interface CommunicationsResponse {
   sms_links: SmsLink[];
 }
 
-export interface DripAction {
-  id: string;
-  action_type: string;
-  template_key: string;
-  scheduled_at: string;
-  executed_at: string | null;
-  is_past_due: boolean;
-}
-
-export interface DripResponse {
-  lead_id: string;
-  timeline: DripAction[];
-}
-
 /**
  * Fetch direct-contact links (email/sms templates) for a lead.
  * GET /api/leads/{leadId}/communications
  */
 export async function apiGetCommunications(leadId: string): Promise<CommunicationsResponse> {
   return get<CommunicationsResponse>(`/api/leads/${leadId}/communications`);
-}
-
-/**
- * Fetch the drip campaign timeline for a lead.
- * GET /api/drip/{leadId}
- */
-export async function apiGetDrip(leadId: string): Promise<DripResponse> {
-  return get<DripResponse>(`/api/drip/${leadId}`);
-}
-
-/**
- * Schedule drip campaign actions for a lead.
- * POST /api/leads/{leadId}/drip
- */
-export async function apiScheduleDrip(
-  leadId: string,
-  actions: Array<{ type: string; template_key: string; scheduled_at: string }>,
-): Promise<DripResponse> {
-  return post<DripResponse>(`/api/leads/${leadId}/drip`, { actions });
 }
 
 /**

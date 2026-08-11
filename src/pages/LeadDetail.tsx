@@ -1,12 +1,12 @@
 /**
  * frontend/src/pages/LeadDetail.tsx
  *
- * Lead detail page (property info, deal strategy, communications, drip).
+ * Lead detail page (property info, deal strategy, communications).
  * Pure presentation — all state, side effects, and API calls live in
  * hooks/useLeadDetail.ts.
  */
 
-import { formatPrice, formatDateTime } from '../lib/format';
+import { formatPrice } from '../lib/format';
 import { useLeadDetail, type OfferType } from '../hooks/useLeadDetail';
 import { AgentCard } from '../components/presenters/AgentCard';
 import { CallHistory } from '../components/common/CallHistory';
@@ -31,13 +31,11 @@ export function LeadDetail({ params }: LeadDetailProps) {
   const {
     lead,
     communications,
-    drip,
     agent,
     error,
     isLoading,
     isSaving,
     isGenerating,
-    isSchedulingDrip,
     arvOverride,
     setArvOverride,
     offerType,
@@ -72,7 +70,6 @@ export function LeadDetail({ params }: LeadDetailProps) {
     setBalloonMonths,
     handleSaveArv,
     handleGenerateLoi,
-    handleScheduleDrip,
   } = useLeadDetail(params.id);
 
   if (isLoading) {
@@ -352,36 +349,6 @@ export function LeadDetail({ params }: LeadDetailProps) {
             </CardBody>
           </Card>
         )}
-
-        {/* Drip Campaigns Card */}
-        <Card>
-          <CardBody>
-            <CardTitle>Drip Campaigns</CardTitle>
-            <CardActions class="mt-4">
-              <Button
-                onClick={handleScheduleDrip}
-                loading={isSchedulingDrip}
-              >
-                Schedule Default Drip
-              </Button>
-            </CardActions>
-            {(drip?.timeline?.length ?? 0) > 0 && (
-              <div class="mt-4 space-y-2">
-                {drip?.timeline?.map((action) => (
-                  <div key={action.id} class="border border-base-300 rounded-lg p-3">
-                    <div class="flex justify-between items-center">
-                      <span class="font-semibold capitalize">{action.action_type}</span>
-                      <span class="text-sm text-base-content/60">{action.template_key}</span>
-                    </div>
-                    <div class="text-sm text-base-content/60 mt-1">
-                      {formatDateTime(action.scheduled_at)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardBody>
-        </Card>
 
       </div>
     </div>
