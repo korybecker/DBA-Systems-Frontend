@@ -185,6 +185,9 @@ export function BillingPresenter({
   const twilioConfigured = summary?.twilio_configured ?? usage?.configured ?? false;
   const twilioStale = (summary?.twilio_stale ?? false) || (usage?.stale ?? false);
   const syncedAt = summary?.twilio_synced_at ?? usage?.synced_at ?? null;
+  const activeDaily = usage?.daily.filter(
+  (day) => day.amount > 0 || parseFloat(day.usage_quantity ?? '0') > 0
+) ?? [];
 
   return (
     <div class="space-y-6">
@@ -354,10 +357,10 @@ export function BillingPresenter({
                   </>
                 }
               >
-                {usage.daily.length === 0 ? (
+                {activeDaily.length === 0 ? (
                   <TableEmptyRow colSpan={4} message="No daily records in this window." />
                 ) : (
-                  usage.daily.map((day) => (
+                  activeDaily.map((day) => (
                     <tr key={`${day.date}-${day.category}`}>
                       <td>{day.date}</td>
                       <td>{CATEGORY_LABELS[day.category] ?? day.category}</td>
