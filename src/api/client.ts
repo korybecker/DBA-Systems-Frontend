@@ -456,6 +456,58 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// API KEYS (per-operator, Settings → API Keys)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * List view of an operator API key. The raw secret and its hash are never
+ * returned by the API — only the display prefix and lifecycle timestamps.
+ */
+export interface ApiKeySummary {
+  id: string;
+  name: string;
+  key_prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
+
+/**
+ * Response of POST /api/api-keys — the ONLY payload that ever carries the
+ * raw key. The UI must show it once and discard it.
+ */
+export interface ApiKeyCreateResponse extends ApiKeySummary {
+  key: string;
+}
+
+/**
+ * List the current operator's API keys (newest first).
+ * GET /api/api-keys
+ */
+export async function apiListApiKeys(): Promise<ApiKeySummary[]> {
+  // Defensive normalization: bare array or {items} wrapper (root AGENTS.md).
+  const data = await get<ApiKeySummary[] | { items?: ApiKeySummary[] }>('/api/api-keys');
+  return Array.isArray(data) ? data : (data.items ?? []);
+}
+
+/**
+ * Create a new ingest-scoped API key. The response carries the raw key
+ * exactly once — callers must not persist it beyond the show-once modal.
+ * POST /api/api-keys
+ */
+export async function apiCreateApiKey(name: string): Promise<ApiKeyCreateResponse> {
+  return post<ApiKeyCreateResponse>('/api/api-keys', { name });
+}
+
+/**
+ * Revoke (soft-delete) one of the current operator's API keys.
+ * DELETE /api/api-keys/{keyId}
+ */
+export async function apiRevokeApiKey(keyId: string): Promise<void> {
+  return del(`/api/api-keys/${keyId}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // AGENTS
 // ─────────────────────────────────────────────────────────────────────────────
 

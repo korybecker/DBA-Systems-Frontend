@@ -60,7 +60,7 @@ export function wrapBookmarklet(minified) {
   if (minified.startsWith('javascript:')) {
     return minified;
   }
-  return `javascript:(function(){${minified};void(async()=>{try{const t=await checkAuthToken();if(!t)return;const lead=await extractLeadAndAgent();await postLeadToApi(lead,t);alert('DBA System: Lead successfully scraped and uploaded!')}catch(e){alert('DBA System Error: '+e.message)}})()})()`;
+  return `javascript:(function(){${minified};void(async()=>{try{const k=await checkApiKey();if(!k)return;const lead=await extractLeadAndAgent();await postLeadToApi(lead,k);alert('DBA System: Lead successfully scraped and uploaded!')}catch(e){alert('DBA System Error: '+e.message)}})()})()`;
 }
 
 /**
@@ -96,20 +96,20 @@ ${bookmarklet}
 
 ## How to Use
 
-1. **Log in** to the DBA System at \`http://localhost:8000\`
-2. **Navigate** to any Zillow listing page (e.g., \`https://www.zillow.com/homedetails/...\`)
-3. **Click the bookmark** in your bookmarks bar
-4. The scraper will:
+1. **Log in** to the DBA System
+2. **Create an API key**: click your avatar (top right) → **Settings** → **API Keys** → **Create API Key**. Copy the key — it is shown only once.
+3. **Navigate** to any Zillow listing page (e.g., \`https://www.zillow.com/homedetails/...\`)
+4. **Click the bookmark** in your bookmarks bar
+5. The scraper will:
    - Validate the page is on Zillow
    - Extract the property data from \`__NEXT_DATA__\`
-   - Prompt for your DBA auth token (if not cached in sessionStorage)
-   - POST the lead and agent to the API
+   - Prompt for your DBA API key once per tab session (cached in sessionStorage)
+   - POST the lead and agent to the API, attributed to your organization
    - Show a \`window.alert()\` confirming success or failure
 
 ## Requirements
 
-- You must be logged into the DBA System first
-- The FastAPI backend must be running at \`http://localhost:8000\`
+- A DBA System account with an API key (Settings → API Keys)
 - Works on desktop browsers (Chrome, Firefox, Edge, Safari)
 
 ## Troubleshooting
@@ -118,7 +118,8 @@ ${bookmarklet}
 |-------|----------|
 | "This bookmarklet only works on zillow.com" | Make sure you're on a Zillow listing page |
 | "Failed to fetch page" | The server may be down; check FastAPI is running |
-| Auth token prompt keeps appearing | Clear browser sessionStorage and re-enter token |
+| "Lead POST failed: 401" | Your API key is invalid or revoked — create a new one in Settings → API Keys |
+| API key prompt keeps appearing | The key is cached per tab session; re-enter it after closing the tab |
 `;
 
   writeFileSync(outputPath, installMd, 'utf-8');

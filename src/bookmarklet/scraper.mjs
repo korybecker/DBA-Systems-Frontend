@@ -9,7 +9,8 @@
  * - Bypasses SPA by re-fetching the raw HTML
  * - Extracts __NEXT_DATA__ JSON and builds a unified Lead payload
  *   with embedded agent fields (agent_name, agent_email, agent_phone)
- * - POSTs to FastAPI /api/webhook/ingest with JWT auth
+ * - POSTs to FastAPI /api/webhook/ingest authenticated by a per-operator
+ *   API key (created in the DBA System under Settings → API Keys)
  */
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -28,24 +29,29 @@ export function validateHostname() {
   return hostname.includes('zillow.com');
 }
 
-// ─── Auth Token ───────────────────────────────────────────────────────────────
+// ─── API Key ──────────────────────────────────────────────────────────────────
 
 /**
- * Retrieves the DBA auth token from sessionStorage.
+ * Retrieves the operator's DBA API key from sessionStorage.
  * Prompts the user with window.prompt if not found.
- * Stores the prompted token back into sessionStorage.
- * @returns {Promise<string>} The auth token
+ * Stores the prompted key back into sessionStorage (tab-session only).
+ *
+ * The key is a per-operator, revocable, ingest-scoped credential
+ * (dba_...) created under Settings → API Keys — NOT the session JWT,
+ * which must never leave the SPA.
+ * @returns {Promise<string>} The API key
  */
-export async function checkAuthToken() {
-  const stored = sessionStorage.getItem('dba_token');
+export async function checkApiKey() {
+  const stored = sessionStorage.getItem('dba_api_key');
   if (stored) {
     return stored;
   }
-  const token = window.prompt('Enter your DBA auth token:');
-  if (token) {
-    sessionStorage.setItem('dba_token', token);
+  const key = window.prompt('Enter your DBA API key (Settings → API Keys in the DBA System):');
+  if (key) {
+    sessionStorage.setItem('dba_api_key', key.trim());
+    return key.trim();
   }
-  return token;
+  return key;
 }
 
 // ─── Internal helpers ─────────────────────────────────────────────────────────
@@ -279,15 +285,15 @@ export async function extractLeadAndAgent() {
 /**
  * POSTs a lead payload to the FastAPI /api/webhook/ingest endpoint.
  * @param {object} lead - Lead payload
- * @param {string} token - JWT auth token
+ * @param {string} apiKey - Per-operator API key (dba_...)
  * @returns {Promise<string>} lead_id from response
  */
-export async function postLeadToApi(lead, token) {
+export async function postLeadToApi(lead, apiKey) {
   const response = await fetch(LEAD_ENDPOINT, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(lead),
   });

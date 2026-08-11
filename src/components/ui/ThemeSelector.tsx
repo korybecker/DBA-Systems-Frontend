@@ -5,6 +5,11 @@
  * (grouped Light / Dark / Creative) with a live primary/secondary/accent
  * swatch preview per theme. Selection persists via lib/theme.ts and applies
  * to <html data-theme> instantly.
+ *
+ * The menu content is extracted as ThemeMenuList so the navbar account
+ * dropdown (components/Layout.tsx) can embed the same theme list as a
+ * submenu without nesting a second dropdown; ThemeSelector remains the
+ * standalone trigger used by the Login and PendingApproval pages.
  */
 
 import { useTheme } from '../../hooks/useTheme';
@@ -30,9 +35,50 @@ function Swatch({ colors }: { colors: [string, string, string] }) {
   );
 }
 
-export function ThemeSelector() {
+export interface ThemeMenuListProps {
+  /** Extra classes for the <ul> (escape hatch, appended last). */
+  className?: string;
+  class?: string;
+}
+
+/**
+ * The grouped theme menu items, without any dropdown chrome. Renders the
+ * <ul> so callers control the wrapping container (dropdown panel, submenu,
+ * sidebar, …).
+ */
+export function ThemeMenuList({ className = '', class: classAttr = '' }: ThemeMenuListProps) {
   const { theme, themes, setTheme } = useTheme();
 
+  return (
+    <ul class={`menu menu-sm w-full ${className} ${classAttr}`}>
+      {GROUP_LABELS.map(([group, label]) => (
+        <li key={group}>
+          <span class="menu-title">{label}</span>
+          <ul>
+            {themes
+              .filter((t) => t.group === group)
+              .map((t) => (
+                <li key={t.id}>
+                  <button
+                    type="button"
+                    class={t.id === theme ? 'active' : ''}
+                    onClick={() => setTheme(t.id)}
+                    data-testid={`theme-option-${t.id}`}
+                  >
+                    <Swatch colors={t.swatch} />
+                    <span class="flex-1 text-left">{t.label}</span>
+                    {t.id === theme && <span aria-hidden="true">✓</span>}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ThemeSelector() {
   return (
     <div class="dropdown dropdown-end" data-testid="theme-selector">
       <div
@@ -63,31 +109,7 @@ export function ThemeSelector() {
         tabIndex={0}
         class="dropdown-content z-[60] mt-3 w-64 max-h-[70vh] overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
       >
-        <ul class="menu menu-sm w-full">
-          {GROUP_LABELS.map(([group, label]) => (
-            <li key={group}>
-              <span class="menu-title">{label}</span>
-              <ul>
-                {themes
-                  .filter((t) => t.group === group)
-                  .map((t) => (
-                    <li key={t.id}>
-                      <button
-                        type="button"
-                        class={t.id === theme ? 'active' : ''}
-                        onClick={() => setTheme(t.id)}
-                        data-testid={`theme-option-${t.id}`}
-                      >
-                        <Swatch colors={t.swatch} />
-                        <span class="flex-1 text-left">{t.label}</span>
-                        {t.id === theme && <span aria-hidden="true">✓</span>}
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
+        <ThemeMenuList />
       </div>
     </div>
   );

@@ -29,4 +29,4 @@ export { Spinner, LoadingBlock, type SpinnerProps, type LoadingBlockProps } from
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Pagination, type PaginationProps } from './Pagination';
 export { ButtonGroup, type ButtonGroupProps, type ButtonGroupOption } from './ButtonGroup';
-export { ThemeSelector } from './ThemeSelector';
+export { ThemeSelector, ThemeMenuList, type ThemeMenuListProps } from './ThemeSelector';

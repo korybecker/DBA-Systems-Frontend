@@ -26,6 +26,7 @@ import { Analytics } from './pages/Analytics';
 import { Trash } from './pages/Trash';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
+import { AccountSettings } from './pages/AccountSettings';
 import { Layout } from './components/Layout';
 
 import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
@@ -84,6 +85,9 @@ export function App() {
           <Route path="/calendar"><CalendarPage /></Route>
           <Route path="/analytics"><Analytics /></Route>
           <Route path="/trash"><Trash /></Route>
+          {/* Account Settings is available to every authenticated role —
+              cold callers need API keys for the bookmarklet too. */}
+          <Route path="/settings"><AccountSettings /></Route>
           <Route path="/admin/team">
             {isAdmin.value ? <AdminTeam /> : <Redirect to="/dashboard" />}
           </Route>
