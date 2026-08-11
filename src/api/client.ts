@@ -996,3 +996,150 @@ export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise
 export async function apiGetCalendar(year: number, month: number): Promise<CalendarResponse> {
   return get<CalendarResponse>(`/api/calendar?year=${year}&month=${month}`);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BILLING (ADMIN only) — infrastructure expenses + Twilio usage costs
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mirrors VALID_EXPENSE_CADENCES in backend billing/schemas.py and the
+ *  expense_items CHECK constraint (migration 009) — change all three together. */
+export type ExpenseCadence = 'monthly' | 'yearly' | 'one_time';
+
+/** All amounts are dollar floats on the wire (backend stores integer cents). */
+export interface ExpenseItem {
+  id: string;
+  name: string;
+  vendor: string;
+  amount: number;
+  cadence: ExpenseCadence;
+  start_date: string;
+  end_date: string | null;
+  notes: string | null;
+  /** Monthly-equivalent dollars (yearly / 12); null for one_time. */
+  monthly_equivalent: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExpenseListResponse {
+  items: ExpenseItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface ExpenseCreatePayload {
+  name: string;
+  vendor: string;
+  /** Dollar amount per cadence period. */
+  amount: number;
+  cadence: ExpenseCadence;
+  start_date: string;
+  end_date?: string | null;
+  notes?: string | null;
+}
+
+export type ExpenseUpdatePayload = Partial<ExpenseCreatePayload>;
+
+export interface BillingSummary {
+  monthly_run_rate: number;
+  mtd_static: number;
+  mtd_twilio: number;
+  mtd_total: number;
+  active_expense_count: number;
+  twilio_configured: boolean;
+  twilio_stale: boolean;
+  twilio_synced_at: string | null;
+}
+
+export interface TwilioUsageCategoryTotal {
+  category: string;
+  usage_quantity: string | null;
+  usage_unit: string | null;
+  amount: number;
+}
+
+export interface TwilioUsageDay {
+  date: string;
+  category: string;
+  usage_quantity: string | null;
+  usage_unit: string | null;
+  amount: number;
+}
+
+export interface TwilioUsageResponse {
+  days: number;
+  configured: boolean;
+  stale: boolean;
+  synced_at: string | null;
+  totals_by_category: TwilioUsageCategoryTotal[];
+  daily: TwilioUsageDay[];
+}
+
+export interface TwilioSyncResponse {
+  synced: boolean;
+  records_upserted: number;
+  categories: string[];
+  synced_at: string;
+}
+
+/**
+ * Billing summary: run rate + month-to-date actuals (ADMIN only).
+ * GET /api/billing/summary
+ */
+export async function apiGetBillingSummary(): Promise<BillingSummary> {
+  return get<BillingSummary>('/api/billing/summary');
+}
+
+/**
+ * List static infrastructure expenses (ADMIN only).
+ * GET /api/billing/expenses
+ */
+export async function apiGetBillingExpenses(params?: {
+  page?: number;
+  per_page?: number;
+}): Promise<ExpenseListResponse> {
+  return get<ExpenseListResponse>(`/api/billing/expenses${toQuery(params ?? {})}`);
+}
+
+/**
+ * Create a static expense (ADMIN only).
+ * POST /api/billing/expenses
+ */
+export async function apiCreateExpense(payload: ExpenseCreatePayload): Promise<ExpenseItem> {
+  return post<ExpenseItem>('/api/billing/expenses', payload);
+}
+
+/**
+ * Update a static expense (ADMIN only). Omitted fields are left untouched;
+ * pass explicit null to clear nullable fields.
+ * PATCH /api/billing/expenses/{expenseId}
+ */
+export async function apiUpdateExpense(expenseId: string, updates: ExpenseUpdatePayload): Promise<ExpenseItem> {
+  return patch<ExpenseItem>(`/api/billing/expenses/${expenseId}`, updates);
+}
+
+/**
+ * Soft-delete a static expense (ADMIN only).
+ * DELETE /api/billing/expenses/{expenseId}
+ */
+export async function apiDeleteExpense(expenseId: string): Promise<void> {
+  return del(`/api/billing/expenses/${expenseId}`);
+}
+
+/**
+ * Twilio usage costs by category and day (ADMIN only).
+ * GET /api/billing/twilio-usage?days=
+ */
+export async function apiGetTwilioUsage(days: number = 30): Promise<TwilioUsageResponse> {
+  return get<TwilioUsageResponse>(`/api/billing/twilio-usage${toQuery({ days })}`);
+}
+
+/**
+ * Force a Twilio usage sync (ADMIN only, rate-limited).
+ * POST /api/billing/twilio-usage/sync
+ */
+export async function apiSyncTwilioUsage(): Promise<TwilioSyncResponse> {
+  return post<TwilioSyncResponse>('/api/billing/twilio-usage/sync');
+}

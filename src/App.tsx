@@ -25,6 +25,7 @@ import { CalendarPage } from './pages/Calendar';
 import { Analytics } from './pages/Analytics';
 import { Trash } from './pages/Trash';
 import { AdminTeam } from './pages/AdminTeam';
+import { Billing } from './pages/Billing';
 import { Layout } from './components/Layout';
 
 import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
@@ -85,6 +86,9 @@ export function App() {
           <Route path="/trash"><Trash /></Route>
           <Route path="/admin/team">
             {isAdmin.value ? <AdminTeam /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/admin/billing">
+            {isAdmin.value ? <Billing /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/"><Redirect to="/dashboard" /></Route>
           <Route><Redirect to="/dashboard" /></Route>

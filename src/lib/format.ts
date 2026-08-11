@@ -14,6 +14,20 @@ export function formatPrice(cents: number): string {
   }).format(cents);
 }
 
+/**
+ * Format a dollar amount (wire format) with cents precision: $10.46.
+ * Unlike formatPrice, which rounds to whole dollars for list prices,
+ * billing amounts ($8.40/mo, $10.46/yr) lose real information when rounded.
+ */
+export function formatCurrency(dollars: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(dollars);
+}
+
 /** Format an ISO datetime as "Mon D, YYYY, HH:MM" in local time. */
 export function formatDateTime(dateString: string): string {
   return new Date(dateString).toLocaleDateString('en-US', {

@@ -20,7 +20,8 @@ const NAV_ITEMS = [
 ];
 
 const ADMIN_NAV_ITEMS = [
-  { href: '/admin/team', label: 'Team', isActive: (loc: string) => loc.startsWith('/admin') },
+  { href: '/admin/team', label: 'Team', isActive: (loc: string) => loc.startsWith('/admin/team') },
+  { href: '/admin/billing', label: 'Billing', isActive: (loc: string) => loc.startsWith('/admin/billing') },
 ];
 
 /**

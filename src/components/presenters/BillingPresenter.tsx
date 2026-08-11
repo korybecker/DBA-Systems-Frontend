@@ -1,0 +1,396 @@
+/**
+ * frontend/src/components/presenters/BillingPresenter.tsx
+ *
+ * Presenter for the ADMIN Billing & Infrastructure Expenses page
+ * (/admin/billing). Pure UI — every prop comes from hooks/useBilling.ts.
+ *
+ * Sections: summary stats, stale/mock-mode Twilio notices, the static
+ * expense table with the create/edit editor modal, and the Twilio usage
+ * breakdown (per-category cards + per-day table).
+ */
+
+import { useState } from 'preact/hooks';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardTitle,
+  DataTable,
+  FormField,
+  Modal,
+  PageHeader,
+  SelectInput,
+  StatItem,
+  Stats,
+  TableEmptyRow,
+  TableLoadingRow,
+  TextArea,
+  TextInput,
+} from '../ui';
+import type {
+  ExpenseCadence,
+  ExpenseCreatePayload,
+  ExpenseItem,
+} from '../../api/client';
+import { EXPENSE_CADENCES, type UseBillingResult } from '../../hooks/useBilling';
+import { formatCurrency, formatDateTime } from '../../lib/format';
+
+/** Human labels for Twilio usage categories (fallback: raw category). */
+const CATEGORY_LABELS: Record<string, string> = {
+  calls: 'Calls',
+  recordings: 'Recordings',
+  recordingstorage: 'Recording Storage',
+  phonenumbers: 'Phone Numbers',
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Editor modal form — keyed by expense id so opening a different expense
+// remounts the form with fresh initial state (no effect-sync needed).
+// ─────────────────────────────────────────────────────────────────────────────
+
+interface ExpenseFormProps {
+  expense: ExpenseItem | null;
+  isSaving: boolean;
+  saveError: string | null;
+  onSave: (payload: ExpenseCreatePayload) => Promise<void>;
+  onClose: () => void;
+}
+
+function ExpenseForm({ expense, isSaving, saveError, onSave, onClose }: ExpenseFormProps) {
+  const [name, setName] = useState(expense?.name ?? '');
+  const [vendor, setVendor] = useState(expense?.vendor ?? '');
+  const [amount, setAmount] = useState(expense ? String(expense.amount) : '');
+  const [cadence, setCadence] = useState<ExpenseCadence>(expense?.cadence ?? 'monthly');
+  const [startDate, setStartDate] = useState(expense?.start_date ?? '');
+  const [endDate, setEndDate] = useState(expense?.end_date ?? '');
+  const [notes, setNotes] = useState(expense?.notes ?? '');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: Event) => {
+    e.preventDefault();
+    const parsed = parseFloat(amount);
+    if (!name.trim() || !vendor.trim()) {
+      setFormError('Name and vendor are required.');
+      return;
+    }
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setFormError('Amount must be a non-negative number.');
+      return;
+    }
+    if (!startDate) {
+      setFormError('Start date is required.');
+      return;
+    }
+    setFormError(null);
+    await onSave({
+      name: name.trim(),
+      vendor: vendor.trim(),
+      amount: parsed,
+      cadence,
+      start_date: startDate,
+      end_date: endDate || null,
+      notes: notes.trim() || null,
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} class="space-y-3">
+      {saveError && <Alert variant="error">{saveError}</Alert>}
+      {formError && <Alert variant="error">{formError}</Alert>}
+
+      <FormField label="Name">
+        <TextInput value={name} onInput={(e: any) => setName(e.target.value)} placeholder="Digital Ocean Droplet" required />
+      </FormField>
+
+      <FormField label="Vendor">
+        <TextInput value={vendor} onInput={(e: any) => setVendor(e.target.value)} placeholder="DigitalOcean" required />
+      </FormField>
+
+      <div class="grid grid-cols-2 gap-3">
+        <FormField label="Amount ($)">
+          <TextInput
+            type="number"
+            step="0.01"
+            min="0"
+            value={amount}
+            onInput={(e: any) => setAmount(e.target.value)}
+            placeholder="12.00"
+            required
+          />
+        </FormField>
+
+        <FormField label="Cadence">
+          <SelectInput value={cadence} onChange={(e: any) => setCadence(e.target.value as ExpenseCadence)}>
+            {EXPENSE_CADENCES.map((c) => (
+              <option key={c} value={c}>
+                {c === 'one_time' ? 'One-time' : c === 'monthly' ? 'Monthly' : 'Yearly'}
+              </option>
+            ))}
+          </SelectInput>
+        </FormField>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <FormField label="Start date">
+          <TextInput type="date" value={startDate} onInput={(e: any) => setStartDate(e.target.value)} required />
+        </FormField>
+
+        <FormField label="End date" hint="Leave empty for ongoing">
+          <TextInput type="date" value={endDate} onInput={(e: any) => setEndDate(e.target.value)} />
+        </FormField>
+      </div>
+
+      <FormField label="Notes">
+        <TextArea value={notes} onInput={(e: any) => setNotes(e.target.value)} rows={2} placeholder="Optional" />
+      </FormField>
+
+      <div class="modal-action">
+        <Button variant="ghost" onClick={onClose} disabled={isSaving}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={isSaving}>
+          {expense ? 'Save Changes' : 'Add Expense'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Presenter
+// ─────────────────────────────────────────────────────────────────────────────
+
+export function BillingPresenter({
+  summary,
+  expenses,
+  usage,
+  isLoading,
+  error,
+  isEditorOpen,
+  editingExpense,
+  openCreateModal,
+  openEditModal,
+  closeEditor,
+  isSaving,
+  saveError,
+  saveExpense,
+  busyExpenseId,
+  deleteExpense,
+  isSyncing,
+  syncError,
+  syncUsage,
+}: UseBillingResult) {
+  const twilioConfigured = summary?.twilio_configured ?? usage?.configured ?? false;
+  const twilioStale = (summary?.twilio_stale ?? false) || (usage?.stale ?? false);
+  const syncedAt = summary?.twilio_synced_at ?? usage?.synced_at ?? null;
+
+  return (
+    <div class="space-y-6">
+      <PageHeader
+        title="Billing & Infrastructure"
+        actions={
+          <Button
+            variant="secondary"
+            onClick={syncUsage}
+            loading={isSyncing}
+            disabled={!twilioConfigured}
+          >
+            Sync Twilio Usage
+          </Button>
+        }
+      />
+
+      {error && <Alert variant="error">{error}</Alert>}
+      {syncError && <Alert variant="error">{syncError}</Alert>}
+
+      {!isLoading && !twilioConfigured && (
+        <Alert variant="info">
+          Twilio credentials are not configured on this server — usage-based
+          costs (calls, recordings, phone numbers) are unavailable.
+        </Alert>
+      )}
+
+      {twilioConfigured && twilioStale && (
+        <Alert variant="warning">
+          Twilio usage data may be stale — the last sync failed or is outdated.
+          {syncedAt ? ` Last synced ${formatDateTime(syncedAt)}.` : ''}
+        </Alert>
+      )}
+
+      {/* ── Summary stats ─────────────────────────────────────────────── */}
+      <Stats>
+        <StatItem
+          title="Monthly Run Rate"
+          value={summary ? formatCurrency(summary.monthly_run_rate) : '—'}
+          desc={`${summary?.active_expense_count ?? 0} active recurring expenses`}
+        />
+        <StatItem
+          title="MTD Static"
+          value={summary ? formatCurrency(summary.mtd_static) : '—'}
+          desc="Prorated by days active"
+        />
+        <StatItem
+          title="MTD Twilio Usage"
+          value={summary ? formatCurrency(summary.mtd_twilio) : '—'}
+          desc={syncedAt ? `Synced ${formatDateTime(syncedAt)}` : 'Not synced yet'}
+        />
+        <StatItem
+          title="MTD Total"
+          variant="primary"
+          value={summary ? formatCurrency(summary.mtd_total) : '—'}
+          desc="Static + usage"
+        />
+      </Stats>
+
+      {/* ── Static expenses ───────────────────────────────────────────── */}
+      <Card>
+        <CardBody>
+          <div class="flex items-center justify-between">
+            <CardTitle>Static Expenses</CardTitle>
+            <Button size="sm" onClick={openCreateModal}>
+              Add Expense
+            </Button>
+          </div>
+
+          <DataTable
+            framed={false}
+            head={
+              <>
+                <th>Name</th>
+                <th>Vendor</th>
+                <th>Amount</th>
+                <th>Cadence</th>
+                <th>Start</th>
+                <th>Monthly Equiv.</th>
+                <th></th>
+              </>
+            }
+          >
+            {isLoading ? (
+              <TableLoadingRow colSpan={7} />
+            ) : expenses.length === 0 ? (
+              <TableEmptyRow colSpan={7} message="No expenses yet — add your first infrastructure cost." />
+            ) : (
+              expenses.map((expense) => (
+                <tr key={expense.id}>
+                  <td class="font-semibold">{expense.name}</td>
+                  <td>{expense.vendor}</td>
+                  <td>{formatCurrency(expense.amount)}</td>
+                  <td>
+                    <Badge variant={expense.cadence === 'one_time' ? 'warning' : 'info'} size="sm">
+                      {expense.cadence === 'one_time' ? 'one-time' : expense.cadence}
+                    </Badge>
+                  </td>
+                  <td>{expense.start_date}</td>
+                  <td>
+                    {expense.monthly_equivalent !== null
+                      ? formatCurrency(expense.monthly_equivalent)
+                      : '—'}
+                  </td>
+                  <td class="text-right space-x-1">
+                    <Button size="xs" variant="ghost" onClick={() => openEditModal(expense)}>
+                      Edit
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="error"
+                      outline
+                      loading={busyExpenseId === expense.id}
+                      onClick={() => deleteExpense(expense)}
+                    >
+                      Delete
+                    </Button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </DataTable>
+        </CardBody>
+      </Card>
+
+      {/* ── Twilio usage ──────────────────────────────────────────────── */}
+      <Card>
+        <CardBody>
+          <CardTitle>Twilio Usage (last {usage?.days ?? 30} days)</CardTitle>
+
+          {isLoading ? (
+            <div class="flex justify-center py-8">
+              <span class="loading loading-spinner loading-md"></span>
+            </div>
+          ) : !usage || usage.totals_by_category.length === 0 ? (
+            <p class="text-base-content/50 py-4">
+              {twilioConfigured
+                ? 'No usage recorded in this window yet.'
+                : 'Usage tracking activates once Twilio credentials are configured.'}
+            </p>
+          ) : (
+            <>
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                {usage.totals_by_category.map((total) => (
+                  <div key={total.category} class="bg-base-200 rounded-box p-3">
+                    <div class="text-sm text-base-content/60">
+                      {CATEGORY_LABELS[total.category] ?? total.category}
+                    </div>
+                    <div class="text-xl font-bold">{formatCurrency(total.amount)}</div>
+                    {total.usage_quantity && (
+                      <div class="text-xs text-base-content/50">
+                        {total.usage_quantity} {total.usage_unit ?? ''}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <DataTable
+                framed={false}
+                head={
+                  <>
+                    <th>Date</th>
+                    <th>Category</th>
+                    <th>Usage</th>
+                    <th>Cost</th>
+                  </>
+                }
+              >
+                {usage.daily.length === 0 ? (
+                  <TableEmptyRow colSpan={4} message="No daily records in this window." />
+                ) : (
+                  usage.daily.map((day) => (
+                    <tr key={`${day.date}-${day.category}`}>
+                      <td>{day.date}</td>
+                      <td>{CATEGORY_LABELS[day.category] ?? day.category}</td>
+                      <td>
+                        {day.usage_quantity ?? '—'} {day.usage_unit ?? ''}
+                      </td>
+                      <td>{formatCurrency(day.amount)}</td>
+                    </tr>
+                  ))
+                )}
+              </DataTable>
+            </>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* ── Editor modal ──────────────────────────────────────────────── */}
+      <Modal
+        open={isEditorOpen}
+        onClose={closeEditor}
+        title={editingExpense ? `Edit: ${editingExpense.name}` : 'Add Expense'}
+        lockClose={isSaving}
+      >
+        {/* Key remounts the form per expense so edit prefill stays simple. */}
+        <ExpenseForm
+          key={editingExpense?.id ?? 'new'}
+          expense={editingExpense}
+          isSaving={isSaving}
+          saveError={saveError}
+          onSave={saveExpense}
+          onClose={closeEditor}
+        />
+      </Modal>
+    </div>
+  );
+}
