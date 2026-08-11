@@ -383,6 +383,8 @@ export interface TeamEmployee {
   is_active: boolean;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
+  manager_id: string | null;
+  manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
   created_at: string;
 }
@@ -395,6 +397,7 @@ export interface EmployeeCreatePayload {
   role: TeamRole;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
+  manager_id: string | null;
 }
 
 export interface EmployeeUpdatePayload {
@@ -402,6 +405,8 @@ export interface EmployeeUpdatePayload {
   role?: TeamRole;
   prospect_dialer_access?: boolean;
   agent_dialer_access?: boolean;
+  /** Omitted = unchanged; explicit null = clear the assignment. */
+  manager_id?: string | null;
 }
 
 /**
@@ -860,6 +865,45 @@ export async function apiTagDisposition(callSid: string, disposition: string): P
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// DIALER — LIVE COACHING (manager/admin)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Mirrors the VALID_COACHING_MODES constant in backend dialer/schemas.py. */
+export type CoachingMode = 'listen' | 'whisper' | 'barge';
+
+/** A live call visible to a manager/admin (GET /api/dialer/active-calls). */
+export interface ActiveCall {
+  call_id: string;
+  operator_id: string;
+  operator_name: string;
+  lead_name: string | null;
+  lead_phone: string | null;
+  lead_type: 'prospect' | 'agent';
+  duration_seconds: number;
+}
+
+export async function apiGetActiveCalls(): Promise<ActiveCall[]> {
+  return get<ActiveCall[]>('/api/dialer/active-calls');
+}
+
+/** Response of POST /api/dialer/coaching/join. */
+export interface CoachingJoinResponse {
+  call_id: string;
+  mode: CoachingMode;
+  conference: string;
+  coach_call_sid: string | null;
+  token: string;
+}
+
+/**
+ * Join a live call as listen / whisper / barge (manager/admin only).
+ * Returns a fresh WebRTC token plus the conference to connect to.
+ */
+export async function apiJoinCoaching(callId: string, mode: CoachingMode): Promise<CoachingJoinResponse> {
+  return post<CoachingJoinResponse>('/api/dialer/coaching/join', { call_id: callId, mode });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // DOCUMENSO OFFERS
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1043,6 +1087,31 @@ export async function apiGetAnalyticsSources(days: number = 90): Promise<any> {
 
 export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise<any> {
   return get<any>(`/api/analytics/operators?period=${period}`);
+}
+
+/**
+ * Team-performance leaderboard (admin/manager roles only).
+ * GET /api/analytics/team?days=N
+ * Managers see themselves + direct reports; admins see the whole organization.
+ */
+export interface TeamOperatorStats {
+  operator_id: string;
+  operator_name: string;
+  dials_count: number;
+  talk_time_seconds: number;
+  leads_claimed: number;
+  leads_converted: number;
+}
+
+export interface TeamMetricsResponse {
+  days: number;
+  period_start: string;
+  period_end: string;
+  operators: TeamOperatorStats[];
+}
+
+export async function apiGetTeamMetrics(days: number = 30): Promise<TeamMetricsResponse> {
+  return get<TeamMetricsResponse>(`/api/analytics/team?days=${days}`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

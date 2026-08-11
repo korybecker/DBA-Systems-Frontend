@@ -3,12 +3,17 @@
  *
  * Presenter for the ADMIN Team Management page (/admin/team).
  * Pure UI — receives all data and callbacks as props. Renders the employee
- * table (roles, scopes, claimed lists, activation toggle) and the
- * Create Employee modal.
+ * table (roles, scopes, manager, claimed lists, activation toggle), the
+ * Create Employee modal, and the Edit Employee modal.
  */
 
-import { useState } from 'preact/hooks';
-import type { EmployeeCreatePayload, TeamEmployee, TeamRole } from '../../api/client';
+import { useEffect, useState } from 'preact/hooks';
+import type {
+  EmployeeCreatePayload,
+  EmployeeUpdatePayload,
+  TeamEmployee,
+  TeamRole,
+} from '../../api/client';
 import {
   Alert,
   Badge,
@@ -26,6 +31,7 @@ import {
 
 interface AdminTeamPresenterProps {
   employees: TeamEmployee[];
+  managerOptions: TeamEmployee[];
   isLoading: boolean;
   error: string | null;
   currentUserId: string | null;
@@ -35,6 +41,12 @@ interface AdminTeamPresenterProps {
   isCreating: boolean;
   createError: string | null;
   createEmployee: (payload: EmployeeCreatePayload) => Promise<void>;
+  editingEmployee: TeamEmployee | null;
+  openEdit: (employee: TeamEmployee) => void;
+  closeEdit: () => void;
+  isUpdating: boolean;
+  updateError: string | null;
+  updateEmployee: (employeeId: string, payload: EmployeeUpdatePayload) => Promise<void>;
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
 }
@@ -45,6 +57,12 @@ const ROLE_META: Record<TeamRole, { label: string; badge: 'primary' | 'info' | '
   manager: { label: 'Manager', badge: 'info' },
   employee: { label: 'Employee', badge: 'neutral' },
 };
+
+const ROLE_OPTIONS: Array<{ value: TeamRole; label: string }> = [
+  { value: 'employee', label: 'Employee' },
+  { value: 'manager', label: 'Manager' },
+  { value: 'admin', label: 'Admin' },
+];
 
 function scopeBadges(employee: TeamEmployee) {
   // Admins bypass scope checks; managers/employees are scope-gated today.
@@ -77,8 +95,47 @@ function claimedListsCell(employee: TeamEmployee) {
   );
 }
 
+/**
+ * Manager dropdown for both modals. `excludeId` prevents selecting the
+ * operator being edited (self-management is also rejected server-side).
+ */
+function ManagerSelect({
+  id,
+  value,
+  options,
+  onChange,
+  disabled,
+  excludeId,
+}: {
+  id: string;
+  value: string;
+  options: TeamEmployee[];
+  onChange: (value: string) => void;
+  disabled: boolean;
+  excludeId?: string | null;
+}) {
+  return (
+    <SelectInput
+      id={id}
+      value={value}
+      onChange={(e) => onChange((e.target as HTMLSelectElement).value)}
+      disabled={disabled}
+    >
+      <option value="">None</option>
+      {options
+        .filter((m) => m.id !== excludeId)
+        .map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.display_name}
+          </option>
+        ))}
+    </SelectInput>
+  );
+}
+
 export function AdminTeamPresenter({
   employees,
+  managerOptions,
   isLoading,
   error,
   currentUserId,
@@ -88,6 +145,12 @@ export function AdminTeamPresenter({
   isCreating,
   createError,
   createEmployee,
+  editingEmployee,
+  openEdit,
+  closeEdit,
+  isUpdating,
+  updateError,
+  updateEmployee,
   busyEmployeeId,
   toggleActive,
 }: AdminTeamPresenterProps) {
@@ -99,6 +162,7 @@ export function AdminTeamPresenter({
   const [role, setRole] = useState<TeamRole>('employee');
   const [prospectAccess, setProspectAccess] = useState(true);
   const [agentAccess, setAgentAccess] = useState(true);
+  const [managerId, setManagerId] = useState('');
 
   const resetForm = () => {
     setFirstName('');
@@ -108,6 +172,7 @@ export function AdminTeamPresenter({
     setRole('employee');
     setProspectAccess(true);
     setAgentAccess(true);
+    setManagerId('');
   };
 
   const handleCloseModal = () => {
@@ -126,9 +191,47 @@ export function AdminTeamPresenter({
       role,
       prospect_dialer_access: prospectAccess,
       agent_dialer_access: agentAccess,
+      manager_id: role === 'employee' ? (managerId || null) : null,
     });
     // The hook closes the modal on success; reset the form for next time.
     resetForm();
+  };
+
+  // ── Edit Employee modal form state ────────────────────────────────────────
+  const [editRole, setEditRole] = useState<TeamRole>('employee');
+  const [editProspectAccess, setEditProspectAccess] = useState(true);
+  const [editAgentAccess, setEditAgentAccess] = useState(true);
+  const [editManagerId, setEditManagerId] = useState('');
+
+  // Re-hydrate the edit form whenever a different employee is opened.
+  useEffect(() => {
+    if (editingEmployee) {
+      setEditRole(editingEmployee.role);
+      setEditProspectAccess(editingEmployee.prospect_dialer_access);
+      setEditAgentAccess(editingEmployee.agent_dialer_access);
+      setEditManagerId(editingEmployee.manager_id ?? '');
+    }
+  }, [editingEmployee]);
+
+  const handleEditClose = () => {
+    if (isUpdating) return;
+    closeEdit();
+  };
+
+  const handleEditSave = async (e: Event) => {
+    e.preventDefault();
+    if (!editingEmployee) return;
+    const payload: EmployeeUpdatePayload = {
+      role: editRole,
+      prospect_dialer_access: editProspectAccess,
+      agent_dialer_access: editAgentAccess,
+    };
+    // Only employees expose the Manager field — managers/admins leave their
+    // (hidden) assignment untouched by omitting manager_id entirely.
+    if (editRole === 'employee') {
+      payload.manager_id = editManagerId || null;
+    }
+    await updateEmployee(editingEmployee.id, payload);
   };
 
   return (
@@ -157,6 +260,7 @@ export function AdminTeamPresenter({
               <th>Employee</th>
               <th>Email</th>
               <th>Role</th>
+              <th>Manager</th>
               <th>Access Scopes</th>
               <th>Claimed Lists</th>
               <th>Status</th>
@@ -165,9 +269,9 @@ export function AdminTeamPresenter({
           }
         >
           {isLoading ? (
-            <TableLoadingRow colSpan={7} />
+            <TableLoadingRow colSpan={8} />
           ) : employees.length === 0 ? (
-            <TableEmptyRow colSpan={7} message="No employees found." />
+            <TableEmptyRow colSpan={8} message="No employees found." />
           ) : (
             employees.map((employee) => (
               <tr key={employee.id} class={!employee.is_active ? 'opacity-50' : ''}>
@@ -183,6 +287,7 @@ export function AdminTeamPresenter({
                     {ROLE_META[employee.role]?.label ?? employee.role}
                   </Badge>
                 </td>
+                <td>{employee.manager_name || '-'}</td>
                 <td>{scopeBadges(employee)}</td>
                 <td>{claimedListsCell(employee)}</td>
                 <td>
@@ -192,16 +297,27 @@ export function AdminTeamPresenter({
                 </td>
                 <td>
                   {employee.id !== currentUserId && (
-                    <Button
-                      variant={employee.is_active ? 'error' : 'success'}
-                      size="xs"
-                      outline
-                      loading={busyEmployeeId === employee.id}
-                      onClick={() => toggleActive(employee)}
-                      testId={`toggle-active-${employee.id}`}
-                    >
-                      {employee.is_active ? 'Deactivate Account' : 'Reactivate'}
-                    </Button>
+                    <div class="flex gap-2">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        outline
+                        onClick={() => openEdit(employee)}
+                        testId={`edit-${employee.id}`}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        variant={employee.is_active ? 'error' : 'success'}
+                        size="xs"
+                        outline
+                        loading={busyEmployeeId === employee.id}
+                        onClick={() => toggleActive(employee)}
+                        testId={`toggle-active-${employee.id}`}
+                      >
+                        {employee.is_active ? 'Deactivate Account' : 'Reactivate'}
+                      </Button>
+                    </div>
                   )}
                 </td>
               </tr>
@@ -282,11 +398,28 @@ export function AdminTeamPresenter({
               onChange={(e) => setRole((e.target as HTMLSelectElement).value as TeamRole)}
               disabled={isCreating}
             >
-              <option value="employee">Employee</option>
-              <option value="manager">Manager</option>
-              <option value="admin">Admin</option>
+              {ROLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </SelectInput>
           </FormField>
+
+          {/* Manager assignment is only relevant for employee accounts */}
+          {role === 'employee' && (
+            <FormField
+              label="Manager"
+              className="mt-4"
+              hint="Optional — assign this employee to an active manager or admin."
+            >
+              <ManagerSelect
+                id="emp-manager"
+                value={managerId}
+                options={managerOptions}
+                onChange={setManagerId}
+                disabled={isCreating}
+              />
+            </FormField>
+          )}
 
           {/* Access scopes apply to employees and managers; admins always have full access */}
           {role !== 'admin' && (
@@ -316,6 +449,85 @@ export function AdminTeamPresenter({
             </Button>
             <Button type="submit" loading={isCreating} testId="create-employee-submit">
               Create Employee
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Edit Employee Modal */}
+      <Modal
+        open={editingEmployee !== null}
+        onClose={handleEditClose}
+        lockClose={isUpdating}
+        title={`Edit ${editingEmployee?.display_name ?? ''}`}
+        testId="edit-employee-modal"
+      >
+        {updateError && (
+          <Alert variant="error" className="mb-4" role="alert">
+            {updateError}
+          </Alert>
+        )}
+
+        <form onSubmit={handleEditSave}>
+          <FormField label="Role">
+            <SelectInput
+              id="edit-role"
+              value={editRole}
+              onChange={(e) => setEditRole((e.target as HTMLSelectElement).value as TeamRole)}
+              disabled={isUpdating}
+            >
+              {ROLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </SelectInput>
+          </FormField>
+
+          {/* Manager assignment is only relevant for employee accounts; the
+              operator being edited is excluded from its own options. */}
+          {editRole === 'employee' && (
+            <FormField
+              label="Manager"
+              className="mt-4"
+              hint="Assign to an active manager or admin — or pick None to clear."
+            >
+              <ManagerSelect
+                id="edit-manager"
+                value={editManagerId}
+                options={managerOptions}
+                onChange={setEditManagerId}
+                disabled={isUpdating}
+                excludeId={editingEmployee?.id}
+              />
+            </FormField>
+          )}
+
+          {editRole !== 'admin' && (
+            <div class="mt-4 p-3 rounded-box bg-base-200">
+              <div class="text-sm font-semibold mb-2">Access Scopes</div>
+              <Toggle
+                label="Prospect Dialer Access"
+                checked={editProspectAccess}
+                onChange={setEditProspectAccess}
+                disabled={isUpdating}
+                size="sm"
+              />
+              <Toggle
+                label="Agent Dialer Access"
+                checked={editAgentAccess}
+                onChange={setEditAgentAccess}
+                disabled={isUpdating}
+                size="sm"
+                className="mt-1"
+              />
+            </div>
+          )}
+
+          <div class="modal-action">
+            <Button variant="ghost" onClick={handleEditClose} disabled={isUpdating}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={isUpdating} testId="edit-employee-submit">
+              Save Changes
             </Button>
           </div>
         </form>

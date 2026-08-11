@@ -39,6 +39,8 @@ export interface OperatorProfile {
   first_name: string | null;
   last_name: string | null;
   role: OperatorRole;
+  manager_id: string | null;
+  manager_name: string | null;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
   organization: {
@@ -76,6 +78,12 @@ export const canAccessProspects = computed(
 );
 export const canAccessAgents = computed(
   () => isAdmin.value || (authState.value.profile?.agent_dialer_access ?? false),
+);
+
+// Team-performance surfaces (mirrors core.deps.require_manager_or_admin):
+// admins and managers see the team leaderboard; employees do not.
+export const canViewTeamMetrics = computed(
+  () => isAdmin.value || authState.value.profile?.role === 'manager',
 );
 export const operatorDisplayName = computed(() => {
   const profile = authState.value.profile;

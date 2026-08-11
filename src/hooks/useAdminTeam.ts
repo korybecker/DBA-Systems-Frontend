@@ -2,17 +2,18 @@
  * frontend/src/hooks/useAdminTeam.ts
  *
  * All state, side effects, and API interactions for the ADMIN Team
- * Management page (/admin/team): employee list, create-employee modal,
+ * Management page (/admin/team): employee list, create/edit modals,
  * and account activation toggles.
  */
 
-import { useCallback, useState } from 'preact/hooks';
+import { useCallback, useMemo, useState } from 'preact/hooks';
 import {
   apiGetTeam,
   apiCreateEmployee,
   apiUpdateEmployee,
   APIError,
   type EmployeeCreatePayload,
+  type EmployeeUpdatePayload,
   type TeamEmployee,
 } from '../api/client';
 import { authState } from '../lib/auth';
@@ -20,6 +21,8 @@ import { useApiData } from './useApiData';
 
 export interface UseAdminTeamResult {
   employees: TeamEmployee[];
+  /** Active admin/manager operators — options for the Manager dropdowns. */
+  managerOptions: TeamEmployee[];
   isLoading: boolean;
   error: string | null;
   currentUserId: string | null;
@@ -30,6 +33,13 @@ export interface UseAdminTeamResult {
   isCreating: boolean;
   createError: string | null;
   createEmployee: (payload: EmployeeCreatePayload) => Promise<void>;
+  // Edit-employee modal
+  editingEmployee: TeamEmployee | null;
+  openEdit: (employee: TeamEmployee) => void;
+  closeEdit: () => void;
+  isUpdating: boolean;
+  updateError: string | null;
+  updateEmployee: (employeeId: string, payload: EmployeeUpdatePayload) => Promise<void>;
   // Activation toggle
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
@@ -43,10 +53,26 @@ export function useAdminTeam(): UseAdminTeamResult {
     refetch,
   } = useApiData<TeamEmployee[]>(() => apiGetTeam(), []);
 
+  const employees = employeesData ?? [];
+
+  // Only active managers/admins can be assigned as someone's manager — the
+  // backend re-validates, this just keeps the dropdown truthful.
+  const managerOptions = useMemo(
+    () =>
+      employees
+        .filter((e) => e.is_active && (e.role === 'manager' || e.role === 'admin'))
+        .sort((a, b) => a.display_name.localeCompare(b.display_name)),
+    [employees],
+  );
+
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [busyEmployeeId, setBusyEmployeeId] = useState<string | null>(null);
+
+  const [editingEmployee, setEditingEmployee] = useState<TeamEmployee | null>(null);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
 
   const openCreateModal = useCallback(() => {
     setCreateError(null);
@@ -75,6 +101,33 @@ export function useAdminTeam(): UseAdminTeamResult {
     [refetch],
   );
 
+  const openEdit = useCallback((employee: TeamEmployee) => {
+    setUpdateError(null);
+    setEditingEmployee(employee);
+  }, []);
+
+  const closeEdit = useCallback(() => {
+    setEditingEmployee(null);
+    setUpdateError(null);
+  }, []);
+
+  const updateEmployee = useCallback(
+    async (employeeId: string, payload: EmployeeUpdatePayload) => {
+      setIsUpdating(true);
+      setUpdateError(null);
+      try {
+        await apiUpdateEmployee(employeeId, payload);
+        closeEdit();
+        await refetch();
+      } catch (err) {
+        setUpdateError(err instanceof APIError ? err.message : 'Failed to update employee.');
+      } finally {
+        setIsUpdating(false);
+      }
+    },
+    [refetch, closeEdit],
+  );
+
   const toggleActive = useCallback(
     async (employee: TeamEmployee) => {
       const action = employee.is_active ? 'deactivate' : 'reactivate';
@@ -93,7 +146,8 @@ export function useAdminTeam(): UseAdminTeamResult {
   );
 
   return {
-    employees: employeesData ?? [],
+    employees,
+    managerOptions,
     isLoading,
     error,
     currentUserId: authState.value.profile?.id ?? null,
@@ -103,6 +157,12 @@ export function useAdminTeam(): UseAdminTeamResult {
     isCreating,
     createError,
     createEmployee,
+    editingEmployee,
+    openEdit,
+    closeEdit,
+    isUpdating,
+    updateError,
+    updateEmployee,
     busyEmployeeId,
     toggleActive,
   };

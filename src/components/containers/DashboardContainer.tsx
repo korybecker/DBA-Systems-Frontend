@@ -1,14 +1,34 @@
 /**
  * frontend/src/components/containers/DashboardContainer.tsx
  *
- * Dashboard container — wires useDashboard() to DashboardPresenter.
- * All data fetching and state live in hooks/useDashboard.ts.
+ * Dashboard container — wires useDashboard() to DashboardPresenter and the
+ * manager/admin widgets (TeamLeaderboard + LiveCallMonitor) to their hooks.
+ * All data fetching and state live in hooks/useDashboard.ts,
+ * hooks/useTeamLeaderboard.ts, and hooks/useLiveCallMonitor.ts.
  */
 
 import { DashboardPresenter } from '../presenters/DashboardPresenter';
+import { TeamLeaderboard } from '../presenters/TeamLeaderboard';
+import { LiveCallMonitor } from '../presenters/LiveCallMonitor';
 import { useDashboard } from '../../hooks/useDashboard';
+import { useTeamLeaderboard } from '../../hooks/useTeamLeaderboard';
+import { useLiveCallMonitor } from '../../hooks/useLiveCallMonitor';
+import { canViewTeamMetrics } from '../../lib/auth';
 
 export function DashboardContainer() {
   const dashboard = useDashboard();
-  return <DashboardPresenter {...dashboard} />;
+  const team = useTeamLeaderboard();
+  const monitor = useLiveCallMonitor();
+
+  return (
+    <div class="space-y-6">
+      <DashboardPresenter {...dashboard} />
+      {canViewTeamMetrics.value && (
+        <>
+          <LiveCallMonitor {...monitor} />
+          <TeamLeaderboard {...team} />
+        </>
+      )}
+    </div>
+  );
 }
