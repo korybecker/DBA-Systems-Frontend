@@ -88,6 +88,7 @@ export interface ToggleProps {
   variant?: 'primary' | 'secondary' | 'accent';
   className?: string;
   class?: string;
+  testId?: string;
 }
 
 export function Toggle({
@@ -100,6 +101,7 @@ export function Toggle({
   variant = 'primary',
   className = '',
   class: classAttr = '',
+  testId,
 }: ToggleProps) {
   return (
     <div class={`form-control ${className} ${classAttr}`}>
@@ -110,6 +112,7 @@ export function Toggle({
           checked={checked}
           onChange={(e: any) => onChange(e.target.checked)}
           disabled={disabled}
+          data-testid={testId}
         />
         <span class="label-text font-semibold">{label}</span>
       </label>

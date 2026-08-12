@@ -11,6 +11,8 @@ import {
   apiGetTeam,
   apiCreateEmployee,
   apiUpdateEmployee,
+  apiGetOrgSettings,
+  apiUpdateOrgSettings,
   APIError,
   type EmployeeCreatePayload,
   type EmployeeUpdatePayload,
@@ -26,6 +28,10 @@ export interface UseAdminTeamResult {
   isLoading: boolean;
   error: string | null;
   currentUserId: string | null;
+  // Organization telephony settings (call-recording toggle)
+  recordingsEnabled: boolean;
+  isSavingRecordings: boolean;
+  setRecordingsEnabled: (enabled: boolean) => Promise<void>;
   // Create-employee modal
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
@@ -54,6 +60,30 @@ export function useAdminTeam(): UseAdminTeamResult {
   } = useApiData<TeamEmployee[]>(() => apiGetTeam(), []);
 
   const employees = employeesData ?? [];
+
+  // Org telephony settings. Defaults to enabled so the toggle never renders
+  // off while its settings row is still loading.
+  const {
+    data: settingsData,
+    refetch: refetchSettings,
+  } = useApiData(() => apiGetOrgSettings(), []);
+  const recordingsEnabled = settingsData?.call_recordings_enabled ?? true;
+  const [isSavingRecordings, setIsSavingRecordings] = useState(false);
+
+  const setRecordingsEnabled = useCallback(
+    async (enabled: boolean) => {
+      setIsSavingRecordings(true);
+      try {
+        await apiUpdateOrgSettings({ call_recordings_enabled: enabled });
+        await refetchSettings();
+      } catch (err) {
+        alert(err instanceof APIError ? err.message : 'Failed to update recording settings.');
+      } finally {
+        setIsSavingRecordings(false);
+      }
+    },
+    [refetchSettings],
+  );
 
   // Only active managers/admins can be assigned as someone's manager — the
   // backend re-validates, this just keeps the dropdown truthful.
@@ -151,6 +181,9 @@ export function useAdminTeam(): UseAdminTeamResult {
     isLoading,
     error,
     currentUserId: authState.value.profile?.id ?? null,
+    recordingsEnabled,
+    isSavingRecordings,
+    setRecordingsEnabled,
     isCreateModalOpen,
     openCreateModal,
     closeCreateModal,

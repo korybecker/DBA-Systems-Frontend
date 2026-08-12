@@ -122,6 +122,31 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
   return handleResponse<T>(response);
 }
 
+/**
+ * PATCH that preserves the backend's RFC 7807 detail message on failure.
+ * Consolidation target for the problem-detail-preserving copies in
+ * apiImportLeads / apiCreateEmployee / apiUpdateEmployee / apiCreateAgent /
+ * postOffer (known drift) — new endpoints use this instead of a new copy.
+ */
+async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'PATCH',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || fallback;
+    throw new APIError(typeof detail === 'string' ? detail : fallback, response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
 /** DELETE with no response body expected. */
 async function del(path: string): Promise<void> {
   const response = await fetch(`${BASE_URL}${path}`, {
@@ -462,6 +487,29 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
     throw new APIError(typeof detail === 'string' ? detail : 'Failed to update employee', response.status);
   }
   return response.json() as Promise<TeamEmployee>;
+}
+
+/** Organization telephony settings (ADMIN only) — mirrors OrgSettingsResponse. */
+export interface OrgSettings {
+  /** Twilio call recording is a recording-only switch; calling is unaffected. */
+  call_recordings_enabled: boolean;
+}
+
+/**
+ * Read organization telephony settings (ADMIN only).
+ * GET /api/admin/settings
+ */
+export async function apiGetOrgSettings(): Promise<OrgSettings> {
+  return get<OrgSettings>('/api/admin/settings');
+}
+
+/**
+ * Update organization telephony settings (ADMIN only).
+ * PATCH /api/admin/settings
+ * Preserves the backend's RFC 7807 detail message on failure.
+ */
+export async function apiUpdateOrgSettings(payload: OrgSettings): Promise<OrgSettings> {
+  return patchWithProblemDetail<OrgSettings>('/api/admin/settings', payload, 'Failed to update recording settings');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

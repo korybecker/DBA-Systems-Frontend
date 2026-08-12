@@ -35,6 +35,9 @@ interface AdminTeamPresenterProps {
   isLoading: boolean;
   error: string | null;
   currentUserId: string | null;
+  recordingsEnabled: boolean;
+  isSavingRecordings: boolean;
+  setRecordingsEnabled: (enabled: boolean) => Promise<void>;
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
   closeCreateModal: () => void;
@@ -139,6 +142,9 @@ export function AdminTeamPresenter({
   isLoading,
   error,
   currentUserId,
+  recordingsEnabled,
+  isSavingRecordings,
+  setRecordingsEnabled,
   isCreateModalOpen,
   openCreateModal,
   closeCreateModal,
@@ -250,6 +256,29 @@ export function AdminTeamPresenter({
           {error}
         </Alert>
       )}
+
+      {/* Organization telephony settings — recording is a cost switch that
+          must never affect the ability to place calls. */}
+      <div
+        class="mt-6 bg-base-100 rounded-box shadow-sm p-4 flex flex-wrap items-center justify-between gap-4"
+        data-testid="call-recording-settings"
+      >
+        <div>
+          <div class="font-semibold">Call Recording</div>
+          <p class="text-sm text-base-content/60 mt-1 max-w-md">
+            Twilio records calls by default. Disable to stop recording and save
+            on recording costs — placing and receiving calls is unaffected.
+          </p>
+        </div>
+        <Toggle
+          label="Record calls"
+          checked={recordingsEnabled}
+          onChange={setRecordingsEnabled}
+          disabled={isSavingRecordings}
+          size="sm"
+          testId="call-recordings-toggle"
+        />
+      </div>
 
       <div class="mt-6 bg-base-100 rounded-box shadow-sm">
         <DataTable
