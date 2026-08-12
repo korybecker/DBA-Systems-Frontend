@@ -50,9 +50,9 @@ export function OfferModal({
   const [interestRate, setInterestRate] = useState('');
   const [balloon, setBalloon] = useState('');
 
-  // Novation (renovate/flip) terms — revealed by a toggle on the prospects
+  // Novation (renovate/flip) terms — revealed by a toggle on the agent
   // dialer. Seller Net Proceeds is the fixed net payout; Flip Days is optional
-  // (server defaults to 120).
+  // (server defaults to 120). Mutually exclusive with the creative toggle.
   const [novationDeal, setNovationDeal] = useState(false);
   const [sellerNet, setSellerNet] = useState('');
   const [flipDays, setFlipDays] = useState('');
@@ -127,26 +127,42 @@ export function OfferModal({
         : undefined,
   });
 
-  // Novation (flip) terms ride on the direct-to-seller agreement. The fixed
-  // seller net payout is required when the toggle is on; flip days is optional.
+  // Novation (flip) terms ride on the agent agreement. The fixed seller net
+  // payout is required when the toggle is on; flip days is optional.
   const validateNovationTerms = (errors: FieldErrors) => {
-    if (!novationDeal || dialerSource !== 'prospects') return;
+    if (!novationDeal || dialerSource !== 'agents') return;
     if (!sellerNet || parseFloat(sellerNet) <= 0) {
       errors.sellerNet = 'Enter the seller net payout amount.';
     }
   };
 
   const novationBody = () => ({
-    novation_deal: novationDeal && dialerSource === 'prospects',
+    novation_deal: novationDeal && dialerSource === 'agents',
     seller_net:
-      novationDeal && dialerSource === 'prospects' && sellerNet !== '' && parseFloat(sellerNet) > 0
+      novationDeal && dialerSource === 'agents' && sellerNet !== '' && parseFloat(sellerNet) > 0
         ? parseFloat(sellerNet)
         : undefined,
     flip_days:
-      novationDeal && dialerSource === 'prospects' && flipDays !== '' && parseInt(flipDays, 10) > 0
+      novationDeal && dialerSource === 'agents' && flipDays !== '' && parseInt(flipDays, 10) > 0
         ? parseInt(flipDays, 10)
         : undefined,
   });
+
+  // The agent dialer offers two deal-mode toggles (creative vs novation) that
+  // are mutually exclusive — flipping one on clears the other so exactly one
+  // deal-specific template renders.
+  const handleCreativeToggle = (on: boolean) => {
+    setCreativeDeal(on);
+    if (on) setNovationDeal(false);
+  };
+
+  const handleNovationToggle = (on: boolean) => {
+    setNovationDeal(on);
+    if (on) {
+      setCreativeDeal(false);
+      setRequireAgentSignature(false);
+    }
+  };
 
   // ── Action A: Email Draft PDF to Agent (Resend draft path) ──────────────
   const handleEmailDraft = async () => {
@@ -241,7 +257,7 @@ export function OfferModal({
       open={isOpen}
       onClose={onClose}
       lockClose={isBusy}
-      title={`⚡ Send ${dialerSource === 'agents' ? (creativeDeal ? 'Creative' : 'On-Market Agent') : (novationDeal ? 'Novation' : 'Direct Cash')} Offer`}
+      title={`⚡ Send ${dialerSource === 'agents' ? (creativeDeal ? 'Creative' : novationDeal ? 'Novation' : 'On-Market Agent') : 'Direct Cash'} Offer`}
       actionsClassName="flex-wrap"
       actions={
         <>
@@ -336,11 +352,13 @@ export function OfferModal({
           label="Require listing agent signature on the official envelope"
           checked={requireAgentSignature}
           onChange={setRequireAgentSignature}
-          disabled={isBusy}
+          disabled={isBusy || novationDeal}
           hint={
-            !requireAgentSignature
-              ? 'Off — the agent receives an acknowledgement-free envelope (Buyer + Seller only).'
-              : undefined
+            novationDeal
+              ? 'Not available on novation agreements — the contract is signed by Buyer + Seller only.'
+              : !requireAgentSignature
+                ? 'Off — the agent receives an acknowledgement-free envelope (Buyer + Seller only).'
+                : undefined
           }
         />
 
@@ -348,7 +366,7 @@ export function OfferModal({
           <Toggle
             label="Creative deal — seller financing terms"
             checked={creativeDeal}
-            onChange={setCreativeDeal}
+            onChange={handleCreativeToggle}
             disabled={isBusy}
             hint={
               creativeDeal
@@ -413,21 +431,21 @@ export function OfferModal({
           </div>
         )}
 
-        {dialerSource === 'prospects' && (
+        {dialerSource === 'agents' && (
           <Toggle
             label="Novation deal — renovate & flip terms"
             checked={novationDeal}
-            onChange={setNovationDeal}
+            onChange={handleNovationToggle}
             disabled={isBusy}
             hint={
               novationDeal
                 ? 'On — the contract renders a renovation/marketing/novation agreement with a fixed seller net payout.'
-                : 'Off — a standard direct-to-seller purchase agreement renders.'
+                : 'Off — a standard on-market agent agreement renders.'
             }
           />
         )}
 
-        {dialerSource === 'prospects' && novationDeal && (
+        {dialerSource === 'agents' && novationDeal && (
           <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormField label="Seller Net Proceeds ($)" error={fieldErrors.sellerNet}>
