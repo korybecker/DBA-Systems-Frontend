@@ -86,16 +86,20 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
     setPage,
     error,
     isLoading,
+    viewContract,
+    downloadingDocId,
+    downloadError,
   } = props;
 
   return (
     <div class="space-y-4">
       <PageHeader
         title="Documents"
-        subtitle="Every generated draft and Documenso envelope in your organization — searchable, filterable, and paginated."
+        subtitle="Every generated draft and Documenso envelope in your organization — searchable, filterable, paginated, and viewable once signed."
       />
 
       {error && <Alert variant="error">{error}</Alert>}
+      {downloadError && <Alert variant="error">{downloadError}</Alert>}
 
       {/* Filters */}
       <Card>
@@ -179,14 +183,15 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
             <th>Created</th>
             <th>By</th>
             <th>Envelope</th>
+            <th>Actions</th>
           </>
         }
       >
         {isLoading ? (
-          <TableLoadingRow colSpan={7} />
+          <TableLoadingRow colSpan={8} />
         ) : items.length === 0 ? (
           <TableEmptyRow
-            colSpan={7}
+            colSpan={8}
             message={hasActiveFilters ? 'No documents match the current filters.' : 'No documents generated yet — drafts and signed offer envelopes will appear here.'}
           />
         ) : (
@@ -199,6 +204,22 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
               <td class="text-sm text-base-content/60">{new Date(doc.created_at).toLocaleString()}</td>
               <td class="text-sm font-mono truncate max-w-[12rem]" title={doc.created_by ?? ''}>{doc.created_by ?? '—'}</td>
               <td class="text-xs font-mono truncate max-w-[10rem]" title={doc.documenso_document_id ?? ''}>{doc.documenso_document_id ? `${doc.documenso_document_id.slice(0, 8)}…` : '—'}</td>
+              <td>
+                {doc.status === 'completed' && doc.pdf_storage_key ? (
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    loading={downloadingDocId === doc.id}
+                    onClick={() => viewContract(doc.id)}
+                  >
+                    View contract
+                  </Button>
+                ) : (
+                  <span class="text-xs text-base-content/40" title="Available once the Documenso envelope is completed and archived.">
+                    —
+                  </span>
+                )}
+              </td>
             </tr>
           ))
         )}

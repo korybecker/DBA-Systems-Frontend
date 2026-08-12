@@ -6,7 +6,7 @@
  */
 
 import type { DocumentRecord, DocumentEvent } from '../../api/client';
-import { Badge, Card, CardBody, CardTitle, Spinner } from '../ui';
+import { Badge, Button, Card, CardBody, CardTitle, Spinner } from '../ui';
 
 function kindBadgeVariant(kind: string): import('../ui').BadgeVariant {
   return kind === 'envelope' ? 'primary' : 'ghost';
@@ -55,10 +55,23 @@ export interface DocumentHistoryProps {
   error: string | null;
   expandedDocId: string | null;
   setExpandedDocId: (id: string | null) => void;
+  viewContract: (documentId: string) => void;
+  downloadingDocId: string | null;
+  downloadError: string | null;
 }
 
 export function DocumentHistory(props: DocumentHistoryProps) {
-  const { items, timelines, isLoading, error, expandedDocId, setExpandedDocId } = props;
+  const {
+    items,
+    timelines,
+    isLoading,
+    error,
+    expandedDocId,
+    setExpandedDocId,
+    viewContract,
+    downloadingDocId,
+    downloadError,
+  } = props;
 
   if (isLoading) {
     return (
@@ -96,8 +109,9 @@ export function DocumentHistory(props: DocumentHistoryProps) {
       <CardBody>
         <CardTitle>Documents</CardTitle>
         <p class="text-xs text-base-content/50 mb-3">
-          Draft previews emailed via Resend and official Documenso envelopes — most recent first. Expand a row to see the audit trail.
+          Draft previews emailed via Resend and official Documenso envelopes — most recent first. Expand a row to see the audit trail; completed envelopes open the signed contract.
         </p>
+        {downloadError && <p class="text-sm text-error mb-3">{downloadError}</p>}
         <div class="space-y-3">
           {items.map((doc) => {
             const events = timelines[doc.id] ?? [];
@@ -128,6 +142,17 @@ export function DocumentHistory(props: DocumentHistoryProps) {
                   >
                     {isExpanded ? 'Hide trail' : `Audit trail (${events.length})`}
                   </button>
+                )}
+                {doc.status === 'completed' && doc.pdf_storage_key && (
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    className="mt-2"
+                    loading={downloadingDocId === doc.id}
+                    onClick={() => viewContract(doc.id)}
+                  >
+                    View signed contract
+                  </Button>
                 )}
                 {isExpanded && (
                   <div class="mt-3 border-t border-base-200 pt-2">

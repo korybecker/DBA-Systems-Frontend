@@ -1414,6 +1414,36 @@ export async function apiGetDocument(documentId: string): Promise<DocumentTimeli
 }
 
 /**
+ * Fetch a signed contract PDF as a blob: object URL (Gatekeeper download).
+ * GET /api/documents/{documentId}/pdf with the Bearer JWT in the Authorization
+ * header — never in the URL query string (P1-6: query-string tokens leak into
+ * proxy/server access logs and browser history).
+ *
+ * Returns null when the backend cannot serve the contract yet (404 not found,
+ * 409 not archived) so the caller can show a soft message instead of an error.
+ * The caller MUST revoke the returned blob URL with URL.revokeObjectURL() once
+ * the viewer has loaded it.
+ */
+export async function apiGetDocumentPdfUrl(documentId: string): Promise<string | null> {
+  const response = await fetch(`${BASE_URL}/api/documents/${encodeURIComponent(documentId)}/pdf`, {
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (response.status === 404 || response.status === 409) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new APIError(`Failed to load contract: ${response.status}`, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+/**
  * Active contract templates (global + per-org defaults).
  * GET /api/contract-templates
  */
