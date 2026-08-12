@@ -87,6 +87,8 @@ export interface Agent {
   license_number: string | null;
   connection_status: 'Cold' | 'Nurture' | 'Active Deals';
   last_contacted_at: string | null;
+  list_id?: string | null;
+  description?: string | null;
   source: string | null;
   created_at: string;
   updated_at: string;
@@ -94,6 +96,13 @@ export interface Agent {
   // (property_address/property_price are also on the wire but untyped here — known drift).
   property_source_url?: string | null;
 }
+
+/**
+ * Selectable pipeline statuses for an agent. 'No Answer' is a system-list
+ * assignment (agent-no-answer-list), not a connection_status value — kept in
+ * this union so the details modal and hooks share one vocabulary.
+ */
+export type AgentStatusAction = 'Cold' | 'Nurture' | 'Active Deals' | 'No Answer';
 
 export interface Market {
   id: string;

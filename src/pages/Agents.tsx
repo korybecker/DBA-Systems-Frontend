@@ -40,7 +40,8 @@ export function Agents() {
     handleOpenMarketSearch,
     handleScheduleEvent,
     handleSaveAgent,
-    handlePromoteToActiveDeals,
+    handleChangeStatus,
+    handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
     isAddModalOpen,
@@ -103,10 +104,8 @@ export function Agents() {
         properties={agentProperties}
         event={agentEvent}
         onClose={() => setIsDetailsModalOpen(false)}
-        onEdit={() => { /* Handle Edit */ }}
-        onDelete={() => { /* Handle Delete */ }}
-        onPromoteToLead={() => { /* Handle Promote */ }}
-        onPromoteToActiveDeals={handlePromoteToActiveDeals}
+        onDelete={handleDeleteAgent}
+        onChangeStatus={handleChangeStatus}
         onScheduleMeeting={handleScheduleMeeting}
         onSaveAgent={handleSaveAgent}
         onAddPocketListing={handleAddPocketListing}

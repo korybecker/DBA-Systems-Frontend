@@ -2,15 +2,20 @@
  * frontend/src/components/presenters/AgentDetailsModal.tsx
  *
  * Pure UI DaisyUI modal component that acts as the primary agent profile view.
- * Displays full agent metadata, Edit/Delete action buttons, and a list/grid
- * of the agent's Agent Listing properties with "Promote to Lead" action.
+ * Displays full agent metadata, inline notes, upcoming-meeting alert, action
+ * buttons (Call/Text/Schedule/Trash), call history, and the agent's Agent
+ * Listing properties with a Zillow source link (same pattern as the Power
+ * Dialer). Agent status changes via a select: moving an agent to Nurture /
+ * Active Deals / No Answer is the modal's pipeline action — the Call Agent →
+ * Submit Offer flow is owned by the dialer, so listing "Promote to Lead"
+ * actions are intentionally absent here.
  * Built on the unified ui/ design-system primitives (theme-safe colors only).
  */
 
-import type { Lead } from '../../lib/types';
+import type { AgentStatusAction, Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
-import { Alert, Button, FormField, Modal, TextArea, TextInput } from '../ui';
+import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, type BadgeVariant } from '../ui';
 
 import { useState, useEffect } from 'preact/hooks';
 
@@ -22,7 +27,8 @@ interface Agent {
   state_licensed: boolean;
   license_number: string | null;
   connection_status: string;
-  description?: string | null; // NEW
+  list_id?: string | null;
+  description?: string | null;
   last_contacted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -32,12 +38,10 @@ interface AgentDetailsModalProps {
   isOpen: boolean;
   agent: Agent | null;
   properties: Lead[];
-  event?: any | null; // <-- NEW PROP
+  event?: any | null;
   onClose: () => void;
-  onEdit: (agent: Agent) => void;
   onDelete: (agentId: string) => void;
-  onPromoteToLead: (leadId: string) => void;
-  onPromoteToActiveDeals: (agentId: string) => void; // <-- NEW PROP
+  onChangeStatus: (agentId: string, status: AgentStatusAction) => void | Promise<void>;
   onScheduleMeeting: (agentId: string) => void;
   onSaveAgent?: (agentId: string, updates: any) => void;
   /**
@@ -46,6 +50,29 @@ interface AgentDetailsModalProps {
    * the read-only listings view. Reject/throw to keep the form open.
    */
   onAddPocketListing?: (address: string) => void | Promise<void>;
+}
+
+const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals', 'No Answer'];
+
+// source_url is webhook-ingested (Zillow), so only render http(s) links —
+// defensive XSS guard for a URL that may contain arbitrary scraped text.
+const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
+
+// "No Answer" is a pipeline list assignment (agent-no-answer-list), not a
+// connection_status value, so derive the selectable status from list_id first.
+function getAgentStatus(agent: Agent): AgentStatusAction {
+  if (agent.list_id === 'agent-no-answer-list') return 'No Answer';
+  return (agent.connection_status as AgentStatusAction) || 'Cold';
+}
+
+function getStatusBadgeVariant(status: string): BadgeVariant {
+  switch (status) {
+    case 'Active Deals': return 'success';
+    case 'Nurture': return 'warning';
+    case 'No Answer': return 'info';
+    case 'Cold': return 'ghost';
+    default: return 'ghost';
+  }
 }
 
 /**
@@ -61,11 +88,15 @@ function formatUTCDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onPromoteToLead, onPromoteToActiveDeals, onScheduleMeeting, onSaveAgent, onAddPocketListing
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSaveAgent, onAddPocketListing
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
+
+  // ── Status-change state ───────────────────────────────────
+  const [isChangingStatus, setIsChangingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // ── Manual pocket-listing entry state ─────────────────────
   const [isAddingListing, setIsAddingListing] = useState(false);
@@ -76,6 +107,8 @@ export function AgentDetailsModal({
   useEffect(() => {
     if (agent) setNotesDraft(agent.description || '');
     setIsEditingNotes(false);
+    setIsChangingStatus(false);
+    setStatusError(null);
     // Reset the add-listing form whenever a different agent is opened.
     setIsAddingListing(false);
     setNewListingAddress('');
@@ -84,6 +117,8 @@ export function AgentDetailsModal({
 
   if (!isOpen || !agent) return null;
 
+  const currentStatus = getAgentStatus(agent);
+
   const handleSaveNotes = () => {
     if (onSaveAgent) {
       onSaveAgent(agent.id, { description: notesDraft });
@@ -91,6 +126,20 @@ export function AgentDetailsModal({
     // Optimistically update local state visually
     agent.description = notesDraft;
     setIsEditingNotes(false);
+  };
+
+  // Fire the status change immediately; keep the select disabled until the
+  // parent applies the update (or re-enables it on rejection).
+  const handleChangeStatus = async (status: AgentStatusAction) => {
+    if (status === currentStatus || isChangingStatus) return;
+    setIsChangingStatus(true);
+    setStatusError(null);
+    try {
+      await onChangeStatus(agent.id, status);
+    } catch (err) {
+      setStatusError(err instanceof Error ? err.message : 'Failed to change agent status');
+      setIsChangingStatus(false);
+    }
   };
 
   // Await the handler so a failed create keeps the form open with the
@@ -115,11 +164,12 @@ export function AgentDetailsModal({
     <Modal open={isOpen} onClose={onClose} maxWidth="2xl">
       {/* ============================================ */}
       {/* Top Section — Profile / Agent Metadata       */}
-      {/* Only shows fields removed from the table:    */}
-      {/* Licensed, License #, Last Contacted, Created  */}
       {/* ============================================ */}
       <div class="mb-6">
-        <h2 class="font-bold text-xl mb-4">Agent Profile</h2>
+        <h2 class="font-bold text-xl mb-4 flex items-center justify-between gap-3">
+          Agent Profile
+          <Badge variant={getStatusBadgeVariant(currentStatus)}>{currentStatus}</Badge>
+        </h2>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
           <div>
@@ -141,10 +191,33 @@ export function AgentDetailsModal({
             <p class="font-medium">{formatUTCDate(agent.created_at)}</p>
           </div>
         </div>
+
+        {/* Status change — convenient pipeline move from the profile view */}
+        <div class="mt-4 flex flex-col sm:flex-row sm:items-end gap-3">
+          <div class="w-full sm:w-64">
+            <FormField
+              label="Change Status"
+              hint="Moves the agent to the matching pipeline list."
+            >
+              <SelectInput
+                value={currentStatus}
+                disabled={isChangingStatus}
+                onChange={(e: any) => handleChangeStatus(e.currentTarget.value as AgentStatusAction)}
+              >
+                {STATUS_OPTIONS.map((status) => (
+                  <option key={status} value={status}>{status}</option>
+                ))}
+              </SelectInput>
+            </FormField>
+          </div>
+          {statusError && (
+            <Alert variant="error" className="flex-1">{statusError}</Alert>
+          )}
+        </div>
       </div>
 
       {/* ============================================ */}
-      {/* NEW: Inline Notes / Description Editor       */}
+      {/* Inline Notes / Description Editor            */}
       {/* ============================================ */}
       <div class="mb-6 bg-base-200 p-4 rounded-lg">
         <div class="flex justify-between items-center mb-2">
@@ -181,7 +254,7 @@ export function AgentDetailsModal({
       </div>
 
       {/* ============================================ */}
-      {/* NEW: Upcoming Meeting Display                */}
+      {/* Upcoming Meeting Display                     */}
       {/* ============================================ */}
       {event && (
         <Alert variant="info" icon={false} className="mb-6 flex-col items-start gap-1">
@@ -222,25 +295,11 @@ export function AgentDetailsModal({
           {event ? 'Reschedule Meeting' : 'Schedule Meeting'}
         </Button>
 
-        {/* NEW: Promote to Active Deals (Nurture Only) */}
-        {agent.connection_status === 'Nurture' && (
-          <Button
-            variant="success"
-            size="sm"
-            onClick={() => onPromoteToActiveDeals(agent.id)}
-          >
-            Promote to Active Deals
-          </Button>
-        )}
-
         <Button
           variant="error"
           size="sm"
           className="ml-auto"
-          onClick={() => {
-            onClose();
-            onDelete(agent.id);
-          }}
+          onClick={() => onDelete(agent.id)}
         >
           Trash Agent
         </Button>
@@ -317,7 +376,7 @@ export function AgentDetailsModal({
             key={prop.id}
             class="card card-bordered bg-base-200 p-4"
           >
-            <div class="flex justify-between items-center">
+            <div class="flex justify-between items-center gap-2">
               <div>
                 <p class="font-semibold">{prop.address}</p>
                 {prop.listed_price != null && (
@@ -326,12 +385,22 @@ export function AgentDetailsModal({
                   </p>
                 )}
               </div>
-              <Button
-                size="sm"
-                onClick={() => onPromoteToLead(prop.id)}
-              >
-                Promote to Lead
-              </Button>
+              {/* Zillow source link — same rendering as the Power Dialer's
+                  listed-property card. The listing's source_url is captured by
+                  the bookmarklet scraper at scrape time. */}
+              {prop.source_url && isHttpUrl(prop.source_url) && (
+                <a
+                  href={prop.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open listing source in a new tab"
+                  class="inline-block shrink-0 align-middle"
+                >
+                  <Badge variant="accent" size="sm" className="gap-1">
+                    Zillow ↗
+                  </Badge>
+                </a>
+              )}
             </div>
           </div>
         ))}

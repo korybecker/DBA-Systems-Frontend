@@ -16,12 +16,13 @@ import {
   apiCreateEvent,
   apiUpdateEvent,
   apiUpdateAgent,
+  apiDeleteAgent,
   apiCreateAgent,
   apiCreateLead,
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
-import type { Agent, Lead, Market } from '../lib/types';
+import type { Agent, AgentStatusAction, Lead, Market } from '../lib/types';
 import { authState } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
@@ -160,6 +161,10 @@ export function useAgents() {
               }
             : prev,
         );
+        // Keep the details modal in sync with the saved fields too.
+        setSelectedAgent((prev) =>
+          prev && prev.id === agentId ? { ...prev, ...updates } : prev,
+        );
       } catch (err) {
         console.error('Failed to update agent:', err);
         // Optional: Add a toast or error state here
@@ -168,16 +173,79 @@ export function useAgents() {
     [setAgentsData],
   );
 
-  const handlePromoteToActiveDeals = useCallback(
-    async (agentId: string) => {
-      // Uses the existing handleSaveAgent to sync to backend and update local array!
-      await handleSaveAgent(agentId, {
-        connection_status: 'Active Deals',
-        list_id: 'agent-active-deals-list',
-      });
-      setIsDetailsModalOpen(false); // Close modal on success
+  // Pipeline status change from the details modal. Each status maps to the
+  // matching system agent list (No Answer keeps the current connection_status
+  // — it is a list assignment, not a status value). The change itself is a
+  // contact, so stamp last_contacted_at to keep "Last Contacted" populated.
+  // When the agent leaves the currently-viewed list, drop them from the local
+  // page so the table stays consistent without a full refetch.
+  const handleChangeStatus = useCallback(
+    async (agentId: string, status: AgentStatusAction) => {
+      const statusUpdates: Record<AgentStatusAction, Record<string, unknown>> = {
+        'Cold': { connection_status: 'Cold', list_id: null },
+        'Nurture': { connection_status: 'Nurture', list_id: 'agent-nurture-list' },
+        'Active Deals': { connection_status: 'Active Deals', list_id: 'agent-active-deals-list' },
+        'No Answer': { list_id: 'agent-no-answer-list' },
+      };
+      const updates = statusUpdates[status];
+      if (!updates) return;
+      try {
+        const updated = await apiUpdateAgent(agentId, {
+          ...updates,
+          last_contacted_at: new Date().toISOString(),
+        });
+        const newListId = (updated.list_id ?? null) as string | null;
+        const leftCurrentList = Boolean(activeListId) && newListId !== activeListId;
+
+        setAgentsData((prev) => {
+          if (!prev) return prev;
+          if (leftCurrentList) {
+            return {
+              ...prev,
+              items: prev.items.filter((a) => a.id !== agentId),
+              total: Math.max(0, prev.total - 1),
+            };
+          }
+          return {
+            ...prev,
+            items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updated } : a)),
+          };
+        });
+        setSelectedAgent((prev) => (prev && prev.id === agentId ? { ...updated } : prev));
+        if (leftCurrentList) {
+          setIsDetailsModalOpen(false);
+        }
+      } catch (err) {
+        console.error('Failed to change agent status:', err);
+        throw err instanceof Error ? err : new Error('Failed to change agent status');
+      }
     },
-    [handleSaveAgent],
+    [setAgentsData, activeListId],
+  );
+
+  // Trash (soft-delete) the agent from the details modal. Confirm first, then
+  // remove it from the active list optimistically (Trash page can restore).
+  const handleDeleteAgent = useCallback(
+    async (agentId: string) => {
+      if (!confirm('Move this agent to trash?')) return;
+      try {
+        await apiDeleteAgent(agentId);
+        setAgentsData((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.filter((a) => a.id !== agentId),
+                total: Math.max(0, prev.total - 1),
+              }
+            : prev,
+        );
+        setSelectedAgent(null);
+        setIsDetailsModalOpen(false);
+      } catch (err) {
+        console.error('Failed to trash agent:', err);
+      }
+    },
+    [setAgentsData],
   );
 
   const handleScheduleMeeting = useCallback(
@@ -271,7 +339,8 @@ export function useAgents() {
     handleOpenMarketSearch,
     handleScheduleEvent,
     handleSaveAgent,
-    handlePromoteToActiveDeals,
+    handleChangeStatus,
+    handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
     // Agent search bar

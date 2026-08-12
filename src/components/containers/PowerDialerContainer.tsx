@@ -382,7 +382,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           await apiUpdateAgent(entityId, {
             connection_status: 'Active Deals',
             list_id: 'agent-active-deals-list',
-            description: notesDraft
+            description: notesDraft,
+            last_contacted_at: new Date().toISOString(),
           });
         }
       } else {
@@ -443,7 +444,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         await apiUpdateAgent(targetId, {
           connection_status: 'Nurture',
           list_id: 'agent-nurture-list',
-          description: notesDraft
+          description: notesDraft,
+          last_contacted_at: new Date().toISOString(),
         });
       } else {
         await apiUpdateLead(targetId, { notes: notesDraft });
@@ -515,7 +517,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       if (isAgentList) {
         await apiUpdateAgent(entityId, {
           list_id: 'agent-no-answer-list',
-          description: notesDraft
+          description: notesDraft,
+          last_contacted_at: new Date().toISOString(),
         });
 
         pushHistory({
