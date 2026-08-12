@@ -7,6 +7,7 @@
 
 import { CalendarPresenter } from '../presenters/CalendarPresenter';
 import { DayLeadsModal } from '../presenters/DayLeadsModal';
+import { AddEventModal } from '../presenters/AddEventModal';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
@@ -19,6 +20,10 @@ export function CalendarContainer() {
     data,
     selectedDayDate,
     selectedDayLeads,
+    addEventDate,
+    leadOptions,
+    agentOptions,
+    isLoadingOptions,
     followUpEventId,
     followUpInitialDate,
     followUpInitialTime,
@@ -30,6 +35,9 @@ export function CalendarContainer() {
     onNextMonth,
     onDayClick,
     onCloseDayModal,
+    handleOpenAddEvent,
+    handleCloseAddEvent,
+    handleAddEvent,
     handleReschedule,
     handleFollowUpSchedule,
     handleFollowUpClose,
@@ -59,8 +67,19 @@ export function CalendarContainer() {
           onDeleteEvent={handleDeleteEvent}
           onSetEventStatus={handleSetEventStatus}
           onSendOffer={setOfferTarget}
+          onAddEvent={() => handleOpenAddEvent(selectedDayDate!)}
         />
       )}
+
+      <AddEventModal
+        isOpen={addEventDate !== null}
+        date={addEventDate ?? ''}
+        leads={leadOptions}
+        agents={agentOptions}
+        isLoadingOptions={isLoadingOptions}
+        onClose={handleCloseAddEvent}
+        onSubmit={handleAddEvent}
+      />
 
       <FollowUpModal
         isOpen={followUpEventId !== null}

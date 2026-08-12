@@ -25,6 +25,7 @@ interface DayLeadsModalProps {
   onDeleteEvent: (eventId: string) => void;
   onSetEventStatus: (eventId: string, status: EventStatus) => void;
   onSendOffer?: (item: CalendarDayItem) => void;
+  onAddEvent?: () => void;
 }
 
 /**
@@ -38,7 +39,7 @@ function formatTime(isoString: string): string {
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {
-  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onSendOffer } = props;
+  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onSendOffer, onAddEvent } = props;
 
   if (!leads || leads.length === 0) return null;
 
@@ -77,6 +78,20 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
 
         {/* Event Cards */}
         <div class="p-4 space-y-4">
+          {onAddEvent && (
+            <Button
+              variant="primary"
+              outline
+              block
+              size="sm"
+              data-testid="day-leads-modal-add-event"
+              onClick={onAddEvent}
+              aria-label="Add Event"
+            >
+              + Add Event
+            </Button>
+          )}
+
           {leads.map((item) => {
             const isAgentEvent = item.agent_id != null;
             const title = isAgentEvent ? item.agent_name : item.address;

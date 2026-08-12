@@ -2,19 +2,32 @@
  * frontend/src/hooks/useCalendar.ts
  *
  * All state, side effects, and API interactions for the Calendar page:
- * month navigation, day-modal selection, event rescheduling/deletion,
- * and the send-offer modal flow.
+ * month navigation, day-modal selection, event creation/rescheduling/
+ * deletion, and the send-offer modal flow.
  */
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
-import { apiGetCalendar, apiUpdateEvent, apiDeleteEvent } from '../api/client';
-import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
+import {
+  apiGetCalendar,
+  apiUpdateEvent,
+  apiDeleteEvent,
+  apiCreateEvent,
+  apiGetLeads,
+  apiGetAgents,
+} from '../api/client';
+import type { CalendarResponse, CalendarDayItem, EventStatus, Lead, Agent } from '../lib/types';
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
+
+  // ── Add Event modal state (create a new lead/agent event from the page) ──
+  const [addEventDate, setAddEventDate] = useState<string | null>(null);
+  const [leadOptions, setLeadOptions] = useState<Lead[]>([]);
+  const [agentOptions, setAgentOptions] = useState<Agent[]>([]);
+  const [isLoadingOptions, setIsLoadingOptions] = useState(false);
 
   const [followUpEventId, setFollowUpEventId] = useState<string | null>(null);
   const [followUpInitialDate, setFollowUpInitialDate] = useState('');
@@ -49,6 +62,27 @@ export function useCalendar() {
     };
   }, [year, month]);
 
+  // Load lead/agent owner options each time the Add Event modal opens
+  // (events are polymorphic — exactly one owner is required).
+  useEffect(() => {
+    if (!addEventDate) return;
+    let cancelled = false;
+    setIsLoadingOptions(true);
+    Promise.all([
+      apiGetLeads(100).then((r) => r.items ?? []).catch(() => []),
+      apiGetAgents({ per_page: 100 }).then((r) => r.items ?? []).catch(() => []),
+    ]).then(([leads, agents]) => {
+      if (!cancelled) {
+        setLeadOptions(leads);
+        setAgentOptions(agents);
+        setIsLoadingOptions(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [addEventDate]);
+
   const refresh = useCallback(() => {
     apiGetCalendar(year, month).then(setData).catch(() => {});
   }, [year, month]);
@@ -79,6 +113,9 @@ export function useCalendar() {
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       if (data.day_counts[dateStr] && data.day_counts[dateStr] > 0) {
         setSelectedDayDate(dateStr);
+      } else {
+        // Empty day — jump straight into the Add Event modal.
+        setAddEventDate(dateStr);
       }
     },
     [data, year, month],
@@ -87,6 +124,31 @@ export function useCalendar() {
   const onCloseDayModal = useCallback(() => {
     setSelectedDayDate(null);
   }, []);
+
+  const handleOpenAddEvent = useCallback((dateStr: string) => {
+    setAddEventDate(dateStr);
+  }, []);
+
+  const handleCloseAddEvent = useCallback(() => {
+    setAddEventDate(null);
+  }, []);
+
+  // Create a polymorphic event (lead follow-up or agent meeting) via the
+  // backend, then refresh the calendar so the new day badge/event appears.
+  // Returns success so the modal can surface a failure message.
+  const handleAddEvent = useCallback(
+    async (leadId: string | null, agentId: string | null, eventTime: string, notes: string): Promise<boolean> => {
+      try {
+        await apiCreateEvent({ lead_id: leadId, agent_id: agentId, event_time: eventTime, notes });
+        setAddEventDate(null);
+        apiGetCalendar(year, month).then(setData);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [year, month],
+  );
 
   const handleReschedule = useCallback((eventItem: any) => {
     const dt = new Date(eventItem.event_time);
@@ -165,6 +227,10 @@ export function useCalendar() {
     data,
     selectedDayDate,
     selectedDayLeads,
+    addEventDate,
+    leadOptions,
+    agentOptions,
+    isLoadingOptions,
     followUpEventId,
     followUpInitialDate,
     followUpInitialTime,
@@ -176,6 +242,9 @@ export function useCalendar() {
     onNextMonth,
     onDayClick,
     onCloseDayModal,
+    handleOpenAddEvent,
+    handleCloseAddEvent,
+    handleAddEvent,
     handleReschedule,
     handleFollowUpSchedule,
     handleFollowUpClose,
