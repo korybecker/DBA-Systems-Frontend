@@ -830,10 +830,15 @@ export interface CallerDetails {
 
 /**
  * Fetch a Twilio Voice access token for the WebRTC Device.
+ * `expires_in` (seconds) mirrors the token's TTL so the device owner can
+ * schedule the SDK refresh window without decoding the JWT.
+ * Uses no-store so a browser cache can never hand back an already-expired
+ * token to the auto-refresh loop (a stale token would reproduce 20104
+ * forever).
  * GET /api/twilio/token
  */
-export async function apiGetTwilioToken(): Promise<{ token: string }> {
-  return get<{ token: string }>('/api/twilio/token');
+export async function apiGetTwilioToken(): Promise<{ token: string; expires_in?: number }> {
+  return getNoStore<{ token: string; expires_in?: number }>('/api/twilio/token');
 }
 
 /**

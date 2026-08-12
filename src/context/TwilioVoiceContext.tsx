@@ -2,9 +2,13 @@
  * frontend/src/context/TwilioVoiceContext.tsx
  *
  * Global Twilio Voice Device provider (WebRTC dialer). Owns device registration,
- * outbound connect, inbound accept/reject, and Option A busy soft-reject:
- * inbound while not idle is rejected immediately and surfaced as a transient toast.
- * SYSTEM_DESIGN: Twilio Voice / dialer; lone top-level context precedent (WebRTC refs).
+ * outbound connect, inbound accept/reject, Option A busy soft-reject
+ * (inbound while not idle is rejected immediately and surfaced as a transient
+ * toast), and dynamic Access Token refresh: the SDK's `tokenWillExpire` event
+ * triggers a fresh token + `device.updateToken()` before expiry, and the
+ * AccessTokenExpired (20104) device error is recovered from instead of leaving
+ * the device stuck in 'error'. SYSTEM_DESIGN: Twilio Voice / dialer; lone
+ * top-level context precedent (WebRTC refs).
  */
 
 import { createContext, ComponentChildren } from 'preact';
@@ -19,6 +23,22 @@ import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition } from '../api/cl
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
 const MISSED_TOAST_MS = 4000;
+
+// Voice-token refresh margin: the SDK emits `tokenWillExpire` this many ms
+// before the current Access Token's `exp`, at which point we fetch a fresh
+// token and `device.updateToken()` it. 30s keeps the refresh fetch well
+// inside the validity window even under slow networks.
+const TOKEN_REFRESH_MARGIN_MS = 30_000;
+
+// Dedupe guard: the SDK `tokenWillExpire` event and the 20104 recovery path
+// can both fire around the same expiry boundary — only one refresh fetch per
+// window, and a just-completed refresh must not be repeated.
+const TOKEN_REFRESH_MIN_INTERVAL_MS = 15_000;
+
+// Error codes that mean "the Access Token expired". 20104 is the SDK's
+// AccessTokenExpired error; 31205 is the raw signaling error the SDK maps to
+// it. Both trigger the same refresh-and-recover path.
+const ACCESS_TOKEN_EXPIRED_CODES = new Set([20104, 31205]);
 
 /** True when the operator can safely accept an inbound WebRTC invite. */
 function isIdleForInbound(status: CallStatus, activeCall: Call | null): boolean {
@@ -54,6 +74,45 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const missedToastTimerRef = useRef<number | null>(null);
   // Stable handlers so device init runs once per mount
   const notifyBusyRejectRef = useRef<(call: any) => void>(() => {});
+  // Token-refresh guard: `tokenWillExpire` and the 20104 recovery path share
+  // one refresh loop, so only one fetch can be in flight and repeats within
+  // the min-interval window are no-ops.
+  const refreshInFlightRef = useRef(false);
+  const lastTokenRefreshAtRef = useRef(0);
+
+  /**
+   * Fetch a fresh Voice token and feed it to the Device via updateToken().
+   * The SDK re-arms its own `tokenWillExpire` timer on the signaling stream's
+   * next `connected` (and re-registers presence when it was offline), so no
+   * manual re-register is needed on the normal path.
+   *
+   * Returns 'fresh' when THIS call fetched and applied a token, 'handled'
+   * when a refresh is already in flight or just completed (the device will
+   * recover on its own), and 'failed' when the token could not be obtained.
+   */
+  const refreshTwilioToken = useCallback(async (): Promise<'fresh' | 'handled' | 'failed'> => {
+    if (refreshInFlightRef.current) return 'handled';
+    const device = deviceRef.current;
+    if (!device) return 'failed';
+    const now = Date.now();
+    if (now - lastTokenRefreshAtRef.current < TOKEN_REFRESH_MIN_INTERVAL_MS) {
+      return 'handled';
+    }
+    refreshInFlightRef.current = true;
+    try {
+      const { token } = await apiGetTwilioToken();
+      const liveDevice = deviceRef.current;
+      if (!liveDevice) return 'failed';
+      liveDevice.updateToken(token);
+      lastTokenRefreshAtRef.current = Date.now();
+      return 'fresh';
+    } catch (err) {
+      console.warn('Twilio token refresh failed:', err);
+      return 'failed';
+    } finally {
+      refreshInFlightRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     statusRef.current = status;
@@ -124,6 +183,9 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         const device = new Device(token, {
           logLevel: 1,
           codecPreferences: [Call.Codec.Opus, Call.Codec.PCMU],
+          // Arm the SDK's native pre-expiry event so the Access Token is
+          // refreshed before Twilio rejects it with AccessTokenExpired (20104).
+          tokenRefreshMs: TOKEN_REFRESH_MARGIN_MS,
         });
 
         device.on('incoming', (call: any) => {
@@ -158,7 +220,45 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
           }
         });
 
+        device.on('tokenWillExpire', () => {
+          // SDK-native pre-expiry nudge: swap in a fresh token before the
+          // current one dies. Guarded — the 20104 recovery path may already
+          // be refreshing.
+          if (!cancelled) {
+            void refreshTwilioToken();
+          }
+        });
+
         device.on('error', (err: any) => {
+          const code = typeof err?.code === 'number' ? err.code : -1;
+          if (ACCESS_TOKEN_EXPIRED_CODES.has(code)) {
+            // Recoverable: pull a fresh token, feed it to the Device, and
+            // re-establish presence if expiry took the device offline.
+            // Deliberately NOT flipping to 'error' — the 'registered' event
+            // returns status to 'ready' once re-registration completes.
+            void (async () => {
+              const result = await refreshTwilioToken();
+              if (cancelled) return;
+              if (result === 'failed') {
+                setErrorMessage(err.message || 'Voice connection expired');
+                setStatus('error');
+                return;
+              }
+              // 'handled' means a tokenWillExpire refresh is in flight or just
+              // applied — its updateToken already re-establishes signaling, so
+              // only re-register when this call applied a fresh token.
+              if (result === 'fresh' && device.state === Device.State.Unregistered) {
+                try {
+                  await device.register();
+                } catch (regErr) {
+                  console.warn('Twilio re-register after token refresh failed:', regErr);
+                  setErrorMessage(err.message || 'Voice connection expired');
+                  setStatus('error');
+                }
+              }
+            })();
+            return;
+          }
           console.error('Twilio Device Error:', err);
           if (!cancelled) {
             setErrorMessage(err.message || 'Voice connection error');

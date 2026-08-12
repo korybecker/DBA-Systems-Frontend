@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Device, Call } from '@twilio/voice-sdk';
 import {
   apiGetActiveCalls,
+  apiGetTwilioToken,
   apiJoinCoaching,
   type ActiveCall,
   type CoachingMode,
@@ -18,6 +19,11 @@ import {
 import { canViewTeamMetrics, getOperatorUsername } from '../lib/auth';
 
 export const LIVE_CALL_POLL_MS = 4000;
+
+// Same refresh margin as the main dialer Device: swap the Access Token
+// before the SDK's `tokenWillExpire` deadline so a long coaching session
+// never drops with AccessTokenExpired (20104).
+const TOKEN_REFRESH_MARGIN_MS = 30_000;
 
 export interface LiveCoachingSession {
   callId: string;
@@ -97,8 +103,23 @@ export function useLiveCallMonitor() {
         const device = new Device(res.token, {
           logLevel: 1,
           codecPreferences: [Call.Codec.Opus, Call.Codec.PCMU],
+          tokenRefreshMs: TOKEN_REFRESH_MARGIN_MS,
         });
         deviceRef.current = device;
+
+        // Coaching sessions can outlive the token TTL (long conference);
+        // refresh the token proactively so the manager's leg never dies with
+        // 20104 mid-call. A fresh general token carries the same VoiceGrant
+        // the join endpoint minted.
+        device.on('tokenWillExpire', () => {
+          apiGetTwilioToken()
+            .then(({ token }) => {
+              if (deviceRef.current) {
+                deviceRef.current.updateToken(token);
+              }
+            })
+            .catch((err) => console.warn('Coaching token refresh failed:', err));
+        });
 
         // The gated coaching/join endpoint issued the token; the outgoing
         // connect carries the conference + mode params that /voice/outbound
