@@ -17,7 +17,7 @@ export interface OfferModalProps {
 
 type FieldErrors = Partial<
   Record<
-    'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail' | 'downPayment' | 'amortizationPeriod',
+    'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail' | 'downPayment' | 'amortizationPeriod' | 'sellerNet',
     string
   >
 >;
@@ -50,6 +50,13 @@ export function OfferModal({
   const [interestRate, setInterestRate] = useState('');
   const [balloon, setBalloon] = useState('');
 
+  // Novation (renovate/flip) terms — revealed by a toggle on the prospects
+  // dialer. Seller Net Proceeds is the fixed net payout; Flip Days is optional
+  // (server defaults to 120).
+  const [novationDeal, setNovationDeal] = useState(false);
+  const [sellerNet, setSellerNet] = useState('');
+  const [flipDays, setFlipDays] = useState('');
+
   // Independent per-action pending states; the modal stays single-transaction
   // (both buttons + all inputs disable while either action is in flight).
   const [isDrafting, setIsDrafting] = useState(false);
@@ -75,6 +82,9 @@ export function OfferModal({
       setAmortizationPeriod('');
       setInterestRate('');
       setBalloon('');
+      setNovationDeal(false);
+      setSellerNet('');
+      setFlipDays('');
       setFieldErrors({});
       setActionError(null);
     }
@@ -117,12 +127,34 @@ export function OfferModal({
         : undefined,
   });
 
+  // Novation (flip) terms ride on the direct-to-seller agreement. The fixed
+  // seller net payout is required when the toggle is on; flip days is optional.
+  const validateNovationTerms = (errors: FieldErrors) => {
+    if (!novationDeal || dialerSource !== 'prospects') return;
+    if (!sellerNet || parseFloat(sellerNet) <= 0) {
+      errors.sellerNet = 'Enter the seller net payout amount.';
+    }
+  };
+
+  const novationBody = () => ({
+    novation_deal: novationDeal && dialerSource === 'prospects',
+    seller_net:
+      novationDeal && dialerSource === 'prospects' && sellerNet !== '' && parseFloat(sellerNet) > 0
+        ? parseFloat(sellerNet)
+        : undefined,
+    flip_days:
+      novationDeal && dialerSource === 'prospects' && flipDays !== '' && parseInt(flipDays, 10) > 0
+        ? parseInt(flipDays, 10)
+        : undefined,
+  });
+
   // ── Action A: Email Draft PDF to Agent (Resend draft path) ──────────────
   const handleEmailDraft = async () => {
     const errors: FieldErrors = {};
     if (!price || parseFloat(price) <= 0) errors.price = 'Enter a valid purchase price.';
     if (!agentEmail.trim()) errors.agentEmail = 'Agent email is required — the draft is delivered there.';
     validateCreativeTerms(errors);
+    validateNovationTerms(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !prospectOrLeadId) return;
 
@@ -139,6 +171,7 @@ export function OfferModal({
         agent_name: agentName.trim() || undefined,
         agent_email: agentEmail.trim(),
         ...creativeBody(),
+        ...novationBody(),
       });
 
       if (onSuccess) {
@@ -167,6 +200,7 @@ export function OfferModal({
       if (!agentEmail.trim()) errors.agentEmail = 'Required when the agent signature toggle is on.';
     }
     validateCreativeTerms(errors);
+    validateNovationTerms(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !prospectOrLeadId) return;
 
@@ -184,6 +218,7 @@ export function OfferModal({
         agent_email: agentEmail.trim() || undefined,
         require_agent_signature: requireAgentSignature,
         ...creativeBody(),
+        ...novationBody(),
       });
 
       if (onSuccess) {
@@ -206,7 +241,7 @@ export function OfferModal({
       open={isOpen}
       onClose={onClose}
       lockClose={isBusy}
-      title={`⚡ Send ${dialerSource === 'agents' ? 'On-Market Agent' : 'Direct Cash'} Offer`}
+      title={`⚡ Send ${dialerSource === 'agents' ? (creativeDeal ? 'Creative' : 'On-Market Agent') : (novationDeal ? 'Novation' : 'Direct Cash')} Offer`}
       actionsClassName="flex-wrap"
       actions={
         <>
@@ -371,6 +406,49 @@ export function OfferModal({
                   placeholder="e.g. 75000"
                   value={balloon}
                   onInput={(e: any) => setBalloon(e.target.value)}
+                  disabled={isBusy}
+                />
+              </FormField>
+            </div>
+          </div>
+        )}
+
+        {dialerSource === 'prospects' && (
+          <Toggle
+            label="Novation deal — renovate & flip terms"
+            checked={novationDeal}
+            onChange={setNovationDeal}
+            disabled={isBusy}
+            hint={
+              novationDeal
+                ? 'On — the contract renders a renovation/marketing/novation agreement with a fixed seller net payout.'
+                : 'Off — a standard direct-to-seller purchase agreement renders.'
+            }
+          />
+        )}
+
+        {dialerSource === 'prospects' && novationDeal && (
+          <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Seller Net Proceeds ($)" error={fieldErrors.sellerNet}>
+                <TextInput
+                  type="number"
+                  error={!!fieldErrors.sellerNet}
+                  min="1"
+                  placeholder="e.g. 155000"
+                  value={sellerNet}
+                  onInput={(e: any) => { setSellerNet(e.target.value); clearFieldError('sellerNet'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+
+              <FormField label="Flip Days (optional)" hint="Blank defaults to 120 days to renovate and secure an end buyer.">
+                <TextInput
+                  type="number"
+                  min="1"
+                  placeholder="e.g. 120"
+                  value={flipDays}
+                  onInput={(e: any) => setFlipDays(e.target.value)}
                   disabled={isBusy}
                 />
               </FormField>

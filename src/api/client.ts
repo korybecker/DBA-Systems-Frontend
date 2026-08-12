@@ -889,6 +889,10 @@ export interface OfferRequest {
   amortization_period?: number;
   interest_rate?: number;
   balloon?: number;
+  // Novation (flip) terms — rendered by the direct-to-seller novation agreement
+  novation_deal?: boolean;
+  seller_net?: number;
+  flip_days?: number;
 }
 
 export interface DraftOfferResponse {
