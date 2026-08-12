@@ -60,6 +60,12 @@ export interface PowerDialerPresenterProps {
   actionSuccessMessage?: string | null;
   onNextLead?: () => void;
 
+  // ── Back / forward navigation ──────────────────────────────
+  canGoBack: boolean;
+  onGoBack: () => void;
+  canGoForward: boolean;
+  onGoForward: () => void;
+
   agentProperties?: Lead[];
   selectedPropertyId?: string | null;
   onSelectProperty?: (id: string) => void;
@@ -80,7 +86,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -100,6 +106,17 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               You have dispositioned all {queueLength} leads in this list.
             </p>
             <CardActions class="justify-center mt-6">
+              <Button
+                variant="neutral"
+                outline
+                size="md"
+                onClick={onGoBack}
+                disabled={!canGoBack}
+                aria-label="Go back to previous lead"
+                data-testid="dialer-back-button"
+              >
+                ◀ Back
+              </Button>
               <Button size="lg" onClick={onBack}>
                 Back to Kanban
               </Button>
@@ -167,9 +184,37 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
             </div>
           )}
 
-          <span>
-            {currentIndex + 1} of {queueLength}
-          </span>
+          <div class="flex items-center gap-2">
+            <Button
+              variant="neutral"
+              outline
+              size="xs"
+              class="btn-circle"
+              onClick={onGoBack}
+              disabled={!canGoBack}
+              aria-label="Go to previous lead"
+              title="Previous lead"
+              data-testid="dialer-back-button"
+            >
+              ◀
+            </Button>
+            <span class="min-w-[5rem] text-center">
+              {currentIndex + 1} of {queueLength}
+            </span>
+            <Button
+              variant="neutral"
+              outline
+              size="xs"
+              class="btn-circle"
+              onClick={onGoForward}
+              disabled={!canGoForward}
+              aria-label="Skip to next lead"
+              title="Next lead"
+              data-testid="dialer-forward-button"
+            >
+              ▶
+            </Button>
+          </div>
         </div>
       </div>
 
