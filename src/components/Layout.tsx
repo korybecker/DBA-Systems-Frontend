@@ -127,7 +127,15 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
                   <ul class="p-2 bg-base-100 rounded-box shadow-lg border border-base-300 min-w-44">
                     {group.items.map((item) => (
                       <li key={item.href}>
-                        <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
+                        <Link 
+                          href={item.href} 
+                          class={item.isActive(location) ? 'active' : ''}
+                          onClick={(e) => {
+                            // Find the parent details element and close it
+                            const details = (e.target as HTMLElement).closest('details');
+                            if (details) details.removeAttribute('open');
+                          }}
+                        >
                           {item.label}
                         </Link>
                       </li>
