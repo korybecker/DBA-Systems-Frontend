@@ -12,10 +12,8 @@ import {
   apiUpdateEvent,
   apiDeleteEvent,
   apiCreateEvent,
-  apiGetLeads,
-  apiGetAgents,
 } from '../api/client';
-import type { CalendarResponse, CalendarDayItem, EventStatus, Lead, Agent } from '../lib/types';
+import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -25,9 +23,6 @@ export function useCalendar() {
 
   // ── Add Event modal state (create a new lead/agent event from the page) ──
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
-  const [leadOptions, setLeadOptions] = useState<Lead[]>([]);
-  const [agentOptions, setAgentOptions] = useState<Agent[]>([]);
-  const [isLoadingOptions, setIsLoadingOptions] = useState(false);
 
   const [followUpEventId, setFollowUpEventId] = useState<string | null>(null);
   const [followUpInitialDate, setFollowUpInitialDate] = useState('');
@@ -61,27 +56,6 @@ export function useCalendar() {
       cancelled = true;
     };
   }, [year, month]);
-
-  // Load lead/agent owner options each time the Add Event modal opens
-  // (events are polymorphic — exactly one owner is required).
-  useEffect(() => {
-    if (!addEventDate) return;
-    let cancelled = false;
-    setIsLoadingOptions(true);
-    Promise.all([
-      apiGetLeads(100).then((r) => r.items ?? []).catch(() => []),
-      apiGetAgents({ per_page: 100 }).then((r) => r.items ?? []).catch(() => []),
-    ]).then(([leads, agents]) => {
-      if (!cancelled) {
-        setLeadOptions(leads);
-        setAgentOptions(agents);
-        setIsLoadingOptions(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [addEventDate]);
 
   const refresh = useCallback(() => {
     apiGetCalendar(year, month).then(setData).catch(() => {});
@@ -228,9 +202,6 @@ export function useCalendar() {
     selectedDayDate,
     selectedDayLeads,
     addEventDate,
-    leadOptions,
-    agentOptions,
-    isLoadingOptions,
     followUpEventId,
     followUpInitialDate,
     followUpInitialTime,

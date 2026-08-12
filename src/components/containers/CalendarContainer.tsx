@@ -21,9 +21,6 @@ export function CalendarContainer() {
     selectedDayDate,
     selectedDayLeads,
     addEventDate,
-    leadOptions,
-    agentOptions,
-    isLoadingOptions,
     followUpEventId,
     followUpInitialDate,
     followUpInitialTime,
@@ -74,9 +71,6 @@ export function CalendarContainer() {
       <AddEventModal
         isOpen={addEventDate !== null}
         date={addEventDate ?? ''}
-        leads={leadOptions}
-        agents={agentOptions}
-        isLoadingOptions={isLoadingOptions}
         onClose={handleCloseAddEvent}
         onSubmit={handleAddEvent}
       />

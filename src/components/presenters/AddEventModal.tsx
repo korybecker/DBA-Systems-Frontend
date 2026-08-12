@@ -4,21 +4,21 @@
  * Pure UI: DaisyUI modal for creating a new calendar event from the
  * Calendar page. Events are polymorphic (exactly one owner — a lead
  * follow-up or an agent meeting), so the form offers an owner-type
- * toggle and a select of leads/agents to attach the event to.
+ * toggle and a debounced search-as-you-type picker for leads/agents
+ * (there are hundreds of each — a flat select would be unusable).
  * Built on the unified ui/ design-system primitives.
  */
 
-import { useState, useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { apiSearchAgents, apiSearchLeads } from '../../api/client';
 import type { Lead, Agent } from '../../lib/types';
-import { Alert, Button, ButtonGroup, FormField, Modal, SelectInput, Spinner, TextArea, TextInput } from '../ui';
+import { useSearchOptions, type UseSearchOptionsResult } from '../../hooks/useSearchOptions';
+import { Alert, Badge, Button, ButtonGroup, FormField, Modal, TextArea, TextInput } from '../ui';
 
 export interface AddEventModalProps {
   isOpen: boolean;
   /** Initial YYYY-MM-DD date the modal was opened for. */
   date: string;
-  leads: Lead[];
-  agents: Agent[];
-  isLoadingOptions: boolean;
   onClose: () => void;
   onSubmit: (
     leadId: string | null,
@@ -30,34 +30,127 @@ export interface AddEventModalProps {
 
 type EventOwnerType = 'lead' | 'agent';
 
+function leadLabel(lead: Lead): string {
+  return lead.address || lead.owner_name || 'Unknown lead';
+}
+
+function agentLabel(agent: Agent): string {
+  return agent.full_name;
+}
+
+function SearchableOwnerField<T extends { id: string }>(props: {
+  search: UseSearchOptionsResult<T>;
+  getLabel: (item: T) => string;
+  getDetail: (item: T) => string;
+  placeholder: string;
+  hint: string;
+  testId: string;
+}) {
+  const { search, getLabel, getDetail, placeholder, hint, testId } = props;
+
+  return (
+    <div>
+      <div class="relative">
+        <TextInput
+          type="text"
+          placeholder={placeholder}
+          data-testid={testId}
+          value={search.query}
+          onInput={(e: any) => search.setQuery(e.currentTarget.value)}
+          onFocus={() => {
+            if (search.results.length > 0) search.setShowDropdown(true);
+          }}
+          onBlur={() => {
+            setTimeout(() => search.setShowDropdown(false), 200);
+          }}
+        />
+        {search.searching && (
+          <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+        )}
+        {search.showDropdown && search.results.length > 0 && (
+          <ul
+            class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
+            data-testid={`${testId}-results`}
+          >
+            {search.results.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  class="text-left"
+                  onMouseDown={() => search.select(item)}
+                >
+                  {getLabel(item)}
+                  {getDetail(item) && (
+                    <span class="text-xs text-base-content/60 ml-2">{getDetail(item)}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {search.selected ? (
+        <div class="mt-2 flex items-center gap-2">
+          <Badge variant="outline" size="sm" testId={`${testId}-selected`}>
+            {getLabel(search.selected)}
+            {getDetail(search.selected) ? ` — ${getDetail(search.selected)}` : ''}
+          </Badge>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="btn-square"
+            aria-label="Clear selection"
+            onClick={() => search.select(null)}
+          >
+            ✕
+          </Button>
+        </div>
+      ) : (
+        !search.query && <p class="text-xs text-base-content/50 mt-1">{hint}</p>
+      )}
+    </div>
+  );
+}
+
 export function AddEventModal(props: AddEventModalProps) {
-  const { isOpen, date, leads, agents, isLoadingOptions, onClose, onSubmit } = props;
+  const { isOpen, date, onClose, onSubmit } = props;
 
   const [ownerType, setOwnerType] = useState<EventOwnerType>('lead');
-  const [selectedLeadId, setSelectedLeadId] = useState('');
-  const [selectedAgentId, setSelectedAgentId] = useState('');
   const [eventDate, setEventDate] = useState(date);
   const [eventTime, setEventTime] = useState('');
   const [notes, setNotes] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const leadSearch = useSearchOptions<Lead>(
+    (q) => apiSearchLeads(q),
+    leadLabel,
+  );
+  const agentSearch = useSearchOptions<Agent>(
+    (q) => apiSearchAgents(q),
+    agentLabel,
+  );
+
   // Reset the form every time the modal opens for a (new) day.
   useEffect(() => {
     if (isOpen) {
       setOwnerType('lead');
-      setSelectedLeadId('');
-      setSelectedAgentId('');
       setEventDate(date);
       setEventTime('');
       setNotes('');
       setSubmitError(null);
+      leadSearch.reset();
+      agentSearch.reset();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, date]);
 
   if (!isOpen) return null;
 
-  const ownerMissing = ownerType === 'lead' ? !selectedLeadId : !selectedAgentId;
+  const selectedLead = leadSearch.selected;
+  const selectedAgent = agentSearch.selected;
+  const ownerMissing = ownerType === 'lead' ? !selectedLead : !selectedAgent;
 
   const handleSubmit = async () => {
     setSubmitError(null);
@@ -72,8 +165,8 @@ export function AddEventModal(props: AddEventModalProps) {
 
     setIsSubmitting(true);
     const ok = await onSubmit(
-      ownerType === 'lead' ? selectedLeadId : null,
-      ownerType === 'agent' ? selectedAgentId : null,
+      ownerType === 'lead' ? selectedLead!.id : null,
+      ownerType === 'agent' ? selectedAgent!.id : null,
       `${eventDate}T${eventTime}:00`,
       notes,
     );
@@ -128,38 +221,26 @@ export function AddEventModal(props: AddEventModalProps) {
           label={ownerType === 'lead' ? 'Lead' : 'Agent'}
           error={submitError !== null && ownerMissing ? submitError : undefined}
         >
-          {isLoadingOptions ? (
-            <div class="flex justify-center py-4">
-              <Spinner size="sm" />
-            </div>
-          ) : ownerType === 'lead' ? (
-            <SelectInput
-              data-testid="add-event-lead-select"
-              value={selectedLeadId}
-              onInput={(e: any) => setSelectedLeadId(e.currentTarget.value)}
-            >
-              <option value="">Select a lead...</option>
-              {leads.map((lead) => (
-                <option key={lead.id} value={lead.id}>
-                  {lead.address}
-                  {lead.owner_name ? ` — ${lead.owner_name}` : ''}
-                </option>
-              ))}
-            </SelectInput>
+          {ownerType === 'lead' ? (
+            <SearchableOwnerField<Lead>
+              search={leadSearch}
+              getLabel={leadLabel}
+              getDetail={(lead) =>
+                [lead.owner_name, lead.owner_phone].filter(Boolean).join(' · ')
+              }
+              placeholder="Search leads by address, owner, or phone..."
+              hint="Type at least 2 characters to search leads."
+              testId="add-event-lead-search"
+            />
           ) : (
-            <SelectInput
-              data-testid="add-event-agent-select"
-              value={selectedAgentId}
-              onInput={(e: any) => setSelectedAgentId(e.currentTarget.value)}
-            >
-              <option value="">Select an agent...</option>
-              {agents.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {agent.full_name}
-                  {agent.phone ? ` — ${agent.phone}` : ''}
-                </option>
-              ))}
-            </SelectInput>
+            <SearchableOwnerField<Agent>
+              search={agentSearch}
+              getLabel={agentLabel}
+              getDetail={(agent) => agent.phone}
+              placeholder="Search agents by name..."
+              hint="Type at least 2 characters to search agents."
+              testId="add-event-agent-search"
+            />
           )}
         </FormField>
 

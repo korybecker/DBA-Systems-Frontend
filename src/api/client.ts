@@ -559,6 +559,15 @@ export async function apiSearchAgents(search: string): Promise<Agent[]> {
 }
 
 /**
+ * Search leads by address/owner identity fields.
+ * GET /api/leads?search=...&per_page=10
+ */
+export async function apiSearchLeads(search: string): Promise<Lead[]> {
+  const data = await get<{ items: Lead[] }>(`/api/leads?search=${encodeURIComponent(search)}&per_page=10`);
+  return data.items;
+}
+
+/**
  * Create a new agent.
  * POST /api/agents with { full_name, phone, email, source?, ... }
  * Throws APIError with the server's detail message on 409 duplicate email.
