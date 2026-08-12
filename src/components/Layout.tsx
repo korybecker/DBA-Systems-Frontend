@@ -7,6 +7,7 @@
  */
 
 import { Link, useLocation } from 'wouter-preact';
+import { useEffect } from 'preact/hooks';
 import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, operatorDisplayName } from '../lib/auth';
 import { ThemeMenuList } from './ui';
 
@@ -65,6 +66,24 @@ function groupIsActive(group: NavGroup, loc: string): boolean {
 
 export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
+
+  useEffect(() => {
+    const handleDocumentClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      // Target only the desktop navbar details to avoid breaking mobile accordions
+      const openDetails = document.querySelectorAll('.navbar-center details[open]');
+      
+      openDetails.forEach((details) => {
+        // If the click happened outside this specific dropdown, close it
+        if (!details.contains(target)) {
+          details.removeAttribute('open');
+        }
+      });
+    };
+    
+    document.addEventListener('click', handleDocumentClick);
+    return () => document.removeEventListener('click', handleDocumentClick);
+  }, []);
 
   const groups = visibleGroups();
 
