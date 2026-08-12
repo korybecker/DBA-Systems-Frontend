@@ -20,8 +20,6 @@ import {
   apiGetLeadsFiltered,
   apiUpdateAgent,
   apiDeleteAgent,
-  apiRestoreAgent,
-  apiDeleteEvent,
   NO_ANSWER_LIST_ID,
   NO_ANSWER_TEXT_LIST_ID,
 } from '../../api/client';
@@ -68,22 +66,12 @@ function getPrimaryPhoneDetails(entity: any, isAgent: boolean): { phone: string 
 
 /**
  * One recorded forward move in the dialer queue. Going backward pops the last
- * entry: plain `nav` moves just rewind the index, action entries also replay
- * the pre-action server values (`prev`) as an undo.
+ * entry and rewinds the index to view the previous entity — history is
+ * navigation-only, never an undo of the action that advanced the queue.
  */
 interface DialerHistoryEntry {
-  kind: 'nav' | 'disposition' | 'no-answer' | 'follow-up';
   /** Queue index the user was on before this forward move. */
   index: number;
-  entityId?: string;
-  /** Disposition stage that was applied — 'Dead' on agents restores from trash. */
-  stage?: string;
-  /** Kanban stage to restore a prospect to after a disposition undo. */
-  restoreStage?: string;
-  /** Follow-up event created by the action — deleted on undo. */
-  eventId?: string | null;
-  /** Pre-action values (connection_status, list_id, ...) replayed on undo. */
-  prev?: Record<string, unknown>;
 }
 
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
@@ -145,6 +133,15 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     return entry;
   }, []);
 
+  // Patch a queue entry in place after a server mutation succeeds, so that
+  // view-only back-navigation re-syncs notes/state from fresh values instead of
+  // the initial snapshot (mirrors the handleVerifyContact/handleSaveEmail pattern).
+  const updateQueueEntity = useCallback((entityId: string, patch: Record<string, unknown>) => {
+    setQueue((prev) =>
+      prev.map((item) => (item.id === entityId ? { ...item, ...patch } : item))
+    );
+  }, []);
+
   // Keep a synchronous mirror of queueIndex for the countdown interval closure
   useEffect(() => {
     queueIndexRef.current = queueIndex;
@@ -179,7 +176,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       if (secondsLeft <= 0) {
         clearTimer();
         setActionSuccessMessage(null);
-        pushHistory({ kind: 'nav', index: queueIndexRef.current });
+        pushHistory({ index: queueIndexRef.current });
         setQueueIndex((prev) => prev + 1);
       } else {
         setCountdown(secondsLeft);
@@ -278,7 +275,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     autoHangup();
     clearTimer();
     setActionSuccessMessage(null);
-    pushHistory({ kind: 'nav', index: queueIndex });
+    pushHistory({ index: queueIndex });
     setQueueIndex((prev) => prev + 1);
   }, [autoHangup, clearTimer, pushHistory, queueIndex]);
 
@@ -365,15 +362,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   }, [queueIndex, queue, isAgentList]);
 
   // ── Disposition handler ────────────────────────────────────
-  // Records the pre-action state so the back arrow can undo the disposition
-  // (restore the lead from Dead / reset an agent from Active Deals).
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
     autoHangup();
     clearTimer();
     // Tag the call for analytics before any async work
     tagDisposition(newStage === 'Dead' ? 'Dead' : 'Answered');
     try {
-      const currentEntity = queue[queueIndex];
       if (isAgentList) {
         if (newStage === 'Dead') {
           await apiDeleteAgent(entityId);
@@ -385,31 +379,24 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
             description: notesDraft,
             last_contacted_at: new Date().toISOString(),
           });
+          updateQueueEntity(entityId, {
+            connection_status: 'Active Deals',
+            list_id: 'agent-active-deals-list',
+            description: notesDraft,
+          });
         }
       } else {
         await apiUpdateLead(entityId, { notes: notesDraft });
         await apiUpdateLeadStage(entityId, newStage);
+        updateQueueEntity(entityId, { notes: notesDraft, kanban_stage: newStage });
       }
 
-      pushHistory({
-        kind: 'disposition',
-        index: queueIndex,
-        entityId,
-        stage: newStage,
-        restoreStage: isAgentList ? undefined : (currentEntity?.kanban_stage ?? 'Prospect'),
-        prev: isAgentList && newStage !== 'Dead'
-          ? {
-              connection_status: currentEntity?.connection_status ?? null,
-              list_id: currentEntity?.list_id ?? null,
-              description: currentEntity?.description ?? null,
-            }
-          : undefined,
-      });
+      pushHistory({ index: queueIndex });
       setQueueIndex((prev) => prev + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to disposition');
     }
-  }, [isAgentList, notesDraft, tagDisposition, autoHangup, clearTimer, pushHistory, queue, queueIndex]);
+  }, [isAgentList, notesDraft, tagDisposition, autoHangup, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
 
   // ── Follow-up modal handlers ───────────────────────────────
   const handleOpenFollowUpModal = useCallback((entityId: string) => {
@@ -429,17 +416,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       const targetId = isAgentList ? agentId : leadId;
       if (!targetId) return;
 
-      const currentEntity = queue[queueIndex];
-      let eventId: string | null = null;
-
       if (isAgentList) {
-        const created = await apiCreateEvent({
+        await apiCreateEvent({
           lead_id: null,
           agent_id: targetId,
           event_time: followUpAt,
           notes,
         });
-        eventId = created.id;
 
         await apiUpdateAgent(targetId, {
           connection_status: 'Nurture',
@@ -447,32 +430,25 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           description: notesDraft,
           last_contacted_at: new Date().toISOString(),
         });
+        updateQueueEntity(targetId, {
+          connection_status: 'Nurture',
+          list_id: 'agent-nurture-list',
+          description: notesDraft,
+        });
       } else {
         await apiUpdateLead(targetId, { notes: notesDraft });
+        updateQueueEntity(targetId, { notes: notesDraft });
 
         await apiScheduleFollowUp(targetId, followUpAt);
-        const created = await apiCreateEvent({
+        await apiCreateEvent({
           lead_id: targetId,
           agent_id: null,
           event_time: followUpAt,
           notes,
         });
-        eventId = created.id;
       }
 
-      pushHistory({
-        kind: 'follow-up',
-        index: queueIndex,
-        entityId: targetId,
-        eventId,
-        prev: isAgentList
-          ? {
-              connection_status: currentEntity?.connection_status ?? null,
-              list_id: currentEntity?.list_id ?? null,
-              description: currentEntity?.description ?? null,
-            }
-          : undefined,
-      });
+      pushHistory({ index: queueIndex });
 
       setIsModalOpen(false);
       setModalEntityId(null);
@@ -480,7 +456,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
     }
-  }, [isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, queue, queueIndex]);
+  }, [isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
 
   // ── Add Pocket Listing Handler ──────────────────────────────
   const handleAddPocketListing = useCallback(async () => {
@@ -507,43 +483,35 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   }, [queue, queueIndex, newPropertyAddress]);
 
   // ── No Answer handler ──────────────────────────────────────
-  // Records the pre-action list so the back arrow can pull the lead back out
-  // of the no-answer list.
   const handleNoAnswer = useCallback(async (entityId: string) => {
     tagDisposition('No Answer');
     clearTimer();
     try {
-      const currentEntity = queue[queueIndex];
       if (isAgentList) {
         await apiUpdateAgent(entityId, {
           list_id: 'agent-no-answer-list',
           description: notesDraft,
           last_contacted_at: new Date().toISOString(),
         });
-
-        pushHistory({
-          kind: 'no-answer',
-          index: queueIndex,
-          entityId,
-          prev: { list_id: currentEntity?.list_id ?? null },
+        updateQueueEntity(entityId, {
+          list_id: 'agent-no-answer-list',
+          description: notesDraft,
         });
+
+        pushHistory({ index: queueIndex });
         setQueueIndex((prev) => prev + 1);
         return;
       }
 
       const targetListId = listId === NO_ANSWER_LIST_ID ? NO_ANSWER_TEXT_LIST_ID : NO_ANSWER_LIST_ID;
       await apiAssignToNoAnswerList(entityId, targetListId);
-      pushHistory({
-        kind: 'no-answer',
-        index: queueIndex,
-        entityId,
-        prev: { list_id: listId },
-      });
+      updateQueueEntity(entityId, { list_id: targetListId });
+      pushHistory({ index: queueIndex });
       setQueueIndex((prev) => prev + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reassign No Answer');
     }
-  }, [listId, isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, queue, queueIndex]);
+  }, [listId, isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
 
   // ── Verify Contact handler ──────────────────────────────
   const handleVerifyContact = useCallback(async (entityId: string, name: string, phone: string) => {
@@ -588,58 +556,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [isAgentList]);
 
-  // ── Undo / back navigation ─────────────────────────────────
-  // Replays the pre-action server state captured when the forward move
-  // happened — the back arrow becomes an undo button for actions.
-  const undoEntry = useCallback(async (entry: DialerHistoryEntry) => {
-    const entityId = entry.entityId;
-    if (!entityId) return;
-
-    if (entry.kind === 'disposition') {
-      if (isAgentList) {
-        if (entry.stage === 'Dead') {
-          // Restore the soft-deleted agent out of trash
-          await apiRestoreAgent(entityId);
-        } else {
-          // Qualify to Lead: reset connection_status/list_id/description
-          await apiUpdateAgent(entityId, entry.prev ?? {});
-        }
-      } else {
-        await apiUpdateLeadStage(entityId, entry.restoreStage ?? 'Prospect');
-      }
-      return;
-    }
-
-    if (entry.kind === 'no-answer') {
-      if (isAgentList) {
-        await apiUpdateAgent(entityId, { list_id: (entry.prev?.list_id as string | null) ?? null });
-      } else {
-        // Pull the lead back out of the alternate no-answer list into the
-        // list the dialer is currently working.
-        await apiAssignToNoAnswerList(entityId, listId);
-      }
-      return;
-    }
-
-    if (entry.kind === 'follow-up') {
-      if (entry.eventId) {
-        await apiDeleteEvent(entry.eventId);
-      }
-      if (isAgentList) {
-        await apiUpdateAgent(entityId, {
-          connection_status: (entry.prev?.connection_status as string | undefined) ?? 'Cold',
-          list_id: (entry.prev?.list_id as string | null) ?? null,
-          description: (entry.prev?.description as string | null) ?? null,
-        });
-      } else {
-        await apiUpdateLead(entityId, { next_follow_up_at: null });
-      }
-    }
-  }, [isAgentList, listId]);
-
-  // Back arrow: plain-navigation entries just rewind the queue; action entries
-  // first undo the action server-side, then rewind.
-  const handleGoBack = useCallback(async () => {
+  // ── Back navigation ────────────────────────────────────────
+  // View-only: pops the history entry and rewinds the queue index to re-see a
+  // previous entity. It never mutates server state — dispositions,
+  // no-answer reassignments, and follow-up events that already persisted stay
+  // exactly as they are, and the notes-draft effect re-syncs from the queue.
+  const handleGoBack = useCallback(() => {
     const entry = popHistory();
     if (!entry) return;
 
@@ -652,15 +574,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setQueueIndex(entry.index);
     // Suppress the auto-dial effect from re-dialing the lead we just returned to.
     lastDialedIndexRef.current = entry.index;
-
-    if (entry.kind !== 'nav' && entry.entityId) {
-      try {
-        await undoEntry(entry);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to undo last action');
-      }
-    }
-  }, [autoHangup, clearTimer, popHistory, undoEntry]);
+  }, [autoHangup, clearTimer, popHistory]);
 
   // ── Back navigation ────────────────────────────────────────
   const handleBack = useCallback(() => {
