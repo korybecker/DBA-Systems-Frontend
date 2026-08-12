@@ -8,7 +8,9 @@
 
 import { formatPrice } from '../lib/format';
 import { useLeadDetail, type OfferType } from '../hooks/useLeadDetail';
+import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { AgentCard } from '../components/presenters/AgentCard';
+import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { CallHistory } from '../components/common/CallHistory';
 import {
   Alert,
@@ -71,6 +73,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
     handleSaveArv,
     handleGenerateLoi,
   } = useLeadDetail(params.id);
+
+  const documentHistory = useLeadDocuments(params.id);
 
   if (isLoading) {
     return <LoadingBlock />;
@@ -311,6 +315,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
       <div class="space-y-6">
         {/* Agent / Broker Card */}
         <AgentCard agent={agent} />
+
+        <DocumentHistory {...documentHistory} />
 
         <Card>
           <CardBody>

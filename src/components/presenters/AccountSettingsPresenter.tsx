@@ -8,16 +8,20 @@
 
 import type { OperatorProfile } from '../../lib/auth';
 import type { UseApiKeysResult } from '../../hooks/useApiKeys';
+import type { UseContractTemplatesResult } from '../../hooks/useContractTemplates';
+import { isAdmin } from '../../lib/auth';
 import { Badge, Card, CardBody, CardTitle, PageHeader } from '../ui';
 import { ApiKeysPanel } from './ApiKeysPanel';
+import { ContractDefaultsPanel } from './ContractDefaultsPanel';
 
-export type SettingsTab = 'profile' | 'api-keys';
+export type SettingsTab = 'profile' | 'api-keys' | 'contract-defaults';
 
 export interface AccountSettingsPresenterProps {
   activeTab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   profile: OperatorProfile | null;
   apiKeys: UseApiKeysResult;
+  contractDefaults: UseContractTemplatesResult;
 }
 
 function ProfileRow({ label, children }: { label: string; children: preact.ComponentChildren }) {
@@ -34,6 +38,7 @@ export function AccountSettingsPresenter({
   onTabChange,
   profile,
   apiKeys,
+  contractDefaults,
 }: AccountSettingsPresenterProps) {
   const fullName = profile
     ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.username
@@ -59,9 +64,27 @@ export function AccountSettingsPresenter({
         >
           API Keys
         </a>
+        {isAdmin.value && (
+          <a
+            role="tab"
+            class={`tab ${activeTab === 'contract-defaults' ? 'tab-active' : ''}`}
+            onClick={() => onTabChange('contract-defaults')}
+            data-testid="contract-defaults-tab"
+          >
+            Contract Defaults
+          </a>
+        )}
       </div>
 
-      {activeTab === 'profile' ? (
+      {activeTab === 'contract-defaults' ? (
+        isAdmin.value ? (
+          <ContractDefaultsPanel {...contractDefaults} />
+        ) : (
+          <Card>
+            <CardBody><p class="text-sm text-base-content/60">Contract Defaults are ADMIN-only.</p></CardBody>
+          </Card>
+        )
+      ) : activeTab === 'profile' ? (
         <Card>
           <CardBody>
             <CardTitle>Profile</CardTitle>

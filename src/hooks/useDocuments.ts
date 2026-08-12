@@ -1,0 +1,100 @@
+/**
+ * frontend/src/hooks/useDocuments.ts
+ *
+ * Hook for the global Documents page (/documents): paginated list with
+ * kind/status/template/operator/date/search filters and standard
+ * pagination + window-focus resync.
+ */
+
+import { useCallback, useState } from 'preact/hooks';
+import { apiGetDocuments, type DocumentRecord } from '../api/client';
+import { useApiData } from './useApiData';
+import { useWindowFocusSync } from './useWindowFocusSync';
+
+export type DocumentsFilter = {
+  kind: string;
+  status: string;
+  template_key: string;
+  created_by: string;
+  date_from: string;
+  date_to: string;
+  search: string;
+};
+
+const EMPTY_FILTER: DocumentsFilter = {
+  kind: '',
+  status: '',
+  template_key: '',
+  created_by: '',
+  date_from: '',
+  date_to: '',
+  search: '',
+};
+
+export function useDocuments() {
+  const [filter, setFilter] = useState<DocumentsFilter>(EMPTY_FILTER);
+  const [page, setPage] = useState(1);
+  const perPage = 50;
+
+  const fetcher = useCallback(() => {
+    return apiGetDocuments({
+      kind: filter.kind || undefined,
+      status: filter.status || undefined,
+      template_key: filter.template_key || undefined,
+      created_by: filter.created_by || undefined,
+      date_from: filter.date_from || undefined,
+      date_to: filter.date_to || undefined,
+      search: filter.search || undefined,
+      page,
+      per_page: perPage,
+    });
+  }, [filter, page]);
+
+  const { data, error, isLoading, refetch } = useApiData(fetcher, [
+    filter.kind,
+    filter.status,
+    filter.template_key,
+    filter.created_by,
+    filter.date_from,
+    filter.date_to,
+    filter.search,
+    page,
+  ]);
+
+  useWindowFocusSync(refetch);
+
+  const items: DocumentRecord[] = data?.items ?? [];
+  const total: number = data?.total ?? 0;
+  const pages: number = data?.pages ?? 1;
+  const currentPage: number = data?.page ?? page;
+
+  const setFilterField = useCallback((key: keyof DocumentsFilter, value: string) => {
+    setFilter((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  }, []);
+
+  const clearFilters = useCallback(() => {
+    setFilter(EMPTY_FILTER);
+    setPage(1);
+  }, []);
+
+  const hasActiveFilters = Object.values(filter).some((v) => v !== '');
+
+  return {
+    items,
+    total,
+    pages,
+    currentPage,
+    filter,
+    setFilter,
+    setFilterField,
+    clearFilters,
+    hasActiveFilters,
+    page,
+    setPage,
+    perPage,
+    error,
+    isLoading,
+    refetch,
+  };
+}

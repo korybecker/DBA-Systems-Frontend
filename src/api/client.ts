@@ -1258,3 +1258,134 @@ export async function apiGetTwilioUsage(days: number = 30): Promise<TwilioUsageR
 export async function apiSyncTwilioUsage(): Promise<TwilioSyncResponse> {
   return post<TwilioSyncResponse>('/api/billing/twilio-usage/sync');
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DOCUMENTS — library registry (Phase 1: read-only registry + timelines)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface DocumentRecord {
+  id: string;
+  organization_id: string | null;
+  lead_id: string | null;
+  agent_id: string | null;
+  kind: string;
+  template_key: string;
+  title: string;
+  status: string;
+  documenso_document_id: string | null;
+  pdf_storage_key: string | null;
+  created_by: string | null;
+  payload_json: string | null;
+  recipient_json: string | null;
+  created_at: string;
+  updated_at: string;
+  viewed_at: string | null;
+  completed_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface DocumentEvent {
+  id: string;
+  document_id: string;
+  event_type: string;
+  actor: string | null;
+  meta_json: string | null;
+  created_at: string;
+}
+
+export interface LeadDocumentsResponse {
+  items: DocumentRecord[];
+  timelines: Record<string, DocumentEvent[]>;
+}
+
+export interface DocumentTimelineResponse {
+  document: DocumentRecord;
+  events: DocumentEvent[];
+}
+
+export interface RecentDocumentsResponse {
+  items: DocumentRecord[];
+  total: number;
+}
+
+export interface ContractTemplate {
+  id: string;
+  organization_id: string | null;
+  template_key: string;
+  label: string;
+  version: number;
+  defaults_json: string | null;
+  config_json: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * List documents with optional filters (org-scoped).
+ * GET /api/documents?lead_id=&agent_id=&kind=&status=&template_key=&created_by=&date_from=&date_to=&search=&page=&per_page=
+ */
+export async function apiGetDocuments(params: {
+  lead_id?: string;
+  agent_id?: string;
+  kind?: string;
+  status?: string;
+  template_key?: string;
+  created_by?: string;
+  date_from?: string;
+  date_to?: string;
+  search?: string;
+  page?: number;
+  per_page?: number;
+} = {}): Promise<{ items: DocumentRecord[]; total: number; page: number; per_page: number; pages: number }> {
+  return get(`/api/documents${toQuery(params as Record<string, string | number | boolean | null | undefined>)}`);
+}
+
+/**
+ * Recent documents for the dashboard widget.
+ * GET /api/documents/recent?limit=
+ */
+export async function apiGetRecentDocuments(limit = 5): Promise<RecentDocumentsResponse> {
+  return get<RecentDocumentsResponse>(`/api/documents/recent${toQuery({ limit })}`);
+}
+
+/**
+ * Documents for a single lead (history timeline).
+ * GET /api/documents/lead/{leadId}
+ */
+export async function apiGetLeadDocuments(leadId: string): Promise<LeadDocumentsResponse> {
+  return get<LeadDocumentsResponse>(`/api/documents/lead/${encodeURIComponent(leadId)}`);
+}
+
+/**
+ * Single document + its audit trail.
+ * GET /api/documents/{documentId}
+ */
+export async function apiGetDocument(documentId: string): Promise<DocumentTimelineResponse> {
+  return get<DocumentTimelineResponse>(`/api/documents/${encodeURIComponent(documentId)}`);
+}
+
+/**
+ * Active contract templates (global + per-org defaults).
+ * GET /api/contract-templates
+ */
+export async function apiGetContractTemplates(): Promise<ContractTemplate[]> {
+  const data = await get<{ items: ContractTemplate[] }>('/api/contract-templates');
+  return Array.isArray((data as unknown as ContractTemplate[])) ? (data as unknown as ContractTemplate[]) : (data.items ?? []);
+}
+
+/**
+ * Patch per-org contract defaults (ADMIN only).
+ * PATCH /api/contract-templates/{templateKey}
+ */
+export interface ContractTemplatePatch {
+  label?: string;
+  earnest_money?: number;
+  closing_days?: number;
+  due_diligence_days?: number;
+  flip_days?: number;
+}
+
+export async function apiPatchContractTemplate(templateKey: string, body: ContractTemplatePatch): Promise<ContractTemplate> {
+  return patch<ContractTemplate>(`/api/contract-templates/${encodeURIComponent(templateKey)}`, body);
+}

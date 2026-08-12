@@ -35,6 +35,7 @@ import { PowerDialer } from './pages/PowerDialer';
 import { CalendarPage } from './pages/Calendar';
 import { Analytics } from './pages/Analytics';
 import { Trash } from './pages/Trash';
+import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
 import { AccountSettings } from './pages/AccountSettings';
@@ -117,6 +118,7 @@ export function App() {
           </Route>
           <Route path="/calendar"><CalendarPage /></Route>
           <Route path="/analytics"><Analytics /></Route>
+          <Route path="/documents"><Documents /></Route>
           {/* Trash mixes both domains — visible with either scope; the page
               itself filters its sections by scope. */}
           <Route path="/trash">

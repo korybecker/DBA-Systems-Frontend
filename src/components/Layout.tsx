@@ -1,50 +1,75 @@
 /**
  * frontend/src/components/Layout.tsx
- * * Main layout component with DaisyUI top navbar.
- * Provides responsive navigation links and the account dropdown (circle
- * avatar, right side): operator identity, Themes submenu, Settings link,
- * and Log out.
+ * * Main layout component with DaisyUI top navbar — P2 Grouped Dropdowns.
+ * Four semantic groups (Pipeline / Execution / Intelligence / System) keep
+ * nine+ routes scannable without widening the bar. Domain-scope gating and
+ * 401→logout semantics are unchanged (see App.tsx route guards + core/deps).
  */
 
 import { Link, useLocation } from 'wouter-preact';
 import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, operatorDisplayName } from '../lib/auth';
 import { ThemeMenuList } from './ui';
 
-// `show` predicates hide nav items the operator's domain scopes exclude —
-// the matching routes are also guarded in App.tsx, and the backend enforces
-// the same scopes (defense in depth; the nav filter is pure UX).
-const NAV_ITEMS = [
-  { href: '/dashboard', label: 'Dashboard', isActive: (loc: string) => loc === '/' || loc === '/dashboard', show: () => true },
-  { href: '/leads', label: 'Leads', isActive: (loc: string) => loc.startsWith('/leads'), show: () => canAccessProspects.value },
-  { href: '/prospects', label: 'Prospects', isActive: (loc: string) => loc.startsWith('/prospects'), show: () => canAccessProspects.value },
-  { href: '/agents', label: 'Agents', isActive: (loc: string) => loc.startsWith('/agents'), show: () => canAccessAgents.value },
-  { href: '/calendar', label: 'Calendar', isActive: (loc: string) => loc.startsWith('/calendar'), show: () => true },
-  { href: '/analytics', label: 'Analytics', isActive: (loc: string) => loc.startsWith('/analytics'), show: () => true },
-  { href: '/trash', label: 'Trash', isActive: (loc: string) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value },
+type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
+type NavGroup = { id: string; label: string; items: NavItem[]; show?: () => boolean };
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    id: 'pipeline',
+    label: 'Pipeline',
+    items: [
+      { href: '/leads', label: 'Leads', isActive: (loc) => loc.startsWith('/leads'), show: () => canAccessProspects.value },
+      { href: '/prospects', label: 'Prospects', isActive: (loc) => loc.startsWith('/prospects'), show: () => canAccessProspects.value },
+      { href: '/agents', label: 'Agents', isActive: (loc) => loc.startsWith('/agents'), show: () => canAccessAgents.value },
+    ],
+  },
+  {
+    id: 'execution',
+    label: 'Execution',
+    items: [
+      { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
+      { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
+    ],
+  },
+  {
+    id: 'intelligence',
+    label: 'Intelligence',
+    items: [
+      { href: '/dashboard', label: 'Dashboard', isActive: (loc) => loc === '/' || loc === '/dashboard' },
+      { href: '/analytics', label: 'Analytics', isActive: (loc) => loc.startsWith('/analytics') },
+    ],
+  },
+  {
+    id: 'system',
+    label: 'System',
+    items: [
+      { href: '/trash', label: 'Trash', isActive: (loc) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value },
+      { href: '/admin/team', label: 'Team', isActive: (loc) => loc.startsWith('/admin/team'), show: () => isAdmin.value },
+      { href: '/admin/billing', label: 'Billing', isActive: (loc) => loc.startsWith('/admin/billing'), show: () => isAdmin.value },
+    ],
+  },
 ];
 
-const ADMIN_NAV_ITEMS = [
-  { href: '/admin/team', label: 'Team', isActive: (loc: string) => loc.startsWith('/admin/team') },
-  { href: '/admin/billing', label: 'Billing', isActive: (loc: string) => loc.startsWith('/admin/billing') },
-];
+function visibleItems(items: NavItem[]): NavItem[] {
+  return items.filter((item) => (item.show ? item.show() : true));
+}
 
-/**
- * Layout component with top navbar
- */
+function visibleGroups(): NavGroup[] {
+  return NAV_GROUPS.map((group) => ({ ...group, items: visibleItems(group.items) }))
+    .filter((group) => group.items.length > 0 && (group.show ? group.show() : true));
+}
+
+function groupIsActive(group: NavGroup, loc: string): boolean {
+  return group.items.some((item) => item.isActive(loc));
+}
+
 export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
 
-  // The Team/Billing pages are admin-only; scope-excluded items stay hidden
-  // entirely rather than rendering pages that would 403.
-  const navItems = [
-    ...NAV_ITEMS.filter((item) => item.show()),
-    ...(isAdmin.value ? ADMIN_NAV_ITEMS : []),
-  ];
+  const groups = visibleGroups();
 
   const profile = authState.value.profile;
   const displayName = operatorDisplayName.value;
-  // Circle-avatar initials: first+last name letters, falling back to the
-  // first two username characters so the avatar is never empty.
   const initials = profile
     ? (`${profile.first_name?.[0] ?? ''}${profile.last_name?.[0] ?? ''}`.toUpperCase()
         || profile.username.slice(0, 2).toUpperCase())
@@ -67,12 +92,21 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
               </svg>
             </div>
-            <ul tabIndex={0} class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-52">
-              {navItems.map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
-                    {item.label}
-                  </Link>
+            <ul tabIndex={0} class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-64">
+              {groups.map((group) => (
+                <li key={group.id}>
+                  <details open>
+                    <summary class="font-semibold text-base-content/70">{group.label}</summary>
+                    <ul>
+                      {group.items.map((item) => (
+                        <li key={item.href}>
+                          <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
+                            {item.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
                 </li>
               ))}
             </ul>
@@ -81,14 +115,25 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
           <span class="btn btn-ghost text-xl font-bold">DBA System</span>
         </div>
 
-        {/* Desktop Menu */}
+        {/* Desktop Menu — grouped dropdowns */}
         <div class="navbar-center hidden lg:flex">
-          <ul class="menu menu-horizontal px-1 space-x-2">
-            {navItems.map((item) => (
-              <li key={item.href}>
-                <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
-                  {item.label}
-                </Link>
+          <ul class="menu menu-horizontal px-1 gap-1">
+            {groups.map((group) => (
+              <li key={group.id}>
+                <details>
+                  <summary class={groupIsActive(group, location) ? 'active bg-base-200 font-semibold' : ''}>
+                    {group.label}
+                  </summary>
+                  <ul class="p-2 bg-base-100 rounded-box shadow-lg border border-base-300 min-w-44">
+                    {group.items.map((item) => (
+                      <li key={item.href}>
+                        <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
+                          {item.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               </li>
             ))}
           </ul>
@@ -121,8 +166,6 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
               <li>
                 <details>
                   <summary>Themes</summary>
-                  {/* Nested menu list; scrollable so all registered themes
-                      stay reachable inside the fixed dropdown panel. */}
                   <div class="max-h-[50vh] overflow-y-auto">
                     <ThemeMenuList />
                   </div>

@@ -10,16 +10,20 @@ import type { ComponentChildren } from 'preact';
 
 export interface PageHeaderProps {
   title: ComponentChildren;
+  subtitle?: ComponentChildren;
   actions?: ComponentChildren;
   className?: string;
   class?: string;
 }
 
-export function PageHeader({ title, actions, className = '', class: classAttr = '' }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, actions, className = '', class: classAttr = '' }: PageHeaderProps) {
   return (
-    <div class={`flex items-center justify-between ${className} ${classAttr}`}>
-      <h1 class="text-3xl font-bold">{title}</h1>
-      {actions && <div class="flex items-center gap-2">{actions}</div>}
+    <div class={`flex items-center justify-between gap-4 ${className} ${classAttr}`}>
+      <div>
+        <h1 class="text-3xl font-bold">{title}</h1>
+        {subtitle && <p class="text-sm text-base-content/60 mt-1">{subtitle}</p>}
+      </div>
+      {actions && <div class="flex items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }

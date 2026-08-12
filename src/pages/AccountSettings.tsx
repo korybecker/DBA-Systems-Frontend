@@ -16,7 +16,9 @@ import {
 import { useApiKeys } from '../hooks/useApiKeys';
 import { authState } from '../lib/auth';
 
-const VALID_TABS: readonly SettingsTab[] = ['profile', 'api-keys'];
+import { useContractTemplates } from '../hooks/useContractTemplates';
+
+const VALID_TABS: readonly SettingsTab[] = ['profile', 'api-keys', 'contract-defaults'];
 
 export function AccountSettings() {
   const [, navigate] = useLocation();
@@ -34,6 +36,7 @@ export function AccountSettings() {
   };
 
   const apiKeys = useApiKeys();
+  const contractDefaults = useContractTemplates();
 
   return (
     <AccountSettingsPresenter
@@ -41,6 +44,7 @@ export function AccountSettings() {
       onTabChange={onTabChange}
       profile={authState.value.profile}
       apiKeys={apiKeys}
+      contractDefaults={contractDefaults}
     />
   );
 }
