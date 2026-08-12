@@ -15,7 +15,12 @@ export interface OfferModalProps {
   isGenerating?: boolean;
 }
 
-type FieldErrors = Partial<Record<'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail', string>>;
+type FieldErrors = Partial<
+  Record<
+    'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail' | 'downPayment' | 'amortizationPeriod',
+    string
+  >
+>;
 
 export function OfferModal({
   isOpen,
@@ -35,6 +40,15 @@ export function OfferModal({
   const [agentName, setAgentName] = useState('');
   const [agentEmail, setAgentEmail] = useState('');
   const [requireAgentSignature, setRequireAgentSignature] = useState(false);
+
+  // Creative (seller-financing) terms — revealed by a toggle on the agent
+  // dialer. Down Payment + Amortization Period anchor the financing terms;
+  // Interest Rate and Balloon are individually optional.
+  const [creativeDeal, setCreativeDeal] = useState(false);
+  const [downPayment, setDownPayment] = useState('');
+  const [amortizationPeriod, setAmortizationPeriod] = useState('');
+  const [interestRate, setInterestRate] = useState('');
+  const [balloon, setBalloon] = useState('');
 
   // Independent per-action pending states; the modal stays single-transaction
   // (both buttons + all inputs disable while either action is in flight).
@@ -56,6 +70,11 @@ export function OfferModal({
       setAgentEmail(defaultAgentEmail);
       setPrice('');
       setRequireAgentSignature(false);
+      setCreativeDeal(false);
+      setDownPayment('');
+      setAmortizationPeriod('');
+      setInterestRate('');
+      setBalloon('');
       setFieldErrors({});
       setActionError(null);
     }
@@ -65,11 +84,45 @@ export function OfferModal({
     setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
   };
 
+  // Creative terms ride on the agent agreement only. When the toggle is on,
+  // the core pair (down payment + amortization period) is required; interest
+  // rate and balloon are individually optional.
+  const validateCreativeTerms = (errors: FieldErrors) => {
+    if (!creativeDeal || dialerSource !== 'agents') return;
+    if (!downPayment || parseFloat(downPayment) <= 0) {
+      errors.downPayment = 'Enter a down payment amount.';
+    }
+    if (!amortizationPeriod || parseInt(amortizationPeriod, 10) <= 0) {
+      errors.amortizationPeriod = 'Enter an amortization period (years).';
+    }
+  };
+
+  const creativeBody = () => ({
+    creative_deal: creativeDeal && dialerSource === 'agents',
+    down_payment:
+      creativeDeal && dialerSource === 'agents' && downPayment !== '' && parseFloat(downPayment) > 0
+        ? parseFloat(downPayment)
+        : undefined,
+    amortization_period:
+      creativeDeal && dialerSource === 'agents' && amortizationPeriod !== '' && parseInt(amortizationPeriod, 10) > 0
+        ? parseInt(amortizationPeriod, 10)
+        : undefined,
+    interest_rate:
+      creativeDeal && dialerSource === 'agents' && interestRate !== '' && !Number.isNaN(parseFloat(interestRate))
+        ? parseFloat(interestRate)
+        : undefined,
+    balloon:
+      creativeDeal && dialerSource === 'agents' && balloon !== '' && parseFloat(balloon) > 0
+        ? parseFloat(balloon)
+        : undefined,
+  });
+
   // ── Action A: Email Draft PDF to Agent (Resend draft path) ──────────────
   const handleEmailDraft = async () => {
     const errors: FieldErrors = {};
     if (!price || parseFloat(price) <= 0) errors.price = 'Enter a valid purchase price.';
     if (!agentEmail.trim()) errors.agentEmail = 'Agent email is required — the draft is delivered there.';
+    validateCreativeTerms(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !prospectOrLeadId) return;
 
@@ -85,6 +138,7 @@ export function OfferModal({
         seller_email: sellerEmail.trim() || undefined,
         agent_name: agentName.trim() || undefined,
         agent_email: agentEmail.trim(),
+        ...creativeBody(),
       });
 
       if (onSuccess) {
@@ -112,6 +166,7 @@ export function OfferModal({
       if (!agentName.trim()) errors.agentName = 'Required when the agent signature toggle is on.';
       if (!agentEmail.trim()) errors.agentEmail = 'Required when the agent signature toggle is on.';
     }
+    validateCreativeTerms(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !prospectOrLeadId) return;
 
@@ -128,6 +183,7 @@ export function OfferModal({
         agent_name: agentName.trim() || undefined,
         agent_email: agentEmail.trim() || undefined,
         require_agent_signature: requireAgentSignature,
+        ...creativeBody(),
       });
 
       if (onSuccess) {
@@ -252,6 +308,75 @@ export function OfferModal({
               : undefined
           }
         />
+
+        {dialerSource === 'agents' && (
+          <Toggle
+            label="Creative deal — seller financing terms"
+            checked={creativeDeal}
+            onChange={setCreativeDeal}
+            disabled={isBusy}
+            hint={
+              creativeDeal
+                ? 'On — the contract renders owner-financed terms (down payment, amortization, interest, balloon).'
+                : 'Off — a standard cash-on-close agent agreement renders.'
+            }
+          />
+        )}
+
+        {dialerSource === 'agents' && creativeDeal && (
+          <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Down Payment ($)" error={fieldErrors.downPayment}>
+                <TextInput
+                  type="number"
+                  error={!!fieldErrors.downPayment}
+                  min="1"
+                  placeholder="e.g. 25000"
+                  value={downPayment}
+                  onInput={(e: any) => { setDownPayment(e.target.value); clearFieldError('downPayment'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+
+              <FormField label="Amortization Period (years)" error={fieldErrors.amortizationPeriod}>
+                <TextInput
+                  type="number"
+                  error={!!fieldErrors.amortizationPeriod}
+                  min="1"
+                  placeholder="e.g. 30"
+                  value={amortizationPeriod}
+                  onInput={(e: any) => { setAmortizationPeriod(e.target.value); clearFieldError('amortizationPeriod'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Interest Rate (%, optional)" hint="Blank omits the rate line — e.g. 0% owner financing.">
+                <TextInput
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  placeholder="e.g. 5.9"
+                  value={interestRate}
+                  onInput={(e: any) => setInterestRate(e.target.value)}
+                  disabled={isBusy}
+                />
+              </FormField>
+
+              <FormField label="Balloon Payment ($, optional)" hint="Final lump sum due at the end of the financing term.">
+                <TextInput
+                  type="number"
+                  min="1"
+                  placeholder="e.g. 75000"
+                  value={balloon}
+                  onInput={(e: any) => setBalloon(e.target.value)}
+                  disabled={isBusy}
+                />
+              </FormField>
+            </div>
+          </div>
+        )}
 
         {actionError && (
           <Alert variant="error" className="text-sm py-2">

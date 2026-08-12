@@ -883,6 +883,12 @@ export interface OfferRequest {
   agent_name?: string;
   agent_email?: string;
   require_agent_signature?: boolean;
+  // Creative (seller-financing) terms — rendered by the agent creative agreement
+  creative_deal?: boolean;
+  down_payment?: number;
+  amortization_period?: number;
+  interest_rate?: number;
+  balloon?: number;
 }
 
 export interface DraftOfferResponse {
