@@ -2,15 +2,17 @@
  * frontend/src/components/presenters/ReportSettingsPanel.tsx
  *
  * Presenter for the admin per-org email report subscriptions (Settings →
- * Organization → Reports). One card per REPORT_CATALOG type, each with a
- * recipient textarea (comma/newline separated), schedule select, and enable
- * toggle. Pure presenter — all I/O lives in hooks/useReportSettings.ts.
+ * Organization → Reports). A segmented selector picks ONE report type to
+ * view/edit at a time — each type has its own recipients, delivery schedule
+ * (configurable per type; the type name like "Daily Briefing" is a product
+ * name, not a fixed frequency), and enable flag. Pure presenter — all I/O
+ * lives in hooks/useReportSettings.ts.
  */
 
 import { useEffect, useState } from 'preact/hooks';
 import type { ReportSubscription } from '../../api/client';
 import type { UseReportSettingsResult } from '../../hooks/useReportSettings';
-import { Alert, Badge, Button, Card, CardBody, CardTitle, FormField, SelectInput, TextArea, Toggle } from '../ui';
+import { Alert, Badge, Button, ButtonGroup, Card, CardBody, CardTitle, FormField, SelectInput, TextArea, Toggle } from '../ui';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -21,6 +23,10 @@ function scheduleLabel(schedule: string): string {
     monthly: 'Monthly',
   };
   return labels[schedule] ?? schedule;
+}
+
+function deliveryPhrase(schedule: string): string {
+  return `Delivered ${scheduleLabel(schedule).toLowerCase()}`;
 }
 
 interface Draft {
@@ -54,9 +60,99 @@ function parseRecipients(text: string): string[] {
   return emails;
 }
 
+function ReportCard({
+  sub,
+  draft,
+  isSavingThis,
+  onDraftChange,
+  onSave,
+}: {
+  sub: ReportSubscription;
+  draft: Draft;
+  isSavingThis: boolean;
+  onDraftChange: (patch: Partial<Draft>) => void;
+  onSave: () => void;
+}) {
+  return (
+    <Card className="border border-base-300 mt-4">
+      <CardBody>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <span class="font-semibold">{sub.label}</span>
+            {sub.is_org_override && (
+              <Badge variant="primary" size="sm" className="ml-2">Org override</Badge>
+            )}
+          </div>
+          {sub.last_sent_at && (
+            <span class="text-xs text-base-content/50">
+              Last sent {new Date(sub.last_sent_at).toLocaleDateString()}
+            </span>
+          )}
+        </div>
+        <p class="text-sm text-base-content/60 mt-1">{sub.description}</p>
+
+        <div class="mt-3 space-y-3">
+          <FormField
+            label="Recipient emails"
+            hint="Comma or newline separated. Empty = this report is not delivered to your organization."
+            error={draft.localError ?? undefined}
+          >
+            <TextArea
+              rows={2}
+              placeholder="owner@example.com, manager@example.com"
+              value={draft.recipientsText}
+              error={Boolean(draft.localError)}
+              onInput={(e) => onDraftChange({ recipientsText: (e.target as HTMLTextAreaElement).value })}
+              data-testid={`report-recipients-${sub.report_type}`}
+            />
+          </FormField>
+
+          <div class="flex items-end justify-between gap-4 flex-wrap">
+            <div class="flex items-end gap-4 flex-wrap">
+              <FormField
+                label="Delivery schedule"
+                hint={deliveryPhrase(draft.schedule)}
+                className="w-40"
+              >
+                <SelectInput
+                  value={draft.schedule}
+                  disabled={isSavingThis}
+                  onChange={(e) => onDraftChange({ schedule: (e.target as HTMLSelectElement).value })}
+                  data-testid={`report-schedule-${sub.report_type}`}
+                >
+                  {sub.allowed_schedules.map((s) => (
+                    <option key={s} value={s}>{scheduleLabel(s)}</option>
+                  ))}
+                </SelectInput>
+              </FormField>
+              <Toggle
+                label="Enabled"
+                size="sm"
+                checked={draft.enabled}
+                disabled={isSavingThis}
+                onChange={(checked) => onDraftChange({ enabled: checked })}
+                testId={`report-enabled-${sub.report_type}`}
+              />
+            </div>
+            <Button
+              onClick={onSave}
+              loading={isSavingThis}
+              disabled={isSavingThis}
+              data-testid={`report-save-${sub.report_type}`}
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
 export function ReportSettingsPanel(props: UseReportSettingsResult) {
   const { subscriptions, isLoading, error, saveError, savingReportType, saveSubscription } = props;
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [selectedType, setSelectedType] = useState<string | null>(null);
 
   // Sync drafts from server state. An existing draft is preserved across
   // refetches (the user's unsaved edits survive a save-triggered refetch).
@@ -69,6 +165,15 @@ export function ReportSettingsPanel(props: UseReportSettingsResult) {
       return next;
     });
   }, [subscriptions]);
+
+  // Default the selector to the first report type once the catalog loads.
+  useEffect(() => {
+    if (!selectedType && subscriptions.length > 0) {
+      setSelectedType(subscriptions[0].report_type);
+    }
+  }, [selectedType, subscriptions]);
+
+  const selected = subscriptions.find((s) => s.report_type === selectedType) ?? subscriptions[0];
 
   const updateDraft = (reportType: string, patch: Partial<Draft>) => {
     setDrafts((prev) => ({
@@ -100,8 +205,9 @@ export function ReportSettingsPanel(props: UseReportSettingsResult) {
           <div>
             <CardTitle>Email Reports</CardTitle>
             <p class="text-sm text-base-content/60 mt-1">
-              Choose who receives each automated report. Recipient lists are per-organization;
-              delivery runs on the UTC schedule below (7:00 AM Central).
+              Choose who receives each automated report. Report names describe the
+              content; delivery frequency is a setting on each one, independent of
+              the name. Select a report type below to edit its recipients and schedule.
             </p>
           </div>
           {savingReportType && <span class="loading loading-spinner loading-sm" aria-hidden="true" />}
@@ -117,84 +223,19 @@ export function ReportSettingsPanel(props: UseReportSettingsResult) {
         ) : subscriptions.length === 0 ? (
           <Alert variant="error" className="mt-4">No report types are registered on this server.</Alert>
         ) : (
-          <div class="mt-4 space-y-4">
-            {subscriptions.map((sub) => {
-              const draft = drafts[sub.report_type] ?? initialDraft(sub);
-              const isSavingThis = savingReportType === sub.report_type;
-              return (
-                <Card key={sub.report_type} className="border border-base-300">
-                  <CardBody>
-                    <div class="flex items-center justify-between gap-2 flex-wrap">
-                      <div>
-                        <span class="font-semibold">{sub.label}</span>
-                        {sub.is_org_override && (
-                          <Badge variant="primary" size="sm" className="ml-2">Org override</Badge>
-                        )}
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <Badge variant="ghost" size="sm">{scheduleLabel(draft.schedule)}</Badge>
-                        {sub.last_sent_at && (
-                          <span class="text-xs text-base-content/50">
-                            Last sent {new Date(sub.last_sent_at).toLocaleDateString()}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <p class="text-sm text-base-content/60 mt-1">{sub.description}</p>
-
-                    <div class="mt-3 space-y-3">
-                      <FormField
-                        label="Recipient emails"
-                        hint="Comma or newline separated. Empty = this report is not delivered to your organization."
-                        error={draft.localError ?? undefined}
-                      >
-                        <TextArea
-                          rows={2}
-                          placeholder="owner@example.com, manager@example.com"
-                          value={draft.recipientsText}
-                          error={Boolean(draft.localError)}
-                          onInput={(e) => updateDraft(sub.report_type, { recipientsText: (e.target as HTMLTextAreaElement).value })}
-                          data-testid={`report-recipients-${sub.report_type}`}
-                        />
-                      </FormField>
-
-                      <div class="flex items-end justify-between gap-4 flex-wrap">
-                        <div class="flex items-end gap-4 flex-wrap">
-                          <FormField label="Schedule" className="w-40">
-                            <SelectInput
-                              value={draft.schedule}
-                              disabled={isSavingThis}
-                              onChange={(e) => updateDraft(sub.report_type, { schedule: (e.target as HTMLSelectElement).value })}
-                              data-testid={`report-schedule-${sub.report_type}`}
-                            >
-                              {sub.allowed_schedules.map((s) => (
-                                <option key={s} value={s}>{scheduleLabel(s)}</option>
-                              ))}
-                            </SelectInput>
-                          </FormField>
-                          <Toggle
-                            label="Enabled"
-                            size="sm"
-                            checked={draft.enabled}
-                            disabled={isSavingThis}
-                            onChange={(checked) => updateDraft(sub.report_type, { enabled: checked })}
-                            testId={`report-enabled-${sub.report_type}`}
-                          />
-                        </div>
-                        <Button
-                          onClick={() => handleSave(sub)}
-                          loading={isSavingThis}
-                          disabled={isSavingThis}
-                          data-testid={`report-save-${sub.report_type}`}
-                        >
-                          Save
-                        </Button>
-                      </div>
-                    </div>
-                  </CardBody>
-                </Card>
-              );
-            })}
+          <div class="mt-4">
+            <ButtonGroup
+              options={subscriptions.map((sub) => ({ value: sub.report_type, label: sub.label }))}
+              value={selected.report_type}
+              onChange={setSelectedType}
+            />
+            <ReportCard
+              sub={selected}
+              draft={drafts[selected.report_type] ?? initialDraft(selected)}
+              isSavingThis={savingReportType === selected.report_type}
+              onDraftChange={(patch) => updateDraft(selected.report_type, patch)}
+              onSave={() => handleSave(selected)}
+            />
           </div>
         )}
       </CardBody>
