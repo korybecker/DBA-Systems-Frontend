@@ -54,6 +54,13 @@ export function Agents() {
     setShowAgentDropdown,
     handleSearchSelectAgent,
     handleCreateAgent,
+    selectedMarket,
+    onMarketChange,
+    showMarketFilter,
+    canDeleteLists,
+    onDeleteList,
+    listDeleteError,
+    onClearListDeleteError,
     canClaimHere,
     claimBusyListId,
     claimError,
@@ -88,6 +95,14 @@ export function Agents() {
         showAgentDropdown={showAgentDropdown}
         onShowAgentDropdown={setShowAgentDropdown}
         onSearchSelectAgent={handleSearchSelectAgent}
+        markets={markets}
+        selectedMarket={selectedMarket}
+        onMarketChange={onMarketChange}
+        showMarketFilter={showMarketFilter}
+        canDeleteLists={canDeleteLists}
+        onDeleteList={onDeleteList}
+        listDeleteError={listDeleteError}
+        onClearListDeleteError={onClearListDeleteError}
         canClaimHere={canClaimHere}
         claimBusyListId={claimBusyListId}
         claimError={claimError}

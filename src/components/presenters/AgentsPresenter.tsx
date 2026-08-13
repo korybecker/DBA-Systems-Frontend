@@ -7,7 +7,7 @@
  */
 
 import { Link } from 'wouter-preact';
-import type { Agent } from '../../lib/types';
+import type { Agent, Market } from '../../lib/types';
 import {
   Alert,
   Badge,
@@ -53,6 +53,17 @@ interface AgentsPresenterProps {
   showAgentDropdown: boolean;
   onShowAgentDropdown: (show: boolean) => void;
   onSearchSelectAgent: (agent: Agent) => void;
+  // Market filter (system views only — All Agents / Nurture / Active Deals /
+  // No Answer / Callbacks; campaign lists never filter by market)
+  markets: Market[];
+  selectedMarket: string | null;
+  onMarketChange: (market: string | null) => void;
+  showMarketFilter: boolean;
+  // List deletion (ADMIN only)
+  canDeleteLists: boolean;
+  onDeleteList: (listId: string) => void;
+  listDeleteError: string | null;
+  onClearListDeleteError: () => void;
   // List claiming
   canClaimHere: boolean;
   claimBusyListId: string | null;
@@ -95,6 +106,14 @@ export function AgentsPresenter({
   showAgentDropdown,
   onShowAgentDropdown,
   onSearchSelectAgent,
+  markets,
+  selectedMarket,
+  onMarketChange,
+  showMarketFilter,
+  canDeleteLists,
+  onDeleteList,
+  listDeleteError,
+  onClearListDeleteError,
   canClaimHere,
   claimBusyListId,
   claimError,
@@ -176,42 +195,65 @@ export function AgentsPresenter({
 
         {/* Data Grid */}
         <div class="flex-1 overflow-auto p-4 bg-base-200">
-          {/* Agent Search Bar with debounced autocomplete */}
-          <div class="relative w-full max-w-md mb-4" data-testid="agent-search-bar">
-            <TextInput
-              type="text"
-              placeholder="🔍 Search agents by name..."
-              value={agentSearch}
-              onInput={(e: any) => onAgentSearchChange(e.currentTarget.value)}
-              onFocus={() => {
-                if (agentResults.length > 0) onShowAgentDropdown(true);
-              }}
-              onBlur={() => {
-                setTimeout(() => onShowAgentDropdown(false), 200);
-              }}
-              data-testid="agent-search-input"
-            />
-            {agentSearching && (
-              <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
-            )}
-            {showAgentDropdown && agentResults.length > 0 && (
-              <ul
-                class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
-                data-testid="agent-search-dropdown"
-              >
-                {agentResults.map((agent) => (
-                  <li key={agent.id}>
-                    <button
-                      type="button"
-                      class="text-left"
-                      onMouseDown={() => onSearchSelectAgent(agent)}
-                    >
-                      {agent.full_name}
-                      <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          {/* Agent Search Bar with debounced autocomplete + market filter */}
+          <div class="flex flex-wrap items-start gap-3 mb-4">
+            <div class="relative w-full max-w-md" data-testid="agent-search-bar">
+              <TextInput
+                type="text"
+                placeholder="🔍 Search agents by name..."
+                value={agentSearch}
+                onInput={(e: any) => onAgentSearchChange(e.currentTarget.value)}
+                onFocus={() => {
+                  if (agentResults.length > 0) onShowAgentDropdown(true);
+                }}
+                onBlur={() => {
+                  setTimeout(() => onShowAgentDropdown(false), 200);
+                }}
+                data-testid="agent-search-input"
+              />
+              {agentSearching && (
+                <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+              )}
+              {showAgentDropdown && agentResults.length > 0 && (
+                <ul
+                  class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
+                  data-testid="agent-search-dropdown"
+                >
+                  {agentResults.map((agent) => (
+                    <li key={agent.id}>
+                      <button
+                        type="button"
+                        class="text-left"
+                        onMouseDown={() => onSearchSelectAgent(agent)}
+                      >
+                        {agent.full_name}
+                        <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {showMarketFilter && (
+              <label class="flex items-center gap-2 text-sm text-base-content/70">
+                <span class="whitespace-nowrap">Market:</span>
+                <select
+                  class="select select-bordered select-sm min-w-44"
+                  value={selectedMarket ?? ''}
+                  onChange={(e: any) => onMarketChange(e.currentTarget.value || null)}
+                  data-testid="agent-market-filter"
+                >
+                  <option value="">All Markets</option>
+                  {[...markets]
+                    .sort((a, b) => a.city.localeCompare(b.city))
+                    .map((m) => (
+                      <option key={m.id} value={`${m.city}, ${m.state}`}>
+                        {m.city}, {m.state}
+                      </option>
+                    ))}
+                </select>
+              </label>
             )}
           </div>
 
@@ -280,6 +322,21 @@ export function AgentsPresenter({
                   type="button"
                   class="btn btn-ghost btn-xs ml-2"
                   onClick={onClearClaimError}
+                  aria-label="Dismiss"
+                >
+                  ✕
+                </button>
+              </Alert>
+            </div>
+          )}
+          {listDeleteError && (
+            <div class="p-2">
+              <Alert variant="error" className="text-sm" role="alert">
+                {listDeleteError}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs ml-2"
+                  onClick={onClearListDeleteError}
                   aria-label="Dismiss"
                 >
                   ✕
@@ -360,6 +417,30 @@ export function AgentsPresenter({
                         onClaimList={onClaimList}
                         onUnclaimList={onUnclaimList}
                       />
+                      {canDeleteLists && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          title="Delete list and move members to trash"
+                          aria-label={`Delete list ${list.name}`}
+                          class="btn btn-ghost btn-xs text-error flex-shrink-0"
+                          data-testid={`delete-list-${list.id}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onDeleteList(list.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDeleteList(list.id);
+                            }
+                          }}
+                        >
+                          🗑
+                        </span>
+                      )}
                     </button>
                 </li>
               ))}

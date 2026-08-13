@@ -169,6 +169,28 @@ async function del(path: string): Promise<void> {
   return handleVoidResponse(response);
 }
 
+/**
+ * DELETE that preserves the backend's RFC 7807 detail message on failure,
+ * with a JSON response body (mirrors postWithProblemDetail / patchWithProblemDetail).
+ */
+async function deleteWithProblemDetail<T>(path: string, fallback: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || fallback;
+    throw new APIError(typeof detail === 'string' ? detail : fallback, response.status);
+  }
+  return response.json() as Promise<T>;
+}
+
 /** Build a query string, skipping null/undefined/empty values. */
 function toQuery(params: Record<string, string | number | boolean | null | undefined>): string {
   const search = new URLSearchParams();
@@ -322,6 +344,26 @@ export interface CampaignList {
  */
 export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promise<CampaignList[]> {
   return get<CampaignList[]>(`/api/prospects/lists?list_type=${listType}`);
+}
+
+/**
+ * Delete a campaign list (ADMIN only), moving every member prospect/agent
+ * to its Trash page section. System lists are rejected by the backend.
+ * DELETE /api/lists/{listId}
+ */
+export interface DeleteListResponse {
+  list_id: string;
+  list_name: string;
+  trashed_prospects: number;
+  trashed_agents: number;
+  message: string;
+}
+
+export async function apiDeleteCampaignList(listId: string): Promise<DeleteListResponse> {
+  return deleteWithProblemDetail<DeleteListResponse>(
+    `/api/lists/${listId}`,
+    'Failed to delete list.',
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -608,12 +650,13 @@ export async function apiGetAgent(id: string): Promise<Agent> {
 }
 
 /**
- * Fetch agents with optional list filter and pagination.
- * GET /api/agents?list_id=&status=&page=&per_page=
+ * Fetch agents with optional list/market filter and pagination.
+ * GET /api/agents?list_id=&market=&status=&page=&per_page=
  */
 export async function apiGetAgents(params: {
   list_id?: string;
   status?: string;
+  market?: string;
   page?: number;
   per_page?: number;
 }): Promise<AgentListResponse> {

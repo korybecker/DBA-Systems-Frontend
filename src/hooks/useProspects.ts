@@ -6,11 +6,17 @@
  * paginated prospect leads.
  */
 
-import { useCallback } from 'preact/hooks';
+import { useCallback, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { apiGetCampaignLists, apiGetLeadsFiltered, apiDeleteLead } from '../api/client';
+import {
+  apiGetCampaignLists,
+  apiGetLeadsFiltered,
+  apiDeleteLead,
+  apiDeleteCampaignList,
+  APIError,
+} from '../api/client';
 import type { Lead, LeadListResponse } from '../lib/types';
-import { authState } from '../lib/auth';
+import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
 import { useListClaims } from './useListClaims';
@@ -34,6 +40,11 @@ export function useProspects() {
   const claims = useListClaims(refetchCampaignLists);
   const canClaimHere = authState.value.profile?.prospect_dialer_access ?? true;
 
+  // List deletion is a destructive org-wide action: admins only.
+  const canDeleteLists = isAdmin.value;
+  const [listDeleteError, setListDeleteError] = useState<string | null>(null);
+  const clearListDeleteError = useCallback(() => setListDeleteError(null), []);
+
   const { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab } =
     useTabbedLists(campaignLists, SYSTEM_PROSPECT_LISTS);
 
@@ -41,6 +52,7 @@ export function useProspects() {
     data: leadsData,
     isLoading,
     setData: setLeadsData,
+    refetch: refetchLeads,
   } = useApiData<LeadListResponse>(
     () =>
       apiGetLeadsFiltered({
@@ -61,6 +73,24 @@ export function useProspects() {
       setLocation(`/leads/${leadId}`);
     },
     [setLocation],
+  );
+
+  // Delete a campaign list: every prospect in it moves to the trash page.
+  // The list's tab is closed, and both the sidebar and the data grid
+  // refetch so the trashed rows disappear from the current view.
+  const handleDeleteList = useCallback(
+    async (listId: string) => {
+      if (!confirm('Delete this list and move all of its prospects to trash?')) return;
+      setListDeleteError(null);
+      try {
+        await apiDeleteCampaignList(listId);
+        closeTab(listId);
+        await Promise.all([refetchCampaignLists(), refetchLeads()]);
+      } catch (err) {
+        setListDeleteError(err instanceof APIError ? err.message : 'Failed to delete list.');
+      }
+    },
+    [closeTab, refetchCampaignLists, refetchLeads],
   );
 
   const handleDeleteLead = useCallback(
@@ -98,6 +128,11 @@ export function useProspects() {
     onPageChange: setCurrentPage,
     onRowClick: handleRowClick,
     onDeleteLead: handleDeleteLead,
+    // List deletion (ADMIN only)
+    canDeleteLists,
+    onDeleteList: handleDeleteList,
+    listDeleteError,
+    onClearListDeleteError: clearListDeleteError,
     // List claiming
     canClaimHere,
     claimBusyListId: claims.busyListId,

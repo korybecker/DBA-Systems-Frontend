@@ -53,6 +53,11 @@ interface ProspectsPresenterProps {
   onPageChange: (page: number) => void;
   onRowClick: (id: string) => void;
   onDeleteLead: (id: string) => void;
+  // List deletion (ADMIN only)
+  canDeleteLists: boolean;
+  onDeleteList: (listId: string) => void;
+  listDeleteError: string | null;
+  onClearListDeleteError: () => void;
   // List claiming
   canClaimHere: boolean;
   claimBusyListId: string | null;
@@ -88,6 +93,10 @@ export function ProspectsPresenter({
   onPageChange,
   onRowClick,
   onDeleteLead,
+  canDeleteLists,
+  onDeleteList,
+  listDeleteError,
+  onClearListDeleteError,
   canClaimHere,
   claimBusyListId,
   claimError,
@@ -255,6 +264,21 @@ export function ProspectsPresenter({
               </Alert>
             </div>
           )}
+          {listDeleteError && (
+            <div class="p-2">
+              <Alert variant="error" className="text-sm" role="alert">
+                {listDeleteError}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs ml-2"
+                  onClick={onClearListDeleteError}
+                  aria-label="Dismiss"
+                >
+                  ✕
+                </button>
+              </Alert>
+            </div>
+          )}
           <div class="p-2 overflow-y-auto flex-1">
             <ul class="menu menu-md rounded-box">
               <li>
@@ -320,6 +344,30 @@ export function ProspectsPresenter({
                         onClaimList={onClaimList}
                         onUnclaimList={onUnclaimList}
                       />
+                      {canDeleteLists && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          title="Delete list and move members to trash"
+                          aria-label={`Delete list ${list.name}`}
+                          class="btn btn-ghost btn-xs text-error flex-shrink-0"
+                          data-testid={`delete-list-${list.id}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onDeleteList(list.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDeleteList(list.id);
+                            }
+                          }}
+                        >
+                          🗑
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}

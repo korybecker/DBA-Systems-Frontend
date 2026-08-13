@@ -19,11 +19,13 @@ import {
   apiDeleteAgent,
   apiCreateAgent,
   apiCreateLead,
+  apiDeleteCampaignList,
+  APIError,
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
 import type { Agent, AgentStatusAction, Lead, Market } from '../lib/types';
-import { authState } from '../lib/auth';
+import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
 import { useListClaims } from './useListClaims';
@@ -55,8 +57,20 @@ export function useAgents() {
   const claims = useListClaims(refetchCampaignLists);
   const canClaimHere = authState.value.profile?.agent_dialer_access ?? true;
 
+  // List deletion is a destructive org-wide action: admins only.
+  const canDeleteLists = isAdmin.value;
+  const [listDeleteError, setListDeleteError] = useState<string | null>(null);
+  const clearListDeleteError = useCallback(() => setListDeleteError(null), []);
+
   const { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab } =
     useTabbedLists(campaignLists, SYSTEM_AGENT_LISTS, 'AGENT');
+
+  // Market filter. Scoped to the system views (All Agents / Nurture / Active
+  // Deals / No Answer / Callbacks): campaign lists are market-shaped already,
+  // so their membership stays the sole filter (product decision — filtering a
+  // campaign list by market must not change its rows).
+  const isSystemView = !activeListId || SYSTEM_AGENT_LISTS[activeListId] !== undefined;
+  const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
 
   const {
     data: agentsData,
@@ -69,11 +83,12 @@ export function useAgents() {
         page: currentPage,
         per_page: PER_PAGE,
         ...(activeListId ? { list_id: activeListId } : {}),
+        ...(isSystemView && selectedMarket ? { market: selectedMarket } : {}),
       }).catch((e) => {
         console.error(e);
         throw e;
       }),
-    [activeListId, currentPage],
+    [activeListId, currentPage, isSystemView, selectedMarket],
   );
 
   const agents = agentsData?.items ?? [];
@@ -86,10 +101,22 @@ export function useAgents() {
   const [isMarketModalOpen, setIsMarketModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
 
+  // Registered markets (markets table, seeded from the Market Execution CSV)
+  // power both the Market Search modal and the market filter dropdown.
+  // Loaded eagerly so the filter options are ready when the page renders.
+  const { data: marketsData } = useApiData<Market[]>(
+    () =>
+      apiGetMarkets().catch((e) => {
+        console.error('Failed to fetch markets', e);
+        throw e;
+      }),
+    [],
+  );
+  const markets = marketsData ?? [];
+
   const [selectedAgent, setSelectedAgent] = useState<AgentListResponse['items'][number] | null>(null);
   const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
   const [agentEvent, setAgentEvent] = useState<EventRecord | null>(null);
-  const [markets, setMarkets] = useState<Market[]>([]);
 
   // Open the details modal and load the agent's associated data.
   const handleRowClick = useCallback(async (agent: AgentListResponse['items'][number]) => {
@@ -118,13 +145,19 @@ export function useAgents() {
     }
   }, []);
 
-  const handleOpenMarketSearch = useCallback(async () => {
+  const handleOpenMarketSearch = useCallback(() => {
     setIsMarketModalOpen(true);
-    if (markets.length === 0) {
-      const res = await apiGetMarkets();
-      setMarkets(res ?? []);
-    }
-  }, [markets.length]);
+  }, []);
+
+  // Market filter selection. Resets to page 1 so the new filter starts from
+  // the top of the result set (mirrors selectList's page reset).
+  const handleMarketChange = useCallback(
+    (market: string | null) => {
+      setSelectedMarket(market);
+      setCurrentPage(1);
+    },
+    [setCurrentPage],
+  );
 
   const handleScheduleEvent = useCallback(
     async (_leadId: string | null, agentId: string | null, datetime: string, notes: string) => {
@@ -258,6 +291,24 @@ export function useAgents() {
     [agents],
   );
 
+  // Delete a campaign list: every agent in it moves to the trash page.
+  // The list's tab is closed, and both the sidebar and the data grid
+  // refetch so the trashed rows disappear from the current view.
+  const handleDeleteList = useCallback(
+    async (listId: string) => {
+      if (!confirm('Delete this list and move all of its agents to trash?')) return;
+      setListDeleteError(null);
+      try {
+        await apiDeleteCampaignList(listId);
+        closeTab(listId);
+        await Promise.all([refetchCampaignLists(), refetchAgents()]);
+      } catch (err) {
+        setListDeleteError(err instanceof APIError ? err.message : 'Failed to delete list.');
+      }
+    },
+    [closeTab, refetchCampaignLists, refetchAgents],
+  );
+
   // ── Add Pocket Listing ────────────────────────────────────
   // Manual entry from the details modal; mirrors the Power Dialer's
   // handleAddPocketListing contract (address-only 'Agent Listing' lead
@@ -336,6 +387,10 @@ export function useAgents() {
     agentProperties,
     agentEvent,
     markets,
+    // Market filter (system views only)
+    selectedMarket,
+    onMarketChange: handleMarketChange,
+    showMarketFilter: isSystemView,
     // Actions
     handleRowClick,
     handleOpenMarketSearch,
@@ -345,6 +400,11 @@ export function useAgents() {
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
+    // List deletion (ADMIN only)
+    canDeleteLists,
+    onDeleteList: handleDeleteList,
+    listDeleteError,
+    onClearListDeleteError: clearListDeleteError,
     // Agent search bar
     agentSearch,
     setAgentSearch,
