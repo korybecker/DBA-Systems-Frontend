@@ -16,11 +16,14 @@ import { useWindowFocusSync } from './useWindowFocusSync';
 // CHECK constraint. 'Offer Generated' was removed (migration 010): an offer
 // cannot be generated without being submitted, so leads skip straight to
 // 'Offer Submitted' when an offer is sent. 'Dead' was removed (migration 018):
-// trash (soft delete) replaces it.
+// trash (soft delete) replaces it. 'Sent to Buyers' was added (migration 019):
+// the buyer-blaster automation advances a lead here after its Under Contract
+// deal is emailed to the buyers in the lead's market.
 export const KANBAN_STAGES = [
   'Ingested',
   'Offer Submitted',
   'Under Contract',
+  'Sent to Buyers',
 ] as const;
 
 export const LEAD_SOURCES = [
