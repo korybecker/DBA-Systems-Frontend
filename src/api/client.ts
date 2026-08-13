@@ -1488,6 +1488,54 @@ export async function apiPatchContractTemplate(templateKey: string, body: Contra
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// REPORTS (email report subscriptions — ADMIN only)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * One resolved report subscription (org row shadowed by global default).
+ * Mirrors ReportSubscriptionResponse in backend/reports/schemas.py.
+ */
+export interface ReportSubscription {
+  report_type: string;
+  label: string;
+  description: string;
+  default_schedule: string;
+  allowed_schedules: string[];
+  recipients: string[];
+  schedule: string;
+  enabled: boolean;
+  is_org_override: boolean;
+  last_sent_at: string | null;
+}
+
+export interface ReportSettingsResponse {
+  items: ReportSubscription[];
+}
+
+/**
+ * List report subscriptions for the admin's organization.
+ * GET /api/admin/report-settings (ADMIN only)
+ */
+export async function apiGetReportSettings(): Promise<ReportSubscription[]> {
+  const data = await get<ReportSettingsResponse>('/api/admin/report-settings');
+  return (data as unknown as ReportSubscription[]) ?? data.items ?? [];
+}
+
+/**
+ * Set report recipients, schedule, and enabled flag (ADMIN only).
+ * PATCH /api/admin/report-settings/{reportType}
+ */
+export async function apiUpdateReportSetting(
+  reportType: string,
+  body: { recipients: string[]; schedule: string; enabled: boolean },
+): Promise<ReportSubscription> {
+  return patch<ReportSubscription>(
+    `/api/admin/report-settings/${encodeURIComponent(reportType)}`,
+    body,
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // BUYERS & BLASTS
 // ─────────────────────────────────────────────────────────────────────────────
 

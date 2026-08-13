@@ -2,21 +2,25 @@
  * frontend/src/components/presenters/AccountSettingsPresenter.tsx
  *
  * Presenter for the Account Settings page (/settings). Pure props-only
- * tab shell: Profile (read-only account details) and API Keys
- * (delegated to ApiKeysPanel). All state lives in the page's hooks.
+ * tab shell: Profile (read-only account details), API Keys
+ * (delegated to ApiKeysPanel), Notifications (two-tier preferences), and
+ * Organization (admin-only: email report subscriptions + contract
+ * defaults). All state lives in the page's hooks.
  */
 
 import type { OperatorProfile } from '../../lib/auth';
 import type { UseApiKeysResult } from '../../hooks/useApiKeys';
 import type { UseContractTemplatesResult } from '../../hooks/useContractTemplates';
 import type { UseNotificationSettingsResult } from '../../hooks/useNotificationSettings';
+import type { UseReportSettingsResult } from '../../hooks/useReportSettings';
 import { isAdmin } from '../../lib/auth';
 import { Badge, Card, CardBody, CardTitle, PageHeader } from '../ui';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ContractDefaultsPanel } from './ContractDefaultsPanel';
 import { NotificationSettingsPanel } from './NotificationSettingsPanel';
+import { ReportSettingsPanel } from './ReportSettingsPanel';
 
-export type SettingsTab = 'profile' | 'api-keys' | 'notifications' | 'contract-defaults';
+export type SettingsTab = 'profile' | 'api-keys' | 'notifications' | 'organization';
 
 export interface AccountSettingsPresenterProps {
   activeTab: SettingsTab;
@@ -25,6 +29,7 @@ export interface AccountSettingsPresenterProps {
   apiKeys: UseApiKeysResult;
   contractDefaults: UseContractTemplatesResult;
   notificationSettings: UseNotificationSettingsResult;
+  reportSettings: UseReportSettingsResult;
 }
 
 function ProfileRow({ label, children }: { label: string; children: preact.ComponentChildren }) {
@@ -43,6 +48,7 @@ export function AccountSettingsPresenter({
   apiKeys,
   contractDefaults,
   notificationSettings,
+  reportSettings,
 }: AccountSettingsPresenterProps) {
   const fullName = profile
     ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.username
@@ -79,23 +85,26 @@ export function AccountSettingsPresenter({
         {isAdmin.value && (
           <a
             role="tab"
-            class={`tab ${activeTab === 'contract-defaults' ? 'tab-active' : ''}`}
-            onClick={() => onTabChange('contract-defaults')}
-            data-testid="contract-defaults-tab"
+            class={`tab ${activeTab === 'organization' ? 'tab-active' : ''}`}
+            onClick={() => onTabChange('organization')}
+            data-testid="organization-tab"
           >
-            Contract Defaults
+            Organization
           </a>
         )}
       </div>
 
       {activeTab === 'notifications' ? (
         <NotificationSettingsPanel {...notificationSettings} />
-      ) : activeTab === 'contract-defaults' ? (
+      ) : activeTab === 'organization' ? (
         isAdmin.value ? (
-          <ContractDefaultsPanel {...contractDefaults} />
+          <div class="space-y-6">
+            <ReportSettingsPanel {...reportSettings} />
+            <ContractDefaultsPanel {...contractDefaults} />
+          </div>
         ) : (
           <Card>
-            <CardBody><p class="text-sm text-base-content/60">Contract Defaults are ADMIN-only.</p></CardBody>
+            <CardBody><p class="text-sm text-base-content/60">Organization settings are ADMIN-only.</p></CardBody>
           </Card>
         )
       ) : activeTab === 'profile' ? (

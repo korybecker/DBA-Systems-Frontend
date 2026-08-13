@@ -15,11 +15,12 @@ import {
 } from '../components/presenters/AccountSettingsPresenter';
 import { useApiKeys } from '../hooks/useApiKeys';
 import { useNotificationSettings } from '../hooks/useNotificationSettings';
+import { useReportSettings } from '../hooks/useReportSettings';
 import { authState } from '../lib/auth';
 
 import { useContractTemplates } from '../hooks/useContractTemplates';
 
-const VALID_TABS: readonly SettingsTab[] = ['profile', 'api-keys', 'notifications', 'contract-defaults'];
+const VALID_TABS: readonly SettingsTab[] = ['profile', 'api-keys', 'notifications', 'organization'];
 
 export function AccountSettings() {
   const [, navigate] = useLocation();
@@ -39,6 +40,7 @@ export function AccountSettings() {
   const apiKeys = useApiKeys();
   const contractDefaults = useContractTemplates();
   const notificationSettings = useNotificationSettings();
+  const reportSettings = useReportSettings();
 
   return (
     <AccountSettingsPresenter
@@ -48,6 +50,7 @@ export function AccountSettings() {
       apiKeys={apiKeys}
       contractDefaults={contractDefaults}
       notificationSettings={notificationSettings}
+      reportSettings={reportSettings}
     />
   );
 }
