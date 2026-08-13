@@ -11,12 +11,6 @@ import { Link } from 'wouter-preact';
 import { apiCreateLead } from '../api/client';
 import type { Lead } from '../lib/types';
 import { formatPrice } from '../lib/format';
-import {
-  DndContext,
-  useDraggable,
-  useDroppable,
-  DragOverlay,
-} from '@dnd-kit/core';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
 import { useAgentSearch } from '../hooks/useAgentSearch';
 import {
@@ -34,54 +28,15 @@ import {
   TextInput,
 } from '../components/ui';
 
-interface DraggableCardProps {
+interface LeadCardProps {
   lead: Lead;
 }
 
-function DraggableCard({ lead }: DraggableCardProps) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
-    id: lead.id,
-  });
-
-  const style = transform
-    ? {
-        transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-      }
-    : undefined;
-
+function LeadCard({ lead }: LeadCardProps) {
   return (
-    <div
-      ref={setNodeRef}
-      class={`card bg-base-100 shadow-sm hover:shadow-md transition-shadow ${
-        isDragging ? 'opacity-50' : ''
-      }`}
-      style={style}
-    >
-      <div
-        {...listeners}
-        {...attributes}
-        role={attributes.role as any}
-        data-testid="drag-handle"
-        class="flex justify-center cursor-grab active:cursor-grabbing py-1 text-base-content/30 hover:text-base-content/50 transition-colors"
-        aria-label="Drag to reorder"
-      >
-        <svg
-          width="20"
-          height="20"
-          viewBox="0 0 20 20"
-          fill="currentColor"
-        >
-          <circle cx="7" cy="5" r="1.5" />
-          <circle cx="13" cy="5" r="1.5" />
-          <circle cx="7" cy="10" r="1.5" />
-          <circle cx="13" cy="10" r="1.5" />
-          <circle cx="7" cy="15" r="1.5" />
-          <circle cx="13" cy="15" r="1.5" />
-        </svg>
-      </div>
-
+    <div class="card bg-base-100 shadow-sm hover:shadow-md transition-shadow">
       <Link href={`/leads/${lead.id}`}>
-          <div class="card-body p-2 md:p-4 cursor-pointer">
+        <div class="card-body p-2 md:p-4 cursor-pointer">
           <h3 class="card-title text-sm">{lead.address}</h3>
           <p class="text-primary font-semibold">
             {formatPrice(lead.listed_price ?? 0)}
@@ -95,16 +50,12 @@ function DraggableCard({ lead }: DraggableCardProps) {
   );
 }
 
-interface DroppableColumnProps {
+interface KanbanColumnProps {
   stage: string;
   leads: Lead[];
 }
 
-function DroppableColumn({ stage, leads }: DroppableColumnProps) {
-  const { setNodeRef, isOver } = useDroppable({
-    id: stage,
-  });
-
+function KanbanColumn({ stage, leads }: KanbanColumnProps) {
   return (
     <div key={stage} class="flex-shrink-0 w-72 min-w-[320px]">
       <div class="bg-base-300 rounded-t-lg px-4 py-2 font-semibold">
@@ -114,18 +65,13 @@ function DroppableColumn({ stage, leads }: DroppableColumnProps) {
         </div>
       </div>
 
-      <div
-        ref={setNodeRef}
-        class={`bg-base-200 rounded-b-lg p-2 space-y-2 min-h-[200px] transition-colors ${
-          isOver ? 'bg-base-300' : ''
-        }`}
-      >
+      <div class="bg-base-200 rounded-b-lg p-2 space-y-2 min-h-[200px]">
         {leads.length === 0 ? (
           <div class="text-center text-base-content/50 py-8">
             No leads
           </div>
         ) : (
-          leads.map((lead) => <DraggableCard key={lead.id} lead={lead} />)
+          leads.map((lead) => <LeadCard key={lead.id} lead={lead} />)
         )}
       </div>
     </div>
@@ -385,10 +331,8 @@ export function Leads() {
     paginatedLeads,
     filteredLeads,
     totalPages,
-    activeLead,
     error,
     isLoading,
-    setActiveId,
     viewMode,
     toggleViewMode,
     showAddModal,
@@ -405,7 +349,6 @@ export function Leads() {
     sortArrow,
     fetchLeads,
     deleteLead,
-    handleDragEnd,
   } = useLeads();
 
   if (isLoading) {
@@ -442,34 +385,15 @@ export function Leads() {
       />
 
       {viewMode === 'board' ? (
-        <>
-          <DndContext
-            onDragStart={(event: any) => setActiveId(event.active.id as string)}
-            onDragEnd={handleDragEnd}
-            onDragCancel={() => setActiveId(null)}
-          >
-            <div class="overflow-x-auto flex space-x-4 pb-4" data-testid="kanban-scroll-container">
-              {KANBAN_STAGES.map((stage) => (
-                <DroppableColumn
-                  key={stage}
-                  stage={stage}
-                  leads={leadsByStage[stage]}
-                />
-              ))}
-            </div>
-
-            <DragOverlay>
-              {activeLead ? (
-                <div class="card bg-base-100 shadow-lg p-3 w-72">
-                  <h3 class="card-title text-sm">{activeLead.address}</h3>
-                  <p class="text-primary font-semibold">
-                    {formatPrice(activeLead.listed_price ?? 0)}
-                  </p>
-                </div>
-              ) : null}
-            </DragOverlay>
-          </DndContext>
-        </>
+        <div class="overflow-x-auto flex space-x-4 pb-4" data-testid="kanban-scroll-container">
+          {KANBAN_STAGES.map((stage) => (
+            <KanbanColumn
+              key={stage}
+              stage={stage}
+              leads={leadsByStage[stage]}
+            />
+          ))}
+        </div>
       ) : (
         <div data-testid="list-view-container">
           {/* Filters */}

@@ -19,7 +19,6 @@ import {
   apiGetAgents,
   apiGetLeadsFiltered,
   apiUpdateAgent,
-  apiDeleteAgent,
   NO_ANSWER_LIST_ID,
   NO_ANSWER_TEXT_LIST_ID,
 } from '../../api/client';
@@ -366,13 +365,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     autoHangup();
     clearTimer();
     // Tag the call for analytics before any async work
-    tagDisposition(newStage === 'Dead' ? 'Dead' : 'Answered');
+    tagDisposition('Answered');
     try {
       if (isAgentList) {
-        if (newStage === 'Dead') {
-          await apiDeleteAgent(entityId);
-        }
-        else if (newStage === 'Ingested') {
+        if (newStage === 'Ingested') {
           await apiUpdateAgent(entityId, {
             connection_status: 'Active Deals',
             list_id: 'agent-active-deals-list',

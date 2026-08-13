@@ -18,7 +18,6 @@ export type CallDisposition =
   | 'Answered'
   | 'No Answer'
   | 'No Answer (VM Drop)'
-  | 'Dead'
   | 'Follow-up'
   | 'missed'
   | 'busy';

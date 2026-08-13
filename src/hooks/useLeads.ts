@@ -2,24 +2,25 @@
  * frontend/src/hooks/useLeads.ts
  *
  * All state, side effects, and API interactions for the Leads pipeline page:
- * fetching, kanban drag-and-drop stage updates (optimistic with rollback),
- * soft-delete, board/list view toggle, filtering, sorting, and pagination.
+ * fetching, soft-delete, board/list view toggle, filtering, sorting, and
+ * pagination. Lead stages move only through business actions (ingest, offer
+ * submission, contract signing) — there is no manual drag-and-drop.
  */
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
-import { apiGetLeads, apiUpdateLeadStage, apiDeleteLead } from '../api/client';
+import { apiGetLeads, apiDeleteLead } from '../api/client';
 import type { Lead } from '../lib/types';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
 // Mirrors backend STAGE_ORDER / VALID_KANBAN_STAGES / the leads.kanban_stage
 // CHECK constraint. 'Offer Generated' was removed (migration 010): an offer
 // cannot be generated without being submitted, so leads skip straight to
-// 'Offer Submitted' when an offer is sent.
+// 'Offer Submitted' when an offer is sent. 'Dead' was removed (migration 018):
+// trash (soft delete) replaces it.
 export const KANBAN_STAGES = [
   'Ingested',
   'Offer Submitted',
   'Under Contract',
-  'Dead',
 ] as const;
 
 export const LEAD_SOURCES = [
@@ -41,7 +42,6 @@ export function useLeads() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -85,36 +85,6 @@ export function useLeads() {
       }
     },
     [fetchLeads],
-  );
-
-  /**
-   * Kanban drag-and-drop: optimistically move the card, persist the stage
-   * change, and roll back on failure.
-   */
-  const handleDragEnd = useCallback(
-    async (event: { active: { id: string | number }; over: { id: string | number } | null }) => {
-      const { active, over } = event;
-      if (!over) return;
-
-      const leadId = active.id as string;
-      const newStage = over.id as string;
-
-      const draggedLead = leads.find((l) => l.id === leadId);
-      if (!draggedLead) return;
-      if (draggedLead.kanban_stage === newStage) return;
-
-      const oldStage = draggedLead.kanban_stage;
-
-      setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, kanban_stage: newStage } : l)));
-
-      try {
-        await apiUpdateLeadStage(leadId, newStage);
-      } catch {
-        setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, kanban_stage: oldStage } : l)));
-        setError('Failed to update lead stage. Please try again.');
-      }
-    },
-    [leads],
   );
 
   const handleSort = useCallback(
@@ -183,8 +153,6 @@ export function useLeads() {
     return acc;
   }, {} as Record<string, Lead[]>);
 
-  const activeLead = activeId ? leads.find((l) => l.id === activeId) : null;
-
   const toggleViewMode = useCallback(() => {
     setViewMode((prev) => (prev === 'board' ? 'list' : 'board'));
   }, []);
@@ -196,13 +164,10 @@ export function useLeads() {
     filteredLeads,
     paginatedLeads,
     totalPages,
-    activeLead,
     // Status
     error,
     isLoading,
     // Board / view state
-    activeId,
-    setActiveId,
     viewMode,
     toggleViewMode,
     showAddModal,
@@ -222,6 +187,5 @@ export function useLeads() {
     // Actions
     fetchLeads,
     deleteLead,
-    handleDragEnd,
   };
 }

@@ -230,7 +230,7 @@ export async function apiUpdateLead(leadId: string, updates: Record<string, unkn
 }
 
 /**
- * Update a lead's kanban stage (drag-and-drop / disposition).
+ * Update a lead's kanban stage (dialer disposition / offer lifecycle).
  * PATCH /api/leads/{leadId}/stage with { kanban_stage: string }
  */
 export async function apiUpdateLeadStage(leadId: string, kanbanStage: string): Promise<Lead> {

@@ -497,14 +497,6 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           ) : (
             <div class="flex flex-wrap gap-2">
               <Button
-                variant="error"
-                outline
-                size="sm"
-                onClick={() => onDisposition(currentLead.id, 'Dead')}
-              >
-                Dead
-              </Button>
-              <Button
                 variant="warning"
                 outline
                 size="sm"
