@@ -9,7 +9,7 @@
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { apiGetLead, apiGetAgent, apiUpdateLead, apiDeleteLead } from '../api/client';
+import { apiGetLead, apiGetAgent, apiUpdateLead, apiDeleteLead, apiRecordVerbalOffer } from '../api/client';
 import type { Agent, Lead } from '../lib/types';
 
 export function useLeadDetail(leadId: string) {
@@ -20,6 +20,7 @@ export function useLeadDetail(leadId: string) {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isRecordingVerbalOffer, setIsRecordingVerbalOffer] = useState(false);
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -85,6 +86,22 @@ export function useLeadDetail(leadId: string) {
     }
   }, [leadId, setLocation]);
 
+  // Verbal offer: pipeline-neutral record (the backend is idempotent per
+  // lead, so a second press — from this button or the power dialer — never
+  // creates a second record; the response simply re-syncs the timestamp).
+  const handleRecordVerbalOffer = useCallback(async () => {
+    if (!lead || lead.verbal_offer_given_at) return;
+    setIsRecordingVerbalOffer(true);
+    try {
+      const updated = await apiRecordVerbalOffer(leadId);
+      setLead(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record verbal offer');
+    } finally {
+      setIsRecordingVerbalOffer(false);
+    }
+  }, [lead, leadId]);
+
   return {
     // Data
     lead,
@@ -100,5 +117,8 @@ export function useLeadDetail(leadId: string) {
     handleSaveLead,
     isDeleting,
     handleDeleteLead,
+    // Verbal offer
+    isRecordingVerbalOffer,
+    handleRecordVerbalOffer,
   };
 }

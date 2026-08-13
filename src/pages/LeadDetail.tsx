@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import { formatPrice } from '../lib/format';
+import { formatPrice, formatDateTime } from '../lib/format';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { LEAD_SOURCES } from '../hooks/useLeads';
@@ -231,6 +231,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
     handleSaveLead,
     isDeleting,
     handleDeleteLead,
+    isRecordingVerbalOffer,
+    handleRecordVerbalOffer,
   } = useLeadDetail(params.id);
 
   const documentHistory = useLeadDocuments(params.id);
@@ -300,6 +302,22 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 onClick={handleDeleteLead}
               >
                 Trash
+              </Button>
+              {/* Verbal offer: pipeline-neutral record; the backend enforces
+                  one per lead, so this button and the power dialer can never
+                  double-count. Once recorded it locks with the timestamp. */}
+              <Button
+                variant="success"
+                size="sm"
+                outline
+                loading={isRecordingVerbalOffer}
+                disabled={!!lead.verbal_offer_given_at}
+                data-testid="verbal-offer-btn"
+                onClick={handleRecordVerbalOffer}
+              >
+                {lead.verbal_offer_given_at
+                  ? `✓ Verbal Offer Given · ${formatDateTime(lead.verbal_offer_given_at)}`
+                  : 'Verbal Offer Given'}
               </Button>
             </CardActions>
           </CardBody>
