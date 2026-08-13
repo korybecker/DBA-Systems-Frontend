@@ -4,8 +4,8 @@
  * Presenter for the admin per-org email report subscriptions (Settings →
  * Organization → Reports). A segmented selector picks ONE report type to
  * view/edit at a time — each type has its own recipients, delivery schedule
- * (configurable per type; the type name like "Daily Briefing" is a product
- * name, not a fixed frequency), and enable flag. Pure presenter — all I/O
+ * (configurable per type; the type name like "Follow-up Briefings" is a
+ * product name, not a fixed frequency), and enable flag. Pure presenter — all I/O
  * lives in hooks/useReportSettings.ts.
  */
 
