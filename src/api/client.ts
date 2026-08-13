@@ -1544,8 +1544,8 @@ export async function apiDeleteBuyer(buyerId: string): Promise<void> {
 
 /**
  * Trigger a buyer blast for a lead (ADMIN only). 202 Accepted — emails are
- * sent by the Celery background worker. force=true bypasses the idempotency
- * gate for genuine resends.
+ * sent by the in-app BackgroundTask after the response. force=true bypasses
+ * the idempotency gate for genuine resends.
  * POST /api/buyers/blasts/{leadId}
  */
 export async function apiTriggerBlast(leadId: string, force = false): Promise<BlastResponse> {
