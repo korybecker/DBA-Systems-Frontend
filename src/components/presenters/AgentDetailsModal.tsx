@@ -2,8 +2,9 @@
  * frontend/src/components/presenters/AgentDetailsModal.tsx
  *
  * Pure UI DaisyUI modal component that acts as the primary agent profile view.
- * Displays full agent metadata, inline notes, upcoming-meeting alert, action
- * buttons (Call/Text/Schedule/Trash), call history, and the agent's Agent
+ * Displays full agent metadata (name, phone, editable email, licensing),
+ * inline notes, upcoming-meeting alert, action buttons
+ * (Call/Text/Schedule/Trash), call history, and the agent's Agent
  * Listing properties with a Zillow source link (same pattern as the Power
  * Dialer). Agent status changes via a select: moving an agent to Nurture /
  * Active Deals / No Answer is the modal's pipeline action — the Call Agent →
@@ -44,7 +45,12 @@ interface AgentDetailsModalProps {
   onDelete: (agentId: string) => void;
   onChangeStatus: (agentId: string, status: AgentStatusAction) => void | Promise<void>;
   onScheduleMeeting: (agentId: string) => void;
-  onSaveAgent?: (agentId: string, updates: any) => void;
+  /**
+   * Persist agent field updates (description, email) via PATCH. Async
+   * handlers are awaited — throw/reject to keep the inline editor open
+   * with the draft intact and surface the failure.
+   */
+  onSaveAgent?: (agentId: string, updates: any) => void | Promise<void>;
   /**
    * Manual pocket-listing entry (mirrors the Power Dialer's "+ Add Pocket
    * Listing" flow). Optional so existing consumers without the handler keep
@@ -54,6 +60,27 @@ interface AgentDetailsModalProps {
 }
 
 const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals', 'No Answer'];
+
+// Pragmatic email shape check (mirrors the backend's lower/strip
+// normalization — the server remains the source of truth on uniqueness).
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// The API client surfaces RFC 7807 bodies as raw JSON inside the APIError
+// message; parse out the human-readable detail when present so 409
+// duplicate-email / 422 validation failures render as plain text.
+function getErrorMessage(err: unknown): string {
+  if (!(err instanceof Error) || !err.message) {
+    return 'Something went wrong. Please try again.';
+  }
+  try {
+    const body = JSON.parse(err.message);
+    const detail = body?.detail?.detail ?? body?.detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+  } catch {
+    // Not JSON — fall through to the raw message.
+  }
+  return err.message;
+}
 
 // source_url is webhook-ingested (Zillow), so only render http(s) links —
 // defensive XSS guard for a URL that may contain arbitrary scraped text.
@@ -96,6 +123,14 @@ export function AgentDetailsModal({
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [notesDraft, setNotesDraft] = useState('');
+  const [isSavingNotes, setIsSavingNotes] = useState(false);
+  const [notesError, setNotesError] = useState<string | null>(null);
+
+  // ── Inline email edit state ───────────────────────────────
+  const [isEditingEmail, setIsEditingEmail] = useState(false);
+  const [emailDraft, setEmailDraft] = useState('');
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   // ── Status-change state ───────────────────────────────────
   const [isChangingStatus, setIsChangingStatus] = useState(false);
@@ -108,27 +143,84 @@ export function AgentDetailsModal({
   const [addListingError, setAddListingError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (agent) setNotesDraft(agent.description || '');
+    if (agent) {
+      setNotesDraft(agent.description || '');
+      setEmailDraft(agent.email || '');
+    }
     setIsEditingNotes(false);
-    setIsChangingStatus(false);
-    setStatusError(null);
+    setIsSavingNotes(false);
+    setNotesError(null);
+    // Reset the email editor whenever a different agent is opened.
+    setIsEditingEmail(false);
+    setIsSavingEmail(false);
+    setEmailError(null);
     // Reset the add-listing form whenever a different agent is opened.
     setIsAddingListing(false);
     setNewListingAddress('');
     setAddListingError(null);
+    setIsChangingStatus(false);
+    setStatusError(null);
   }, [agent]);
 
   if (!isOpen || !agent) return null;
 
   const currentStatus = getAgentStatus(agent);
 
-  const handleSaveNotes = () => {
-    if (onSaveAgent) {
-      onSaveAgent(agent.id, { description: notesDraft });
+  // Await the save so a failed PATCH keeps the editor open with the draft
+  // intact and shows the server's message (parent re-throws on failure).
+  const handleSaveNotes = async () => {
+    if (!onSaveAgent) {
+      setIsEditingNotes(false);
+      return;
     }
-    // Optimistically update local state visually
-    agent.description = notesDraft;
+    setIsSavingNotes(true);
+    setNotesError(null);
+    try {
+      await onSaveAgent(agent.id, { description: notesDraft });
+      setIsEditingNotes(false);
+    } catch (err) {
+      setNotesError(getErrorMessage(err));
+    } finally {
+      setIsSavingNotes(false);
+    }
+  };
+
+  const handleCancelNotesEdit = () => {
+    if (isSavingNotes) return;
+    setNotesDraft(agent.description || '');
     setIsEditingNotes(false);
+    setNotesError(null);
+  };
+
+  // Normalize to lower/strip before sending so the local state matches what
+  // the backend stores (AgentUpdateRequest lowercases emails server-side).
+  const handleSaveEmail = async () => {
+    const email = emailDraft.trim().toLowerCase();
+    if (!email || !EMAIL_PATTERN.test(email)) {
+      setEmailError('Please enter a valid email address.');
+      return;
+    }
+    if (!onSaveAgent) {
+      setIsEditingEmail(false);
+      return;
+    }
+    setIsSavingEmail(true);
+    setEmailError(null);
+    try {
+      await onSaveAgent(agent.id, { email });
+      setIsEditingEmail(false);
+    } catch (err) {
+      setEmailError(getErrorMessage(err));
+    } finally {
+      setIsSavingEmail(false);
+    }
+  };
+
+  const handleCancelEmailEdit = () => {
+    if (isSavingEmail) return;
+    setEmailDraft(agent.email || '');
+    setIsEditingEmail(false);
+    setEmailError(null);
   };
 
   // Fire the status change immediately; keep the select disabled until the
@@ -169,12 +261,73 @@ export function AgentDetailsModal({
       {/* Top Section — Profile / Agent Metadata       */}
       {/* ============================================ */}
       <div class="mb-6">
-        <h2 class="font-bold text-xl mb-4 flex items-center justify-between gap-3">
-          Agent Profile
-          <Badge variant={getStatusBadgeVariant(currentStatus)}>{currentStatus}</Badge>
+        <h2 class="font-bold text-xl mb-1 flex items-center justify-between gap-3">
+          <span class="truncate" title={agent.full_name}>{agent.full_name}</span>
+          <Badge variant={getStatusBadgeVariant(currentStatus)} className="shrink-0">{currentStatus}</Badge>
         </h2>
+        <p class="text-xs text-base-content/60 uppercase tracking-wider mb-4">Agent Profile</p>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+          <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Phone</span>
+            <p class="font-medium">{agent.phone || '-'}</p>
+          </div>
+          <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider flex items-center justify-between gap-2">
+              <span>Email</span>
+              {!isEditingEmail && (
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs"
+                  onClick={() => {
+                    setEmailDraft(agent.email || '');
+                    setEmailError(null);
+                    setIsEditingEmail(true);
+                  }}
+                >
+                  Edit
+                </button>
+              )}
+            </span>
+            {isEditingEmail ? (
+              <div class="mt-1">
+                <TextInput
+                  type="email"
+                  value={emailDraft}
+                  error={!!emailError}
+                  onInput={(e: any) => setEmailDraft(e.target.value)}
+                  onKeyDown={(e: any) => {
+                    if (e.key === 'Enter') handleSaveEmail();
+                    if (e.key === 'Escape') handleCancelEmailEdit();
+                  }}
+                  autoFocus
+                  placeholder="agent@example.com"
+                />
+                {emailError && <p class="text-error text-xs mt-1">{emailError}</p>}
+                <div class="flex gap-2 mt-2">
+                  <Button
+                    variant="success"
+                    size="xs"
+                    loading={isSavingEmail}
+                    disabled={!emailDraft.trim()}
+                    onClick={handleSaveEmail}
+                  >
+                    Save
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={handleCancelEmailEdit}
+                    disabled={isSavingEmail}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p class="font-medium break-words">{agent.email || '-'}</p>
+            )}
+          </div>
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed</span>
             <p class="font-medium">{agent.state_licensed ? 'Yes' : 'No'}</p>
@@ -231,10 +384,21 @@ export function AgentDetailsModal({
             </Button>
           ) : (
             <div class="flex gap-2">
-              <Button variant="ghost" size="xs" onClick={() => setIsEditingNotes(false)}>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={handleCancelNotesEdit}
+                disabled={isSavingNotes}
+              >
                 Cancel
               </Button>
-              <Button variant="success" size="xs" onClick={handleSaveNotes}>
+              <Button
+                variant="success"
+                size="xs"
+                onClick={handleSaveNotes}
+                loading={isSavingNotes}
+                disabled={isSavingNotes}
+              >
                 Save
               </Button>
             </div>
@@ -242,13 +406,16 @@ export function AgentDetailsModal({
         </div>
 
         {isEditingNotes ? (
-          <TextArea
-            className="bg-base-100"
-            rows={4}
-            value={notesDraft}
-            onInput={(e: any) => setNotesDraft(e.target.value)}
-            placeholder="Add details, market context, or background about this agent..."
-          />
+          <>
+            <TextArea
+              className="bg-base-100"
+              rows={4}
+              value={notesDraft}
+              onInput={(e: any) => setNotesDraft(e.target.value)}
+              placeholder="Add details, market context, or background about this agent..."
+            />
+            {notesError && <Alert variant="error" className="mt-2">{notesError}</Alert>}
+          </>
         ) : (
           <p class="text-sm whitespace-pre-wrap">
             {agent.description || <span class="text-base-content/50 italic">No notes added yet.</span>}

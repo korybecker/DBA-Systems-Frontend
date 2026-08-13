@@ -167,7 +167,9 @@ export function useAgents() {
         );
       } catch (err) {
         console.error('Failed to update agent:', err);
-        // Optional: Add a toast or error state here
+        // Re-throw so inline editors (notes/email) can surface the server's
+        // message and stay open with the draft intact.
+        throw err instanceof Error ? err : new Error('Failed to update agent');
       }
     },
     [setAgentsData],
