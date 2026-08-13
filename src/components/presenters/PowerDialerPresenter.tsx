@@ -58,6 +58,8 @@ export interface PowerDialerPresenterProps {
   onNoAnswer: (leadId: string) => void;
   onVerifyContact?: (leadId: string, name: string, phone: string) => void;
   onOpenOfferModal?: () => void;
+  onRecordVerbalOffer?: (leadId: string) => void;
+  isRecordingVerbalOffer?: boolean;
   actionSuccessMessage?: string | null;
   onNextLead?: () => void;
 
@@ -87,7 +89,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -511,6 +513,24 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   onClick={onOpenOfferModal}
                 >
                   ⚡ Send Cash Offer
+                </Button>
+              )}
+              {/* Verbal offers are lead-level records (a property seller), so
+                  the button only exists in prospect mode — agent lists dial
+                  the agent, not a property. The backend enforces one per
+                  lead regardless of entry point. */}
+              {!isAgentList && onRecordVerbalOffer && (
+                <Button
+                  variant="success"
+                  outline
+                  size="sm"
+                  onClick={() => onRecordVerbalOffer(currentLead.id)}
+                  loading={!!isRecordingVerbalOffer}
+                  disabled={!!currentLead.verbal_offer_given_at}
+                >
+                  {currentLead.verbal_offer_given_at
+                    ? '✓ Verbal Offer Given'
+                    : 'Verbal Offer Given'}
                 </Button>
               )}
               <Button

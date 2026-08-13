@@ -19,6 +19,7 @@ import {
   apiGetAgents,
   apiGetLeadsFiltered,
   apiUpdateAgent,
+  apiRecordVerbalOffer,
   NO_ANSWER_LIST_ID,
   NO_ANSWER_TEXT_LIST_ID,
 } from '../../api/client';
@@ -93,6 +94,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   const [notesDraft, setNotesDraft] = useState('');
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [isRecordingVerbalOffer, setIsRecordingVerbalOffer] = useState(false);
 
   // ── Agent email editing state ─────────────────────────────
   const [emailDraft, setEmailDraft] = useState('');
@@ -478,6 +480,27 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [queue, queueIndex, newPropertyAddress]);
 
+  // ── Verbal Offer handler ─────────────────────────────────
+  // Leads only (agent lists dial the agent, not a property). The backend is
+  // idempotent per lead, so a second press on the same lead — from this
+  // button or the lead-details page — never creates a second record; the
+  // returned lead simply re-syncs the already-set timestamp.
+  const handleRecordVerbalOffer = useCallback(async (entityId: string) => {
+    if (isAgentList) return;
+    setIsRecordingVerbalOffer(true);
+    try {
+      const updated = await apiRecordVerbalOffer(entityId);
+      updateQueueEntity(entityId, {
+        verbal_offer_given_at: updated.verbal_offer_given_at,
+        verbal_offer_given_by: updated.verbal_offer_given_by,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record verbal offer');
+    } finally {
+      setIsRecordingVerbalOffer(false);
+    }
+  }, [isAgentList, updateQueueEntity]);
+
   // ── No Answer handler ──────────────────────────────────────
   const handleNoAnswer = useCallback(async (entityId: string) => {
     tagDisposition('No Answer');
@@ -653,6 +676,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onNoAnswer={handleNoAnswer}
         onVerifyContact={handleVerifyContact}
         onOpenOfferModal={() => setIsOfferModalOpen(true)} 
+        onRecordVerbalOffer={handleRecordVerbalOffer}
+        isRecordingVerbalOffer={isRecordingVerbalOffer}
         callStatus={callStatus}
         isMuted={isMuted}
         onCall={handleCall}

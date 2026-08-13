@@ -30,6 +30,8 @@ export interface Lead {
   loi_pdf_path: string | null;
   offer_submitted_at: string | null;
   contract_signed_at: string | null;
+  verbal_offer_given_at: string | null;
+  verbal_offer_given_by: string | null;
   next_follow_up_at: string | null;
   potential_contacts: string | null;
   created_at: string;

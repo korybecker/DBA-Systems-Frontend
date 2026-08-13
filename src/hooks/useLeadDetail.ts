@@ -12,6 +12,7 @@ import {
   apiGetAgent,
   apiUpdateLead,
   apiGenerateLoi,
+  apiRecordVerbalOffer,
   type CommunicationsResponse,
 } from '../api/client';
 import type { Agent, Lead } from '../lib/types';
@@ -27,6 +28,7 @@ export function useLeadDetail(leadId: string) {
   const [arvOverride, setArvOverride] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isRecordingVerbalOffer, setIsRecordingVerbalOffer] = useState(false);
   const [offerType, setOfferType] = useState<OfferType>('Cash');
 
   const [purchasePrice, setPurchasePrice] = useState<string>('');
@@ -153,6 +155,19 @@ export function useLeadDetail(leadId: string) {
     balloonMonths,
   ]);
 
+  const handleRecordVerbalOffer = useCallback(async () => {
+    if (!lead || lead.verbal_offer_given_at) return;
+    setIsRecordingVerbalOffer(true);
+    try {
+      const updated = await apiRecordVerbalOffer(leadId);
+      setLead(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to record verbal offer');
+    } finally {
+      setIsRecordingVerbalOffer(false);
+    }
+  }, [lead, leadId]);
+
   return {
     // Data
     lead,
@@ -163,6 +178,7 @@ export function useLeadDetail(leadId: string) {
     isLoading,
     isSaving,
     isGenerating,
+    isRecordingVerbalOffer,
     // ARV
     arvOverride,
     setArvOverride,
@@ -200,5 +216,6 @@ export function useLeadDetail(leadId: string) {
     // Actions
     handleSaveArv,
     handleGenerateLoi,
+    handleRecordVerbalOffer,
   };
 }

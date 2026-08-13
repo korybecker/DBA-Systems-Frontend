@@ -6,7 +6,7 @@
  * hooks/useLeadDetail.ts.
  */
 
-import { formatPrice } from '../lib/format';
+import { formatPrice, formatDateTime } from '../lib/format';
 import { useLeadDetail, type OfferType } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { AgentCard } from '../components/presenters/AgentCard';
@@ -72,6 +72,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
     setBalloonMonths,
     handleSaveArv,
     handleGenerateLoi,
+    handleRecordVerbalOffer,
+    isRecordingVerbalOffer,
   } = useLeadDetail(params.id);
 
   const documentHistory = useLeadDocuments(params.id);
@@ -305,6 +307,18 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 loading={isGenerating}
               >
                 {`Generate ${offerType} LOI`}
+              </Button>
+              <Button
+                variant="success"
+                outline
+                block
+                onClick={handleRecordVerbalOffer}
+                loading={isRecordingVerbalOffer}
+                disabled={!!lead.verbal_offer_given_at}
+              >
+                {lead.verbal_offer_given_at
+                  ? `✓ Verbal Offer Given · ${formatDateTime(lead.verbal_offer_given_at)}`
+                  : 'Verbal Offer Given'}
               </Button>
             </CardActions>
           </CardBody>

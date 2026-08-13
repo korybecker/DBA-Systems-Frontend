@@ -106,6 +106,12 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
               variant="accent"
             />
             <StatItem
+              title="Verbal Offers"
+              value={activity.offers.verbal_offers_given ?? 0}
+              desc={periodLabel.toLowerCase()}
+              variant="accent"
+            />
+            <StatItem
               title="Contracts Signed"
               value={activity.offers.contracts_signed}
               desc={periodLabel.toLowerCase()}

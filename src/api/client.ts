@@ -246,6 +246,16 @@ export async function apiScheduleFollowUp(leadId: string, followUpAt: string): P
 }
 
 /**
+ * Record a verbal offer for a lead.
+ * POST /api/leads/{leadId}/verbal-offer
+ * Idempotent: each lead can receive at most one verbal offer; the kanban
+ * stage is never changed (verbal offers do not move the pipeline).
+ */
+export async function apiRecordVerbalOffer(leadId: string): Promise<Lead> {
+  return post<Lead>(`/api/leads/${leadId}/verbal-offer`, {});
+}
+
+/**
  * Reassign a lead to the "No Answer" list.
  * PATCH /api/leads/{leadId} with { list_id: string }
  * The kanban_stage is NOT changed — remains as Prospect.
