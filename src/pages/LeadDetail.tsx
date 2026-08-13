@@ -1,14 +1,16 @@
 /**
  * frontend/src/pages/LeadDetail.tsx
  *
- * Lead detail page (property info, deal strategy, communications).
+ * Lead detail page (property info, agent, documents, call history).
  * Pure presentation — all state, side effects, and API calls live in
  * hooks/useLeadDetail.ts.
  */
 
-import { formatPrice, formatDateTime } from '../lib/format';
-import { useLeadDetail, type OfferType } from '../hooks/useLeadDetail';
+import { useEffect, useState } from 'preact/hooks';
+import { formatPrice } from '../lib/format';
+import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
+import { LEAD_SOURCES } from '../hooks/useLeads';
 import { AgentCard } from '../components/presenters/AgentCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { CallHistory } from '../components/common/CallHistory';
@@ -21,59 +23,214 @@ import {
   CardTitle,
   FormField,
   LoadingBlock,
+  Modal,
   SelectInput,
   TextInput,
 } from '../components/ui';
+import type { Lead } from '../lib/types';
 
 interface LeadDetailProps {
   params: { id: string };
 }
 
+function EditLeadModal({
+  lead,
+  isOpen,
+  onClose,
+  onSaved,
+  isSaving,
+}: {
+  lead: Lead;
+  isOpen: boolean;
+  onClose: () => void;
+  onSaved: (updates: Record<string, unknown>) => Promise<void>;
+  isSaving: boolean;
+}) {
+  const [address, setAddress] = useState('');
+  const [listedPrice, setListedPrice] = useState('');
+  const [beds, setBeds] = useState('');
+  const [baths, setBaths] = useState('');
+  const [sqft, setSqft] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [leadSource, setLeadSource] = useState('');
+  const [arvOverride, setArvOverride] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  // Re-populate from the lead every time the modal opens, so edits always
+  // start from the freshest server state.
+  useEffect(() => {
+    if (!isOpen) return;
+    setAddress(lead.address);
+    setListedPrice(lead.listed_price !== null ? String(lead.listed_price) : '');
+    setBeds(lead.beds !== null ? String(lead.beds) : '');
+    setBaths(lead.baths !== null ? String(lead.baths) : '');
+    setSqft(lead.sqft !== null ? String(lead.sqft) : '');
+    setOwnerName(lead.owner_name ?? '');
+    setOwnerPhone(lead.owner_phone ?? '');
+    setLeadSource(lead.lead_source ?? '');
+    setArvOverride(lead.arv_override !== null ? String(lead.arv_override) : '');
+    setError(null);
+  }, [isOpen, lead]);
+
+  const handleSubmit = async (e: Event) => {
+    e.preventDefault();
+    if (!address) return;
+    setError(null);
+    try {
+      // Empty numeric/identity fields clear their column (explicit null);
+      // the backend applies only the keys present in the body.
+      await onSaved({
+        address,
+        listed_price: listedPrice === '' ? null : parseFloat(listedPrice),
+        beds: beds === '' ? null : parseInt(beds, 10),
+        baths: baths === '' ? null : parseFloat(baths),
+        sqft: sqft === '' ? null : parseInt(sqft, 10),
+        owner_name: ownerName === '' ? null : ownerName,
+        owner_phone: ownerPhone === '' ? null : ownerPhone,
+        lead_source: leadSource === '' ? null : leadSource,
+        arv_override: arvOverride === '' ? null : parseFloat(arvOverride),
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save lead');
+    }
+  };
+
+  return (
+    <Modal
+      open={isOpen}
+      onClose={onClose}
+      title="Edit Lead"
+      maxWidth="lg"
+      actions={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="edit-lead-form"
+            loading={isSaving}
+            disabled={!address}
+          >
+            Save Lead
+          </Button>
+        </>
+      }
+    >
+      {error && (
+        <Alert variant="error" className="mb-4">
+          {error}
+        </Alert>
+      )}
+
+      <form id="edit-lead-form" onSubmit={handleSubmit}>
+        <FormField label="Address *" className="mb-3">
+          <TextInput
+            type="text"
+            placeholder="123 Main St"
+            value={address}
+            onInput={(e: any) => setAddress(e.currentTarget.value)}
+            required
+          />
+        </FormField>
+
+        <FormField label="Listed Price ($)" className="mb-3">
+          <TextInput
+            type="number"
+            placeholder="250000"
+            value={listedPrice}
+            onInput={(e: any) => setListedPrice(e.currentTarget.value)}
+            min="0"
+            step="0.01"
+          />
+        </FormField>
+
+        <FormField label="ARV Override ($)" className="mb-3">
+          <TextInput
+            type="number"
+            placeholder="300000"
+            value={arvOverride}
+            onInput={(e: any) => setArvOverride(e.currentTarget.value)}
+            min="0"
+            step="0.01"
+          />
+        </FormField>
+
+        <div class="grid grid-cols-3 gap-3">
+          <FormField label="Beds" className="mb-3">
+            <TextInput
+              type="number"
+              value={beds}
+              onInput={(e: any) => setBeds(e.currentTarget.value)}
+              min="0"
+            />
+          </FormField>
+          <FormField label="Baths" className="mb-3">
+            <TextInput
+              type="number"
+              value={baths}
+              onInput={(e: any) => setBaths(e.currentTarget.value)}
+              min="0"
+              step="0.5"
+            />
+          </FormField>
+          <FormField label="Sq Ft" className="mb-3">
+            <TextInput
+              type="number"
+              value={sqft}
+              onInput={(e: any) => setSqft(e.currentTarget.value)}
+              min="0"
+            />
+          </FormField>
+        </div>
+
+        <FormField label="Owner Name" className="mb-3">
+          <TextInput
+            type="text"
+            placeholder="Seller/owner name"
+            value={ownerName}
+            onInput={(e: any) => setOwnerName(e.currentTarget.value)}
+          />
+        </FormField>
+
+        <FormField label="Owner Phone" className="mb-3">
+          <TextInput
+            type="text"
+            placeholder="Seller/owner phone"
+            value={ownerPhone}
+            onInput={(e: any) => setOwnerPhone(e.currentTarget.value)}
+          />
+        </FormField>
+
+        <FormField label="Lead Source" className="mb-3">
+          <SelectInput
+            value={leadSource}
+            onChange={(e: any) => setLeadSource(e.currentTarget.value)}
+          >
+            <option value="">None</option>
+            {LEAD_SOURCES.map((src) => (
+              <option key={src} value={src}>{src}</option>
+            ))}
+          </SelectInput>
+        </FormField>
+      </form>
+    </Modal>
+  );
+}
+
 export function LeadDetail({ params }: LeadDetailProps) {
   const {
     lead,
-    communications,
     agent,
     error,
     isLoading,
-    isSaving,
-    isGenerating,
-    arvOverride,
-    setArvOverride,
-    offerType,
-    setOfferType,
-    purchasePrice,
-    setPurchasePrice,
-    earnestMoney,
-    setEarnestMoney,
-    closingDate,
-    setClosingDate,
-    dueDiligenceDays,
-    setDueDiligenceDays,
-    cashToSeller,
-    setCashToSeller,
-    arrearsToBePaid,
-    setArrearsToBePaid,
-    existingMonthlyPayment,
-    setExistingMonthlyPayment,
-    estimatedPrincipalBalance,
-    setEstimatedPrincipalBalance,
-    totalPurchasePrice,
-    setTotalPurchasePrice,
-    downPayment,
-    setDownPayment,
-    financedAmount,
-    setFinancedAmount,
-    interestRate,
-    setInterestRate,
-    amortizationMonths,
-    setAmortizationMonths,
-    balloonMonths,
-    setBalloonMonths,
-    handleSaveArv,
-    handleGenerateLoi,
-    handleRecordVerbalOffer,
-    isRecordingVerbalOffer,
+    isEditOpen,
+    setIsEditOpen,
+    isSavingEdit,
+    handleSaveLead,
+    isDeleting,
+    handleDeleteLead,
   } = useLeadDetail(params.id);
 
   const documentHistory = useLeadDocuments(params.id);
@@ -92,7 +249,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
 
   return (
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Left Column - Property Details & Deal Strategy */}
+      {/* Left Column - Property Details */}
       <div class="space-y-6">
         <Card>
           <CardBody>
@@ -125,200 +282,24 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 </div>
               )}
             </div>
-          </CardBody>
-        </Card>
-
-        {/* Deal Strategy & Offer Card */}
-        <Card>
-          <CardBody>
-            <CardTitle>Deal Strategy & Offer</CardTitle>
-
-            {/* Deal Type Selector */}
-            <FormField label="Deal Type" className="mb-4">
-              <SelectInput
-                value={offerType}
-                onChange={(e) => setOfferType((e.target as HTMLSelectElement).value as OfferType)}
-              >
-                <option value="Cash">Cash</option>
-                <option value="Subject-To">Subject-To</option>
-                <option value="Seller Finance">Seller Finance</option>
-              </SelectInput>
-            </FormField>
-
-            {/* Cash Offer Form */}
-            {offerType === 'Cash' && (
-              <div class="space-y-3">
-                <FormField label="ARV Override">
-                  <div class="join w-full">
-                    <TextInput
-                      type="number"
-                      className="join-item"
-                      value={arvOverride}
-                      onInput={(e) => setArvOverride((e.target as HTMLInputElement).value)}
-                      onBlur={handleSaveArv}
-                      placeholder="Enter ARV in dollars"
-                    />
-                    <Button
-                      className="join-item"
-                      onClick={handleSaveArv}
-                      loading={isSaving}
-                    >
-                      Save
-                    </Button>
-                  </div>
-                </FormField>
-                <FormField label="Purchase Price">
-                  <TextInput
-                    type="number"
-                    value={purchasePrice}
-                    onInput={(e) => setPurchasePrice((e.target as HTMLInputElement).value)}
-                    placeholder="Cash purchase price"
-                  />
-                </FormField>
-                <FormField label="Earnest Money Deposit">
-                  <TextInput
-                    type="number"
-                    value={earnestMoney}
-                    onInput={(e) => setEarnestMoney((e.target as HTMLInputElement).value)}
-                    placeholder="Earnest money amount"
-                  />
-                </FormField>
-                <FormField label="Closing Date">
-                  <TextInput
-                    type="date"
-                    value={closingDate}
-                    onInput={(e) => setClosingDate((e.target as HTMLInputElement).value)}
-                  />
-                </FormField>
-                <FormField label="Due Diligence Days">
-                  <TextInput
-                    type="number"
-                    value={dueDiligenceDays}
-                    onInput={(e) => setDueDiligenceDays((e.target as HTMLInputElement).value)}
-                    min="1"
-                    max="90"
-                  />
-                </FormField>
-              </div>
-            )}
-
-            {/* Subject-To Offer Form */}
-            {offerType === 'Subject-To' && (
-              <div class="space-y-3">
-                <FormField label="Cash to Seller">
-                  <TextInput
-                    type="number"
-                    value={cashToSeller}
-                    onInput={(e) => setCashToSeller((e.target as HTMLInputElement).value)}
-                    placeholder="Cash to seller at closing"
-                  />
-                </FormField>
-                <FormField label="Arrears to be Paid">
-                  <TextInput
-                    type="number"
-                    value={arrearsToBePaid}
-                    onInput={(e) => setArrearsToBePaid((e.target as HTMLInputElement).value)}
-                    placeholder="Back payments to cover"
-                  />
-                </FormField>
-                <FormField label="Existing Monthly Payment">
-                  <TextInput
-                    type="number"
-                    value={existingMonthlyPayment}
-                    onInput={(e) => setExistingMonthlyPayment((e.target as HTMLInputElement).value)}
-                    placeholder="Current mortgage payment"
-                  />
-                </FormField>
-                <FormField label="Estimated Principal Balance">
-                  <TextInput
-                    type="number"
-                    value={estimatedPrincipalBalance}
-                    onInput={(e) => setEstimatedPrincipalBalance((e.target as HTMLInputElement).value)}
-                    placeholder="Outstanding loan balance"
-                  />
-                </FormField>
-                <FormField label="Closing Date">
-                  <TextInput
-                    type="date"
-                    value={closingDate}
-                    onInput={(e) => setClosingDate((e.target as HTMLInputElement).value)}
-                  />
-                </FormField>
-              </div>
-            )}
-
-            {/* Seller Finance Offer Form */}
-            {offerType === 'Seller Finance' && (
-              <div class="space-y-3">
-                <FormField label="Total Purchase Price">
-                  <TextInput
-                    type="number"
-                    value={totalPurchasePrice}
-                    onInput={(e) => setTotalPurchasePrice((e.target as HTMLInputElement).value)}
-                    placeholder="Total price"
-                  />
-                </FormField>
-                <FormField label="Down Payment">
-                  <TextInput
-                    type="number"
-                    value={downPayment}
-                    onInput={(e) => setDownPayment((e.target as HTMLInputElement).value)}
-                    placeholder="Down payment amount"
-                  />
-                </FormField>
-                <FormField label="Financed Amount">
-                  <TextInput
-                    type="number"
-                    value={financedAmount}
-                    onInput={(e) => setFinancedAmount((e.target as HTMLInputElement).value)}
-                    placeholder="Amount to finance"
-                  />
-                </FormField>
-                <FormField label="Interest Rate (%)">
-                  <TextInput
-                    type="number"
-                    step="0.1"
-                    value={interestRate}
-                    onInput={(e) => setInterestRate((e.target as HTMLInputElement).value)}
-                  />
-                </FormField>
-                <FormField label="Amortization Months">
-                  <TextInput
-                    type="number"
-                    value={amortizationMonths}
-                    onInput={(e) => setAmortizationMonths((e.target as HTMLInputElement).value)}
-                  />
-                </FormField>
-                <FormField label="Balloon Months">
-                  <TextInput
-                    type="number"
-                    value={balloonMonths}
-                    onInput={(e) => setBalloonMonths((e.target as HTMLInputElement).value)}
-                  />
-                </FormField>
-              </div>
-            )}
-
             <CardActions class="mt-4">
               <Button
                 variant="secondary"
-                block
-                onClick={handleGenerateLoi}
-                loading={isGenerating}
+                size="sm"
+                data-testid="edit-lead-btn"
+                onClick={() => setIsEditOpen(true)}
               >
-                {`Generate ${offerType} LOI`}
+                Edit
               </Button>
               <Button
-                variant="success"
+                variant="error"
+                size="sm"
                 outline
-                block
-                onClick={handleRecordVerbalOffer}
-                loading={isRecordingVerbalOffer}
-                disabled={!!lead.verbal_offer_given_at}
+                loading={isDeleting}
+                data-testid="trash-lead-btn"
+                onClick={handleDeleteLead}
               >
-                {lead.verbal_offer_given_at
-                  ? `✓ Verbal Offer Given · ${formatDateTime(lead.verbal_offer_given_at)}`
-                  : 'Verbal Offer Given'}
+                Trash
               </Button>
             </CardActions>
           </CardBody>
@@ -338,39 +319,15 @@ export function LeadDetail({ params }: LeadDetailProps) {
             <CallHistory leadId={lead.id} />
           </CardBody>
         </Card>
-
-        {/* Direct Contact Card */}
-        {communications && (
-          <Card>
-            <CardBody>
-              <CardTitle>Direct Contact</CardTitle>
-              <div class="space-y-2">
-                {communications.email_links.map((link) => (
-                  <a
-                    key={link.template_key}
-                    href={link.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="btn btn-sm btn-outline mb-2 w-full"
-                  >
-                    {link.label}
-                  </a>
-                ))}
-                {communications.sms_links.map((link) => (
-                  <a
-                    key={link.template_key}
-                    href={link.href}
-                    class="btn btn-sm btn-outline mb-2 w-full"
-                  >
-                    {link.label}
-                  </a>
-                ))}
-              </div>
-            </CardBody>
-          </Card>
-        )}
-
       </div>
+
+      <EditLeadModal
+        lead={lead}
+        isOpen={isEditOpen}
+        onClose={() => setIsEditOpen(false)}
+        onSaved={handleSaveLead}
+        isSaving={isSavingEdit}
+      />
     </div>
   );
 }
