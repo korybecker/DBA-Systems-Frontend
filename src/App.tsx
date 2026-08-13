@@ -40,6 +40,7 @@ import { Trash } from './pages/Trash';
 import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
+import { Buyers } from './pages/Buyers';
 import { AccountSettings } from './pages/AccountSettings';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
@@ -138,6 +139,9 @@ export function App() {
           </Route>
           <Route path="/admin/billing">
             {isAdmin.value ? <Billing /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/admin/buyers">
+            {isAdmin.value ? <Buyers /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/"><Redirect to="/dashboard" /></Route>
           <Route><NotFound /></Route>

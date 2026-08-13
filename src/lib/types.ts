@@ -112,6 +112,79 @@ export interface Market {
   is_active: boolean;
 }
 
+/**
+ * One market entry for a buyer. `city` null means the buyer wants blasts for
+ * the ENTIRE state. Mirrors BuyerMarketResponse in backend/buyers/schemas.py.
+ */
+export interface BuyerMarket {
+  id: string;
+  city: string | null;
+  state: string;
+}
+
+/**
+ * Buyer record with their markets. Mirrors backend BuyerResponse.
+ */
+export interface Buyer {
+  id: string;
+  organization_id: string | null;
+  full_name: string;
+  phone: string;
+  email: string;
+  source: 'manual' | 'public_form';
+  markets: BuyerMarket[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BuyerListResponse {
+  items: Buyer[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+/** Payload for creating a buyer (admin) or the public signup form. */
+export interface BuyerPayload {
+  full_name: string;
+  phone: string;
+  email: string;
+  markets: Array<{ city?: string | null; state: string }>;
+}
+
+/**
+ * 202 Accepted response for a queued buyer blast (task-queue pattern).
+ */
+export interface BlastResponse {
+  blast_id: string;
+  lead_id: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+  recipient_count: number;
+}
+
+/** One row of the buyer blast history. */
+export interface BlastHistoryItem {
+  id: string;
+  lead_id: string | null;
+  lead_address: string | null;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+  recipient_count: number;
+  sent_count: number;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface BlastHistoryResponse {
+  items: BlastHistoryItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
 export interface TrashEvent {
   id: string;
   lead_id: string | null;

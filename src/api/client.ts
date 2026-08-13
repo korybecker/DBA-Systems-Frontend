@@ -8,7 +8,20 @@
  * Components and hooks must never call fetch() directly — add a function here.
  */
 
-import type { Agent, CalendarResponse, EventStatus, Lead, LeadListResponse, Market, TrashEvent } from '../lib/types';
+import type {
+  Agent,
+  BlastHistoryResponse,
+  BlastResponse,
+  Buyer,
+  BuyerListResponse,
+  BuyerPayload,
+  CalendarResponse,
+  EventStatus,
+  Lead,
+  LeadListResponse,
+  Market,
+  TrashEvent,
+} from '../lib/types';
 import { getToken, logout } from '../lib/auth';
 
 const BASE_URL = '';
@@ -1472,4 +1485,92 @@ export interface ContractTemplatePatch {
 
 export async function apiPatchContractTemplate(templateKey: string, body: ContractTemplatePatch): Promise<ContractTemplate> {
   return patch<ContractTemplate>(`/api/contract-templates/${encodeURIComponent(templateKey)}`, body);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUYERS & BLASTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Public buyer self-registration from the main website form.
+ * POST /api/buyers/signup — no auth token (mirrors apiSignupOrganization).
+ * Throws APIError with the server's RFC 7807 detail on failure (409 dup email).
+ */
+export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
+  const response = await fetch(`${BASE_URL}/api/buyers/signup`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || 'Registration failed';
+    throw new APIError(typeof detail === 'string' ? detail : 'Registration failed', response.status);
+  }
+  return response.json() as Promise<Buyer>;
+}
+
+/**
+ * List buyers with pagination (ADMIN only).
+ * GET /api/buyers?page=&per_page=
+ */
+export async function apiGetBuyers(params?: { page?: number; per_page?: number }): Promise<BuyerListResponse> {
+  return get<BuyerListResponse>(`/api/buyers${toQuery(params ?? {})}`);
+}
+
+/**
+ * Create a buyer manually (ADMIN only).
+ * POST /api/buyers
+ */
+export async function apiCreateBuyer(body: BuyerPayload): Promise<Buyer> {
+  return post<Buyer>('/api/buyers', body);
+}
+
+/**
+ * Update a buyer's contact fields and/or markets (ADMIN only).
+ * PATCH /api/buyers/{buyerId}
+ */
+export async function apiUpdateBuyer(buyerId: string, body: Partial<BuyerPayload>): Promise<Buyer> {
+  return patch<Buyer>(`/api/buyers/${encodeURIComponent(buyerId)}`, body);
+}
+
+/**
+ * Soft-delete a buyer (ADMIN only).
+ * DELETE /api/buyers/{buyerId}
+ */
+export async function apiDeleteBuyer(buyerId: string): Promise<void> {
+  return del(`/api/buyers/${encodeURIComponent(buyerId)}`);
+}
+
+/**
+ * Trigger a buyer blast for a lead (ADMIN only). 202 Accepted — emails are
+ * sent by the Celery background worker. force=true bypasses the idempotency
+ * gate for genuine resends.
+ * POST /api/buyers/blasts/{leadId}
+ */
+export async function apiTriggerBlast(leadId: string, force = false): Promise<BlastResponse> {
+  const response = await fetch(`${BASE_URL}/api/buyers/blasts/${encodeURIComponent(leadId)}`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ force }),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || `Request failed: ${response.status}`;
+    throw new APIError(typeof detail === 'string' ? detail : 'Request failed', response.status);
+  }
+  return response.json() as Promise<BlastResponse>;
+}
+
+/**
+ * Buyer blast history (ADMIN only).
+ * GET /api/buyers/blasts?page=&per_page=
+ */
+export async function apiGetBlastHistory(params?: { page?: number; per_page?: number }): Promise<BlastHistoryResponse> {
+  return get<BlastHistoryResponse>(`/api/buyers/blasts${toQuery(params ?? {})}`);
 }

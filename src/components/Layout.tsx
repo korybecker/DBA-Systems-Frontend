@@ -47,6 +47,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/trash', label: 'Trash', isActive: (loc) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value },
       { href: '/admin/team', label: 'Team', isActive: (loc) => loc.startsWith('/admin/team'), show: () => isAdmin.value },
       { href: '/admin/billing', label: 'Billing', isActive: (loc) => loc.startsWith('/admin/billing'), show: () => isAdmin.value },
+      { href: '/admin/buyers', label: 'Buyers', isActive: (loc) => loc.startsWith('/admin/buyers'), show: () => isAdmin.value },
     ],
   },
 ];
