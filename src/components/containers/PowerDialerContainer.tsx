@@ -13,6 +13,8 @@ import {
   apiCreateEvent,
   apiScheduleFollowUp,
   apiAssignToNoAnswerList,
+  apiDeleteAgent,
+  apiDeleteLead,
   apiUpdateLead,
   apiUpdateLeadStage,
   apiCreateLead,
@@ -532,6 +534,28 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [listId, isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
 
+  // ── Dead (trash) handler ──────────────────────────────────
+  // 'Dead' is not a disposition — the VALID_DISPOSITIONS registry dropped it
+  // because trash replaces it (backend/twilio_integration/schemas.py), so this
+  // soft-deletes the entity into the trash page instead of tagging the call.
+  // The confirm() gate mirrors the leads/agents pages' trash pattern.
+  const handleDead = useCallback(async (entityId: string) => {
+    if (!confirm(isAgentList ? 'Move this agent to trash?' : 'Move this lead to trash?')) return;
+    autoHangup();
+    clearTimer();
+    try {
+      if (isAgentList) {
+        await apiDeleteAgent(entityId);
+      } else {
+        await apiDeleteLead(entityId);
+      }
+      pushHistory({ index: queueIndex });
+      setQueueIndex((prev) => prev + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to move to trash');
+    }
+  }, [isAgentList, autoHangup, clearTimer, pushHistory, queueIndex]);
+
   // ── Verify Contact handler ──────────────────────────────
   const handleVerifyContact = useCallback(async (entityId: string, name: string, phone: string) => {
     try {
@@ -674,6 +698,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onBack={handleBack}
         onOpenFollowUpModal={handleOpenFollowUpModal}
         onNoAnswer={handleNoAnswer}
+        onDead={handleDead}
         onVerifyContact={handleVerifyContact}
         onOpenOfferModal={() => setIsOfferModalOpen(true)} 
         onRecordVerbalOffer={handleRecordVerbalOffer}

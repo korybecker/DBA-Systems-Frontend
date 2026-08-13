@@ -56,6 +56,7 @@ export interface PowerDialerPresenterProps {
   onBack: () => void;
   onOpenFollowUpModal: (leadId: string) => void;
   onNoAnswer: (leadId: string) => void;
+  onDead: (leadId: string) => void;
   onVerifyContact?: (leadId: string, name: string, phone: string) => void;
   onOpenOfferModal?: () => void;
   onRecordVerbalOffer?: (leadId: string) => void;
@@ -89,7 +90,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -549,6 +550,17 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   No Answer
                 </Button>
               )}
+              {/* Trash the entity (soft-delete) — the trash page is where
+                  dead leads/agents land, and the container's confirm() gate
+                  guards against accidental taps mid-dialing. */}
+              <Button
+                variant="error"
+                outline
+                size="sm"
+                onClick={() => onDead(currentLead.id)}
+              >
+                Dead
+              </Button>
             </div>
           )}
         </CardBody>
