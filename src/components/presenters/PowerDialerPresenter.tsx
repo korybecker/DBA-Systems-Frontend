@@ -156,6 +156,22 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
   const showAssociatedProperties = currentLead.address.includes('(Agent)') && !!agentProperties;
   const phoneLabel = currentLead.owner_phone || '';
 
+  // ── Verbal offer target ──────────────────────────────────
+  // Prospect mode: the lead being dialed. Agent mode: the SELECTED property
+  // lead (offers are made on properties, mirroring the cash-offer modal's
+  // prospectOrLeadId = selectedPropertyId convention). With no property
+  // selected the button is disabled with a hint — there is nothing to make
+  // an offer on yet.
+  const selectedAgentProperty = isAgentList
+    ? (agentProperties ?? []).find((p) => p.id === selectedPropertyId) || null
+    : null;
+  const verbalOfferGiven = isAgentList
+    ? !!selectedAgentProperty?.verbal_offer_given_at
+    : !!currentLead.verbal_offer_given_at;
+  const verbalOfferDisabled = isAgentList
+    ? !selectedPropertyId || verbalOfferGiven
+    : verbalOfferGiven;
+
   // ── Active Lead View ──────────────────────────────────────
   return (
     <div class="space-y-3" data-testid="power-dialer-presenter">
@@ -516,20 +532,22 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   ⚡ Send Cash Offer
                 </Button>
               )}
-              {/* Verbal offers are lead-level records (a property seller), so
-                  the button only exists in prospect mode — agent lists dial
-                  the agent, not a property. The backend enforces one per
-                  lead regardless of entry point. */}
-              {!isAgentList && onRecordVerbalOffer && (
+              {/* Verbal offers are property-level records. Prospect mode
+                  records on the lead being dialed; agent mode records on the
+                  selected property lead — the same target as the cash-offer
+                  modal. The backend enforces one per lead regardless of
+                  entry point (dialer or lead-details page). */}
+              {onRecordVerbalOffer && (
                 <Button
                   variant="success"
                   outline
                   size="sm"
-                  onClick={() => onRecordVerbalOffer(currentLead.id)}
+                  onClick={() => onRecordVerbalOffer(isAgentList ? (selectedPropertyId || '') : currentLead.id)}
                   loading={!!isRecordingVerbalOffer}
-                  disabled={!!currentLead.verbal_offer_given_at}
+                  disabled={verbalOfferDisabled}
+                  title={isAgentList && !selectedPropertyId ? 'Select or add a property to record the verbal offer' : undefined}
                 >
-                  {currentLead.verbal_offer_given_at
+                  {verbalOfferGiven
                     ? '✓ Verbal Offer Given'
                     : 'Verbal Offer Given'}
                 </Button>

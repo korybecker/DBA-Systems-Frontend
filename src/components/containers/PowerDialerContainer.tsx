@@ -483,25 +483,39 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   }, [queue, queueIndex, newPropertyAddress]);
 
   // ── Verbal Offer handler ─────────────────────────────────
-  // Leads only (agent lists dial the agent, not a property). The backend is
-  // idempotent per lead, so a second press on the same lead — from this
-  // button or the lead-details page — never creates a second record; the
-  // returned lead simply re-syncs the already-set timestamp.
+  // Prospect mode records on the lead itself. Agent mode records on the
+  // SELECTED property lead — the same entity the cash-offer modal targets —
+  // because offers are made on properties, not on the agent. No property
+  // selected (agent with no listings) is a no-op; the presenter disables the
+  // button with a hint. The backend is idempotent per lead, so a second
+  // press on the same property — from this dialer or the lead-details page —
+  // never creates a second record; the response simply re-syncs the
+  // already-set timestamp.
   const handleRecordVerbalOffer = useCallback(async (entityId: string) => {
-    if (isAgentList) return;
+    const targetId = isAgentList ? selectedPropertyId : entityId;
+    if (!targetId) return;
     setIsRecordingVerbalOffer(true);
     try {
-      const updated = await apiRecordVerbalOffer(entityId);
-      updateQueueEntity(entityId, {
+      const updated = await apiRecordVerbalOffer(targetId);
+      const patch = {
         verbal_offer_given_at: updated.verbal_offer_given_at,
         verbal_offer_given_by: updated.verbal_offer_given_by,
-      });
+      };
+      if (isAgentList) {
+        // The queue holds agents, not properties — patch the property lead
+        // in agentProperties so the button state re-syncs on this screen.
+        setAgentProperties((prev) =>
+          prev.map((p) => (p.id === targetId ? { ...p, ...patch } : p))
+        );
+      } else {
+        updateQueueEntity(targetId, patch);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record verbal offer');
     } finally {
       setIsRecordingVerbalOffer(false);
     }
-  }, [isAgentList, updateQueueEntity]);
+  }, [isAgentList, selectedPropertyId, updateQueueEntity]);
 
   // ── No Answer handler ──────────────────────────────────────
   const handleNoAnswer = useCallback(async (entityId: string) => {
