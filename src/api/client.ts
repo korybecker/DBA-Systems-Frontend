@@ -1518,7 +1518,9 @@ export interface ReportSettingsResponse {
  */
 export async function apiGetReportSettings(): Promise<ReportSubscription[]> {
   const data = await get<ReportSettingsResponse>('/api/admin/report-settings');
-  return (data as unknown as ReportSubscription[]) ?? data.items ?? [];
+  return Array.isArray((data as unknown as ReportSubscription[]))
+    ? (data as unknown as ReportSubscription[])
+    : (data.items ?? []);
 }
 
 /**
