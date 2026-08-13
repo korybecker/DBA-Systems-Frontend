@@ -5,6 +5,7 @@
  * Built on the unified ui/ design-system primitives.
  */
 
+import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
 import {
@@ -53,13 +54,6 @@ interface DashboardPresenterProps {
   todaysFollowUps: CalendarDayItem[] | null;
   recentActivity: Lead[] | null;
   dailyActivity?: any | null;
-}
-
-function formatTime(isoString: string): string {
-  const dt = new Date(isoString);
-  const hours = String(dt.getUTCHours()).padStart(2, '0');
-  const minutes = String(dt.getUTCMinutes()).padStart(2, '0');
-  return `${hours}:${minutes}`;
 }
 
 export function DashboardPresenter(props: DashboardPresenterProps) {
@@ -137,7 +131,7 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
 
       {timeframe === 'daily' && (
         <p class="text-sm text-base-content/60">
-          Resets at {new Date(data.reset_at).toLocaleTimeString()}
+          Resets at {formatTime(data.reset_at)}
         </p>
       )}
 

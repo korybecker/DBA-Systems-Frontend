@@ -125,9 +125,13 @@ export function useCalendar() {
   );
 
   const handleReschedule = useCallback((eventItem: any) => {
+    // Local getters: event_time is a timezone-naive wall-clock string
+    // ("YYYY-MM-DDTHH:MM:00") that the browser parses as local. Prefilling
+    // with UTC getters would shift the hour (and sometimes the day) in the
+    // reschedule form, then rewrite the event when saved.
     const dt = new Date(eventItem.event_time);
-    const dateStr = dt.toISOString().slice(0, 10);
-    const timeStr = `${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`;
+    const dateStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const timeStr = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
 
     setFollowUpInitialDate(dateStr);
     setFollowUpInitialTime(timeStr);

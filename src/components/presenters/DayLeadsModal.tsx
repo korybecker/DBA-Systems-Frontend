@@ -13,6 +13,7 @@
  * Built on the unified ui/ design-system primitives.
  */
 
+import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, EventStatus } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
 import { Badge, Button, Card, CardBody, CardTitle } from '../ui';
@@ -26,16 +27,6 @@ interface DayLeadsModalProps {
   onSetEventStatus: (eventId: string, status: EventStatus) => void;
   onSendOffer?: (item: CalendarDayItem) => void;
   onAddEvent?: () => void;
-}
-
-/**
- * Format an ISO 8601 datetime string to a short time like "09:00".
- */
-function formatTime(isoString: string): string {
-  const d = new Date(isoString);
-  const h = String(d.getUTCHours()).padStart(2, '0');
-  const m = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {

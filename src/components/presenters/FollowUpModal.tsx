@@ -9,6 +9,7 @@
 
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useFollowUpAgenda } from '../../hooks/useFollowUpAgenda';
+import { formatTime } from '../../lib/format';
 import { Alert, Button, FormField, Modal, Spinner, TextArea, TextInput } from '../ui';
 
 export interface FollowUpModalProps {
@@ -143,10 +144,9 @@ export function FollowUpModal(props: FollowUpModalProps) {
             ) : (
               <ul class="space-y-2 max-h-48 overflow-y-auto pr-1">
                 {dayEvents.map((ev) => {
-                  const timeOnly = ev.event_time.split('T')[1]?.substring(0, 5) || '';
                   return (
                     <li key={ev.id} class="bg-base-100 p-2 rounded border border-base-300 text-xs">
-                      <span class="font-bold text-primary mr-2">{timeOnly}</span>
+                      <span class="font-bold text-primary mr-2">{formatTime(ev.event_time)}</span>
                       <span class="text-base-content/80">{ev.notes || 'Follow-up'}</span>
                     </li>
                   );

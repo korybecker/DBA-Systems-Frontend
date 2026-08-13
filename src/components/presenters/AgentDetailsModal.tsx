@@ -13,6 +13,7 @@
  */
 
 import type { AgentStatusAction, Lead } from '../../lib/types';
+import { formatDateTimeShort } from '../../lib/format';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, type BadgeVariant } from '../ui';
@@ -76,15 +77,17 @@ function getStatusBadgeVariant(status: string): BadgeVariant {
 }
 
 /**
- * Format a date string using UTC components to avoid JSDOM locale/timezone artifacts.
+ * Format a date string as local "Mon D, YYYY". Prefer local getters so a
+ * timezone-aware ISO (created_at / last_contacted_at carry +00:00) lands on
+ * the viewer's calendar day rather than the UTC day.
  */
-function formatUTCDate(dateString: string): string {
+function formatLocalDate(dateString: string): string {
   const date = new Date(dateString);
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
-  return `${months[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()}`;
+  return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 }
 
 export function AgentDetailsModal({
@@ -183,12 +186,12 @@ export function AgentDetailsModal({
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Last Contacted</span>
             <p class="font-medium">
-              {agent.last_contacted_at ? formatUTCDate(agent.last_contacted_at) : '-'}
+              {agent.last_contacted_at ? formatLocalDate(agent.last_contacted_at) : '-'}
             </p>
           </div>
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Created At</span>
-            <p class="font-medium">{formatUTCDate(agent.created_at)}</p>
+            <p class="font-medium">{formatLocalDate(agent.created_at)}</p>
           </div>
         </div>
 
@@ -262,10 +265,7 @@ export function AgentDetailsModal({
             📅 Upcoming Meeting
           </h3>
           <p class="font-medium">
-            {new Date(event.event_time).toLocaleString(undefined, {
-              weekday: 'short', month: 'short', day: 'numeric',
-              hour: 'numeric', minute: '2-digit'
-            })}
+            {formatDateTimeShort(event.event_time)}
           </p>
           <p class="text-sm bg-base-100/50 p-2 rounded whitespace-pre-wrap mt-1 w-full">
             {event.notes || <span class="italic opacity-60">No notes provided for this meeting.</span>}

@@ -13,6 +13,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { apiCreateRecordingAudioUrl, apiGetCallLogs, type CallLog } from '../../api/client';
 import { useApiData } from '../../hooks/useApiData';
+import { formatDateTimeShort } from '../../lib/format';
 import { Badge, Spinner } from '../ui';
 
 interface CallHistoryProps {
@@ -116,12 +117,7 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
               <Badge variant="outline" size="sm">{log.disposition}</Badge>
             )}
             <span class="text-base-content/60">
-              {new Date(log.created_at).toLocaleString([], {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-              })}
+              {formatDateTimeShort(log.created_at)}
             </span>
           </div>
 

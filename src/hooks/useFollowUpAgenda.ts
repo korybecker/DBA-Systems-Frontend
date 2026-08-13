@@ -8,11 +8,19 @@
 
 import { useState, useEffect } from 'preact/hooks';
 import { apiGetEventsByDate, type EventRecord } from '../api/client';
+import { formatTime } from '../lib/format';
 
 export interface UseFollowUpAgendaResult {
   dayEvents: EventRecord[];
   conflictWarning: string | null;
   isLoadingAgenda: boolean;
+}
+
+/** Minutes-from-midnight for a timezone-naive or ISO event_time, in local tz. */
+function eventMinutesLocal(iso: string): number | null {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.getHours() * 60 + dt.getMinutes();
 }
 
 export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): UseFollowUpAgendaResult {
@@ -47,7 +55,7 @@ export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): 
     };
   }, [isOpen, date]);
 
-  // 2. Evaluate 30-minute proximity conflicts
+  // 2. Evaluate 30-minute proximity conflicts (local wall-clock minutes)
   useEffect(() => {
     if (!time || dayEvents.length === 0) {
       setConflictWarning(null);
@@ -60,12 +68,8 @@ export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): 
     let conflict: EventRecord | null = null;
 
     for (const event of dayEvents) {
-      // Parse ISO timestamp time portion (HH:MM)
-      const eventTimeStr = event.event_time.split('T')[1];
-      if (!eventTimeStr) continue;
-
-      const [eHours, eMins] = eventTimeStr.split(':').map(Number);
-      const eventTotalMins = eHours * 60 + eMins;
+      const eventTotalMins = eventMinutesLocal(event.event_time);
+      if (eventTotalMins === null) continue;
 
       // Check if within 30-minute buffer
       if (Math.abs(selectedTotalMins - eventTotalMins) < 30) {
@@ -75,9 +79,8 @@ export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): 
     }
 
     if (conflict) {
-      const conflictTimeStr = conflict.event_time.split('T')[1]?.substring(0, 5) || '';
       setConflictWarning(
-        `⚠️ Scheduling Conflict: An event ("${conflict.notes || 'Scheduled Call'}") is set for ${conflictTimeStr} (within 30 mins).`,
+        `⚠️ Scheduling Conflict: An event ("${conflict.notes || 'Scheduled Call'}") is set for ${formatTime(conflict.event_time)} (within 30 mins).`,
       );
     } else {
       setConflictWarning(null);

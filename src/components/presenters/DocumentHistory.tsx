@@ -6,6 +6,7 @@
  */
 
 import type { DocumentRecord, DocumentEvent } from '../../api/client';
+import { formatDateTimeShort } from '../../lib/format';
 import { Badge, Button, Card, CardBody, CardTitle, Spinner } from '../ui';
 
 function kindBadgeVariant(kind: string): import('../ui').BadgeVariant {
@@ -29,19 +30,10 @@ function formatTemplateKey(key: string): string {
   return key.split('_').join(' ').replace(/\b\w/g, (c: string) => c.toUpperCase());
 }
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleString([], {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
 function EventRow({ event }: { event: DocumentEvent }) {
   return (
     <div class="flex gap-3 py-2 text-sm">
-      <span class="text-base-content/50 whitespace-nowrap">{formatTime(event.created_at)}</span>
+      <span class="text-base-content/50 whitespace-nowrap">{formatDateTimeShort(event.created_at)}</span>
       <Badge variant="ghost" size="xs">{event.event_type}</Badge>
       {event.actor && <span class="text-base-content/60 truncate">{event.actor}</span>}
     </div>
@@ -126,7 +118,7 @@ export function DocumentHistory(props: DocumentHistoryProps) {
                 <div class="mt-2 flex flex-wrap gap-2 text-xs text-base-content/60">
                   <span>{formatTemplateKey(doc.template_key)}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{formatTime(doc.created_at)}</span>
+                  <span>{formatDateTimeShort(doc.created_at)}</span>
                   {doc.documenso_document_id && (
                     <>
                       <span aria-hidden="true">·</span>

@@ -8,6 +8,7 @@
  */
 
 import type { useDocuments } from '../../hooks/useDocuments';
+import { formatDateTime } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -201,7 +202,7 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
               <td><Badge variant={kindVariant(doc.kind)} size="sm">{doc.kind}</Badge></td>
               <td><Badge variant={statusVariant(doc.status)} size="sm">{doc.status}</Badge></td>
               <td class="text-sm">{formatTemplateKey(doc.template_key)}</td>
-              <td class="text-sm text-base-content/60">{new Date(doc.created_at).toLocaleString()}</td>
+              <td class="text-sm text-base-content/60">{formatDateTime(doc.created_at)}</td>
               <td class="text-sm font-mono truncate max-w-[12rem]" title={doc.created_by ?? ''}>{doc.created_by ?? '—'}</td>
               <td class="text-xs font-mono truncate max-w-[10rem]" title={doc.documenso_document_id ?? ''}>{doc.documenso_document_id ? `${doc.documenso_document_id.slice(0, 8)}…` : '—'}</td>
               <td>

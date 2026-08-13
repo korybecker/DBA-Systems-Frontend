@@ -28,6 +28,7 @@ import {
   apiEmptyEventsTrash,
 } from '../api/client';
 import type { Lead, Agent, TrashEvent } from '../lib/types';
+import { formatDateTime } from '../lib/format';
 import { useTrashSection, type TrashSectionConfig } from '../hooks/useTrashSection';
 import {
   Badge,
@@ -262,15 +263,8 @@ function TrashedAgents() {
 // Trashed Events
 // ─────────────────────────────────────────────────────────────────────────────
 
-function formatEventDateTime(iso: string): string {
-  const d = new Date(iso);
-  const h = String(d.getUTCHours()).padStart(2, '0');
-  const m = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')} ${h}:${m}`;
-}
-
 const eventColumns: ColumnDef<TrashEvent>[] = [
-  { header: 'Date/Time', className: 'font-medium', render: (event) => formatEventDateTime(event.event_time) },
+  { header: 'Date/Time', className: 'font-medium', render: (event) => formatDateTime(event.event_time) },
   { header: 'Notes', className: 'truncate max-w-xs', render: (event) => event.notes },
   {
     header: 'Type',

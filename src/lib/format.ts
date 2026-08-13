@@ -28,13 +28,44 @@ export function formatCurrency(dollars: number): string {
   }).format(dollars);
 }
 
-/** Format an ISO datetime as "Mon D, YYYY, HH:MM" in local time. */
+/**
+ * Format an ISO datetime as "Mon D, YYYY, HH:MM AM/PM" in local time.
+ * en-US + explicit hour12 forces the mod-12 cycle regardless of the
+ * viewer's browser/OS locale (the default hour cycle is locale-dependent,
+ * e.g. h23 on de-DE), so the same string reads identically everywhere.
+ */
 export function formatDateTime(dateString: string): string {
-  return new Date(dateString).toLocaleDateString('en-US', {
+  return new Date(dateString).toLocaleString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: true,
+  });
+}
+
+/**
+ * Format an ISO datetime as a local 12-hour wall-clock time, "3:00 PM".
+ * Like formatDateTime, en-US + hour12 pins the mod-12 cycle locale-proof.
+ */
+export function formatTime(dateString: string): string {
+  return new Date(dateString).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+/**
+ * Compact local datetime for tight list rows: "Aug 12, 3:00 PM" (no year).
+ */
+export function formatDateTimeShort(dateString: string): string {
+  return new Date(dateString).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
   });
 }
