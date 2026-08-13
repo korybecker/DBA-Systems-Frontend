@@ -50,15 +50,19 @@ export interface OperatorProfile {
   } | null;
 }
 
-// Authentication state signal
+// Authentication state signal. Boots authenticated when a token is already
+// persisted: a refresh on a deep link (e.g. /leads) must render the auth
+// branch immediately, or the unauth catch-all <Redirect to="/"> fires before
+// App.tsx's useEffect re-syncs the token and bounces the user to /dashboard.
+const storedToken = localStorage.getItem(ACCESS_TOKEN_KEY);
 export const authState = signal<{
   isAuthenticated: boolean;
   token: string | null;
   username: string | null;
   profile: OperatorProfile | null;
 }>({
-  isAuthenticated: false,
-  token: localStorage.getItem(ACCESS_TOKEN_KEY),
+  isAuthenticated: !!storedToken,
+  token: storedToken,
   username: null,
   profile: null,
 });

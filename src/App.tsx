@@ -9,7 +9,9 @@
  * with `/admin/*` gated to the admin role and the prospect/agent surfaces
  * (`/leads`, `/prospects`, `/import`, `/agents`, `/dialer`, `/trash`) gated
  * to the operator's domain scopes (admins bypass — mirrors the backend
- * require_prospect_access / require_agent_access dependencies).
+ * require_prospect_access / require_agent_access dependencies). Any other
+ * path renders the custom NotFound page — standalone for unauthenticated
+ * visitors, inside the Layout shell for authenticated operators.
  */
 
 import { useEffect, useState } from 'preact/hooks';
@@ -39,6 +41,7 @@ import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
 import { AccountSettings } from './pages/AccountSettings';
+import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
 
 import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
@@ -70,7 +73,7 @@ export function App() {
       <Switch>
         <Route path="/login"><Login /></Route>
         <Route path="/"><Landing /></Route>
-        <Route><Redirect to="/" /></Route>
+        <Route><NotFound standalone /></Route>
       </Switch>
     );
   }
@@ -88,6 +91,9 @@ export function App() {
       <Layout>
         <Switch>
           <Route path="/dashboard"><Dashboard /></Route>
+          {/* Logged-in operators have no business on the login page — send
+              them to the dashboard instead of the 404 catch-all. */}
+          <Route path="/login"><Redirect to="/dashboard" /></Route>
           {/* Prospect domain — hidden from operators without prospect scope
               (the backend 403s these API calls anyway; the guard keeps the
               UI from rendering a permanently broken page). */}
@@ -134,7 +140,7 @@ export function App() {
             {isAdmin.value ? <Billing /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/"><Redirect to="/dashboard" /></Route>
-          <Route><Redirect to="/dashboard" /></Route>
+          <Route><NotFound /></Route>
         </Switch>
       </Layout>
     </TwilioVoiceProvider>
