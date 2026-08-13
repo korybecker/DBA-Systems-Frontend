@@ -1574,3 +1574,119 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
 export async function apiGetBlastHistory(params?: { page?: number; per_page?: number }): Promise<BlastHistoryResponse> {
   return get<BlastHistoryResponse>(`/api/buyers/blasts${toQuery(params ?? {})}`);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NOTIFICATIONS — bell feed + two-tier preferences (Settings → Notifications)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Tier vocabulary — mirrors the backend NOTIFICATION_CATALOG (two-tier model):
+ * mandatory events are controlled organization-wide by admins only; optional
+ * events are controlled per-operator.
+ */
+export type NotificationTier = 'mandatory' | 'optional';
+
+/** One feed row returned by GET /api/notifications. */
+export interface AppNotification {
+  id: string;
+  event_type: string;
+  title: string;
+  body: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  items: AppNotification[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface NotificationUnreadCount {
+  unread_count: number;
+}
+
+/** One toggle row for the Settings → Notifications panel. */
+export interface NotificationPreferenceItem {
+  event_type: string;
+  tier: NotificationTier;
+  label: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface NotificationPreferencesResponse {
+  items: NotificationPreferenceItem[];
+}
+
+/**
+ * The current operator's notification feed, unread first (bell dropdown).
+ * GET /api/notifications?page=&per_page=
+ */
+export async function apiGetNotifications(page = 1, perPage = 20): Promise<NotificationListResponse> {
+  return get<NotificationListResponse>(`/api/notifications${toQuery({ page, per_page: perPage })}`);
+}
+
+/**
+ * Unread badge count for the bell icon.
+ * GET /api/notifications/unread-count
+ */
+export async function apiGetUnreadNotificationCount(): Promise<NotificationUnreadCount> {
+  return getNoStore<NotificationUnreadCount>('/api/notifications/unread-count');
+}
+
+/**
+ * Mark one notification read (the recipient may only mark their own).
+ * POST /api/notifications/{notificationId}/read
+ */
+export async function apiMarkNotificationRead(notificationId: string): Promise<AppNotification> {
+  return post<AppNotification>(`/api/notifications/${encodeURIComponent(notificationId)}/read`);
+}
+
+/**
+ * Mark every unread notification read; returns the count updated.
+ * POST /api/notifications/read-all
+ */
+export async function apiMarkAllNotificationsRead(): Promise<NotificationUnreadCount> {
+  return post<NotificationUnreadCount>('/api/notifications/read-all');
+}
+
+/**
+ * Full event catalog with effective enabled state: mandatory items reflect
+ * the org-wide admin switch; optional items reflect the caller's own toggle.
+ * GET /api/notifications/preferences
+ */
+export async function apiGetNotificationPreferences(): Promise<NotificationPreferenceItem[]> {
+  const data = await get<NotificationPreferencesResponse>('/api/notifications/preferences');
+  return data.items ?? [];
+}
+
+/**
+ * Toggle one OPTIONAL-tier event for the caller.
+ * PATCH /api/notifications/preferences { event_type, enabled }
+ */
+export async function apiUpdateNotificationPreference(eventType: string, enabled: boolean): Promise<NotificationPreferenceItem> {
+  return patch<NotificationPreferenceItem>('/api/notifications/preferences', { event_type: eventType, enabled });
+}
+
+/**
+ * Mandatory-tier org-wide switches (ADMIN only).
+ * GET /api/notifications/preferences/org
+ */
+export async function apiGetOrgNotificationPreferences(): Promise<NotificationPreferenceItem[]> {
+  const data = await get<NotificationPreferencesResponse>('/api/notifications/preferences/org');
+  return data.items ?? [];
+}
+
+/**
+ * Toggle one MANDATORY-tier event organization-wide (ADMIN only).
+ * PATCH /api/notifications/preferences/org { event_type, enabled }
+ */
+export async function apiUpdateOrgNotificationPreference(eventType: string, enabled: boolean): Promise<NotificationPreferenceItem> {
+  return patch<NotificationPreferenceItem>('/api/notifications/preferences/org', { event_type: eventType, enabled });
+}

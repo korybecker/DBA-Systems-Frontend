@@ -9,12 +9,14 @@
 import type { OperatorProfile } from '../../lib/auth';
 import type { UseApiKeysResult } from '../../hooks/useApiKeys';
 import type { UseContractTemplatesResult } from '../../hooks/useContractTemplates';
+import type { UseNotificationSettingsResult } from '../../hooks/useNotificationSettings';
 import { isAdmin } from '../../lib/auth';
 import { Badge, Card, CardBody, CardTitle, PageHeader } from '../ui';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ContractDefaultsPanel } from './ContractDefaultsPanel';
+import { NotificationSettingsPanel } from './NotificationSettingsPanel';
 
-export type SettingsTab = 'profile' | 'api-keys' | 'contract-defaults';
+export type SettingsTab = 'profile' | 'api-keys' | 'notifications' | 'contract-defaults';
 
 export interface AccountSettingsPresenterProps {
   activeTab: SettingsTab;
@@ -22,6 +24,7 @@ export interface AccountSettingsPresenterProps {
   profile: OperatorProfile | null;
   apiKeys: UseApiKeysResult;
   contractDefaults: UseContractTemplatesResult;
+  notificationSettings: UseNotificationSettingsResult;
 }
 
 function ProfileRow({ label, children }: { label: string; children: preact.ComponentChildren }) {
@@ -39,6 +42,7 @@ export function AccountSettingsPresenter({
   profile,
   apiKeys,
   contractDefaults,
+  notificationSettings,
 }: AccountSettingsPresenterProps) {
   const fullName = profile
     ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.username
@@ -64,6 +68,14 @@ export function AccountSettingsPresenter({
         >
           API Keys
         </a>
+        <a
+          role="tab"
+          class={`tab ${activeTab === 'notifications' ? 'tab-active' : ''}`}
+          onClick={() => onTabChange('notifications')}
+          data-testid="notifications-tab"
+        >
+          Notifications
+        </a>
         {isAdmin.value && (
           <a
             role="tab"
@@ -76,7 +88,9 @@ export function AccountSettingsPresenter({
         )}
       </div>
 
-      {activeTab === 'contract-defaults' ? (
+      {activeTab === 'notifications' ? (
+        <NotificationSettingsPanel {...notificationSettings} />
+      ) : activeTab === 'contract-defaults' ? (
         isAdmin.value ? (
           <ContractDefaultsPanel {...contractDefaults} />
         ) : (

@@ -9,6 +9,7 @@
 import { Link, useLocation } from 'wouter-preact';
 import { useEffect } from 'preact/hooks';
 import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, operatorDisplayName } from '../lib/auth';
+import { NotificationBell } from './common/NotificationBell';
 import { ThemeMenuList } from './ui';
 
 type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
@@ -167,8 +168,9 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
           </ul>
         </div>
 
-        {/* Account dropdown — circle avatar with identity, Themes, Settings, Log out */}
+        {/* Notification bell + Account dropdown — avatar with identity, Themes, Settings, Log out */}
         <div class="navbar-end">
+          <NotificationBell />
           <div class="dropdown dropdown-end">
             <div
               tabIndex={0}
