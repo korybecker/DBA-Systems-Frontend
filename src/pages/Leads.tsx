@@ -385,14 +385,21 @@ export function Leads() {
       />
 
       {viewMode === 'board' ? (
-        <div class="overflow-x-auto flex space-x-4 pb-4" data-testid="kanban-scroll-container">
-          {KANBAN_STAGES.map((stage) => (
-            <KanbanColumn
-              key={stage}
-              stage={stage}
-              leads={leadsByStage[stage]}
-            />
-          ))}
+        // Outer flex centers the column strip; the inner strip keeps
+        // overflow-x-auto so wide boards scroll instead of shrinking.
+        <div class="flex justify-center pb-4">
+          <div
+            class="overflow-x-auto flex space-x-4"
+            data-testid="kanban-scroll-container"
+          >
+            {KANBAN_STAGES.map((stage) => (
+              <KanbanColumn
+                key={stage}
+                stage={stage}
+                leads={leadsByStage[stage]}
+              />
+            ))}
+          </div>
         </div>
       ) : (
         <div data-testid="list-view-container">
