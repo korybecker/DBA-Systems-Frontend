@@ -166,7 +166,7 @@ export function useLiveCallMonitor() {
     joinError,
     coaching,
     lastSyncAt,
-    join,
-    leave,
+    onJoin: join,
+    onLeave: leave,
   };
 }

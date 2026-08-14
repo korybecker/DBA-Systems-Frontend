@@ -31,6 +31,8 @@ export interface ButtonProps extends Omit<JSX.IntrinsicElements['button'], 'size
   loading?: boolean;
   /** Stretch to fill the parent width. */
   block?: boolean;
+  /** data-testid for tests and Playwright selectors. */
+  testId?: string;
   /** Extra utility classes appended last (escape hatch). */
   className?: string;
   class?: string;
@@ -43,6 +45,7 @@ export function Button({
   outline = false,
   loading = false,
   block = false,
+  testId,
   className = '',
   class: classAttr = '',
   disabled,
@@ -63,7 +66,7 @@ export function Button({
     .join(' ');
 
   return (
-    <button type={type} class={classes} disabled={disabled || loading} {...rest}>
+    <button type={type} class={classes} disabled={disabled || loading} data-testid={testId} {...rest}>
       {loading ? <span class="loading loading-spinner loading-sm"></span> : children}
     </button>
   );
