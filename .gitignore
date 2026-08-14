@@ -18,7 +18,5 @@ Thumbs.db
 coverage/
 
 # Tests
-src/**/*.test.tsx
-src/bookmarklet/bookmarklet.test.ts
 
 AGENTS.md

@@ -21,9 +21,9 @@ import {
 } from '../ui';
 
 export const TEAM_DAYS_OPTIONS = [
-  { value: 7, label: '7d' },
-  { value: 30, label: '30d' },
-  { value: 90, label: '90d' },
+  { value: '7', label: '7d' },
+  { value: '30', label: '30d' },
+  { value: '90', label: '90d' },
 ];
 
 function formatTalkTime(seconds: number): string {
@@ -75,8 +75,8 @@ export function TeamLeaderboard({ data, error, isLoading, days, setDays }: TeamL
           <CardTitle>Team Performance</CardTitle>
           <ButtonGroup
             options={TEAM_DAYS_OPTIONS}
-            value={days}
-            onChange={setDays}
+            value={String(days)}
+            onChange={(value) => setDays(Number(value))}
           />
         </div>
 
