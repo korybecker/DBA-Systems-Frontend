@@ -34,6 +34,9 @@ export interface Lead {
   verbal_offer_given_by: string | null;
   next_follow_up_at: string | null;
   potential_contacts: string | null;
+  // Most recent inbound call (derived from call_logs in LeadService.get_leads)
+  // — powers the "Last Callback" column on the Callbacks list.
+  last_inbound_call_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -97,6 +100,9 @@ export interface Agent {
   // From the GET /api/agents LATERAL join on the agent's latest lead
   // (property_address/property_price are also on the wire but untyped here — known drift).
   property_source_url?: string | null;
+  // Most recent inbound call (derived from call_logs in AgentService.get_agents)
+  // — powers the "Last Callback" column on the Callbacks list.
+  last_inbound_call_at?: string | null;
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   type BadgeVariant,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
+import { formatDateTimeShort } from '../../lib/format';
 
 interface CampaignList {
   id: string;
@@ -128,6 +129,11 @@ export function AgentsPresenter({
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
+
+  // Callbacks view adds a "Last Callback" column (most recent missed inbound
+  // call) so callers don't have to open each agent to see when they called.
+  const isCallbacksView = activeListId === 'agent-callbacks-list';
+  const colSpan = isCallbacksView ? 5 : 4;
 
   return (
     <div class="drawer lg:drawer-open" data-testid="agents-drawer">
@@ -266,13 +272,14 @@ export function AgentsPresenter({
                 <th>Email</th>
                 <th>Phone</th>
                 <th>Status</th>
+                {isCallbacksView && <th>Last Callback</th>}
               </>
             }
           >
             {isLoading ? (
-              <TableLoadingRow colSpan={4} />
+              <TableLoadingRow colSpan={colSpan} />
             ) : agents.length === 0 ? (
-              <TableEmptyRow colSpan={4} message="No agents found in this list." />
+              <TableEmptyRow colSpan={colSpan} message="No agents found in this list." />
             ) : (
               agents.map((agent) => (
                 <tr
@@ -288,6 +295,13 @@ export function AgentsPresenter({
                       {agent.connection_status}
                     </Badge>
                   </td>
+                  {isCallbacksView && (
+                    <td class="text-sm text-base-content/60 whitespace-nowrap">
+                      {agent.last_inbound_call_at
+                        ? formatDateTimeShort(agent.last_inbound_call_at)
+                        : '-'}
+                    </td>
+                  )}
                 </tr>
               ))
             )}
