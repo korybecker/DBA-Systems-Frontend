@@ -17,6 +17,7 @@ import {
   TableLoadingRow,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
+import { formatDateTimeShort } from '../../lib/format';
 
 interface CampaignList {
   id: string;
@@ -37,6 +38,9 @@ interface ProspectLead {
   kanban_stage: string;
   list_id: string | null;
   created_at: string;
+  // Derived from call_logs on the backend (GET /api/leads): the most recent
+  // inbound call — shown in the "Last Callback" column on the Callbacks list.
+  last_inbound_call_at?: string | null;
 }
 
 interface ProspectsPresenterProps {
@@ -112,6 +116,11 @@ export function ProspectsPresenter({
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
 
+  // Callbacks view adds a "Last Callback" column (most recent missed inbound
+  // call) so callers don't have to open each lead to see when they called.
+  const isCallbacksView = activeListId === 'prospect-callbacks-list';
+  const colSpan = isCallbacksView ? 8 : 7;
+
   return (
     <div class="drawer lg:drawer-open" data-testid="prospects-drawer">
       <input id="prospects-drawer-toggle" type="checkbox" class="drawer-toggle" />
@@ -186,14 +195,15 @@ export function ProspectsPresenter({
                 <th>Source</th>
                 <th>Stage</th>
                 <th>Created</th>
+                {isCallbacksView && <th>Last Callback</th>}
                 <th>Actions</th>
               </>
             }
           >
             {isLoading ? (
-              <TableLoadingRow colSpan={7} />
+              <TableLoadingRow colSpan={colSpan} />
             ) : leads.length === 0 ? (
-              <TableEmptyRow colSpan={7} message="No leads found in this list." />
+              <TableEmptyRow colSpan={colSpan} message="No leads found in this list." />
             ) : (
               leads.map((lead) => (
                 <tr
@@ -211,6 +221,13 @@ export function ProspectsPresenter({
                   <td class="text-sm text-base-content/60">
                     {new Date(lead.created_at).toLocaleDateString()}
                   </td>
+                  {isCallbacksView && (
+                    <td class="text-sm text-base-content/60 whitespace-nowrap">
+                      {lead.last_inbound_call_at
+                        ? formatDateTimeShort(lead.last_inbound_call_at)
+                        : '-'}
+                    </td>
+                  )}
                   <td>
                     <Button
                       variant="error"
