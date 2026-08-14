@@ -24,7 +24,7 @@ import type {
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
 
-const BASE_URL = '';
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 /** Well-known UUID for the "System: No Answer" campaign list. */
 export const NO_ANSWER_LIST_ID = '00000000-0000-0000-0000-000000000001';
