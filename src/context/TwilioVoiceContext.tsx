@@ -18,7 +18,7 @@ import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
 import { Alert } from '../components/ui';
 import { getOperatorUsername } from '../lib/auth';
-import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition } from '../api/client';
+import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall } from '../api/client';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -79,6 +79,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   // the min-interval window are no-ops.
   const refreshInFlightRef = useRef(false);
   const lastTokenRefreshAtRef = useRef(0);
+
+  // Mock-mode refs (dev environment without Twilio credentials — the
+  // voice context simulates calls locally instead of using the WebRTC Device).
+  const mockModeRef = useRef(false);
+  const mockCallSidRef = useRef<string | null>(null);
 
   /**
    * Fetch a fresh Voice token and feed it to the Device via updateToken().
@@ -177,8 +182,15 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
 
     const boot = async () => {
       try {
-        const { token } = await apiGetTwilioToken();
+        const { token, mock } = await apiGetTwilioToken();
         if (cancelled) return;
+
+        if (mock) {
+          mockModeRef.current = true;
+          setStatus('ready');
+          setErrorMessage(null);
+          return;
+        }
 
         const device = new Device(token, {
           logLevel: 1,
@@ -380,6 +392,32 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     // Drop any ringing inbound before leaving idle (prevents dual-path UI)
     rejectPendingIncoming(true);
 
+    // Mock mode: simulated call without WebRTC.
+    if (mockModeRef.current) {
+      setStatus('dialing');
+      setActiveContact({ phone: phoneNumber });
+      setIsMuted(false);
+      apiPostMockCall(options.leadId || null, options.agentId || null)
+        .then(({ call_sid }) => {
+          mockCallSidRef.current = call_sid;
+          lastCallSidRef.current = call_sid;
+          setStatus('ringing');
+          return new Promise((r) => setTimeout(r, 2000));
+        })
+        .then(() => {
+          if (!mockCallSidRef.current) return;
+          setStatus('connected');
+          startTimer();
+        })
+        .catch((err) => {
+          console.error('Mock call failed:', err);
+          setStatus('ready');
+          setActiveContact(null);
+          setErrorMessage('Failed to start simulated call.');
+        });
+      return;
+    }
+
     setStatus('dialing');
     setActiveContact({ phone: phoneNumber });
     setIsMuted(false);
@@ -440,12 +478,24 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   }, [status, rejectPendingIncoming]);
 
   const hangup = useCallback(() => {
+    if (mockModeRef.current) {
+      stopTimer();
+      setStatus('ready');
+      setActiveContact(null);
+      setIsMuted(false);
+      mockCallSidRef.current = null;
+      return;
+    }
     if (currentCallRef.current) {
       currentCallRef.current.disconnect();
     }
   }, []);
 
   const toggleMute = useCallback(() => {
+    if (mockModeRef.current) {
+      setIsMuted((prev) => !prev);
+      return;
+    }
     if (currentCallRef.current) {
       const nextMuteState = !isMuted;
       currentCallRef.current.mute(nextMuteState);

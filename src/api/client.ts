@@ -903,11 +903,21 @@ export interface CallerDetails {
  * forever).
  * GET /api/twilio/token
  */
-export async function apiGetTwilioToken(): Promise<{ token: string; expires_in?: number }> {
-  return getNoStore<{ token: string; expires_in?: number }>('/api/twilio/token');
+export async function apiGetTwilioToken(): Promise<{ token: string; expires_in?: number; mock?: boolean }> {
+  return getNoStore<{ token: string; expires_in?: number; mock?: boolean }>('/api/twilio/token');
 }
 
-/**
+
+/** POST /api/twilio/mock-call — simulated call bootstrap for dev */
+export async function apiPostMockCall(
+  leadId: string | null,
+  agentId: string | null,
+): Promise<{ call_sid: string; id: string }> {
+  return post<{ call_sid: string; id: string }>('/api/twilio/mock-call', {
+    lead_id: leadId,
+    agent_id: agentId,
+  });
+}/**
  * Fetch call history logs for a lead or agent.
  * GET /api/twilio/call-logs?lead_id=|agent_id=
  */
