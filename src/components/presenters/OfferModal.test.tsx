@@ -22,18 +22,21 @@ import { setupServer } from 'msw/node';
 
 import { OfferModal } from './OfferModal';
 
-const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46]); // "%PDF"
-
 // ── msw: intercept the preview endpoint, resolve on demand ─────────────────
 
 let capturedBody: any = null;
-let resolvePreview: ((body: BodyInit) => void) | null = null;
+let resolvePreview: (() => void) | null = null;
 
 const server = setupServer(
   http.post('/api/documenso/preview-offer', async ({ request }) => {
     capturedBody = await request.json();
     return new Promise<HttpResponse<BodyInit>>((resolve) => {
-      resolvePreview = (body) => resolve(new HttpResponse(body, { status: 200 }));
+      // Use a string body: jsdom Blob objects lack the stream interface MSW's
+      // Node interceptor requires, while the client still receives a Blob.
+      resolvePreview = () => resolve(new HttpResponse('%PDF-1.4 preview bytes', {
+        status: 200,
+        headers: { 'Content-Type': 'application/pdf' },
+      }));
     });
   }),
 );
@@ -131,7 +134,7 @@ describe('OfferModal preview', () => {
     // the request reaches msw (delivery can lag a beat behind the click);
     // only resolve once the controlled promise exists
     await waitFor(() => expect(resolvePreview).not.toBeNull());
-    resolvePreview?.(new Blob([PDF_BYTES], { type: 'application/pdf' }));
+    resolvePreview?.();
 
     await waitFor(() => {
       expect(fakeWin.location.href).toMatch(/^blob:/);
@@ -163,7 +166,7 @@ describe('OfferModal preview', () => {
     expect(screen.getByLabelText('Preview mode')).not.toBeChecked();
 
     fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
-    resolvePreview?.(new Blob([PDF_BYTES], { type: 'application/pdf' }));
+    resolvePreview?.();
 
     await waitFor(() => {
       expect(capturedBody).toMatchObject({ preview_mode: 'draft' });
@@ -181,7 +184,7 @@ describe('OfferModal preview', () => {
     fillAgentFields();
 
     fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
-    resolvePreview?.(new Blob([PDF_BYTES], { type: 'application/pdf' }));
+    resolvePreview?.();
 
     await waitFor(() => {
       expect(capturedBody).toMatchObject({
