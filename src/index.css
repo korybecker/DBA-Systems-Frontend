@@ -17,4 +17,22 @@
       transform: translateY(-6px);
     }
   }
+
+  /* Mobile-only: anchor the notifications dropdown to the viewport instead of
+     the bell. DaisyUI's `.dropdown .dropdown-content` sets `position:absolute`
+     with higher specificity than Tailwind utilities, so the panel follows the
+     bell — which sits left of the account avatar — and its left edge gets
+     clipped on phones. Force a fixed, near-full-width sheet below the navbar
+     under the `sm` breakpoint (640px). */
+  @media (max-width: 639px) {
+    .notification-panel {
+      position: fixed !important;
+      left: 0.5rem !important;
+      right: 0.5rem !important;
+      top: 4rem !important;
+      width: auto !important;
+      max-width: none !important;
+      margin-top: 0 !important;
+    }
+  }
 }

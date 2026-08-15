@@ -244,6 +244,7 @@ export function BuyersPresenter({
 
           <DataTable
             framed={false}
+            className="min-w-[760px]"
             head={
               <>
                 <th>Name</th>
@@ -263,9 +264,9 @@ export function BuyersPresenter({
             ) : (
               buyers.map((buyer) => (
                 <tr key={buyer.id}>
-                  <td class="font-semibold">{buyer.full_name}</td>
-                  <td>{buyer.phone}</td>
-                  <td>{buyer.email}</td>
+                  <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
+                  <td class="whitespace-nowrap">{buyer.phone}</td>
+                  <td class="whitespace-nowrap">{buyer.email}</td>
                   <td>
                     <div class="flex flex-wrap gap-1">
                       {buyer.markets.map((market) => (
@@ -275,13 +276,13 @@ export function BuyersPresenter({
                       ))}
                     </div>
                   </td>
-                  <td>
+                  <td class="whitespace-nowrap">
                     <Badge variant={buyer.source === 'public_form' ? 'success' : 'neutral'} size="sm">
                       {buyer.source === 'public_form' ? 'self-signed' : 'manual'}
                     </Badge>
                   </td>
-                  <td>{formatDateTime(buyer.created_at)}</td>
-                  <td class="text-right space-x-1">
+                  <td class="whitespace-nowrap">{formatDateTime(buyer.created_at)}</td>
+                  <td class="text-right space-x-2 whitespace-nowrap">
                     <Button size="xs" variant="ghost" onClick={() => openEditModal(buyer)}>
                       Edit
                     </Button>
@@ -326,6 +327,7 @@ export function BuyersPresenter({
 
           <DataTable
             framed={false}
+            className="min-w-[760px]"
             head={
               <>
                 <th>Lead</th>
@@ -355,8 +357,8 @@ export function BuyersPresenter({
                   </td>
                   <td>{blast.recipient_count}</td>
                   <td>{blast.sent_count}</td>
-                  <td>{blast.started_at ? formatDateTime(blast.started_at) : '—'}</td>
-                  <td>{blast.completed_at ? formatDateTime(blast.completed_at) : '—'}</td>
+                  <td class="whitespace-nowrap">{blast.started_at ? formatDateTime(blast.started_at) : '—'}</td>
+                  <td class="whitespace-nowrap">{blast.completed_at ? formatDateTime(blast.completed_at) : '—'}</td>
                   <td class="text-right">
                     {blast.lead_id && (
                       <Button

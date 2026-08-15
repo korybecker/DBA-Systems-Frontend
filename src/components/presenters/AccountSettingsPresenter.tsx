@@ -58,7 +58,7 @@ export function AccountSettingsPresenter({
     <div class="space-y-6">
       <PageHeader title="Account Settings" />
 
-      <div role="tablist" class="tabs tabs-boxed w-fit">
+      <div role="tablist" class="tabs tabs-boxed w-full flex flex-wrap">
         <a
           role="tab"
           class={`tab ${activeTab === 'profile' ? 'tab-active' : ''}`}

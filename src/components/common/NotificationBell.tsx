@@ -56,7 +56,7 @@ export function NotificationBell() {
 
       <div
         tabIndex={0}
-        class="card card-compact dropdown-content mt-3 z-[60] w-96 max-w-[92vw] rounded-box border border-base-300 bg-base-100 shadow-lg"
+        class="card card-compact dropdown-content notification-panel mt-3 z-[60] w-96 max-w-[92vw] rounded-box border border-base-300 bg-base-100 shadow-lg"
       >
         {/* Panel header */}
         <div class="flex items-center justify-between border-b border-base-300 px-4 py-3">

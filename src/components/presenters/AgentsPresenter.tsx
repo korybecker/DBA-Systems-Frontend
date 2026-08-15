@@ -151,10 +151,10 @@ export function AgentsPresenter({
         </label>
 
         {/* Top Tab Bar */}
-        <div class="bg-base-100 border-b border-base-300 px-4 flex items-center justify-between min-h-[4rem]">
+        <div class="bg-base-100 border-b border-base-300 px-4 py-2 flex flex-wrap items-center justify-between gap-y-2 min-h-[4rem]">
           <div role="tablist" class="tabs tabs-bordered flex-1 overflow-x-auto">
             {openTabs.length === 0 && (
-              <span class="px-4 py-2 text-sm text-base-content/40">Select a market list to begin</span>
+              <span class="hidden sm:inline px-4 py-2 text-sm text-base-content/40">Select a market list to begin</span>
             )}
             {openTabs.map((tab) => (
               <button
@@ -179,7 +179,7 @@ export function AgentsPresenter({
           </div>
 
           {/* Action Buttons */}
-          <div class="flex items-center gap-2 flex-shrink-0 ml-4">
+          <div class="flex items-center gap-2 flex-wrap">
             {activeListId && agents.length > 0 && !activeListClaimedByOther && (
               <Link href={`/dialer/${activeListId}?type=agent`} class="btn btn-success btn-sm">
                 📞 Start Dialing
