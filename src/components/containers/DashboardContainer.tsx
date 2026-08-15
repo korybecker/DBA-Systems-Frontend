@@ -25,13 +25,12 @@ export function DashboardContainer() {
 
   return (
     <div class="space-y-6">
-      <DashboardPresenter {...dashboard} />
-      <RecentDocuments {...documents} />
+      <DashboardPresenter {...dashboard} rightColumnChildren={<RecentDocuments {...documents} />} />
       {canViewTeamMetrics.value && (
-        <>
+        <div class="grid gap-6 lg:grid-cols-2">
           <LiveCallMonitor {...monitor} />
           <TeamLeaderboard {...team} />
-        </>
+        </div>
       )}
     </div>
   );

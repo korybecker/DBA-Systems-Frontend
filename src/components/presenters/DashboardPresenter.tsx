@@ -1,10 +1,12 @@
 /**
  * frontend/src/components/presenters/DashboardPresenter.tsx
  *
- * Pure UI: renders metrics stats, today's battle plan, and recent activity.
+ * Pure UI: renders metrics stats, today's battle plan, and recent activity
+ * in a responsive grid layout for a professional dashboard reading experience.
  * Built on the unified ui/ design-system primitives.
  */
 
+import type { ComponentChildren } from 'preact';
 import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
@@ -13,10 +15,8 @@ import {
   Badge,
   ButtonGroup,
   Card,
-  CardActions,
   CardBody,
   CardTitle,
-  DataTable,
   LoadingBlock,
   PageHeader,
   StatItem,
@@ -54,10 +54,11 @@ interface DashboardPresenterProps {
   todaysFollowUps: CalendarDayItem[] | null;
   recentActivity: Lead[] | null;
   dailyActivity?: any | null;
+  rightColumnChildren?: ComponentChildren;
 }
 
 export function DashboardPresenter(props: DashboardPresenterProps) {
-  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, dailyActivity } = props;
+  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, dailyActivity, rightColumnChildren } = props;
 
   if (isLoading) {
     return <LoadingBlock />;
@@ -164,97 +165,95 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
         </Stats>
       )}
 
-      {/* ── Today's Battle Plan ──────────────────────────────── */}
-      {todaysFollowUps !== null && (
-        <section>
-          <h2 class="text-2xl font-bold">Today's Battle Plan</h2>
+      {/* ── Two-column: Battle Plan + Recent Activity ────────── */}
+      <div class="grid gap-6 lg:grid-cols-2">
+        {/* ── Left: Today's Battle Plan ──────────────────────── */}
+        {todaysFollowUps !== null && (
+          <Card class="shadow-md">
+            <CardBody>
+              <CardTitle>Today's Battle Plan</CardTitle>
 
-          {todaysFollowUps.length === 0 ? (
-            <p class="text-base-content/50 py-4">No follow-ups scheduled for today.</p>
-          ) : (
-            <div class="grid gap-4 mt-4">
-              {todaysFollowUps.map((event: any) => {
-                const isAgentEvent = 'agent_id' in event && event.agent_id;
-                const title = isAgentEvent ? event.agent_name : event.address;
-                const phone = isAgentEvent ? event.agent_phone : (event.owner_phone || null);
-                // Lifecycle display (DIAGRAMS.md 6c): completed events stay
-                // visible with a checkmark; canceled ones get strikethrough.
-                const status = event.status ?? 'Pending';
-                const isCompleted = status === 'Completed';
-                const isCanceled = status === 'Canceled';
-                return (
-                  <Card key={event.id} class={`shadow-md ${isCompleted ? 'bg-base-200/60' : ''} ${isCanceled ? 'opacity-70' : ''}`}>
-                    <CardBody class="p-4">
-                      {isCompleted && (
-                        <Badge variant="success" size="sm" className="mb-1">
-                          ✓ Completed
-                        </Badge>
-                      )}
-                      {isCanceled && (
-                        <Badge variant="error" size="sm" className="mb-1">
-                          Canceled
-                        </Badge>
-                      )}
-                      <CardTitle class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${isCompleted ? 'text-base-content/60' : ''}`}>
-                        {title}
-                      </CardTitle>
-                      <p class={`text-sm text-base-content/70 ${isCanceled ? 'line-through' : ''}`}>
-                        Scheduled at {formatTime(event.event_time)}
-                      </p>
-                      {phone && !isCanceled && (
-                        <CardActions class="mt-2">
+              {todaysFollowUps.length === 0 ? (
+                <p class="text-base-content/50 py-4">No follow-ups scheduled for today.</p>
+              ) : (
+                <div class="mt-2 space-y-2">
+                  {todaysFollowUps.map((event: any) => {
+                    const isAgentEvent = 'agent_id' in event && event.agent_id;
+                    const title = isAgentEvent ? event.agent_name : event.address;
+                    const phone = isAgentEvent ? event.agent_phone : (event.owner_phone || null);
+                    const status = event.status ?? 'Pending';
+                    const isCompleted = status === 'Completed';
+                    const isCanceled = status === 'Canceled';
+                    return (
+                      <div
+                        key={event.id}
+                        class={`flex items-center justify-between gap-3 rounded-box border border-base-200 px-3 py-2.5 ${isCompleted ? 'bg-base-200/40' : ''} ${isCanceled ? 'opacity-60' : ''}`}
+                      >
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-2">
+                            {isCompleted && (
+                              <Badge variant="success" size="xs">✓</Badge>
+                            )}
+                            {isCanceled && (
+                              <Badge variant="error" size="xs">Canceled</Badge>
+                            )}
+                            <span
+                              class={`text-sm font-medium truncate ${isCanceled ? 'line-through text-base-content/50' : ''} ${isCompleted ? 'text-base-content/60' : ''}`}
+                            >
+                              {title}
+                            </span>
+                          </div>
+                          <p class={`text-xs text-base-content/60 mt-0.5 ${isCanceled ? 'line-through' : ''}`}>
+                            Scheduled at {formatTime(event.event_time)}
+                          </p>
+                        </div>
+                        {phone && !isCanceled && (
                           <CallButton
                             phoneNumber={phone}
                             label="Call"
-                            size="sm"
+                            size="xs"
                             metadata={isAgentEvent ? { agentId: event.agent_id } : { leadId: event.lead_id || event.id }}
                           />
-                        </CardActions>
-                      )}
-                    </CardBody>
-                  </Card>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+        )}
 
-      {/* ── Recent Activity ──────────────────────────────────── */}
-      {recentActivity !== null && (
-        <section>
-          <h2 class="text-2xl font-bold">Recent Activity</h2>
-
-          {recentActivity.length === 0 ? (
-            <p class="text-base-content/50 py-4">No recent activity.</p>
-          ) : (
-            <DataTable
-              className="mt-4"
-              head={
-                <>
-                  <th>Address</th>
-                  <th>Stage</th>
-                </>
-              }
-            >
-              {recentActivity.map((lead) => (
-                <tr key={lead.id}>
-                  <td>{lead.address}</td>
-                  <td>
-                    {lead.offer_submitted_at ? (
-                      <Badge variant="success" size="sm">
-                        Offer Submitted
-                      </Badge>
-                    ) : (
-                      <span>{lead.kanban_stage}</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </DataTable>
+        {/* ── Right: Recent Activity + extra widgets ─────────── */}
+        <div class="space-y-6">
+          {recentActivity !== null && (
+            <Card class="shadow-md">
+              <CardBody>
+                <CardTitle>Recent Activity</CardTitle>
+                {recentActivity.length === 0 ? (
+                  <p class="text-sm text-base-content/50 py-2">No recent activity.</p>
+                ) : (
+                  <div class="divide-y divide-base-200 mt-2">
+                    {recentActivity.map((lead) => (
+                      <div key={lead.id} class="flex items-center justify-between py-2 first:pt-0 last:pb-0">
+                        <span class="text-sm truncate min-w-0 flex-1">{lead.address}</span>
+                        {lead.offer_submitted_at ? (
+                          <Badge variant="success" size="sm">
+                            Offer Submitted
+                          </Badge>
+                        ) : (
+                          <span class="text-xs text-base-content/70">{lead.kanban_stage}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardBody>
+            </Card>
           )}
-        </section>
-      )}
+          {rightColumnChildren}
+        </div>
+      </div>
     </div>
   );
 }
