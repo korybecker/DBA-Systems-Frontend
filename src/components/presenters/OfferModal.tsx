@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'preact/hooks';
-import { apiDraftOffer, apiSendOffer } from '../../api/client';
+import { apiDraftOffer, apiPreviewOffer, apiSendOffer } from '../../api/client';
 import { Alert, Button, FormField, Modal, TextInput, Toggle } from '../ui';
 
 export interface OfferModalProps {
@@ -58,14 +58,19 @@ export function OfferModal({
   const [flipDays, setFlipDays] = useState('');
 
   // Independent per-action pending states; the modal stays single-transaction
-  // (both buttons + all inputs disable while either action is in flight).
+  // (all buttons + all inputs disable while any action is in flight).
   const [isDrafting, setIsDrafting] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [isPreviewing, setIsPreviewing] = useState(false);
+
+  // Which render variant the Preview button produces. Official is the default
+  // because it is the contract the parties would actually sign.
+  const [previewMode, setPreviewMode] = useState<'draft' | 'official'>('official');
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const isBusy = externalIsGenerating || isDrafting || isSending;
+  const isBusy = externalIsGenerating || isDrafting || isSending || isPreviewing;
 
   useEffect(() => {
     if (isOpen) {
@@ -85,6 +90,7 @@ export function OfferModal({
       setNovationDeal(false);
       setSellerNet('');
       setFlipDays('');
+      setPreviewMode('official');
       setFieldErrors({});
       setActionError(null);
     }
@@ -252,6 +258,61 @@ export function OfferModal({
     }
   };
 
+  // ── Action P: Preview the contract PDF (read-only render, zero side effects) ─
+  const handlePreview = async () => {
+    const errors: FieldErrors = {};
+    if (!price || parseFloat(price) <= 0) errors.price = 'Enter a valid purchase price.';
+    if (previewMode === 'official') {
+      if (!sellerName.trim()) errors.sellerName = 'Seller name is required for the official contract.';
+      if (!sellerEmail.trim()) errors.sellerEmail = 'Seller email is required for the official contract.';
+      if (requireAgentSignature) {
+        if (!agentName.trim()) errors.agentName = 'Required when the agent signature toggle is on.';
+        if (!agentEmail.trim()) errors.agentEmail = 'Required when the agent signature toggle is on.';
+      }
+    }
+    validateCreativeTerms(errors);
+    validateNovationTerms(errors);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0 || !prospectOrLeadId) return;
+
+    // Open the tab synchronously (user gesture) so popup blockers cannot
+    // cancel it; the blob URL is assigned once the authenticated fetch settles
+    // (mirrors useDocuments.viewContract).
+    const win = window.open('', '_blank');
+    setIsPreviewing(true);
+    setActionError(null);
+    try {
+      const blob = await apiPreviewOffer({
+        prospect_or_lead_id: prospectOrLeadId,
+        dialer_source: dialerSource,
+        purchase_price: parseFloat(price),
+        seller_name: sellerName.trim() || undefined,
+        seller_email: sellerEmail.trim() || undefined,
+        agent_name: agentName.trim() || undefined,
+        agent_email: agentEmail.trim() || undefined,
+        // The server forces the flag off for draft-mode renders anyway; only
+        // the official preview surfaces the r3 acknowledgement block.
+        require_agent_signature: previewMode === 'official' && requireAgentSignature,
+        preview_mode: previewMode,
+        ...creativeBody(),
+        ...novationBody(),
+      });
+      const url = URL.createObjectURL(blob);
+      if (win) {
+        win.location.href = url;
+      } else {
+        window.location.href = url;
+      }
+      // Revoke after a generous window to avoid object-URL leaks.
+      setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    } catch (err: any) {
+      win?.close();
+      setActionError(err?.message || 'Failed to render preview.');
+    } finally {
+      setIsPreviewing(false);
+    }
+  };
+
   return (
     <Modal
       open={isOpen}
@@ -263,6 +324,17 @@ export function OfferModal({
         <>
           <Button variant="ghost" onClick={onClose} disabled={isBusy}>
             Cancel
+          </Button>
+          <Button
+            variant="ghost"
+            outline
+            className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
+            onClick={handlePreview}
+            loading={isPreviewing}
+            disabled={isBusy || !prospectOrLeadId}
+            title="Render the contract as a PDF in a new tab — no email, no envelope, nothing saved"
+          >
+            👁 Preview
           </Button>
           <Button
             variant="info"
@@ -299,6 +371,18 @@ export function OfferModal({
             disabled={isBusy}
           />
         </FormField>
+
+        <Toggle
+          label="Preview mode"
+          checked={previewMode === 'official'}
+          onChange={(on) => setPreviewMode(on ? 'official' : 'draft')}
+          disabled={isBusy}
+          hint={
+            previewMode === 'official'
+              ? 'Official — the e-signature contract as recipients will see it (signature/date fields appear as blank space).'
+              : 'Draft — the token-free draft PDF the listing agent would receive.'
+          }
+        />
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <FormField label="Seller Name" error={fieldErrors.sellerName}>

@@ -1095,6 +1095,40 @@ export async function apiSendOffer(body: OfferRequest): Promise<SendOfferRespons
   return postOffer<SendOfferResponse>('/api/documenso/send-offer', body, 'Failed to send envelope');
 }
 
+export interface PreviewOfferRequest extends OfferRequest {
+  /**
+   * Which render variant to produce:
+   * - 'draft'    -> the token-free draft PDF the listing agent would receive
+   * - 'official' -> the token-bearing e-signature contract the parties would sign
+   */
+  preview_mode: 'draft' | 'official';
+}
+
+/**
+ * Render a contract PDF in RAM on the server and return it as a blob — no
+ * email, no envelope, no DB writes, no lead mutations (zero side effects).
+ * POST /api/documenso/preview-offer
+ *
+ * The caller opens the blob URL in the browser's native PDF viewer (new tab)
+ * and MUST revoke it with URL.revokeObjectURL() once the viewer has loaded.
+ */
+export async function apiPreviewOffer(body: PreviewOfferRequest): Promise<Blob> {
+  const response = await fetch(`${BASE_URL}/api/documenso/preview-offer`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    throw new APIError(await extractOfferError(response, 'Failed to render preview'), response.status);
+  }
+  return response.blob();
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // TRASH
 // ─────────────────────────────────────────────────────────────────────────────
