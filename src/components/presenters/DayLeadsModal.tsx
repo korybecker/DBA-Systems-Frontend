@@ -170,7 +170,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         phoneNumber={phone}
                         label="Call Now"
                         size="sm"
-                        className="flex-1"
+                        className="w-full sm:flex-1"
                         metadata={isAgentEvent ? { agentId: item.agent_id } : { leadId: item.lead_id || item.id }}
                       />
                     )}
@@ -178,7 +178,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                       <Button
                         variant="success"
                         size="sm"
-                        className="flex-1"
+                        className="w-full sm:flex-1"
                         aria-label="Send Offer"
                         onClick={() => onSendOffer(item)}
                       >
@@ -192,7 +192,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                           variant="success"
                           outline
                           size="sm"
-                          className="flex-1"
+                          className="w-full sm:flex-1"
                           aria-label="Mark Completed"
                           data-testid={`event-complete-${item.id}`}
                           onClick={() => onSetEventStatus(item.id, 'Completed')}
@@ -203,7 +203,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                           variant="warning"
                           outline
                           size="sm"
-                          className="flex-1"
+                          className="w-full sm:flex-1"
                           aria-label="Cancel Event"
                           data-testid={`event-cancel-${item.id}`}
                           onClick={() => onSetEventStatus(item.id, 'Canceled')}
@@ -217,7 +217,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         variant="info"
                         outline
                         size="sm"
-                        className="flex-1"
+                        className="w-full sm:flex-1"
                         aria-label="Restore to Pending"
                         data-testid={`event-restore-${item.id}`}
                         onClick={() => onSetEventStatus(item.id, 'Pending')}
@@ -228,7 +228,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="flex-1"
+                      className="w-full sm:flex-1"
                       aria-label="Reschedule"
                       onClick={() => onReschedule(item)}
                     >

@@ -18,7 +18,7 @@ export interface PageHeaderProps {
 
 export function PageHeader({ title, subtitle, actions, className = '', class: classAttr = '' }: PageHeaderProps) {
   return (
-    <div class={`flex items-center justify-between gap-4 ${className} ${classAttr}`}>
+    <div class={`flex flex-wrap items-center justify-between gap-4 ${className} ${classAttr}`}>
       <div>
         <h1 class="text-3xl font-bold">{title}</h1>
         {subtitle && <p class="text-sm text-base-content/60 mt-1">{subtitle}</p>}

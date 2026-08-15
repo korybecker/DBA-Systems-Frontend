@@ -169,7 +169,7 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
       <div class="grid gap-6 lg:grid-cols-2">
         {/* ── Left: Today's Battle Plan ──────────────────────── */}
         {todaysFollowUps !== null && (
-          <Card class="shadow-md">
+          <Card class="shadow-md min-w-0">
             <CardBody>
               <CardTitle>Today's Battle Plan</CardTitle>
 
@@ -225,7 +225,7 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
         )}
 
         {/* ── Right: Recent Activity + extra widgets ─────────── */}
-        <div class="space-y-6">
+        <div class="space-y-6 min-w-0">
           {recentActivity !== null && (
             <Card class="shadow-md">
               <CardBody>

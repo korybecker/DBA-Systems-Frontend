@@ -120,8 +120,8 @@ function ActionBar({
   onEmpty: () => void
 }) {
   return (
-    <div class="flex justify-between items-center p-4 bg-base-200 border-b border-base-300 rounded-t-2xl">
-      <div class="flex gap-2 items-center">
+    <div class="flex flex-wrap justify-between items-center gap-2 p-4 bg-base-200 border-b border-base-300 rounded-t-2xl">
+      <div class="flex flex-wrap gap-2 items-center">
         <span class="text-sm font-semibold mr-2">{selectedCount} Selected</span>
         <Button variant="success" size="sm" disabled={selectedCount === 0} onClick={onRestore}>
           Restore Selected

@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ReportSubscription } from '../../api/client';
 import type { UseReportSettingsResult } from '../../hooks/useReportSettings';
-import { Alert, Badge, Button, ButtonGroup, Card, CardBody, CardTitle, FormField, SelectInput, TextArea, Toggle } from '../ui';
+import { Alert, Badge, Button, Card, CardBody, CardTitle, FormField, SelectInput, TextArea, Toggle } from '../ui';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -224,11 +224,20 @@ export function ReportSettingsPanel(props: UseReportSettingsResult) {
           <Alert variant="error" className="mt-4">No report types are registered on this server.</Alert>
         ) : (
           <div class="mt-4">
-            <ButtonGroup
-              options={subscriptions.map((sub) => ({ value: sub.report_type, label: sub.label }))}
-              value={selected.report_type}
-              onChange={setSelectedType}
-            />
+            <div class="flex flex-wrap gap-2" role="tablist" aria-label="Report type">
+              {subscriptions.map((sub) => (
+                <button
+                  key={sub.report_type}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected.report_type === sub.report_type}
+                  class={`btn btn-sm ${selected.report_type === sub.report_type ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => setSelectedType(sub.report_type)}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
             <ReportCard
               sub={selected}
               draft={drafts[selected.report_type] ?? initialDraft(selected)}
