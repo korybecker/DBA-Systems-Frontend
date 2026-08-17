@@ -6,10 +6,11 @@
  * agent details modal data, market search, and meeting scheduling.
  */
 
-import { useState, useCallback } from 'preact/hooks';
+import { useState, useCallback, useEffect } from 'preact/hooks';
 import {
   apiGetCampaignLists,
   apiGetAgents,
+  apiGetAgent,
   apiGetLeadsFiltered,
   apiGetAgentEvents,
   apiGetMarkets,
@@ -145,6 +146,21 @@ export function useAgents() {
       console.error('Failed to fetch agent data:', e);
       setAgentProperties([]);
     }
+  }, []);
+
+  // Deep-link support: the calendar day list navigates to /agents?agent=<id>
+  // to open a specific agent's details modal. Read the param once on mount
+  // (handleRowClick is a stable useCallback), fetch the full record, then
+  // hand off to the same modal-opening path as a table row click.
+  useEffect(() => {
+    const agentId = new URLSearchParams(window.location.search).get('agent');
+    if (!agentId) return;
+    apiGetAgent(agentId)
+      .then((agent) => handleRowClick(agent))
+      .catch((e) => console.error('Failed to open deep-linked agent:', e));
+    // Mount-only — the param intentionally stays in the URL so a reload
+    // reopens the same details modal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleOpenMarketSearch = useCallback(() => {

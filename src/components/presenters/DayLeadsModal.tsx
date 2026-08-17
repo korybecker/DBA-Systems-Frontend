@@ -27,10 +27,12 @@ interface DayLeadsModalProps {
   onSetEventStatus: (eventId: string, status: EventStatus) => void;
   onSendOffer?: (item: CalendarDayItem) => void;
   onAddEvent?: () => void;
+  /** Open the lead/prospect detail page or the agent's details modal. */
+  onViewDetails?: (item: CalendarDayItem) => void;
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {
-  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onSendOffer, onAddEvent } = props;
+  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onSendOffer, onAddEvent, onViewDetails } = props;
 
   if (!leads || leads.length === 0) return null;
 
@@ -120,14 +122,39 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                     </div>
                   )}
 
-                  {/* Title — strikethrough when canceled, grayed when completed */}
-                  <CardTitle
-                    size="base"
-                    class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${
-                      isCompleted ? 'text-base-content/60' : ''
-                    }`}
-                  >
-                    {title}
+                  {/* Title — strikethrough when canceled, grayed when completed.
+                      Clicking the prospect/agent opens its full details
+                      (lead detail page or agent details modal). */}
+                  <CardTitle size="base">
+                    {(item.lead_id || item.agent_id) && onViewDetails && (
+                      <button
+                        type="button"
+                        class="group inline-flex items-center gap-1 w-full text-left cursor-pointer hover:text-primary transition-colors"
+                        aria-label={`View ${isAgentEvent ? 'agent' : 'prospect'} details`}
+                        data-testid={`event-view-details-${item.id}`}
+                        onClick={() => onViewDetails(item)}
+                      >
+                        <span
+                          class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${
+                            isCompleted ? 'text-base-content/60' : ''
+                          }`}
+                        >
+                          {title}
+                        </span>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0 opacity-60 group-hover:opacity-100" viewBox="0 0 20 20" fill="currentColor">
+                          <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd" />
+                        </svg>
+                      </button>
+                    )}
+                    {!((item.lead_id || item.agent_id) && onViewDetails) && (
+                      <span
+                        class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${
+                          isCompleted ? 'text-base-content/60' : ''
+                        }`}
+                      >
+                        {title}
+                      </span>
+                    )}
                   </CardTitle>
 
                   {/* Scheduled Time */}

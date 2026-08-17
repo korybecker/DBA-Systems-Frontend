@@ -12,8 +12,12 @@ import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
 import { Alert } from '../ui';
+import { useLocation } from 'wouter-preact';
+import { useCallback } from 'preact/hooks';
+import type { CalendarDayItem } from '../../lib/types';
 
 export function CalendarContainer() {
+  const [, navigate] = useLocation();
   const {
     year,
     month,
@@ -43,6 +47,20 @@ export function CalendarContainer() {
     handleOfferSuccess,
   } = useCalendar();
 
+  // Open the event's entity details: lead events go to the LeadDetail page
+  // (/leads/:id); agent events deep-link to /agents?agent=<id>, where the
+  // Agents page opens that agent's details modal (no agent detail route).
+  const handleViewDetails = useCallback(
+    (item: CalendarDayItem) => {
+      if (item.agent_id != null) {
+        navigate(`/agents?agent=${encodeURIComponent(item.agent_id)}`);
+      } else if (item.lead_id) {
+        navigate(`/leads/${encodeURIComponent(item.lead_id)}`);
+      }
+    },
+    [navigate],
+  );
+
   return (
     <div>
       <CalendarPresenter
@@ -65,6 +83,7 @@ export function CalendarContainer() {
           onSetEventStatus={handleSetEventStatus}
           onSendOffer={setOfferTarget}
           onAddEvent={() => handleOpenAddEvent(selectedDayDate!)}
+          onViewDetails={handleViewDetails}
         />
       )}
 
