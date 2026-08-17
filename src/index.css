@@ -18,6 +18,45 @@
     }
   }
 
+  /* Power dialer: entity-swap attention cue. PowerDialerPresenter keys the
+     dialer card by queue index, so this animation replays whenever the queue
+     moves forward (disposition, skip, no-answer, dead, follow-up, auto-dial)
+     or back to a previous contact. The glow is built from DaisyUI theme vars
+     (--p, oklch triplets in v4), so it stays on-token across all 35 themes —
+     no hardcoded colors. */
+  .dialer-entity-swap {
+    animation: dialer-entity-swap 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform, box-shadow, border-color;
+  }
+
+  @keyframes dialer-entity-swap {
+    0% {
+      transform: translateX(18px);
+      border-color: oklch(var(--p) / 0.9);
+      box-shadow:
+        0 0 0 3px oklch(var(--p) / 0.35),
+        0 0 26px 2px oklch(var(--p) / 0.4);
+    }
+    40% {
+      transform: translateX(9px);
+      border-color: oklch(var(--p) / 0.5);
+      box-shadow:
+        0 0 0 3px oklch(var(--p) / 0.2),
+        0 0 16px 1px oklch(var(--p) / 0.25);
+    }
+    100% {
+      transform: translateX(0);
+      border-color: transparent;
+    }
+  }
+
+  /* Respect reduced-motion preferences: no slide/glow, content still swaps. */
+  @media (prefers-reduced-motion: reduce) {
+    .dialer-entity-swap {
+      animation: none;
+    }
+  }
+
   /* Mobile-only: anchor the notifications dropdown to the viewport instead of
      the bell. DaisyUI's `.dropdown .dropdown-content` sets `position:absolute`
      with higher specificity than Tailwind utilities, so the panel follows the

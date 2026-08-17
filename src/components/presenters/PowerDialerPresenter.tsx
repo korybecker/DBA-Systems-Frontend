@@ -240,7 +240,17 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
         </div>
       </div>
 
-      <Card class="card-compact shadow" testId="dialer-card">
+      {/* The dialer card is keyed by queue index so the entity-swap flash
+          (index.css .dialer-entity-swap) replays on every transition — any
+          button that advances or rewinds the queue remounts this subtree,
+          which is safe because every value inside is controlled from the
+          container via props. border-base-300 gives the flash's border-color
+          animation a resting edge to light up. */}
+      <Card
+        key={currentIndex}
+        class="card-compact shadow border border-base-300 dialer-entity-swap"
+        testId="dialer-card"
+      >
         <CardBody class="gap-3 p-4">
           {potentialContacts ? (
             // ── Potential Contacts View (Staging) ────────────────
