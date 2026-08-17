@@ -917,7 +917,25 @@ export async function apiPostMockCall(
     lead_id: leadId,
     agent_id: agentId,
   });
-}/**
+}
+
+/**
+ * POST /api/twilio/calls/attribute — attribute an answered inbound call to
+ * the operator who accepted it. Inbound call_logs rows are created without
+ * an operator (the webhook cannot know who will answer), so the accepting
+ * operator's browser tags the call right after accept. Idempotent: the first
+ * acceptor wins.
+ */
+export async function apiAttachInboundCallOperator(callSid: string): Promise<{
+  status: string;
+  operator_id: string | null;
+}> {
+  return post<{ status: string; operator_id: string | null }>('/api/twilio/calls/attribute', {
+    call_sid: callSid,
+  });
+}
+
+/**
  * Fetch call history logs for a lead or agent.
  * GET /api/twilio/call-logs?lead_id=|agent_id=
  */
