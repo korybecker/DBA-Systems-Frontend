@@ -18,7 +18,7 @@ import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
 import { Alert } from '../components/ui';
 import { getOperatorUsername } from '../lib/auth';
-import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall } from '../api/client';
+import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall, apiAttachInboundCallOperator } from '../api/client';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -353,6 +353,17 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
 
     const callParams: any = call.parameters || {};
     lastCallSidRef.current = callParams.CallSid || callParams.callSid || null;
+
+    // Attribute the answered inbound call to this operator. The inbound
+    // call_logs row is created without an operator (the webhook cannot know
+    // who answers), so without this tag the analytics leaderboard never
+    // credits anyone for answered inbound calls. Best-effort and idempotent:
+    // the first acceptor wins server-side.
+    if (lastCallSidRef.current) {
+      apiAttachInboundCallOperator(lastCallSidRef.current).catch((err) =>
+        console.warn('Inbound call attribution failed:', err),
+      );
+    }
 
     call.on('disconnect', () => {
       setStatus('ready');
