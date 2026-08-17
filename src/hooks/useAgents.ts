@@ -39,6 +39,8 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-active-deals-list': 'Active Deals',
   'agent-no-answer-list': 'No Answer',
   'agent-callbacks-list': 'Callbacks',
+  'agent-facebook-list': 'Facebook',
+  'agent-referral-list': 'Referral',
 };
 
 export function useAgents() {

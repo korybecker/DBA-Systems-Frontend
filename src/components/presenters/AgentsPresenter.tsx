@@ -405,6 +405,24 @@ export function AgentsPresenter({
                   📞 Callbacks
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'agent-facebook-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('agent-facebook-list')}
+                >
+                  📘 Facebook
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'agent-referral-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('agent-referral-list')}
+                >
+                  🤝 Referral
+                </button>
+              </li>
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
               {campaignLists
@@ -412,7 +430,9 @@ export function AgentsPresenter({
                   list.id !== 'agent-nurture-list' &&
                   list.id !== 'agent-active-deals-list' &&
                   list.id !== 'agent-no-answer-list' &&
-                  list.id !== 'agent-callbacks-list'
+                  list.id !== 'agent-callbacks-list' &&
+                  list.id !== 'agent-facebook-list' &&
+                  list.id !== 'agent-referral-list'
                 )
                 .map((list) => (
                 <li key={list.id}>
