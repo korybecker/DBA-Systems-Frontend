@@ -12,8 +12,10 @@ import {
   apiUpdateEvent,
   apiDeleteEvent,
   apiCreateEvent,
+  apiCancelRecurringEvents,
 } from '../api/client';
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
+import type { RecurrenceConfig } from '../lib/recurrence';
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -109,16 +111,58 @@ export function useCalendar() {
 
   // Create a polymorphic event (lead follow-up or agent meeting) via the
   // backend, then refresh the calendar so the new day badge/event appears.
-  // Returns success so the modal can surface a failure message.
+  // With a recurrence config the backend materializes a weekly series and
+  // the calendar simply refreshes to show its instances. Returns success so
+  // the modal can surface a failure message.
   const handleAddEvent = useCallback(
-    async (leadId: string | null, agentId: string | null, eventTime: string, notes: string): Promise<boolean> => {
+    async (
+      leadId: string | null,
+      agentId: string | null,
+      eventTime: string,
+      notes: string,
+      recurrence: RecurrenceConfig | null = null,
+    ): Promise<boolean> => {
       try {
-        await apiCreateEvent({ lead_id: leadId, agent_id: agentId, event_time: eventTime, notes });
+        await apiCreateEvent({
+          lead_id: leadId,
+          agent_id: agentId,
+          event_time: eventTime,
+          notes,
+          ...(recurrence
+            ? {
+                recurrence_weekdays: recurrence.weekdays,
+                recurrence_times: recurrence.times,
+                recurrence_until: recurrence.until,
+              }
+            : {}),
+        });
         setAddEventDate(null);
         apiGetCalendar(year, month).then(setData);
         return true;
       } catch {
         return false;
+      }
+    },
+    [year, month],
+  );
+
+  // Cancel a whole recurring follow-up series from a day-modal instance.
+  // Confirms first (destructive action contract); the series stops generating
+  // future instances and every still-Pending occurrence flips to Canceled.
+  const handleCancelRecurring = useCallback(
+    async (recurrenceId: string) => {
+      if (
+        !confirm(
+          'Cancel this recurring follow-up on all days? All remaining occurrences will be canceled and no new ones will be scheduled.',
+        )
+      ) {
+        return;
+      }
+      try {
+        await apiCancelRecurringEvents(recurrenceId);
+        apiGetCalendar(year, month).then(setData);
+      } catch {
+        // Silent — the calendar refresh below keeps the UI truthful.
       }
     },
     [year, month],
@@ -140,7 +184,13 @@ export function useCalendar() {
   }, []);
 
   const handleFollowUpSchedule = useCallback(
-    async (_leadId: string | null, _agentId: string | null, followUpAt: string, notes: string) => {
+    async (
+      _leadId: string | null,
+      _agentId: string | null,
+      followUpAt: string,
+      notes: string,
+      _recurrence: RecurrenceConfig | null = null,
+    ) => {
       try {
         if (followUpEventId) {
           // Send PATCH request to update the event time AND notes
@@ -220,6 +270,7 @@ export function useCalendar() {
     handleOpenAddEvent,
     handleCloseAddEvent,
     handleAddEvent,
+    handleCancelRecurring,
     handleReschedule,
     handleFollowUpSchedule,
     handleFollowUpClose,

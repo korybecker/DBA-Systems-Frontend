@@ -73,6 +73,14 @@ export interface CalendarDayItem {
   agent_name: string | null;
   agent_phone: string | null;
   agent_email: string | null;
+  // Recurring-series fields (migration 025): set on every instance of a
+  // weekly recurring follow-up, null on plain one-off events.
+  recurrence_id?: string | null;
+  recurrence_start?: string | null;
+  recurrence_weekdays?: number[] | null;
+  recurrence_times?: Record<string, string> | null;
+  recurrence_until?: string | null;
+  recurrence_canceled_at?: string | null;
 }
 
 export interface CalendarResponse {

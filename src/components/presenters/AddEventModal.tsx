@@ -13,7 +13,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { apiSearchAgents, apiSearchLeads } from '../../api/client';
 import type { Lead, Agent } from '../../lib/types';
 import { useSearchOptions, type UseSearchOptionsResult } from '../../hooks/useSearchOptions';
-import { Alert, Badge, Button, ButtonGroup, FormField, Modal, TextArea, TextInput } from '../ui';
+import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
+import { Alert, Badge, Button, ButtonGroup, FormField, Modal, TextArea, TextInput, Toggle } from '../ui';
+import { RecurringSchedulePicker } from './RecurringSchedulePicker';
 
 export interface AddEventModalProps {
   isOpen: boolean;
@@ -25,6 +27,7 @@ export interface AddEventModalProps {
     agentId: string | null,
     eventTime: string,
     notes: string,
+    recurrence: RecurrenceConfig | null,
   ) => Promise<boolean>;
 }
 
@@ -122,6 +125,8 @@ export function AddEventModal(props: AddEventModalProps) {
   const [notes, setNotes] = useState('');
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
 
   const leadSearch = useSearchOptions<Lead>(
     (q) => apiSearchLeads(q),
@@ -140,6 +145,8 @@ export function AddEventModal(props: AddEventModalProps) {
       setEventTime('');
       setNotes('');
       setSubmitError(null);
+      setIsRecurring(false);
+      setRecurrence({ weekdays: [], times: {}, until: null });
       leadSearch.reset();
       agentSearch.reset();
     }
@@ -158,8 +165,25 @@ export function AddEventModal(props: AddEventModalProps) {
       setSubmitError(ownerType === 'lead' ? 'Select a lead for the follow-up.' : 'Select an agent for the meeting.');
       return;
     }
-    if (!eventDate || !eventTime) {
+    if (!eventDate) {
+      setSubmitError('Enter a date for the event.');
+      return;
+    }
+    if (!isRecurring && !eventTime) {
       setSubmitError('Enter both a date and a time for the event.');
+      return;
+    }
+    if (isRecurring && recurrence.weekdays.length === 0) {
+      setSubmitError('Select at least one weekday for the recurring follow-up.');
+      return;
+    }
+
+    const eventTimeValue = isRecurring
+      ? nextOccurrence(eventDate, recurrence.times)
+      : `${eventDate}T${eventTime}:00`;
+
+    if (!eventTimeValue) {
+      setSubmitError('Select at least one weekday with a time for the recurring follow-up.');
       return;
     }
 
@@ -167,8 +191,9 @@ export function AddEventModal(props: AddEventModalProps) {
     const ok = await onSubmit(
       ownerType === 'lead' ? selectedLead!.id : null,
       ownerType === 'agent' ? selectedAgent!.id : null,
-      `${eventDate}T${eventTime}:00`,
+      eventTimeValue,
       notes,
+      isRecurring ? recurrence : null,
     );
     setIsSubmitting(false);
     if (!ok) {
@@ -217,6 +242,14 @@ export function AddEventModal(props: AddEventModalProps) {
           />
         </FormField>
 
+        <Toggle
+          label="Recurring event"
+          hint="Repeat weekly on selected days instead of creating one event."
+          checked={isRecurring}
+          onChange={setIsRecurring}
+          testId="add-event-recurring-toggle"
+        />
+
         <FormField
           label={ownerType === 'lead' ? 'Lead' : 'Agent'}
           error={submitError !== null && ownerMissing ? submitError : undefined}
@@ -245,7 +278,7 @@ export function AddEventModal(props: AddEventModalProps) {
         </FormField>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FormField label="Date">
+          <FormField label={isRecurring ? 'Starts on' : 'Date'}>
             <TextInput
               type="date"
               data-testid="add-event-date-input"
@@ -254,15 +287,32 @@ export function AddEventModal(props: AddEventModalProps) {
             />
           </FormField>
 
-          <FormField label="Time">
-            <TextInput
-              type="time"
-              data-testid="add-event-time-input"
-              value={eventTime}
-              onInput={(e: any) => setEventTime(e.currentTarget.value)}
-            />
-          </FormField>
+          {!isRecurring && (
+            <FormField label="Time">
+              <TextInput
+                type="time"
+                data-testid="add-event-time-input"
+                value={eventTime}
+                onInput={(e: any) => setEventTime(e.currentTarget.value)}
+              />
+            </FormField>
+          )}
         </div>
+
+        {isRecurring && (
+          <div>
+            <FormField label="Repeats weekly on" className="mb-1">
+              <RecurringSchedulePicker
+                value={recurrence}
+                onChange={setRecurrence}
+                defaultTime={eventTime || '09:00'}
+              />
+            </FormField>
+            <p class="text-xs text-base-content/50">
+              First occurrence is the first selected weekday on or after the start date.
+            </p>
+          </div>
+        )}
 
         <FormField label="Notes">
           <TextArea

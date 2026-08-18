@@ -25,6 +25,7 @@ interface DayLeadsModalProps {
   onReschedule: (lead: CalendarDayItem) => void;
   onDeleteEvent: (eventId: string) => void;
   onSetEventStatus: (eventId: string, status: EventStatus) => void;
+  onCancelRecurring?: (recurrenceId: string) => void;
   onSendOffer?: (item: CalendarDayItem) => void;
   onAddEvent?: () => void;
   /** Open the lead/prospect detail page or the agent's details modal. */
@@ -32,7 +33,7 @@ interface DayLeadsModalProps {
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {
-  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onSendOffer, onAddEvent, onViewDetails } = props;
+  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onCancelRecurring, onSendOffer, onAddEvent, onViewDetails } = props;
 
   if (!leads || leads.length === 0) return null;
 
@@ -97,6 +98,8 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             const status = item.status ?? 'Pending';
             const isCompleted = status === 'Completed';
             const isCanceled = status === 'Canceled';
+            const isRecurring = item.recurrence_id != null;
+            const isSeriesCanceled = isRecurring && item.recurrence_canceled_at != null;
 
             return (
               <Card
@@ -169,6 +172,20 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                     </div>
                   )}
 
+                  {/* Recurring-series badge — this occurrence is one instance
+                      of a weekly series; Cancel All below stops the series. */}
+                  {isRecurring && (
+                    <div>
+                      <Badge
+                        variant="info"
+                        size="sm"
+                        testId={`event-recurring-${item.id}`}
+                      >
+                        {isSeriesCanceled ? '↻ Series canceled' : '↻ Recurring'}
+                      </Badge>
+                    </div>
+                  )}
+
                   {/* Lead-specific info */}
                   {!isAgentEvent && stage && (
                     <div>
@@ -238,6 +255,22 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                           Cancel Event
                         </Button>
                       </>
+                    )}
+                    {/* Whole-series cancel for recurring follow-ups: stops
+                        future generation and cancels every Pending instance
+                        (single-instance Cancel above affects this day only). */}
+                    {isRecurring && !isSeriesCanceled && !isCompleted && onCancelRecurring && (
+                      <Button
+                        variant="error"
+                        outline
+                        size="sm"
+                        className="w-full sm:flex-1"
+                        aria-label="Cancel all recurring occurrences"
+                        data-testid={`event-cancel-all-${item.id}`}
+                        onClick={() => onCancelRecurring(item.recurrence_id!)}
+                      >
+                        Cancel All
+                      </Button>
                     )}
                     {isCanceled && (
                       <Button

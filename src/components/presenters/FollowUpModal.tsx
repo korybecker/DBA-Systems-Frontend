@@ -4,13 +4,18 @@
  * DaisyUI modal for scheduling a follow-up on a lead or agent.
  * Real-time day agenda fetching and 30-minute conflict detection live in
  * hooks/useFollowUpAgenda.ts — this component owns only the form inputs.
+ * Supports weekly recurring follow-ups: the date becomes the series start
+ * date and a RecurringSchedulePicker selects days + per-day times (the
+ * pattern starts on the first selected weekday at or after the start date).
  * Built on the unified ui/ design-system primitives.
  */
 
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { useFollowUpAgenda } from '../../hooks/useFollowUpAgenda';
 import { formatTime } from '../../lib/format';
-import { Alert, Button, FormField, Modal, Spinner, TextArea, TextInput } from '../ui';
+import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
+import { Alert, Button, FormField, Modal, Spinner, TextArea, TextInput, Toggle } from '../ui';
+import { RecurringSchedulePicker } from './RecurringSchedulePicker';
 
 export interface FollowUpModalProps {
   isOpen: boolean;
@@ -19,16 +24,27 @@ export interface FollowUpModalProps {
   initialDate?: string;
   initialTime?: string;
   initialNotes?: string;
+  /** Permit creating a weekly recurring series. Disabled when rescheduling. */
+  allowRecurring?: boolean;
   onClose: () => void;
-  onSchedule: (leadId: string | null, agentId: string | null, datetime: string, notes: string) => void;
+  onSchedule: (
+    leadId: string | null,
+    agentId: string | null,
+    datetime: string,
+    notes: string,
+    recurrence: RecurrenceConfig | null,
+  ) => void;
 }
 
 export function FollowUpModal(props: FollowUpModalProps) {
-  const { isOpen, leadId, agentId, initialDate = '', initialTime = '', initialNotes = '', onClose, onSchedule } = props;
+  const { isOpen, leadId, agentId, initialDate = '', initialTime = '', initialNotes = '', allowRecurring = true, onClose, onSchedule } = props;
 
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState(initialTime);
   const [notes, setNotes] = useState(initialNotes);
+  const [isRecurring, setIsRecurring] = useState(false);
+  const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Real-time conflict & agenda state (fetch + derivation in the hook)
   const { dayEvents, conflictWarning, isLoadingAgenda } = useFollowUpAgenda(isOpen, date, time);
@@ -41,6 +57,9 @@ export function FollowUpModal(props: FollowUpModalProps) {
     setDate(initialDate);
     setTime(initialTime);
     setNotes(initialNotes);
+    setIsRecurring(false);
+    setRecurrence({ weekdays: [], times: {}, until: null });
+    setFormError(null);
     dateValRef.current = initialDate;
     timeValRef.current = initialTime;
     notesValRef.current = initialNotes;
@@ -52,11 +71,32 @@ export function FollowUpModal(props: FollowUpModalProps) {
 
   const handleConfirm = () => {
     const finalDate = dateValRef.current;
-    const finalTime = timeValRef.current;
     const finalNotes = notesValRef.current;
+    setFormError(null);
+
+    if (!finalDate) {
+      setFormError('Pick a date for the follow-up.');
+      return;
+    }
+
+    if (isRecurring) {
+      if (recurrence.weekdays.length === 0) {
+        setFormError('Select at least one weekday for the recurring follow-up.');
+        return;
+      }
+      const followUpAt = nextOccurrence(finalDate, recurrence.times);
+      if (!followUpAt) {
+        setFormError('Select at least one weekday with a time for the recurring follow-up.');
+        return;
+      }
+      onSchedule(leadId || null, agentId || null, followUpAt, finalNotes, recurrence);
+      return;
+    }
+
+    const finalTime = timeValRef.current;
     const followUpAt = finalDate && finalTime ? `${finalDate}T${finalTime}:00` : '';
     if (followUpAt) {
-      onSchedule(leadId || null, agentId || null, followUpAt, finalNotes);
+      onSchedule(leadId || null, agentId || null, followUpAt, finalNotes, null);
     }
   };
 
@@ -64,7 +104,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
     <Modal
       open={isOpen}
       onClose={onClose}
-      title="Schedule Follow-up"
+      title={isRecurring ? 'Schedule Recurring Follow-up' : 'Schedule Follow-up'}
       maxWidth="2xl"
       testId="follow-up-modal"
       actionsClassName="mt-4"
@@ -81,7 +121,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
             data-testid="follow-up-confirm-btn"
             onClick={handleConfirm}
           >
-            Confirm & Schedule
+            {isRecurring ? 'Confirm & Schedule Series' : 'Confirm & Schedule'}
           </Button>
         </>
       }
@@ -89,7 +129,18 @@ export function FollowUpModal(props: FollowUpModalProps) {
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Left Column: Inputs */}
         <div>
-          <FormField label="Date" className="mb-3">
+          {allowRecurring && (
+            <Toggle
+              label="Recurring follow-up"
+              hint="Repeat weekly on selected days instead of scheduling one event."
+              checked={isRecurring}
+              onChange={setIsRecurring}
+              className="mb-3"
+              testId="follow-up-recurring-toggle"
+            />
+          )}
+
+          <FormField label={isRecurring ? 'Starts on' : 'Date'} className="mb-3">
             <TextInput
               type="date"
               data-testid="follow-up-date-input"
@@ -101,17 +152,34 @@ export function FollowUpModal(props: FollowUpModalProps) {
             />
           </FormField>
 
-          <FormField label="Time" className="mb-3">
-            <TextInput
-              type="time"
-              data-testid="follow-up-time-input"
-              value={time}
-              onInput={(e: any) => {
-                timeValRef.current = e.currentTarget.value;
-                setTime(e.currentTarget.value);
-              }}
-            />
-          </FormField>
+          {!isRecurring && (
+            <FormField label="Time" className="mb-3">
+              <TextInput
+                type="time"
+                data-testid="follow-up-time-input"
+                value={time}
+                onInput={(e: any) => {
+                  timeValRef.current = e.currentTarget.value;
+                  setTime(e.currentTarget.value);
+                }}
+              />
+            </FormField>
+          )}
+
+          {isRecurring && (
+            <div class="mb-3">
+              <FormField label="Repeats weekly on" className="mb-1">
+                <RecurringSchedulePicker
+                  value={recurrence}
+                  onChange={setRecurrence}
+                  defaultTime={time || '09:00'}
+                />
+              </FormField>
+              <p class="text-xs text-base-content/50">
+                First occurrence is the first selected weekday on or after the start date.
+              </p>
+            </div>
+          )}
 
           <FormField label="Notes" className="mb-4">
             <TextArea
@@ -124,6 +192,12 @@ export function FollowUpModal(props: FollowUpModalProps) {
               }}
             />
           </FormField>
+
+          {formError && (
+            <Alert variant="error" className="text-sm py-2 mb-3">
+              {formError}
+            </Alert>
+          )}
         </div>
 
         {/* Right Column: Day's Agenda Sidebar */}
@@ -156,16 +230,21 @@ export function FollowUpModal(props: FollowUpModalProps) {
           </div>
 
           {/* Clear Slot Indicator */}
-          {time && !conflictWarning && date && (
+          {!isRecurring && time && !conflictWarning && date && (
             <div class="mt-2 text-xs font-semibold text-success flex items-center gap-1 bg-success/10 p-2 rounded">
               <span>✅ Time slot is open.</span>
+            </div>
+          )}
+          {isRecurring && date && recurrence.weekdays.length > 0 && (
+            <div class="mt-2 text-xs font-semibold text-success flex items-center gap-1 bg-success/10 p-2 rounded">
+              <span>✅ Recurring series ready.</span>
             </div>
           )}
         </div>
       </div>
 
       {/* Conflict Warning Banner */}
-      {conflictWarning && (
+      {!isRecurring && conflictWarning && (
         <Alert variant="warning" icon={false} className="text-xs mt-3 py-2 font-semibold">
           {conflictWarning}
         </Alert>

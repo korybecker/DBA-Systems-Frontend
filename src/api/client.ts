@@ -740,20 +740,56 @@ export interface EventRecord {
   // Optional at the boundary: older payloads may omit it — treat missing as 'Pending'.
   status?: EventStatus;
   created_at?: string;
+  // Recurring-series fields (migration 025): set on every instance of a
+  // weekly recurring follow-up, null/absent on plain one-off events.
+  recurrence_id?: string | null;
+  recurrence_start?: string | null;
+  recurrence_weekdays?: number[] | null;
+  recurrence_times?: Record<string, string> | null;
+  recurrence_until?: string | null;
+  recurrence_canceled_at?: string | null;
+}
+
+/**
+ * Response shape when POST /api/events creates a recurring series: the
+ * backend materializes every instance up front and hands back the series
+ * handle (recurrence_id cancels the whole series later, next_occurrence
+ * drives lead-level next_follow_up_at).
+ */
+export interface RecurringEventCreateResponse {
+  recurrence_id: string;
+  event_count: number;
+  next_occurrence: string;
 }
 
 /**
  * Create a polymorphic event (lead follow-up or agent meeting).
  * POST /api/events with { lead_id?, agent_id?, event_time, notes }
  * Polymorphic constraint: exactly one of lead_id or agent_id must be provided.
+ * With recurrence_weekdays + recurrence_times the request creates a weekly
+ * recurring follow-up series and resolves to RecurringEventCreateResponse.
  */
 export async function apiCreateEvent(params: {
   lead_id?: string | null;
   agent_id?: string | null;
   event_time: string;
   notes: string;
-}): Promise<{ id: string; lead_id: string | null; agent_id: string | null; event_time: string; notes: string; created_at: string }> {
+  recurrence_weekdays?: number[];
+  recurrence_times?: Record<string, string>;
+  recurrence_until?: string | null;
+}): Promise<EventRecord | RecurringEventCreateResponse> {
   return post('/api/events', params);
+}
+
+/**
+ * Cancel a whole recurring follow-up series: flips every still-Pending
+ * instance to Canceled and stops future instance generation.
+ * POST /api/events/recurrence/{recurrence_id}/cancel
+ */
+export async function apiCancelRecurringEvents(
+  recurrenceId: string,
+): Promise<{ recurrence_id: string; canceled_count: number }> {
+  return post(`/api/events/recurrence/${encodeURIComponent(recurrenceId)}/cancel`);
 }
 
 /**
