@@ -39,6 +39,7 @@ export function CalendarContainer() {
     handleOpenAddEvent,
     handleCloseAddEvent,
     handleAddEvent,
+    handleCancelRecurring,
     handleReschedule,
     handleFollowUpSchedule,
     handleFollowUpClose,
@@ -81,6 +82,7 @@ export function CalendarContainer() {
           onReschedule={handleReschedule}
           onDeleteEvent={handleDeleteEvent}
           onSetEventStatus={handleSetEventStatus}
+          onCancelRecurring={handleCancelRecurring}
           onSendOffer={setOfferTarget}
           onAddEvent={() => handleOpenAddEvent(selectedDayDate!)}
           onViewDetails={handleViewDetails}
@@ -94,12 +96,16 @@ export function CalendarContainer() {
         onSubmit={handleAddEvent}
       />
 
+      {/* Rescheduling edits one existing occurrence — weekly recurrence is not
+          offered here (the per-instance reschedule becomes an exception to the
+          series pattern; whole-series cancel lives in the day modal). */}
       <FollowUpModal
         isOpen={followUpEventId !== null}
         leadId={followUpEventId} // Pass the event ID here to keep interface happy
         initialDate={followUpInitialDate}
         initialTime={followUpInitialTime}
         initialNotes={followUpInitialNotes}
+        allowRecurring={false}
         onClose={handleFollowUpClose}
         onSchedule={handleFollowUpSchedule}
       />

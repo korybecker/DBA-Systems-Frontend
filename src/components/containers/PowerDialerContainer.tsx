@@ -26,6 +26,7 @@ import {
   NO_ANSWER_TEXT_LIST_ID,
 } from '../../api/client';
 import type { Lead } from '../../lib/types';
+import type { RecurrenceConfig } from '../../lib/recurrence';
 import { useVoice } from '../../hooks/useVoice';
 import { Alert } from '../ui';
 
@@ -409,7 +410,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setModalEntityId(null);
   }, []);
 
-  const handleScheduleFollowUp = useCallback(async (leadId: string | null, agentId: string | null, followUpAt: string, notes: string) => {
+  const handleScheduleFollowUp = useCallback(async (leadId: string | null, agentId: string | null, followUpAt: string, notes: string, recurrence: RecurrenceConfig | null = null) => {
     tagDisposition('Follow-up');
     clearTimer();
     try {
@@ -422,6 +423,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           agent_id: targetId,
           event_time: followUpAt,
           notes,
+          ...(recurrence
+            ? {
+                recurrence_weekdays: recurrence.weekdays,
+                recurrence_times: recurrence.times,
+                recurrence_until: recurrence.until,
+              }
+            : {}),
         });
 
         await apiUpdateAgent(targetId, {
@@ -439,13 +447,31 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         await apiUpdateLead(targetId, { notes: notesDraft });
         updateQueueEntity(targetId, { notes: notesDraft });
 
-        await apiScheduleFollowUp(targetId, followUpAt);
-        await apiCreateEvent({
-          lead_id: targetId,
-          agent_id: null,
-          event_time: followUpAt,
-          notes,
-        });
+        if (recurrence) {
+          // Recurring series: the backend materializes the instances and
+          // returns the first occurrence — that's what leads.next_follow_up_at
+          // should point at, not the caller's guessed start time.
+          const created = await apiCreateEvent({
+            lead_id: targetId,
+            agent_id: null,
+            event_time: followUpAt,
+            notes,
+            recurrence_weekdays: recurrence.weekdays,
+            recurrence_times: recurrence.times,
+            recurrence_until: recurrence.until,
+          });
+          const nextOccurrence =
+            'next_occurrence' in created ? created.next_occurrence : followUpAt;
+          await apiScheduleFollowUp(targetId, nextOccurrence);
+        } else {
+          await apiScheduleFollowUp(targetId, followUpAt);
+          await apiCreateEvent({
+            lead_id: targetId,
+            agent_id: null,
+            event_time: followUpAt,
+            notes,
+          });
+        }
       }
 
       pushHistory({ index: queueIndex });

@@ -26,6 +26,7 @@ import {
   type EventRecord,
 } from '../api/client';
 import type { Agent, AgentStatusAction, Lead, Market } from '../lib/types';
+import type { RecurrenceConfig } from '../lib/recurrence';
 import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
@@ -178,9 +179,28 @@ export function useAgents() {
   );
 
   const handleScheduleEvent = useCallback(
-    async (_leadId: string | null, agentId: string | null, datetime: string, notes: string) => {
+    async (
+      _leadId: string | null,
+      agentId: string | null,
+      datetime: string,
+      notes: string,
+      recurrence: RecurrenceConfig | null = null,
+    ) => {
       try {
-        if (agentEvent) {
+        if (recurrence) {
+          // A recurring meeting is a new series — never PATCH it onto the
+          // existing single "upcoming meeting" event, or the series rule and
+          // the reschedule path would fight over the same row.
+          await apiCreateEvent({
+            lead_id: null,
+            agent_id: agentId,
+            event_time: datetime,
+            notes,
+            recurrence_weekdays: recurrence.weekdays,
+            recurrence_times: recurrence.times,
+            recurrence_until: recurrence.until,
+          });
+        } else if (agentEvent) {
           // Reschedule (PATCH existing event)
           await apiUpdateEvent(agentEvent.id, { event_time: datetime, notes });
         } else {
