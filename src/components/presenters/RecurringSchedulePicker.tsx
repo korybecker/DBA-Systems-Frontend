@@ -74,15 +74,39 @@ export function RecurringSchedulePicker(props: RecurringSchedulePickerProps) {
                 {label}
               </button>
               {isSelected && (
-                <TextInput
-                  type="time"
-                  class="input-xs text-center"
-                  data-testid={`recurring-time-${iso}`}
-                  value={value.times[String(iso)] || ''}
-                  onInput={(e: any) => setDayTime(iso, e.currentTarget.value)}
-                  disabled={disabled}
-                  aria-label={`${label} time`}
-                />
+                <div class="relative w-full">
+                  {/* Explicit clock affordance — without it the tiny native
+                      time icon is the only clickable part and the input reads
+                      as a second button. The icon is decorative; click anywhere
+                      in the field opens the picker (showPicker below). */}
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                    aria-hidden="true"
+                    class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-60"
+                  >
+                    <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clip-rule="evenodd" />
+                  </svg>
+                  <TextInput
+                    type="time"
+                    class="input-xs pl-7 text-left"
+                    data-testid={`recurring-time-${iso}`}
+                    value={value.times[String(iso)] || ''}
+                    onInput={(e: any) => setDayTime(iso, e.currentTarget.value)}
+                    onClick={(e: any) => {
+                      // Whole-field click opens the native picker instead of
+                      // making the user hunt for the clock icon.
+                      try {
+                        e.currentTarget.showPicker?.();
+                      } catch {
+                        // NotSupportedError / gesture-restricted — typing still works.
+                      }
+                    }}
+                    disabled={disabled}
+                    aria-label={`${label} time`}
+                  />
+                </div>
               )}
             </div>
           );
