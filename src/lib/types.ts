@@ -98,6 +98,8 @@ export interface Agent {
   email: string;
   state_licensed: boolean;
   license_number: string | null;
+  licensed_city?: string | null;
+  licensed_state?: string | null;
   connection_status: 'Cold' | 'Nurture' | 'Active Deals';
   last_contacted_at: string | null;
   list_id?: string | null;
