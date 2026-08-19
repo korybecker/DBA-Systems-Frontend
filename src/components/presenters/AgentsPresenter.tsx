@@ -423,6 +423,15 @@ export function AgentsPresenter({
                   🤝 Referral
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'agent-website-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('agent-website-list')}
+                >
+                  🌐 Website
+                </button>
+              </li>
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
               {campaignLists
@@ -432,7 +441,8 @@ export function AgentsPresenter({
                   list.id !== 'agent-no-answer-list' &&
                   list.id !== 'agent-callbacks-list' &&
                   list.id !== 'agent-facebook-list' &&
-                  list.id !== 'agent-referral-list'
+                  list.id !== 'agent-referral-list' &&
+                  list.id !== 'agent-website-list'
                 )
                 .map((list) => (
                 <li key={list.id}>

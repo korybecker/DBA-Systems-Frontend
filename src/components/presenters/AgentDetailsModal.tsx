@@ -28,6 +28,8 @@ interface Agent {
   email: string;
   state_licensed: boolean;
   license_number: string | null;
+  licensed_city?: string | null;
+  licensed_state?: string | null;
   connection_status: string;
   list_id?: string | null;
   description?: string | null;
@@ -335,6 +337,14 @@ export function AgentDetailsModal({
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">License #</span>
             <p class="font-medium">{agent.license_number || '-'}</p>
+          </div>
+          <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed In</span>
+            <p class="font-medium">
+              {agent.licensed_city || agent.licensed_state
+                ? [agent.licensed_city, agent.licensed_state].filter(Boolean).join(', ')
+                : '-'}
+            </p>
           </div>
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Last Contacted</span>
