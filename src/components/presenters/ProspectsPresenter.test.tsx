@@ -83,4 +83,32 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.queryByTestId('batch-text-button')).not.toBeInTheDocument();
     expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
   });
+
+  it('tags campaign lists that have been batch-texted', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId="custom-campaign-list"
+        campaignLists={[
+          {
+            id: 'custom-campaign-list',
+            name: 'Nashville Propwire',
+            created_at: '2026-01-01T00:00:00Z',
+            last_texted_at: '2026-08-20T10:00:00Z',
+          },
+          {
+            id: 'fresh-list',
+            name: 'Fresh Import',
+            created_at: '2026-01-02T00:00:00Z',
+          },
+        ]}
+      />,
+    );
+
+    // Texted list shows the tag in the sidebar; a never-texted list does not.
+    expect(screen.getByText('Nashville Propwire')).toBeInTheDocument();
+    expect(screen.getByText('Texted')).toBeInTheDocument();
+    expect(screen.getByText('Fresh Import')).toBeInTheDocument();
+    expect(screen.getAllByText('Texted')).toHaveLength(1);
+  });
 });

@@ -138,14 +138,16 @@ export function useProspects() {
       templateKey: SmsTemplateKey | null,
       recipients: SmsBatchRecipient[],
       body?: string,
+      listIds?: string[],
     ): Promise<SmsBatchResult> => {
       setBatchTextSending(true);
       setBatchTextError(null);
       try {
-        const result = await apiSendSmsBatch(templateKey, recipients, body);
+        const result = await apiSendSmsBatch(templateKey, recipients, body, listIds);
         // The backend delists No Answer members synchronously before the 202
-        // — refetch so the blasted rows drop out of the current list view.
-        await refetchLeads();
+        // and stamps the source lists as Texted — refetch so the blasted rows
+        // drop out of the current list view and the sidebar tag appears.
+        await Promise.all([refetchLeads(), refetchCampaignLists()]);
         return result;
       } catch (err) {
         setBatchTextError(err instanceof APIError ? err.message : 'Failed to queue batch text.');
@@ -154,7 +156,7 @@ export function useProspects() {
         setBatchTextSending(false);
       }
     },
-    [refetchLeads],
+    [refetchLeads, refetchCampaignLists],
   );
 
   return {

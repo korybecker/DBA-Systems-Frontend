@@ -77,6 +77,7 @@ export interface UseSmsThreadsResult {
     templateKey: SmsTemplateKey | null,
     recipients: SmsBatchRecipient[],
     body?: string,
+    listIds?: string[],
   ) => Promise<SmsBatchResult>;
   // Read tracking
   markConversationRead: (conversationId: string) => Promise<void>;
@@ -354,11 +355,11 @@ export function useSmsThreads(): UseSmsThreadsResult {
   );
 
   const sendBatch = useCallback(
-    async (templateKey: SmsTemplateKey | null, recipients: SmsBatchRecipient[], body?: string) => {
+    async (templateKey: SmsTemplateKey | null, recipients: SmsBatchRecipient[], body?: string, listIds?: string[]) => {
       setBatchSending(true);
       setError(null);
       try {
-        return await apiSendSmsBatch(templateKey, recipients, body);
+        return await apiSendSmsBatch(templateKey, recipients, body, listIds);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to queue batch text.');
         throw err;

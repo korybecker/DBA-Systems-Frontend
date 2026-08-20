@@ -28,6 +28,8 @@ interface CampaignList {
   claimed_by_user_id?: string | null;
   claimed_by_name?: string | null;
   claimed_at?: string | null;
+  /** Stamped by the backend when the list is batch-texted (the "Texted" tag). */
+  last_texted_at?: string | null;
 }
 
 interface ProspectLead {
@@ -84,6 +86,7 @@ interface ProspectsPresenterProps {
     templateKey: SmsTemplateKey | null,
     recipients: SmsBatchRecipient[],
     body?: string,
+    listIds?: string[],
   ) => Promise<SmsBatchResult>;
 }
 
@@ -171,6 +174,11 @@ export function ProspectsPresenter({
                 onClick={() => onSelectList(tab.id)}
               >
                 {tab.name}
+                {tab.last_texted_at && (
+                  <Badge variant="success" size="xs" className="ml-1 flex-shrink-0">
+                    Texted
+                  </Badge>
+                )}
                 <span
                   class="ml-2 cursor-pointer text-base-content/50 hover:text-error"
                   onClick={(e) => {
@@ -380,6 +388,11 @@ export function ProspectsPresenter({
                       onClick={() => onSelectList(list.id)}
                     >
                       <span class="flex-1 min-w-0 truncate text-left">{list.name}</span>
+                      {list.last_texted_at && (
+                        <Badge variant="success" size="xs" className="ml-1 flex-shrink-0">
+                          Texted
+                        </Badge>
+                      )}
                       <ListClaimControls
                         list={list}
                         busyListId={claimBusyListId}

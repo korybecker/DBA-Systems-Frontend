@@ -43,6 +43,7 @@ export interface SmsBatchComposerProps {
     templateKey: SmsTemplateKey | null,
     recipients: SmsBatchRecipient[],
     body?: string,
+    listIds?: string[],
   ) => Promise<SmsBatchResult>;
   busy?: boolean;
   /** External send error (set by the owning hook on thrown sends). */
@@ -237,10 +238,14 @@ export function SmsBatchComposer({
   const confirmSend = async () => {
     if (recipients.length === 0 || busy) return;
     try {
+      // The source lists back the "Texted" tag: the backend stamps them
+      // last_texted_at when the batch queues.
+      const listIds = [prospectListId, agentListId].filter(Boolean);
       const res = await onSend(
         useCustomBody ? null : templateKey,
         recipients,
         useCustomBody ? customBody : undefined,
+        listIds,
       );
       setResult(res);
     } catch {

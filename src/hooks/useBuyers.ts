@@ -72,6 +72,7 @@ export interface UseBuyersResult {
     templateKey: SmsTemplateKey | null,
     recipients: SmsBatchRecipient[],
     body?: string,
+    listIds?: string[],
   ) => Promise<SmsBatchResult>;
 }
 
@@ -117,11 +118,12 @@ export function useBuyers(): UseBuyersResult {
       templateKey: SmsTemplateKey | null,
       recipients: SmsBatchRecipient[],
       body?: string,
+      listIds?: string[],
     ): Promise<SmsBatchResult> => {
       setBatchTextSending(true);
       setBatchTextError(null);
       try {
-        return await apiSendSmsBatch(templateKey, recipients, body);
+        return await apiSendSmsBatch(templateKey, recipients, body, listIds);
       } catch (err) {
         setBatchTextError(err instanceof Error ? err.message : 'Failed to queue batch text.');
         throw err;

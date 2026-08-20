@@ -335,6 +335,8 @@ export interface CampaignList {
   claimed_by_user_id?: string | null;
   claimed_by_name?: string | null;
   claimed_at?: string | null;
+  /** Set when the list has been batch-texted (backend stamps it on /api/sms/batch). */
+  last_texted_at?: string | null;
 }
 
 /**
@@ -1821,6 +1823,8 @@ export interface SmsBatchRequest {
   template_key?: string;
   body?: string;
   recipients: SmsBatchRecipient[];
+  /** Campaign lists this batch originates from — the backend stamps them as Texted. */
+  list_ids?: string[];
 }
 
 export interface SmsBatchSkipped {
@@ -1869,12 +1873,16 @@ export async function apiSendSms(kind: SmsEntityKind, entityId: string, body: st
 
 /**
  * Queue a batch text (202 Accepted — sends run in the background).
- * POST /api/sms/batch  {template_key | body, recipients}
+ * POST /api/sms/batch  {template_key | body, recipients, list_ids?}
+ *
+ * `listIds` are the campaign lists the recipients came from; the backend
+ * stamps them last_texted_at so the sidebars can show the "Texted" tag.
  */
 export async function apiSendSmsBatch(
   templateKey: SmsTemplateKey | null,
   recipients: SmsBatchRecipient[],
   body?: string,
+  listIds?: string[],
 ): Promise<SmsBatchResult> {
   const response = await fetch(`${BASE_URL}/api/sms/batch`, {
     method: 'POST',
@@ -1883,6 +1891,7 @@ export async function apiSendSmsBatch(
       ...(templateKey ? { template_key: templateKey } : {}),
       ...(body ? { body } : {}),
       recipients,
+      ...(listIds && listIds.length > 0 ? { list_ids: listIds } : {}),
     }),
   });
   if (response.status === 401) {
