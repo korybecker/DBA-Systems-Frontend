@@ -29,9 +29,6 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 /** Well-known slug ID for the "System: No Answer" campaign list. */
 export const NO_ANSWER_LIST_ID = 'prospect-no-answer-list';
 
-/** Well-known slug ID for the "No Answer (Text)" campaign list (second-hop routing). */
-export const NO_ANSWER_TEXT_LIST_ID = 'prospect-no-answer-text-list';
-
 function authHeaders(): HeadersInit {
   const token = getToken();
   if (!token) return {};

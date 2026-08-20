@@ -8,7 +8,6 @@
 
 import type { Lead } from '../../lib/types';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
-import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import {
   Alert,
@@ -38,7 +37,6 @@ export interface PowerDialerPresenterProps {
   currentIndex: number;
   progressPercent: number;
   loading: boolean;
-  isTextMessageList?: boolean;
   notesDraft: string;
 
   autoDialEnabled: boolean;
@@ -91,7 +89,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isTextMessageList, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -156,14 +154,6 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
 
   const showAssociatedProperties = currentLead.address.includes('(Agent)') && !!agentProperties;
   const phoneLabel = currentLead.owner_phone || '';
-
-  // ── In-app text target ────────────────────────────────────────────────
-  // The native sms: deep links were replaced by the /messages chat surface.
-  // Agent mode's currentLead.id IS the agent id (the container dials the
-  // agent entity; its properties come from the agent_id join).
-  const textTarget = isAgentList
-    ? `/messages?contact=agent:${encodeURIComponent(currentLead.id)}`
-    : `/messages?contact=lead:${encodeURIComponent(currentLead.id)}`;
 
   // ── Verbal offer target ──────────────────────────────────
   // Prospect mode: the lead being dialed. Agent mode: the SELECTED property
@@ -272,23 +262,13 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                     <div class="flex flex-wrap gap-1.5">
                       {contact.phones.map((phone) => (
                         <div class="flex items-center gap-1.5" key={phone}>
-                          {isTextMessageList ? (
-                            <Link
-                              href={textTarget}
-                              class="btn btn-outline btn-primary btn-xs inline-flex items-center justify-center gap-1 leading-none"
-                            >
-                              <span class="leading-none" aria-hidden="true">💬</span>
-                              <span class="leading-none">{phone}</span>
-                            </Link>
-                          ) : (
-                            <CallButton
-                              phoneNumber={phone}
-                              label={phone}
-                              size="xs"
-                              className="btn-outline"
-                              metadata={{ leadId: currentLead.id }}
-                            />
-                          )}
+                          <CallButton
+                            phoneNumber={phone}
+                            label={phone}
+                            size="xs"
+                            className="btn-outline"
+                            metadata={{ leadId: currentLead.id }}
+                          />
                           <Button
                             variant="success"
                             size="xs"
@@ -377,15 +357,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 </div>
 
                 <div class="shrink-0 w-full lg:w-auto lg:min-w-[14rem]">
-                  {isTextMessageList ? (
-                    <Link
-                      href={textTarget}
-                      class="btn btn-primary btn-md w-full lg:w-auto inline-flex items-center justify-center gap-2 leading-none"
-                    >
-                      <span class="leading-none" aria-hidden="true">💬</span>
-                      <span class="leading-none">Text {phoneLabel}</span>
-                    </Link>
-                  ) : isCallActive ? (
+                  {isCallActive ? (
                     <div class="flex gap-2 w-full lg:w-auto">
                       <Button
                         variant={isMuted ? 'warning' : 'neutral'}
@@ -577,16 +549,14 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               >
                 Qualify to Lead
               </Button>
-              {!isTextMessageList && (
-                <Button
-                  variant="neutral"
-                  outline
-                  size="sm"
-                  onClick={() => onNoAnswer(currentLead.id)}
-                >
-                  No Answer
-                </Button>
-              )}
+              <Button
+                variant="neutral"
+                outline
+                size="sm"
+                onClick={() => onNoAnswer(currentLead.id)}
+              >
+                No Answer
+              </Button>
               {/* Trash the entity (soft-delete) — the trash page is where
                   dead leads/agents land, and the container's confirm() gate
                   guards against accidental taps mid-dialing. */}
@@ -614,7 +584,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               Cancel
             </Button>
             <Button disabled={!newPropertyAddress} onClick={onAddPocketListing}>
-              Create & Select
+              Create &amp; Select
             </Button>
           </>
         }

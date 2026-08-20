@@ -38,6 +38,9 @@ export interface SmsThreadProps {
   error?: string | null;
   onSend: (body: string) => Promise<void>;
   onReconsent?: () => Promise<void>;
+  /** Opens the contact's detail page (prospect/agent); when omitted the
+   *  header name renders as plain text. */
+  onOpenContact?: (conversation: SmsConversation) => void;
   className?: string;
 }
 
@@ -49,6 +52,7 @@ export function SmsThread({
   error = null,
   onSend,
   onReconsent,
+  onOpenContact,
   className = '',
 }: SmsThreadProps) {
   const [draft, setDraft] = useState('');
@@ -81,9 +85,21 @@ export function SmsThread({
           </div>
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="font-bold truncate">
-                {conversation.contact_name || conversation.contact_phone}
-              </span>
+              {onOpenContact ? (
+                <button
+                  type="button"
+                  class="font-bold truncate text-left link-hover hover:text-primary cursor-pointer"
+                  title="Open details"
+                  onClick={() => onOpenContact(conversation)}
+                  data-testid="thread-open-contact"
+                >
+                  {conversation.contact_name || conversation.contact_phone}
+                </button>
+              ) : (
+                <span class="font-bold truncate">
+                  {conversation.contact_name || conversation.contact_phone}
+                </span>
+              )}
               <Badge variant={kindMeta.badgeVariant} size="sm">
                 {kindMeta.icon} {kindMeta.label}
               </Badge>

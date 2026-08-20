@@ -52,6 +52,10 @@ export interface MessagesPresenterProps {
   messagesLoading: boolean;
   messagesError: string | null;
   selectConversation: (id: string | null) => void;
+  // Open the contact's detail page from the chat (prospect → lead details,
+  // agent → agent details modal). Clicking a person in the chat opens their
+  // details; clicking elsewhere in a rail row selects the thread.
+  onOpenContact: (conversation: SmsConversation) => void;
   sending: boolean;
   sendMessage: (body: string) => Promise<void>;
   batchSending: boolean;
@@ -88,6 +92,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     messagesLoading,
     messagesError,
     selectConversation,
+    onOpenContact,
     sending,
     sendMessage,
     batchSending,
@@ -182,14 +187,22 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               conversations.map((conversation) => {
                 const kindMeta = smsKindMeta(conversation.entity_kind);
                 const isSelected = conversation.id === selectedConversationId;
+                const canOpenDetails = conversation.entity_kind === 'prospect' || conversation.entity_kind === 'agent';
                 return (
-                  <button
+                  <div
                     key={conversation.id}
-                    type="button"
-                    class={`w-full text-left rounded-box px-2 py-2 flex items-start gap-2 transition-colors ${
+                    role="button"
+                    tabIndex={0}
+                    class={`w-full text-left rounded-box px-2 py-2 flex items-start gap-2 transition-colors cursor-pointer ${
                       isSelected ? 'bg-primary/10 border border-primary/40' : 'hover:bg-base-200 border border-transparent'
                     }`}
                     onClick={() => handleSelect(conversation.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleSelect(conversation.id);
+                      }
+                    }}
                     data-testid={`conversation-${conversation.id}`}
                   >
                     <div class="avatar placeholder flex-shrink-0">
@@ -199,9 +212,24 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
                     </div>
                     <div class="min-w-0 flex-1">
                       <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="font-semibold text-sm truncate">
-                          {conversation.contact_name || conversation.contact_phone}
-                        </span>
+                        {canOpenDetails ? (
+                          <button
+                            type="button"
+                            class="font-semibold text-sm truncate link-hover text-left"
+                            title="Open details"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenContact(conversation);
+                            }}
+                            data-testid={`open-contact-${conversation.id}`}
+                          >
+                            {conversation.contact_name || conversation.contact_phone}
+                          </button>
+                        ) : (
+                          <span class="font-semibold text-sm truncate">
+                            {conversation.contact_name || conversation.contact_phone}
+                          </span>
+                        )}
                         <Badge variant={kindMeta.badgeVariant} size="xs">
                           {kindMeta.icon} {kindMeta.label}
                         </Badge>
@@ -229,7 +257,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
                         )}
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -261,6 +289,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               error={messagesError}
               onSend={sendMessage}
               onReconsent={onReconsent}
+              onOpenContact={onOpenContact}
             />
           )}
         </section>

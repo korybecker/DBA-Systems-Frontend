@@ -23,7 +23,6 @@ import {
   apiUpdateAgent,
   apiRecordVerbalOffer,
   NO_ANSWER_LIST_ID,
-  NO_ANSWER_TEXT_LIST_ID,
 } from '../../api/client';
 import type { Lead } from '../../lib/types';
 import type { RecurrenceConfig } from '../../lib/recurrence';
@@ -564,7 +563,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         return;
       }
 
-      const targetListId = listId === NO_ANSWER_LIST_ID ? NO_ANSWER_TEXT_LIST_ID : NO_ANSWER_LIST_ID;
+      // No Answer keeps the lead on the primary No Answer list — the retired
+      // 'No Answer (Text)' second-hop list no longer exists (migration 029):
+      // the No Answer list itself is batch-texted from the Prospects page.
+      const targetListId = NO_ANSWER_LIST_ID;
       await apiAssignToNoAnswerList(entityId, targetListId);
       updateQueueEntity(entityId, { list_id: targetListId });
       pushHistory({ index: queueIndex });
@@ -672,7 +674,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;
   const queueLength = queue.length;
   const currentIndex = queueIndex;
-  const isTextMessageList = listId === NO_ANSWER_TEXT_LIST_ID;
 
   const progressPercent = queueLength > 0
     ? Math.floor(((currentIndex + 1) / queueLength) * 100)
@@ -731,7 +732,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         currentIndex={currentIndex}
         progressPercent={progressPercent}
         loading={loading}
-        isTextMessageList={isTextMessageList}
         notesDraft={notesDraft}
         onNotesChange={setNotesDraft}
         onDisposition={handleDisposition}
