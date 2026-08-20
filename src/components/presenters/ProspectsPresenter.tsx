@@ -73,7 +73,8 @@ interface ProspectsPresenterProps {
   onUnclaimList: (listId: string) => void;
   isClaimedByMe: (claimedByUserId: string | null | undefined) => boolean;
   canAdminRelease: boolean;
-  // Batch text (No-Answer lists show Batch Text instead of the dial button)
+  // Batch text (every open list gets the Batch Text button; No-Answer
+  // lists show it INSTEAD of the dial button)
   isBatchTextList: boolean;
   isBatchTextOpen: boolean;
   setIsBatchTextOpen: (open: boolean) => void;
@@ -185,7 +186,11 @@ export function ProspectsPresenter({
 
           {/* Action Buttons */}
           <div class="flex items-center gap-2 flex-shrink-0 ml-4">
-            {activeListId && leads.length > 0 && !activeListClaimedByOther && isBatchTextList && (
+            {/* Batch text is available on every open list: the No-Answer
+                list blasts it instead of dialing, and campaign lists (e.g.
+                a freshly CSV-imported Propwire/DealMachine list) can text
+                all numbers on the list. */}
+            {activeListId && leads.length > 0 && !activeListClaimedByOther && (
               <Button
                 variant="primary"
                 size="sm"
@@ -205,9 +210,13 @@ export function ProspectsPresenter({
                 Claimed by {activeList?.claimed_by_name || 'another caller'}
               </span>
             )}
-            <Link href="/import" class="btn btn-secondary btn-sm">
-              Import CSV
-            </Link>
+            {/* The import surface lives on the All Prospects view (no list
+                selected), not next to an open campaign list's actions. */}
+            {!activeListId && (
+              <Link href="/import" class="btn btn-secondary btn-sm">
+                Import CSV
+              </Link>
+            )}
           </div>
         </div>
 

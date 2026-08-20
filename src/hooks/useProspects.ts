@@ -32,11 +32,12 @@ const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
   'prospect-callbacks-list': 'Callbacks',
 };
 
-// Lists that show a "Batch Text" button instead of the power-dialer button
-// (product rule: batch-text the ENTIRE no-answer list; every other list
-// keeps the dial button). Batch-texting the No Answer list also delists its
-// members (backend sms/service.py NO_ANSWER_LIST_IDS) so they can't be
-// re-blasted — they stay in All Prospects.
+// Lists where the power-dialer button is suppressed in favor of batch
+// texting (product rule: you DON'T dial the No-Answer list — you blast it).
+// Every open list still gets a "Batch Text" button; these lists are the
+// ones where "Start Dialing" is hidden. Batch-texting the No Answer list
+// also delists its members (backend sms/service.py NO_ANSWER_LIST_IDS) so
+// they can't be re-blasted — they stay in All Prospects.
 export const PROSPECT_BATCH_TEXT_LISTS = new Set([
   'prospect-no-answer-list',
 ]);

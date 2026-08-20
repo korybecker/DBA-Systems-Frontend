@@ -1,16 +1,19 @@
 /**
  * frontend/src/components/presenters/ProspectsPresenter.test.tsx
  *
- * No-Answer-list batch-text contract (spec §9 — the KEY product change):
+ * Prospect-list action-button contract:
  *
- *   1. The prospect-no-answer-list view renders a "Batch Text" button instead
- *      of the power-dialer "Start Dialing" button. (The retired
+ *   1. Every open list renders a "Batch Text" button (blasts every phone on
+ *      the list, including unverified numbers stored in potential_contacts).
+ *   2. The prospect-no-answer-list renders Batch Text INSTEAD of the
+ *      power-dialer "Start Dialing" button. (The retired
  *      prospect-no-answer-text-list second-hop list was removed — the No
  *      Answer list is texted directly.)
- *   2. Every other list keeps the dial button.
+ *   3. Every other list keeps the dial button alongside Batch Text.
+ *   4. "Import CSV" lives on the All Prospects view (no list selected) only.
  *
  * Pure-presenter test: renders ProspectsPresenter with hand-built props so
- * the button-swap rule is asserted without hook/msw machinery.
+ * the button rules are asserted without hook/msw machinery.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/preact';
@@ -54,19 +57,30 @@ const BASE_PROPS = {
   onBatchText: vi.fn(async () => ({ queued_count: 0, skipped_count: 0, skipped: [] }) as SmsBatchResult),
 };
 
-describe('ProspectsPresenter No-Answer batch text', () => {
+describe('ProspectsPresenter action buttons', () => {
   it('shows Batch Text instead of Start Dialing on the No-Answer list', () => {
     render(<ProspectsPresenter {...BASE_PROPS} activeListId="prospect-no-answer-list" isBatchTextList />);
 
     expect(screen.getByTestId('batch-text-button')).toBeInTheDocument();
     expect(screen.getByText('💬 Batch Text')).toBeInTheDocument();
     expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Import CSV')).not.toBeInTheDocument();
   });
 
-  it('keeps the dial button on other lists', () => {
+  it('shows Batch Text AND the dial button on other lists', () => {
     render(<ProspectsPresenter {...BASE_PROPS} activeListId="prospect-callbacks-list" isBatchTextList={false} />);
 
-    expect(screen.queryByTestId('batch-text-button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('batch-text-button')).toBeInTheDocument();
+    expect(screen.getByText('💬 Batch Text')).toBeInTheDocument();
     expect(screen.getByText('📞 Start Dialing')).toBeInTheDocument();
+    expect(screen.queryByText('Import CSV')).not.toBeInTheDocument();
+  });
+
+  it('shows Import CSV on the All Prospects view (no list selected)', () => {
+    render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} />);
+
+    expect(screen.getByText('Import CSV')).toBeInTheDocument();
+    expect(screen.queryByTestId('batch-text-button')).not.toBeInTheDocument();
+    expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
   });
 });
