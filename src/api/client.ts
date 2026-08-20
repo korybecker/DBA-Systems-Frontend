@@ -26,29 +26,11 @@ import { getToken, logout } from '../lib/auth';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
-/** Well-known UUID for the "System: No Answer" campaign list. */
-export const NO_ANSWER_LIST_ID = '00000000-0000-0000-0000-000000000001';
+/** Well-known slug ID for the "System: No Answer" campaign list. */
+export const NO_ANSWER_LIST_ID = 'prospect-no-answer-list';
 
-/** Well-known UUID for the "No Answer (Text)" campaign list (second-hop routing). */
-export const NO_ANSWER_TEXT_LIST_ID = '00000000-0000-0000-0000-000000000002';
-
-/**
- * KNOWN DRIFT (root AGENTS.md): the system no-answer lists exist in TWO id
- * forms — the slug (connection.py) and the UUID (seed.py / dialer
- * reassignment writes leads with the UUID form). This alias maps the slug
- * navigation ids to the UUID form the leads actually reference, so list
- * lookups (Prospects tab, power dialer queue, batch-text recipients) see
- * the members. Never add a third form.
- */
-const SYSTEM_NO_ANSWER_LIST_ALIASES: Record<string, string> = {
-  'prospect-no-answer-list': NO_ANSWER_LIST_ID,
-  'prospect-no-answer-text-list': NO_ANSWER_TEXT_LIST_ID,
-};
-
-export function resolveSystemListId(listId: string | null | undefined): string | null | undefined {
-  if (!listId) return listId;
-  return SYSTEM_NO_ANSWER_LIST_ALIASES[listId] ?? listId;
-}
+/** Well-known slug ID for the "No Answer (Text)" campaign list (second-hop routing). */
+export const NO_ANSWER_TEXT_LIST_ID = 'prospect-no-answer-text-list';
 
 function authHeaders(): HeadersInit {
   const token = getToken();
@@ -252,7 +234,7 @@ export async function apiGetLeadsFiltered(params: {
   page?: number;
   per_page?: number;
 }): Promise<LeadListResponse> {
-  return getNoStore<LeadListResponse>(`/api/leads${toQuery({ ...params, list_id: resolveSystemListId(params.list_id) })}`);
+  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
 }
 
 /**
