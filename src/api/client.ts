@@ -1904,12 +1904,19 @@ export async function apiSendSmsBatch(
 /**
  * List SMS conversations for the Messages rail.
  * GET /api/sms/conversations?page=&per_page=&only_unread=&kind=
+ *     &entity_kind=&entity_id=
+ *
+ * The rail lists only conversations with an inbound reply. Pass BOTH
+ * entity_kind AND entity_id to resolve one specific thread (the deep-link
+ * lookup), which bypasses the reply-only rule.
  */
 export async function apiGetSmsConversations(params: {
   page?: number;
   per_page?: number;
   only_unread?: boolean;
   kind?: SmsEntityKind;
+  entity_kind?: SmsEntityKind;
+  entity_id?: string;
 }): Promise<SmsListResponse> {
   return get<SmsListResponse>(`/api/sms/conversations${toQuery(params)}`);
 }

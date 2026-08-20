@@ -94,6 +94,14 @@ const EMPTY_MESSAGES: SmsMessagesResponse = {
   pages: 0,
 };
 
+const EMPTY_CONVERSATIONS: SmsListResponse = {
+  items: [],
+  total: 0,
+  page: 1,
+  per_page: SMS_PAGE_SIZE,
+  pages: 0,
+};
+
 export function useSmsThreads(): UseSmsThreadsResult {
   const [page, setPage] = useState(1);
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -101,6 +109,10 @@ export function useSmsThreads(): UseSmsThreadsResult {
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [pendingContact, setPendingContact] = useState<SmsDraftContact | null>(null);
+  // A thread resolved via a deep link even though it has no inbound reply
+  // (outbound-only outreach). Kept in the rail while selected so the thread
+  // header and composer survive the reply-only rail filter on later polls.
+  const [resolvedThread, setResolvedThread] = useState<SmsConversation | null>(null);
   const [sending, setSending] = useState(false);
   const [batchSending, setBatchSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -124,6 +136,32 @@ export function useSmsThreads(): UseSmsThreadsResult {
     [page, onlyUnread, kindFilter, refreshKey],
   );
 
+  // ── Deep-link thread lookup ─────────────────────────────────────────────
+  // The rail lists only conversations with an inbound reply (unanswered
+  // outreach never floods the feed), so a /messages?contact=kind:id deep
+  // link to an outbound-only thread must be resolved explicitly — the
+  // backend's entity_kind+entity_id lookup bypasses the reply-only rule.
+  const railHasContact = pendingContact
+    ? (conversationsData?.items ?? []).some(
+        (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
+      )
+    : false;
+
+  const {
+    data: contactLookupData,
+    setData: setContactLookupData,
+  } = useApiData<SmsListResponse>(
+    () =>
+      pendingContact && !railHasContact
+        ? apiGetSmsConversations({
+            entity_kind: pendingContact.kind,
+            entity_id: pendingContact.entity_id,
+            per_page: 1,
+          })
+        : Promise.resolve(EMPTY_CONVERSATIONS),
+    [pendingContact?.kind, pendingContact?.entity_id, railHasContact, refreshKey],
+  );
+
   // ── Selected thread's messages ──────────────────────────────────────────
   const selectedId = selectedConversationId;
   const {
@@ -143,7 +181,14 @@ export function useSmsThreads(): UseSmsThreadsResult {
     refetch: refetchUnread,
   } = useApiData(() => apiGetSmsUnreadCounts(), [refreshKey]);
 
-  const conversations = conversationsData?.items ?? [];
+  const railItems = conversationsData?.items ?? [];
+  // A deep-linked outbound-only thread stays in the rail while selected even
+  // though later polls (reply-only filter) drop it from the backend response.
+  const visibleResolvedThread =
+    resolvedThread && resolvedThread.id === selectedConversationId ? resolvedThread : null;
+  const conversations = visibleResolvedThread
+    ? [visibleResolvedThread, ...railItems.filter((c) => c.id !== visibleResolvedThread.id)]
+    : railItems;
   const messages = messagesData?.items ?? [];
 
   const selectedConversation =
@@ -191,22 +236,33 @@ export function useSmsThreads(): UseSmsThreadsResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Auto-select the deep-linked conversation once the rail has loaded.
+  // Auto-select the deep-linked conversation once the rail has loaded, or
+  // once the explicit entity lookup resolves an outbound-only thread that
+  // the reply-only rail intentionally excluded.
   useEffect(() => {
     if (!pendingContact) return;
-    const match = (conversationsData?.items ?? []).find(
-      (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
-    );
+    const match =
+      (conversationsData?.items ?? []).find(
+        (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
+      ) ??
+      (contactLookupData?.items ?? []).find(
+        (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
+      );
     if (match) {
       setSelectedConversationId(match.id);
+      setResolvedThread(match);
       setPendingContact(null);
+      setContactLookupData(null);
     }
-  }, [conversationsData, pendingContact]);
+  }, [conversationsData, contactLookupData, pendingContact, setContactLookupData]);
 
   // ── Actions ─────────────────────────────────────────────────────────────
 
   const selectConversation = useCallback((id: string | null) => {
     setSelectedConversationId(id);
+    // Once the user navigates away, the deep-linked outbound-only thread is
+    // no longer pinned to the rail (the reply-only feed takes over).
+    setResolvedThread((cur) => (cur && id !== cur.id ? null : cur));
   }, []);
 
   const clearError = useCallback(() => setError(null), []);

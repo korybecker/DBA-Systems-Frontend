@@ -11,7 +11,9 @@
  *   3. A closed (opted-out) thread shows the DNC alert + re-consent action
  *      and disables the composer.
  *   4. Selecting a conversation fires POST /read and zeroes its unread badge.
- *   5. The batch composer shows the audience picker + template list and
+ *   5. A /messages?contact= deep link resolves an outbound-only thread via
+ *      the entity lookup even though the reply-only rail excludes it.
+ *   6. The batch composer shows the audience picker + template list and
  *      surfaces the queued/skipped result table.
  *
  * msw/node with relative request URLs (the OfferModal.test.tsx contract);
@@ -71,6 +73,22 @@ const convBuyer: SmsConversation = {
   opted_out_at: null,
 };
 
+// An outbound-only thread: sent outreach that received no reply yet. The
+// reply-only rail must exclude it; the deep-link entity lookup resolves it.
+const convProspectOutbound: SmsConversation = {
+  id: 'conv-out',
+  entity_kind: 'prospect',
+  entity_id: 'lead-out',
+  contact_name: 'Sarah Owner',
+  contact_phone: '+13145550999',
+  status: 'open',
+  unread_count: 0,
+  last_message_at: '2026-08-20T09:00:00.000Z',
+  last_message_body: 'Hi Sarah, Driven By Assets checking in on your property.',
+  last_message_direction: 'outbound',
+  opted_out_at: null,
+};
+
 const msgsFor1: SmsMessage[] = [
   {
     id: 'm-1',
@@ -82,21 +100,47 @@ const msgsFor1: SmsMessage[] = [
   },
 ];
 
+const msgsForOut: SmsMessage[] = [
+  {
+    id: 'm-out-1',
+    conversation_id: 'conv-out',
+    direction: 'outbound',
+    body: 'Hi Sarah, Driven By Assets checking in on your property.',
+    status: 'sent',
+    created_at: '2026-08-20T09:00:00.000Z',
+  },
+];
+
 // ── msw ────────────────────────────────────────────────────────────────────
 
 let readCalls: string[] = [];
 let batchCalls: any[] = [];
 
 const server = setupServer(
-  http.get('/api/sms/conversations', () =>
-    HttpResponse.json({
+  http.get('/api/sms/conversations', ({ request }) => {
+    const url = new URL(request.url);
+    const entityKind = url.searchParams.get('entity_kind');
+    const entityId = url.searchParams.get('entity_id');
+    if (entityKind && entityId) {
+      // Deep-link entity lookup — resolves the outbound-only thread that the
+      // reply-only rail intentionally excludes from the feed.
+      const hit = entityId === 'lead-out';
+      return HttpResponse.json({
+        items: hit ? [convProspectOutbound] : [],
+        total: hit ? 1 : 0,
+        page: 1,
+        per_page: 1,
+        pages: hit ? 1 : 0,
+      });
+    }
+    return HttpResponse.json({
       items: [convProspect, convAgent, convBuyer],
       total: 3,
       page: 1,
       per_page: 50,
       pages: 1,
-    }),
-  ),
+    });
+  }),
   http.get('/api/sms/unread-counts', () =>
     HttpResponse.json({
       total: 2,
@@ -106,8 +150,8 @@ const server = setupServer(
   http.get('/api/sms/conversations/:id/messages', ({ params }) => {
     const id = params.id as string;
     return HttpResponse.json({
-      items: id === 'conv-1' ? msgsFor1 : [],
-      total: id === 'conv-1' ? 1 : 0,
+      items: id === 'conv-1' ? msgsFor1 : id === 'conv-out' ? msgsForOut : [],
+      total: id === 'conv-1' || id === 'conv-out' ? 1 : 0,
       page: 1,
       per_page: 50,
       pages: 1,
@@ -160,6 +204,8 @@ afterEach(() => {
   readCalls = [];
   batchCalls = [];
   vi.restoreAllMocks();
+  // Deep-link tests push a ?contact= URL; reset so later tests start clean.
+  window.history.pushState({}, '', '/');
 });
 
 // ── harness ────────────────────────────────────────────────────────────────
@@ -255,7 +301,27 @@ describe('MessagesPresenter thread', () => {
   });
 });
 
-// ── 3. batch composer ──────────────────────────────────────────────────────
+// ── 3. deep link ───────────────────────────────────────────────────────────
+
+describe('MessagesPresenter deep link', () => {
+  it('opens an outbound-only thread via the entity lookup', async () => {
+    // The reply-only rail excludes conv-out (no reply yet); the deep link
+    // must still resolve it through the entity_kind+entity_id lookup and
+    // open the thread with its sent outreach message.
+    window.history.pushState({}, '', '/?contact=prospect:lead-out');
+    renderPage();
+
+    const bubble = await screen.findByTestId('sms-bubble-outbound');
+    expect(bubble.textContent).toContain('Hi Sarah, Driven By Assets checking in');
+    // Header identity comes from the resolved conversation (the rail would
+    // otherwise hide this unanswered thread).
+    expect(
+      screen.getAllByText((_, el) => el?.textContent?.includes('Sarah Owner') ?? false).length,
+    ).toBeGreaterThan(0);
+  });
+});
+
+// ── 4. batch composer ──────────────────────────────────────────────────────
 
 describe('MessagesPresenter batch composer', () => {
   it('shows the audience picker + template list and surfaces the skipped table', async () => {
