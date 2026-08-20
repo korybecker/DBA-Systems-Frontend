@@ -1,0 +1,277 @@
+/**
+ * frontend/src/components/presenters/MessagesPresenter.tsx
+ *
+ * The full-screen chat shell (v1 of the unified SMS surface at /messages):
+ * a contacts rail on the left (avatar, kind Badge + icon + label, truncated
+ * last-message preview, unread count, DNC dot for closed threads) and the
+ * thread on the right. Cross-type batch composer lives here too.
+ *
+ * Pure UI — every value and callback arrives from useSmsThreads (the 1:1
+ * prop-bag contract). Distinguishability requirement: every row and bubble
+ * carries the kind label + icon + badge, never color alone.
+ */
+
+import { useState } from 'preact/hooks';
+import { SmsBatchComposer } from '../common/SmsBatchComposer';
+import { SmsThread } from '../common/SmsThread';
+import {
+  Alert,
+  Badge,
+  Button,
+  EmptyState,
+  LoadingBlock,
+  Pagination,
+  Toggle,
+} from '../ui';
+import { formatDateTimeShort } from '../../lib/format';
+import { smsInitials, smsKindMeta } from '../../lib/smsMeta';
+import type { SmsDraftContact } from '../../hooks/useSmsThreads';
+import type {
+  SmsBatchRecipient,
+  SmsBatchResult,
+  SmsConversation,
+  SmsEntityKind,
+  SmsMessage,
+  SmsTemplateKey,
+} from '../../lib/types';
+
+export interface MessagesPresenterProps {
+  conversations: SmsConversation[];
+  conversationTotal: number;
+  conversationPage: number;
+  conversationPages: number;
+  isLoading: boolean;
+  onlyUnread: boolean;
+  setOnlyUnread: (value: boolean) => void;
+  kindFilter: SmsEntityKind | null;
+  setKindFilter: (kind: SmsEntityKind | null) => void;
+  setPage: (page: number) => void;
+  selectedConversationId: string | null;
+  selectedConversation: SmsConversation | null;
+  messages: SmsMessage[];
+  messagesLoading: boolean;
+  messagesError: string | null;
+  selectConversation: (id: string | null) => void;
+  sending: boolean;
+  sendMessage: (body: string) => Promise<void>;
+  batchSending: boolean;
+  sendBatch: (
+    templateKey: SmsTemplateKey | null,
+    recipients: SmsBatchRecipient[],
+    body?: string,
+  ) => Promise<SmsBatchResult>;
+  // Read tracking
+  markConversationRead: (conversationId: string) => Promise<void>;
+  unreadTotal: number;
+  unreadByKind: Record<SmsEntityKind, number>;
+  error: string | null;
+  clearError: () => void;
+  pendingContact: SmsDraftContact | null;
+  onReconsent?: () => Promise<void>;
+}
+
+export function MessagesPresenter(props: MessagesPresenterProps) {
+  const {
+    conversations,
+    conversationTotal,
+    conversationPage,
+    conversationPages,
+    isLoading,
+    onlyUnread,
+    setOnlyUnread,
+    kindFilter,
+    setKindFilter,
+    setPage,
+    selectedConversationId,
+    selectedConversation,
+    messages,
+    messagesLoading,
+    messagesError,
+    selectConversation,
+    sending,
+    sendMessage,
+    batchSending,
+    sendBatch,
+    unreadTotal,
+    unreadByKind,
+    error,
+    clearError,
+    markConversationRead,
+    onReconsent,
+  } = props;
+
+  const [batchOpen, setBatchOpen] = useState(false);
+
+  const handleSelect = (id: string) => {
+    selectConversation(id);
+    // Opening a thread is the explicit read action (never implied by
+    // navigation — the backend read endpoint is POST-only).
+    void markConversationRead(id);
+  };
+
+  const kindTabs: Array<{ kind: SmsEntityKind | null; label: string; unread: number }> = [
+    { kind: null, label: 'All', unread: unreadTotal },
+    { kind: 'prospect', label: 'Prospects', unread: unreadByKind.prospect },
+    { kind: 'agent', label: 'Agents', unread: unreadByKind.agent },
+    { kind: 'buyer', label: 'Buyers', unread: unreadByKind.buyer },
+    { kind: 'unknown', label: 'Unknown', unread: unreadByKind.unknown },
+  ];
+
+  return (
+    <div class="flex flex-col h-[calc(100vh-9rem)] min-h-[28rem] gap-2" data-testid="messages-page">
+      {/* ── Page header ─────────────────────────────────────────────────── */}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 class="text-xl font-bold">Messages</h1>
+          <p class="text-sm text-base-content/60">
+            {unreadTotal > 0 ? `${unreadTotal} unread` : 'All caught up'}
+          </p>
+        </div>
+        <Button variant="primary" size="sm" onClick={() => setBatchOpen(true)} data-testid="open-batch-button">
+          Batch Text
+        </Button>
+      </div>
+
+      {error && (
+        <Alert variant="error" className="text-sm" role="alert">
+          {error}
+          <button type="button" class="btn btn-ghost btn-xs ml-2" onClick={clearError} aria-label="Dismiss">
+            ✕
+          </button>
+        </Alert>
+      )}
+
+      <div class="flex flex-1 min-h-0 gap-2">
+        {/* ── Contacts rail ─────────────────────────────────────────────── */}
+        <aside class="w-72 flex-shrink-0 bg-base-100 border border-base-300 rounded-box flex flex-col min-h-0" data-testid="sms-rail">
+          <div class="px-3 py-2 border-b border-base-300 flex items-center justify-between gap-2">
+            <Toggle
+              label="Unread only"
+              checked={onlyUnread}
+              onChange={setOnlyUnread}
+              size="sm"
+              className="min-h-0"
+            />
+            <span class="text-xs text-base-content/50 tabular-nums" data-testid="conversation-total">
+              {conversationTotal} conv.
+            </span>
+          </div>
+          <div class="px-2 py-1 border-b border-base-300 flex flex-wrap gap-1">
+            {kindTabs.map((tab) => (
+              <button
+                key={tab.kind ?? 'all'}
+                type="button"
+                class={`badge badge-sm gap-1 ${kindFilter === tab.kind ? 'badge-primary' : 'badge-outline'}`}
+                onClick={() => setKindFilter(tab.kind)}
+                data-testid={`kind-tab-${tab.kind ?? 'all'}`}
+              >
+                {tab.label}
+                {tab.unread > 0 && <span class="badge badge-xs badge-error">{tab.unread}</span>}
+              </button>
+            ))}
+          </div>
+
+          <div class="flex-1 overflow-y-auto p-2">
+            {isLoading ? (
+              <LoadingBlock testId="sms-rail-loading" />
+            ) : conversations.length === 0 ? (
+              <p class="text-sm text-base-content/50 text-center py-8 italic">
+                No conversations{onlyUnread ? ' with unread messages' : ''} yet.
+              </p>
+            ) : (
+              conversations.map((conversation) => {
+                const kindMeta = smsKindMeta(conversation.entity_kind);
+                const isSelected = conversation.id === selectedConversationId;
+                return (
+                  <button
+                    key={conversation.id}
+                    type="button"
+                    class={`w-full text-left rounded-box px-2 py-2 flex items-start gap-2 transition-colors ${
+                      isSelected ? 'bg-primary/10 border border-primary/40' : 'hover:bg-base-200 border border-transparent'
+                    }`}
+                    onClick={() => handleSelect(conversation.id)}
+                    data-testid={`conversation-${conversation.id}`}
+                  >
+                    <div class="avatar placeholder flex-shrink-0">
+                      <div class="bg-neutral text-neutral-content rounded-full w-9">
+                        <span class="text-xs font-semibold">{smsInitials(conversation)}</span>
+                      </div>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="font-semibold text-sm truncate">
+                          {conversation.contact_name || conversation.contact_phone}
+                        </span>
+                        <Badge variant={kindMeta.badgeVariant} size="xs">
+                          {kindMeta.icon} {kindMeta.label}
+                        </Badge>
+                        {conversation.status === 'closed' && (
+                          <span
+                            class="w-2 h-2 rounded-full bg-error inline-block flex-shrink-0"
+                            title="Opted out"
+                            data-testid="dnc-dot"
+                          ></span>
+                        )}
+                      </div>
+                      <p class="text-xs text-base-content/60 truncate">
+                        {conversation.last_message_body || 'No messages yet'}
+                      </p>
+                      <div class="flex items-center justify-between mt-0.5">
+                        <span class="text-[10px] text-base-content/40">
+                          {conversation.last_message_at
+                            ? formatDateTimeShort(conversation.last_message_at)
+                            : ''}
+                        </span>
+                        {conversation.unread_count > 0 && (
+                          <Badge variant="primary" size="xs" testId={`unread-${conversation.id}`}>
+                            {conversation.unread_count}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {conversationPages > 1 && (
+            <div class="border-t border-base-300 p-2">
+              <Pagination
+                page={conversationPage}
+                totalPages={conversationPages}
+                onPageChange={setPage}
+              />
+            </div>
+          )}
+        </aside>
+
+        {/* ── Thread panel ──────────────────────────────────────────────── */}
+        <section class="flex-1 bg-base-100 border border-base-300 rounded-box min-h-0" data-testid="sms-thread-panel">
+          {!selectedConversation && !selectedConversationId ? (
+            <EmptyState testId="sms-empty-thread">
+              Select a conversation from the rail, or use Batch Text to start a new one.
+            </EmptyState>
+          ) : (
+            <SmsThread
+              conversation={selectedConversation}
+              messages={messages}
+              isLoading={messagesLoading}
+              sending={sending}
+              error={messagesError}
+              onSend={sendMessage}
+              onReconsent={onReconsent}
+            />
+          )}
+        </section>
+      </div>
+
+      <SmsBatchComposer
+        open={batchOpen}
+        onClose={() => setBatchOpen(false)}
+        busy={batchSending}
+        onSend={sendBatch}
+      />
+    </div>
+  );
+}

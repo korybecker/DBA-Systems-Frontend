@@ -15,6 +15,7 @@
 
 import type { AgentStatusAction, Lead } from '../../lib/types';
 import { formatDateTimeShort } from '../../lib/format';
+import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, type BadgeVariant } from '../ui';
@@ -460,9 +461,12 @@ export function AgentDetailsModal({
           size="sm"
           metadata={{ agentId: agent.id }}
         />
-        <a href={`sms:${agent.phone}`} class="btn btn-primary btn-sm">
-          Text
-        </a>
+        <Link
+          href={`/messages?contact=agent:${encodeURIComponent(agent.id)}`}
+          class="btn btn-primary btn-sm"
+        >
+          💬 Text
+        </Link>
         <Button
           variant="neutral"
           outline

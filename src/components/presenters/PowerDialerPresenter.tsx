@@ -8,6 +8,7 @@
 
 import type { Lead } from '../../lib/types';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
+import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import {
   Alert,
@@ -156,6 +157,14 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
   const showAssociatedProperties = currentLead.address.includes('(Agent)') && !!agentProperties;
   const phoneLabel = currentLead.owner_phone || '';
 
+  // ── In-app text target ────────────────────────────────────────────────
+  // The native sms: deep links were replaced by the /messages chat surface.
+  // Agent mode's currentLead.id IS the agent id (the container dials the
+  // agent entity; its properties come from the agent_id join).
+  const textTarget = isAgentList
+    ? `/messages?contact=agent:${encodeURIComponent(currentLead.id)}`
+    : `/messages?contact=lead:${encodeURIComponent(currentLead.id)}`;
+
   // ── Verbal offer target ──────────────────────────────────
   // Prospect mode: the lead being dialed. Agent mode: the SELECTED property
   // lead (offers are made on properties, mirroring the cash-offer modal's
@@ -264,13 +273,13 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                       {contact.phones.map((phone) => (
                         <div class="flex items-center gap-1.5" key={phone}>
                           {isTextMessageList ? (
-                            <a
-                              href={`sms:${phone}`}
+                            <Link
+                              href={textTarget}
                               class="btn btn-outline btn-primary btn-xs inline-flex items-center justify-center gap-1 leading-none"
                             >
                               <span class="leading-none" aria-hidden="true">💬</span>
                               <span class="leading-none">{phone}</span>
-                            </a>
+                            </Link>
                           ) : (
                             <CallButton
                               phoneNumber={phone}
@@ -369,13 +378,13 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
 
                 <div class="shrink-0 w-full lg:w-auto lg:min-w-[14rem]">
                   {isTextMessageList ? (
-                    <a
-                      href={`sms:${currentLead.owner_phone}`}
+                    <Link
+                      href={textTarget}
                       class="btn btn-primary btn-md w-full lg:w-auto inline-flex items-center justify-center gap-2 leading-none"
                     >
                       <span class="leading-none" aria-hidden="true">💬</span>
                       <span class="leading-none">Text {phoneLabel}</span>
-                    </a>
+                    </Link>
                   ) : isCallActive ? (
                     <div class="flex gap-2 w-full lg:w-auto">
                       <Button

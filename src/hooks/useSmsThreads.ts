@@ -1,0 +1,353 @@
+/**
+ * frontend/src/hooks/useSmsThreads.ts
+ *
+ * The single hook owning ALL state for the SMS Messaging feature: the
+ * /messages rail (conversations), the selected thread's messages, the unread
+ * totals for the nav dot, the 1:1 composer, and the batch composer. Also the
+ * target for the No-Answer-list Batch Text entry points and the
+ * /messages?contact=kind:id deep links from the Agent cards / power dialer.
+ *
+ * Refresh strategy (the no-WebSocket world): a 6s silent poll (same cadence
+ * family as the 20s notification bell and 4s live-call monitor) plus
+ * useWindowFocusSync so returning to the tab instant-syncs threads and
+ * badges. useApiData refetch never flips isLoading after the first load —
+ * polling stays silent by contract.
+ *
+ * Extraction history: new feature (2026-08), authored as the reusable chat
+ * core that may also mount on contextual surfaces later.
+ */
+
+import { useCallback, useEffect, useState } from 'preact/hooks';
+import {
+  apiGetSmsConversations,
+  apiGetSmsMessages,
+  apiGetSmsUnreadCounts,
+  apiMarkSmsConversationRead,
+  apiSendSms,
+  apiSendSmsBatch,
+  type SmsBatchRecipient,
+  type SmsBatchResult,
+  type SmsConversation,
+  type SmsEntityKind,
+  type SmsListResponse,
+  type SmsMessage,
+  type SmsMessagesResponse,
+  type SmsTemplateKey,
+} from '../api/client';
+import { useApiData } from './useApiData';
+import { useWindowFocusSync } from './useWindowFocusSync';
+
+export const SMS_POLL_MS = 6000;
+export const SMS_PAGE_SIZE = 50;
+
+export interface SmsDraftContact {
+  kind: SmsEntityKind;
+  entity_id: string;
+}
+
+export interface UseSmsThreadsResult {
+  // Conversations rail
+  conversations: SmsConversation[];
+  conversationTotal: number;
+  conversationPage: number;
+  conversationPages: number;
+  isLoading: boolean;
+  onlyUnread: boolean;
+  setOnlyUnread: (value: boolean) => void;
+  kindFilter: SmsEntityKind | null;
+  setKindFilter: (kind: SmsEntityKind | null) => void;
+  setPage: (page: number) => void;
+  // Thread
+  selectedConversationId: string | null;
+  selectedConversation: SmsConversation | null;
+  messages: SmsMessage[];
+  messagesLoading: boolean;
+  messagesError: string | null;
+  selectConversation: (id: string | null) => void;
+  // Composer actions
+  sending: boolean;
+  sendMessage: (body: string) => Promise<void>;
+  sendReconsent: () => Promise<void>;
+  batchSending: boolean;
+  sendBatch: (
+    templateKey: SmsTemplateKey | null,
+    recipients: SmsBatchRecipient[],
+    body?: string,
+  ) => Promise<SmsBatchResult>;
+  // Read tracking
+  markConversationRead: (conversationId: string) => Promise<void>;
+  // Nav dot / rail badges
+  unreadTotal: number;
+  unreadByKind: Record<SmsEntityKind, number>;
+  // Errors
+  error: string | null;
+  clearError: () => void;
+  // Deep-link target awaiting the rail load
+  pendingContact: SmsDraftContact | null;
+}
+
+const EMPTY_MESSAGES: SmsMessagesResponse = {
+  items: [],
+  total: 0,
+  page: 1,
+  per_page: SMS_PAGE_SIZE,
+  pages: 0,
+};
+
+export function useSmsThreads(): UseSmsThreadsResult {
+  const [page, setPage] = useState(1);
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [kindFilter, setKindFilter] = useState<SmsEntityKind | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
+  const [pendingContact, setPendingContact] = useState<SmsDraftContact | null>(null);
+  const [sending, setSending] = useState(false);
+  const [batchSending, setBatchSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // ── Conversations rail (paginated, filterable) ─────────────────────────
+  const {
+    data: conversationsData,
+    isLoading,
+    setData: setConversationsData,
+    refetch: refetchConversations,
+  } = useApiData<SmsListResponse>(
+    () =>
+      apiGetSmsConversations({
+        page,
+        per_page: SMS_PAGE_SIZE,
+        only_unread: onlyUnread || undefined,
+        kind: kindFilter ?? undefined,
+      }),
+    [page, onlyUnread, kindFilter, refreshKey],
+  );
+
+  // ── Selected thread's messages ──────────────────────────────────────────
+  const selectedId = selectedConversationId;
+  const {
+    data: messagesData,
+    error: messagesError,
+    isLoading: messagesLoading,
+    setData: setMessagesData,
+    refetch: refetchMessages,
+  } = useApiData<SmsMessagesResponse>(
+    () => (selectedId ? apiGetSmsMessages(selectedId) : Promise.resolve(EMPTY_MESSAGES)),
+    [selectedId, refreshKey],
+  );
+
+  // ── Unread totals (nav dot + rail badges) ───────────────────────────────
+  const {
+    data: unreadData,
+    refetch: refetchUnread,
+  } = useApiData(() => apiGetSmsUnreadCounts(), [refreshKey]);
+
+  const conversations = conversationsData?.items ?? [];
+  const messages = messagesData?.items ?? [];
+
+  const selectedConversation =
+    conversations.find((c) => c.id === selectedConversationId) ??
+    (messagesData?.items[0]
+      ? ({
+          id: selectedConversationId ?? '',
+          entity_kind: pendingContact?.kind ?? 'unknown',
+          entity_id: pendingContact?.entity_id ?? null,
+          contact_name: null,
+          contact_phone: '',
+          status: 'open',
+          unread_count: 0,
+          last_message_at: '',
+          last_message_body: null,
+          last_message_direction: null,
+        } as SmsConversation)
+      : null);
+
+  // ── Silent refetch-all (poll + focus sync) ──────────────────────────────
+  const refetchAll = useCallback(() => {
+    refetchConversations();
+    refetchMessages();
+    refetchUnread();
+  }, [refetchConversations, refetchMessages, refetchUnread]);
+
+  useEffect(() => {
+    const interval = window.setInterval(refetchAll, SMS_POLL_MS);
+    return () => window.clearInterval(interval);
+  }, [refetchAll]);
+
+  useWindowFocusSync(refetchAll);
+
+  // ── Deep link: /messages?contact=kind:id ────────────────────────────────
+  useEffect(() => {
+    const contactParam = new URLSearchParams(window.location.search).get('contact');
+    if (!contactParam) return;
+    const sep = contactParam.indexOf(':');
+    if (sep < 1) return;
+    const kind = contactParam.slice(0, sep) as SmsEntityKind;
+    const entityId = contactParam.slice(sep + 1);
+    if (!kind || !entityId) return;
+    setPendingContact({ kind, entity_id: entityId });
+    // Mount-only — the param stays in the URL so a reload re-resolves it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-select the deep-linked conversation once the rail has loaded.
+  useEffect(() => {
+    if (!pendingContact) return;
+    const match = (conversationsData?.items ?? []).find(
+      (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
+    );
+    if (match) {
+      setSelectedConversationId(match.id);
+      setPendingContact(null);
+    }
+  }, [conversationsData, pendingContact]);
+
+  // ── Actions ─────────────────────────────────────────────────────────────
+
+  const selectConversation = useCallback((id: string | null) => {
+    setSelectedConversationId(id);
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  const sendMessage = useCallback(
+    async (body: string) => {
+      const text = body.trim();
+      if (!text || sending) return;
+      if (!selectedConversationId && !pendingContact) return;
+
+      const target = selectedConversationId
+        ? conversations.find((c) => c.id === selectedConversationId)
+        : null;
+      const kind = target?.entity_kind ?? pendingContact?.kind ?? 'unknown';
+      const entityId = target?.entity_id ?? pendingContact?.entity_id ?? '';
+
+      setSending(true);
+      setError(null);
+
+      // Optimistic append; rolled back on failure (kanban drag precedent).
+      const optimistic: SmsMessage = {
+        id: `temp-${Date.now()}`,
+        conversation_id: selectedConversationId ?? 'new',
+        direction: 'outbound',
+        body: text,
+        status: 'sent',
+        created_at: new Date().toISOString(),
+      };
+      const previous = messagesData;
+      setMessagesData((cur) =>
+        cur ? { ...cur, items: [...cur.items, optimistic] } : cur,
+      );
+
+      try {
+        const sent = await apiSendSms(kind, entityId, text);
+        setMessagesData((cur) =>
+          cur
+            ? {
+                ...cur,
+                items: cur.items.map((m) => (m.id === optimistic.id ? sent : m)),
+              }
+            : cur,
+        );
+        if (!selectedConversationId && sent.conversation_id) {
+          // First message of a brand-new thread — select the created
+          // conversation so the rail + header switch to it.
+          setSelectedConversationId(sent.conversation_id);
+          setPendingContact(null);
+          setPage(1);
+        }
+        refresh();
+        refetchAll();
+      } catch (err) {
+        setMessagesData(previous);
+        setError(err instanceof Error ? err.message : 'Failed to send text.');
+      } finally {
+        setSending(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedConversationId, pendingContact, conversations, messagesData, sending, refresh, refetchAll],
+  );
+
+  const sendBatch = useCallback(
+    async (templateKey: SmsTemplateKey | null, recipients: SmsBatchRecipient[], body?: string) => {
+      setBatchSending(true);
+      setError(null);
+      try {
+        return await apiSendSmsBatch(templateKey, recipients, body);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to queue batch text.');
+        throw err;
+      } finally {
+        setBatchSending(false);
+      }
+    },
+    [],
+  );
+
+  /** The "Send START re-consent" quick action: nudges a closed thread's
+   *  contact to reply START/YES (the backend allows the opt-in keyword
+   *  through even to closed conversations). */
+  const sendReconsent = useCallback(async () => {
+    if (!selectedConversationId && !pendingContact) return;
+    await sendMessage('START');
+  }, [selectedConversationId, pendingContact, sendMessage]);
+
+  const markConversationRead = useCallback(
+    async (conversationId: string) => {
+      try {
+        await apiMarkSmsConversationRead(conversationId);
+        setConversationsData((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.map((c) =>
+                  c.id === conversationId ? { ...c, unread_count: 0 } : c,
+                ),
+              }
+            : prev,
+        );
+        await refetchUnread();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to mark conversation read.');
+      }
+    },
+    [setConversationsData, refetchUnread],
+  );
+
+  return {
+    conversations,
+    conversationTotal: conversationsData?.total ?? 0,
+    conversationPage: conversationsData?.page ?? 1,
+    conversationPages: conversationsData?.pages ?? 0,
+    isLoading,
+    onlyUnread,
+    setOnlyUnread,
+    kindFilter,
+    setKindFilter,
+    setPage,
+    selectedConversationId,
+    selectedConversation,
+    messages,
+    messagesLoading,
+    messagesError,
+    selectConversation,
+    sending,
+    sendMessage,
+    sendReconsent,
+    batchSending,
+    sendBatch,
+    markConversationRead,
+    unreadTotal: unreadData?.total ?? 0,
+    unreadByKind: unreadData?.by_kind ?? {
+      agent: 0,
+      prospect: 0,
+      buyer: 0,
+      unknown: 0,
+    },
+    error,
+    clearError,
+    pendingContact,
+  };
+}

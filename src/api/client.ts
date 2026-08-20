@@ -32,6 +32,24 @@ export const NO_ANSWER_LIST_ID = '00000000-0000-0000-0000-000000000001';
 /** Well-known UUID for the "No Answer (Text)" campaign list (second-hop routing). */
 export const NO_ANSWER_TEXT_LIST_ID = '00000000-0000-0000-0000-000000000002';
 
+/**
+ * KNOWN DRIFT (root AGENTS.md): the system no-answer lists exist in TWO id
+ * forms — the slug (connection.py) and the UUID (seed.py / dialer
+ * reassignment writes leads with the UUID form). This alias maps the slug
+ * navigation ids to the UUID form the leads actually reference, so list
+ * lookups (Prospects tab, power dialer queue, batch-text recipients) see
+ * the members. Never add a third form.
+ */
+const SYSTEM_NO_ANSWER_LIST_ALIASES: Record<string, string> = {
+  'prospect-no-answer-list': NO_ANSWER_LIST_ID,
+  'prospect-no-answer-text-list': NO_ANSWER_TEXT_LIST_ID,
+};
+
+export function resolveSystemListId(listId: string | null | undefined): string | null | undefined {
+  if (!listId) return listId;
+  return SYSTEM_NO_ANSWER_LIST_ALIASES[listId] ?? listId;
+}
+
 function authHeaders(): HeadersInit {
   const token = getToken();
   if (!token) return {};
@@ -224,6 +242,8 @@ export async function apiGetLeads(perPage?: number): Promise<LeadListResponse> {
 
 /**
  * Fetch leads with arbitrary filters (stage, list_id, agent_id, pagination).
+ * System no-answer list ids are normalized slug -> UUID (known drift) so the
+ * members the dialer/seeds assign actually appear.
  */
 export async function apiGetLeadsFiltered(params: {
   stage?: string;
@@ -232,7 +252,7 @@ export async function apiGetLeadsFiltered(params: {
   page?: number;
   per_page?: number;
 }): Promise<LeadListResponse> {
-  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
+  return getNoStore<LeadListResponse>(`/api/leads${toQuery({ ...params, list_id: resolveSystemListId(params.list_id) })}`);
 }
 
 /**
@@ -1766,6 +1786,184 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
     throw new APIError(typeof detail === 'string' ? detail : 'Request failed', response.status);
   }
   return response.json() as Promise<BlastResponse>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// COMMUNICATIONS / SMS (Messages page + batch texting)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type SmsEntityKind = 'agent' | 'prospect' | 'buyer' | 'unknown';
+
+export interface SmsConversation {
+  id: string;
+  entity_kind: SmsEntityKind;
+  entity_id: string | null;
+  contact_name: string | null;
+  contact_phone: string;
+  status: 'open' | 'closed';
+  unread_count: number;
+  last_message_at: string;
+  last_message_body: string | null;
+  last_message_direction: 'inbound' | 'outbound' | null;
+  opted_out_at?: string | null;
+}
+
+export interface SmsMessage {
+  id: string;
+  conversation_id: string;
+  direction: 'inbound' | 'outbound';
+  body: string;
+  status: 'sent' | 'delivered' | 'failed';
+  created_at: string;
+}
+
+export interface SmsListResponse {
+  items: SmsConversation[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface SmsMessagesResponse {
+  items: SmsMessage[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface SmsBatchRecipient {
+  kind: 'agent' | 'prospect' | 'buyer';
+  entity_id: string;
+}
+
+export interface SmsBatchRequest {
+  template_key?: string;
+  body?: string;
+  recipients: SmsBatchRecipient[];
+}
+
+export interface SmsBatchSkipped {
+  entity_id: string;
+  kind: string;
+  reason: string;
+}
+
+export interface SmsBatchResult {
+  queued_count: number;
+  skipped_count: number;
+  skipped: SmsBatchSkipped[];
+}
+
+export interface SmsUnreadCounts {
+  total: number;
+  by_kind: Record<SmsEntityKind, number>;
+}
+
+/** Registered campaign template keys (mirror backend/sms/schemas.py). */
+export type SmsTemplateKey = 'agent_missed_call' | 'homeowner_offer' | 'buyer_deal';
+
+/**
+ * Send a 1:1 SMS to an agent, prospect, or buyer.
+ * POST /api/sms  {entity_kind, entity_id, body}
+ * Preserves the backend's RFC 7807 detail (403 opted-out / 409 unavailable).
+ */
+export async function apiSendSms(kind: SmsEntityKind, entityId: string, body: string): Promise<SmsMessage> {
+  const response = await fetch(`${BASE_URL}/api/sms`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ entity_kind: kind, entity_id: entityId, body }),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || `Failed to send text: ${response.status}`;
+    throw new APIError(typeof detail === 'string' ? detail : 'Failed to send text', response.status);
+  }
+  return response.json() as Promise<SmsMessage>;
+}
+
+/**
+ * Queue a batch text (202 Accepted — sends run in the background).
+ * POST /api/sms/batch  {template_key | body, recipients}
+ */
+export async function apiSendSmsBatch(
+  templateKey: SmsTemplateKey | null,
+  recipients: SmsBatchRecipient[],
+  body?: string,
+): Promise<SmsBatchResult> {
+  const response = await fetch(`${BASE_URL}/api/sms/batch`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(templateKey ? { template_key: templateKey } : {}),
+      ...(body ? { body } : {}),
+      recipients,
+    }),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || `Failed to queue batch: ${response.status}`;
+    throw new APIError(typeof detail === 'string' ? detail : 'Failed to queue batch', response.status);
+  }
+  return response.json() as Promise<SmsBatchResult>;
+}
+
+/**
+ * List SMS conversations for the Messages rail.
+ * GET /api/sms/conversations?page=&per_page=&only_unread=&kind=
+ */
+export async function apiGetSmsConversations(params: {
+  page?: number;
+  per_page?: number;
+  only_unread?: boolean;
+  kind?: SmsEntityKind;
+}): Promise<SmsListResponse> {
+  return get<SmsListResponse>(`/api/sms/conversations${toQuery(params)}`);
+}
+
+/**
+ * List messages in one thread (oldest first on the wire).
+ * GET /api/sms/conversations/{conversationId}/messages?page=&per_page=
+ */
+export async function apiGetSmsMessages(
+  conversationId: string,
+  page?: number,
+  perPage?: number,
+): Promise<SmsMessagesResponse> {
+  return get<SmsMessagesResponse>(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/messages${toQuery({
+      page,
+      per_page: perPage,
+    })}`,
+  );
+}
+
+/**
+ * Mark one conversation read for the caller (explicit POST — navigation
+ * alone never marks read).
+ * POST /api/sms/conversations/{conversationId}/read
+ */
+export async function apiMarkSmsConversationRead(conversationId: string): Promise<void> {
+  return postVoid(`/api/sms/conversations/${encodeURIComponent(conversationId)}/read`);
+}
+
+/**
+ * Aggregate unread SMS counts for the nav dot and the rail.
+ * GET /api/sms/unread-counts — no-store so the badge is never browser-cached.
+ */
+export async function apiGetSmsUnreadCounts(): Promise<SmsUnreadCounts> {
+  return getNoStore<SmsUnreadCounts>('/api/sms/unread-counts');
 }
 
 /**

@@ -17,7 +17,9 @@ import {
   TableLoadingRow,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
+import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { formatDateTimeShort } from '../../lib/format';
+import type { SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
 
 interface CampaignList {
   id: string;
@@ -71,6 +73,17 @@ interface ProspectsPresenterProps {
   onUnclaimList: (listId: string) => void;
   isClaimedByMe: (claimedByUserId: string | null | undefined) => boolean;
   canAdminRelease: boolean;
+  // Batch text (No-Answer lists show Batch Text instead of the dial button)
+  isBatchTextList: boolean;
+  isBatchTextOpen: boolean;
+  setIsBatchTextOpen: (open: boolean) => void;
+  batchTextSending: boolean;
+  batchTextError: string | null;
+  onBatchText: (
+    templateKey: SmsTemplateKey | null,
+    recipients: SmsBatchRecipient[],
+    body?: string,
+  ) => Promise<SmsBatchResult>;
 }
 
 function formatPrice(cents: number | null): string {
@@ -109,6 +122,12 @@ export function ProspectsPresenter({
   onUnclaimList,
   isClaimedByMe,
   canAdminRelease,
+  isBatchTextList,
+  isBatchTextOpen,
+  setIsBatchTextOpen,
+  batchTextSending,
+  batchTextError,
+  onBatchText,
 }: ProspectsPresenterProps) {
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
@@ -166,7 +185,17 @@ export function ProspectsPresenter({
 
           {/* Action Buttons */}
           <div class="flex items-center gap-2 flex-shrink-0 ml-4">
-            {activeListId && leads.length > 0 && !activeListClaimedByOther && (
+            {activeListId && leads.length > 0 && !activeListClaimedByOther && isBatchTextList && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsBatchTextOpen(true)}
+                data-testid="batch-text-button"
+              >
+                💬 Batch Text
+              </Button>
+            )}
+            {activeListId && leads.length > 0 && !activeListClaimedByOther && !isBatchTextList && (
               <Link href={`/dialer/${activeListId}`} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
@@ -392,6 +421,20 @@ export function ProspectsPresenter({
           </div>
         </aside>
       </div>
+
+      {/* Batch text modal — prefilled for the active No-Answer list. */}
+      <SmsBatchComposer
+        open={isBatchTextOpen}
+        onClose={() => setIsBatchTextOpen(false)}
+        busy={batchTextSending}
+        error={batchTextError}
+        prefill={{
+          audience: 'prospect',
+          listId: activeListId ?? undefined,
+          templateKey: 'homeowner_offer',
+        }}
+        onSend={onBatchText}
+      />
     </div>
   );
 }

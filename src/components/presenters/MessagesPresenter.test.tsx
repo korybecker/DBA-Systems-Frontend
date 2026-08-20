@@ -1,0 +1,293 @@
+/**
+ * frontend/src/components/presenters/MessagesPresenter.test.tsx
+ *
+ * Integration tests for the SMS Messages surface through the real
+ * useSmsThreads hook (msw intercepts the single fetch gateway):
+ *
+ *   1. The rail renders Prospect / Agent / Buyer kind labels (text, not
+ *      just colors) plus icons, per the distinguishability requirement.
+ *   2. Selecting a conversation loads its thread; the thread header and each
+ *      bubble's meta line carry the kind label.
+ *   3. A closed (opted-out) thread shows the DNC alert + re-consent action
+ *      and disables the composer.
+ *   4. Selecting a conversation fires POST /read and zeroes its unread badge.
+ *   5. The batch composer shows the audience picker + template list and
+ *      surfaces the queued/skipped result table.
+ *
+ * msw/node with relative request URLs (the OfferModal.test.tsx contract);
+ * controlled responses use plain string bodies where a Blob would break
+ * jsdom's stream() requirement (not needed here — all JSON).
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+
+import { MessagesPresenter, type MessagesPresenterProps } from './MessagesPresenter';
+import { useSmsThreads, type UseSmsThreadsResult } from '../../hooks/useSmsThreads';
+import type { SmsConversation, SmsMessage } from '../../lib/types';
+
+// ── fixtures ────────────────────────────────────────────────────────────────
+
+const convProspect: SmsConversation = {
+  id: 'conv-1',
+  entity_kind: 'prospect',
+  entity_id: 'lead-1',
+  contact_name: 'John Smith',
+  contact_phone: '+13145550111',
+  status: 'open',
+  unread_count: 2,
+  last_message_at: '2026-08-20T14:00:00.000Z',
+  last_message_body: 'Hi, still available?',
+  last_message_direction: 'inbound',
+  opted_out_at: null,
+};
+
+const convAgent: SmsConversation = {
+  id: 'conv-2',
+  entity_kind: 'agent',
+  entity_id: 'agent-1',
+  contact_name: 'Jane Broker',
+  contact_phone: '+13145550222',
+  status: 'closed',
+  unread_count: 0,
+  last_message_at: '2026-08-19T10:00:00.000Z',
+  last_message_body: 'STOP',
+  last_message_direction: 'inbound',
+  opted_out_at: '2026-08-19T10:00:00.000Z',
+};
+
+const convBuyer: SmsConversation = {
+  id: 'conv-3',
+  entity_kind: 'buyer',
+  entity_id: 'buyer-1',
+  contact_name: 'Mark Investor',
+  contact_phone: '+13145550333',
+  status: 'open',
+  unread_count: 0,
+  last_message_at: '2026-08-18T09:00:00.000Z',
+  last_message_body: 'Send me deals in Nashville',
+  last_message_direction: 'inbound',
+  opted_out_at: null,
+};
+
+const msgsFor1: SmsMessage[] = [
+  {
+    id: 'm-1',
+    conversation_id: 'conv-1',
+    direction: 'inbound',
+    body: 'Hi, still available?',
+    status: 'sent',
+    created_at: '2026-08-20T14:00:00.000Z',
+  },
+];
+
+// ── msw ────────────────────────────────────────────────────────────────────
+
+let readCalls: string[] = [];
+let batchCalls: any[] = [];
+
+const server = setupServer(
+  http.get('/api/sms/conversations', () =>
+    HttpResponse.json({
+      items: [convProspect, convAgent, convBuyer],
+      total: 3,
+      page: 1,
+      per_page: 50,
+      pages: 1,
+    }),
+  ),
+  http.get('/api/sms/unread-counts', () =>
+    HttpResponse.json({
+      total: 2,
+      by_kind: { agent: 0, prospect: 2, buyer: 0, unknown: 0 },
+    }),
+  ),
+  http.get('/api/sms/conversations/:id/messages', ({ params }) => {
+    const id = params.id as string;
+    return HttpResponse.json({
+      items: id === 'conv-1' ? msgsFor1 : [],
+      total: id === 'conv-1' ? 1 : 0,
+      page: 1,
+      per_page: 50,
+      pages: 1,
+    });
+  }),
+  http.post('/api/sms/conversations/:id/read', ({ params }) => {
+    readCalls.push(params.id as string);
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post('/api/sms/batch', async ({ request }) => {
+    const body = await request.json();
+    batchCalls.push(body);
+    return HttpResponse.json({
+      queued_count: 2,
+      skipped_count: 1,
+      skipped: [{ entity_id: 'lead-9', kind: 'prospect', reason: 'dnc' }],
+    });
+  }),
+  http.get('/api/buyers', () =>
+    HttpResponse.json({
+      items: [
+        {
+          id: 'buyer-1',
+          organization_id: 'org-1',
+          full_name: 'Mark Investor',
+          phone: '+13145550333',
+          email: 'mark@example.com',
+          source: 'manual',
+          markets: [{ id: 'm1', city: 'Nashville', state: 'TN' }],
+          created_at: '2026-01-01T00:00:00.000Z',
+          updated_at: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      per_page: 1000,
+      pages: 1,
+    }),
+  ),
+  http.get('/api/prospects/lists', () => HttpResponse.json([])),
+  http.get('/api/markets', () =>
+    HttpResponse.json({ items: [{ id: 'mkt-1', city: 'Nashville', state: 'TN', median_price: 400000, is_active: true }], total: 1 }),
+  ),
+);
+
+beforeAll(() => server.listen());
+afterAll(() => server.close());
+
+afterEach(() => {
+  readCalls = [];
+  batchCalls = [];
+  vi.restoreAllMocks();
+});
+
+// ── harness ────────────────────────────────────────────────────────────────
+
+function PageHarness(_overrides: Partial<MessagesPresenterProps> = {}) {
+  const hook = useSmsThreads() as UseSmsThreadsResult;
+  return (
+    <MessagesPresenter
+      {...hook}
+      onReconsent={hook.sendReconsent}
+    />
+  );
+}
+
+function renderPage() {
+  return render(<PageHarness />);
+}
+
+// ── 1. rail kind labels ────────────────────────────────────────────────────
+
+describe('MessagesPresenter rail', () => {
+  it('renders Prospect / Agent / Buyer labels with icons on the rail', async () => {
+    renderPage();
+
+    await screen.findByText('John Smith');
+    // Kind labels render inside badges alongside the icons (never color
+    // alone) — match on text content since icon + label are separate nodes.
+    expect(screen.getAllByText((_, el) => el?.textContent?.includes('Prospect') ?? false).length).toBeGreaterThan(0);
+    expect(screen.getAllByText((_, el) => el?.textContent?.includes('Agent') ?? false).length).toBeGreaterThan(0);
+    expect(screen.getAllByText((_, el) => el?.textContent?.includes('Buyer') ?? false).length).toBeGreaterThan(0);
+
+    // Icons render beside the labels (never color alone).
+    expect(
+      screen.getAllByText((_, el) => el?.textContent?.includes('🏠') ?? false).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText((_, el) => el?.textContent?.includes('🤝') ?? false).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText((_, el) => el?.textContent?.includes('💼') ?? false).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('shows an unread badge for unread conversations', async () => {
+    renderPage();
+    await screen.findByText('John Smith');
+    expect(screen.getByTestId('unread-conv-1')).toHaveTextContent('2');
+  });
+});
+
+// ── 2. thread load + kind label in header and bubbles ──────────────────────
+
+describe('MessagesPresenter thread', () => {
+  it('loads messages on select and carries the kind label in header and bubble meta', async () => {
+    renderPage();
+    const row = await screen.findByText('John Smith');
+
+    fireEvent.click(row);
+
+    // Wait for the thread to actually render a bubble (the rail also shows
+    // the last-message preview, so wait on the bubble itself).
+    const bubble = await screen.findByTestId('sms-bubble-inbound');
+    expect(bubble.textContent).toContain('Hi, still available?');
+    // Thread header kind badge (text content includes the label).
+    expect(
+      screen.getAllByText((_, el) => el?.textContent?.includes('Prospect') ?? false).length,
+    ).toBeGreaterThan(0);
+    // Bubble meta line carries the kind label prefix ("Prospect · …").
+    expect(bubble.textContent).toContain('Prospect ·');
+  });
+
+  it('zeroes the unread badge and POSTs /read on select', async () => {
+    renderPage();
+    const row = await screen.findByText('John Smith');
+    fireEvent.click(row);
+
+    await waitFor(() => expect(readCalls).toContain('conv-1'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('unread-conv-1')).not.toBeInTheDocument();
+    });
+  });
+
+  it('closed thread shows the DNC alert + re-consent action and disables the composer', async () => {
+    renderPage();
+    const row = await screen.findByText('Jane Broker');
+    fireEvent.click(row);
+
+    await screen.findByTestId('dnc-alert');
+    expect(screen.getByText(/opted out/)).toBeInTheDocument();
+    expect(screen.getByTestId('reconsent-button')).toBeInTheDocument();
+    // Composer is replaced by the DNC banner — no send button.
+    expect(screen.queryByTestId('send-button')).not.toBeInTheDocument();
+  });
+});
+
+// ── 3. batch composer ──────────────────────────────────────────────────────
+
+describe('MessagesPresenter batch composer', () => {
+  it('shows the audience picker + template list and surfaces the skipped table', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTestId('open-batch-button'));
+
+    expect(screen.getByTestId('audience-prospect-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('audience-agent-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('audience-buyer-toggle')).toBeInTheDocument();
+    expect(screen.getByTestId('batch-template-picker')).toBeInTheDocument();
+    // The label appears in the select option AND the default-selected
+    // template preview — assert occurrence, not exclusivity.
+    expect(screen.getAllByText((_, el) => el?.textContent?.includes('Agent missed-call follow-up') ?? false).length).toBeGreaterThan(0);
+    expect(screen.getAllByText((_, el) => el?.textContent?.includes('Homeowner offer inquiry') ?? false).length).toBeGreaterThan(0);
+    expect(screen.getAllByText((_, el) => el?.textContent?.includes('Buyer network deal notification') ?? false).length).toBeGreaterThan(0);
+
+    // Confirm & Send is disabled with no audience selected.
+    expect(screen.getByTestId('batch-confirm-button')).toBeDisabled();
+
+    // Select the buyer audience: the composer loads the mocked buyer and the
+    // recipient count ticks to 1, enabling the send.
+    fireEvent.click(screen.getByTestId('audience-buyer-toggle'));
+    await waitFor(() => expect(screen.getByTestId('batch-confirm-button')).toBeEnabled());
+    expect(screen.getByText(/1 recipient/)).toBeInTheDocument();
+
+    // Confirm & Send posts the batch and surfaces the queued/skipped table.
+    fireEvent.click(screen.getByTestId('batch-confirm-button'));
+    await screen.findByTestId('batch-result');
+    expect(screen.getByText(/Queued 2 texts/)).toBeInTheDocument();
+    expect(screen.getByText(/1 skipped/)).toBeInTheDocument();
+    expect(screen.getByText(/dnc/)).toBeInTheDocument();
+    expect(batchCalls.length).toBe(1);
+    expect(batchCalls[0].template_key).toBe('homeowner_offer');
+  });
+});

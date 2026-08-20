@@ -2,12 +2,14 @@
  * frontend/src/components/presenters/AgentCard.tsx
  *
  * Pure UI presenter for the Agent / Broker card on the Lead Detail page.
- * Renders agent details (name, connection_status badge, tel: and sms: links)
- * or a "Direct to Seller" empty state when no agent is available.
+ * Renders agent details (name, connection_status badge, call button, and an
+ * in-app "Text" link that opens the /messages thread for this agent — the
+ * native sms: deep link was replaced by the in-app chat surface).
  *
  * Built on the unified ui/ design-system primitives.
  */
 
+import { Link } from 'wouter-preact';
 import type { Agent } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
 import { Badge, Card, CardBody, CardTitle } from '../ui';
@@ -42,12 +44,12 @@ export function AgentCard({ agent }: AgentCardProps) {
             className="btn-outline w-full"
             metadata={{ agentId: agent.id }}
           />
-          <a
-            href={`sms:+1${agent.phone}?body=Hi%20${encodeURIComponent(agent.full_name.split(' ')[0])}%2C`}
+          <Link
+            href={`/messages?contact=agent:${encodeURIComponent(agent.id)}`}
             class="btn btn-sm btn-outline w-full"
           >
-            SMS
-          </a>
+            💬 Text
+          </Link>
         </div>
       </CardBody>
     </Card>

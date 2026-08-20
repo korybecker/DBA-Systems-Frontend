@@ -211,3 +211,47 @@ export interface TrashEvent {
   notes: string;
   created_at: string;
 }
+
+/**
+ * SMS Messaging — mirrors the Sms* interfaces in api/client.ts and the
+ * backend/sms/schemas.py models. Update every copy together (root AGENTS.md
+ * contract-mirror rule).
+ */
+export type SmsEntityKind = 'agent' | 'prospect' | 'buyer' | 'unknown';
+
+export interface SmsConversation {
+  id: string;
+  entity_kind: SmsEntityKind;
+  entity_id: string | null;
+  contact_name: string | null;
+  contact_phone: string;
+  status: 'open' | 'closed';
+  unread_count: number;
+  last_message_at: string;
+  last_message_body: string | null;
+  last_message_direction: 'inbound' | 'outbound' | null;
+  opted_out_at?: string | null;
+}
+
+export interface SmsMessage {
+  id: string;
+  conversation_id: string;
+  direction: 'inbound' | 'outbound';
+  body: string;
+  status: 'sent' | 'delivered' | 'failed';
+  created_at: string;
+}
+
+export interface SmsBatchRecipient {
+  kind: 'agent' | 'prospect' | 'buyer';
+  entity_id: string;
+}
+
+export interface SmsBatchResult {
+  queued_count: number;
+  skipped_count: number;
+  skipped: { entity_id: string; kind: string; reason: string }[];
+}
+
+/** Registered campaign template keys (mirror backend/sms/schemas.py). */
+export type SmsTemplateKey = 'agent_missed_call' | 'homeowner_offer' | 'buyer_deal';
