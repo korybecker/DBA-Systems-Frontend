@@ -21,9 +21,13 @@ import {
   apiCreateAgent,
   apiCreateLead,
   apiDeleteCampaignList,
+  apiSendSmsBatch,
   APIError,
   type AgentListResponse,
   type EventRecord,
+  type SmsBatchRecipient,
+  type SmsBatchResult,
+  type SmsTemplateKey,
 } from '../api/client';
 import type { Agent, AgentStatusAction, Lead, Market } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
@@ -45,6 +49,10 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-referral-list': 'Referral',
   'agent-website-list': 'Website',
 };
+
+// The Agent No-Answer list shows a "Batch Text" button instead of the
+// power-dialer button (product rule — every other list keeps the dial).
+export const AGENT_BATCH_TEXT_LIST = 'agent-no-answer-list';
 
 export function useAgents() {
   // Fetch failures log to the console and preserve previously loaded data.
@@ -398,6 +406,32 @@ export function useAgents() {
     [refetchAgents],
   );
 
+  // ── Batch text on the Agent No-Answer list ────────────────
+  const isBatchTextList = activeListId === AGENT_BATCH_TEXT_LIST;
+  const [isBatchTextOpen, setIsBatchTextOpen] = useState(false);
+  const [batchTextSending, setBatchTextSending] = useState(false);
+  const [batchTextError, setBatchTextError] = useState<string | null>(null);
+
+  const handleBatchText = useCallback(
+    async (
+      templateKey: SmsTemplateKey | null,
+      recipients: SmsBatchRecipient[],
+      body?: string,
+    ): Promise<SmsBatchResult> => {
+      setBatchTextSending(true);
+      setBatchTextError(null);
+      try {
+        return await apiSendSmsBatch(templateKey, recipients, body);
+      } catch (err) {
+        setBatchTextError(err instanceof APIError ? err.message : 'Failed to queue batch text.');
+        throw err;
+      } finally {
+        setBatchTextSending(false);
+      }
+    },
+    [],
+  );
+
   return {
     // List data
     campaignLists,
@@ -454,6 +488,13 @@ export function useAgents() {
     handleSearchSelectAgent,
     // Add Agent
     handleCreateAgent,
+    // Batch text (Agent No-Answer list)
+    isBatchTextList,
+    isBatchTextOpen,
+    setIsBatchTextOpen,
+    batchTextSending,
+    batchTextError,
+    onBatchText: handleBatchText,
     // List claiming
     canClaimHere,
     claimBusyListId: claims.busyListId,

@@ -17,10 +17,11 @@ import {
   apiGetBlastHistory,
   apiGetBuyers,
   apiGetMarkets,
+  apiSendSmsBatch,
   apiTriggerBlast,
   apiUpdateBuyer,
 } from '../api/client';
-import type { BlastHistoryItem, Buyer, BuyerPayload, Market } from '../lib/types';
+import type { BlastHistoryItem, Buyer, BuyerPayload, Market, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../lib/types';
 import { useApiData } from './useApiData';
 
 const BUYERS_PER_PAGE = 10;
@@ -62,6 +63,16 @@ export interface UseBuyersResult {
   // Market picker data for the editor form
   markets: Market[];
   marketsError: string | null;
+  // Batch text buyers (admin toolbar)
+  isBatchTextOpen: boolean;
+  setIsBatchTextOpen: (open: boolean) => void;
+  batchTextSending: boolean;
+  batchTextError: string | null;
+  onBatchText: (
+    templateKey: SmsTemplateKey | null,
+    recipients: SmsBatchRecipient[],
+    body?: string,
+  ) => Promise<SmsBatchResult>;
 }
 
 export function useBuyers(): UseBuyersResult {
@@ -95,6 +106,31 @@ export function useBuyers(): UseBuyersResult {
     data: markets,
     error: marketsError,
   } = useApiData<Market[]>(() => apiGetMarkets(), []);
+
+  // ── Batch text buyers (admin toolbar) ──────────────────────────────────
+  const [isBatchTextOpen, setIsBatchTextOpen] = useState(false);
+  const [batchTextSending, setBatchTextSending] = useState(false);
+  const [batchTextError, setBatchTextError] = useState<string | null>(null);
+
+  const handleBatchText = useCallback(
+    async (
+      templateKey: SmsTemplateKey | null,
+      recipients: SmsBatchRecipient[],
+      body?: string,
+    ): Promise<SmsBatchResult> => {
+      setBatchTextSending(true);
+      setBatchTextError(null);
+      try {
+        return await apiSendSmsBatch(templateKey, recipients, body);
+      } catch (err) {
+        setBatchTextError(err instanceof Error ? err.message : 'Failed to queue batch text.');
+        throw err;
+      } finally {
+        setBatchTextSending(false);
+      }
+    },
+    [],
+  );
 
   // ── Editor modal ───────────────────────────────────────────────────────
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -228,5 +264,11 @@ export function useBuyers(): UseBuyersResult {
     blastActionError,
     markets: markets ?? [],
     marketsError,
+    // Batch text buyers (admin toolbar)
+    isBatchTextOpen,
+    setIsBatchTextOpen,
+    batchTextSending,
+    batchTextError,
+    onBatchText: handleBatchText,
   };
 }

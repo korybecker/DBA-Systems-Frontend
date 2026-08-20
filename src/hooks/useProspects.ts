@@ -13,7 +13,11 @@ import {
   apiGetLeadsFiltered,
   apiDeleteLead,
   apiDeleteCampaignList,
+  apiSendSmsBatch,
   APIError,
+  type SmsBatchRecipient,
+  type SmsBatchResult,
+  type SmsTemplateKey,
 } from '../api/client';
 import type { Lead, LeadListResponse } from '../lib/types';
 import { authState, isAdmin } from '../lib/auth';
@@ -28,6 +32,14 @@ const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
   'prospect-no-answer-text-list': 'No Answer (Text)',
   'prospect-callbacks-list': 'Callbacks',
 };
+
+// Lists that show a "Batch Text" button instead of the power-dialer button
+// (product rule: batch-text the ENTIRE no-answer list; every other list
+// keeps the dial button).
+export const PROSPECT_BATCH_TEXT_LISTS = new Set([
+  'prospect-no-answer-list',
+  'prospect-no-answer-text-list',
+]);
 
 export function useProspects() {
   const [, setLocation] = useLocation();
@@ -114,6 +126,32 @@ export function useProspects() {
     [setLeadsData],
   );
 
+  // ── Batch text on the No-Answer lists ──────────────────────────────────
+  const isBatchTextList = !!activeListId && PROSPECT_BATCH_TEXT_LISTS.has(activeListId);
+  const [isBatchTextOpen, setIsBatchTextOpen] = useState(false);
+  const [batchTextSending, setBatchTextSending] = useState(false);
+  const [batchTextError, setBatchTextError] = useState<string | null>(null);
+
+  const handleBatchText = useCallback(
+    async (
+      templateKey: SmsTemplateKey | null,
+      recipients: SmsBatchRecipient[],
+      body?: string,
+    ): Promise<SmsBatchResult> => {
+      setBatchTextSending(true);
+      setBatchTextError(null);
+      try {
+        return await apiSendSmsBatch(templateKey, recipients, body);
+      } catch (err) {
+        setBatchTextError(err instanceof APIError ? err.message : 'Failed to queue batch text.');
+        throw err;
+      } finally {
+        setBatchTextSending(false);
+      }
+    },
+    [],
+  );
+
   return {
     campaignLists,
     activeListId,
@@ -142,5 +180,12 @@ export function useProspects() {
     onUnclaimList: claims.unclaimList,
     isClaimedByMe: claims.isClaimedByMe,
     canAdminRelease: claims.canAdminRelease,
+    // Batch text (No-Answer lists)
+    isBatchTextList,
+    isBatchTextOpen,
+    setIsBatchTextOpen,
+    batchTextSending,
+    batchTextError,
+    onBatchText: handleBatchText,
   };
 }

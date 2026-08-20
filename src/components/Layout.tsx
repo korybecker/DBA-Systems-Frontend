@@ -10,7 +10,8 @@ import { Link, useLocation } from 'wouter-preact';
 import { useEffect } from 'preact/hooks';
 import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, operatorDisplayName } from '../lib/auth';
 import { NotificationBell } from './common/NotificationBell';
-import { ThemeMenuList } from './ui';
+import { Badge, ThemeMenuList } from './ui';
+import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
 
 type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
 type NavGroup = { id: string; label: string; items: NavItem[]; show?: () => boolean };
@@ -30,6 +31,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Execution',
     items: [
       { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
+      { href: '/messages', label: 'Messages', isActive: (loc) => loc.startsWith('/messages'), show: () => canAccessProspects.value || canAccessAgents.value },
       { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
     ],
   },
@@ -66,8 +68,24 @@ function groupIsActive(group: NavGroup, loc: string): boolean {
   return group.items.some((item) => item.isActive(loc));
 }
 
+function NavLabel({ item, smsUnread }: { item: NavItem; smsUnread: number }) {
+  const isMessages = item.href === '/messages';
+  return (
+    <>
+      {item.label}
+      {isMessages && smsUnread > 0 && (
+        <Badge variant="primary" size="xs" testId="sms-nav-badge">
+          {smsUnread}
+        </Badge>
+      )}
+    </>
+  );
+}
+
 export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
+  // Unread SMS dot on the Messages nav item (20s poll + focus sync).
+  const smsUnread = useSmsNavBadge();
 
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
@@ -122,7 +140,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
                       {group.items.map((item) => (
                         <li key={item.href}>
                           <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
-                            {item.label}
+                            <NavLabel item={item} smsUnread={smsUnread} />
                           </Link>
                         </li>
                       ))}
@@ -157,7 +175,7 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
                             if (details) details.removeAttribute('open');
                           }}
                         >
-                          {item.label}
+                          <NavLabel item={item} smsUnread={smsUnread} />
                         </Link>
                       </li>
                     ))}

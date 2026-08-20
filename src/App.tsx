@@ -42,6 +42,7 @@ import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
 import { Buyers } from './pages/Buyers';
 import { AccountSettings } from './pages/AccountSettings';
+import { Messages } from './pages/Messages';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
 
@@ -130,6 +131,11 @@ export function App() {
               itself filters its sections by scope. */}
           <Route path="/trash">
             {canAccessProspects.value || canAccessAgents.value ? <Trash /> : <Redirect to="/dashboard" />}
+          </Route>
+          {/* Messages mixes both domains (mixed-scope like /trash); the
+              buyers tab inside is additionally gated isAdmin. */}
+          <Route path="/messages">
+            {canAccessProspects.value || canAccessAgents.value ? <Messages /> : <Redirect to="/dashboard" />}
           </Route>
           {/* Account Settings is available to every authenticated role —
               cold callers need API keys for the bookmarklet too. */}

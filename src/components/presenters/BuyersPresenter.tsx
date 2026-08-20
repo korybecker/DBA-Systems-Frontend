@@ -27,6 +27,7 @@ import {
   TableLoadingRow,
   TextInput,
 } from '../ui';
+import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import type { Buyer, BuyerPayload } from '../../lib/types';
 import type { UseBuyersResult } from '../../hooks/useBuyers';
 import { formatDateTime } from '../../lib/format';
@@ -220,15 +221,25 @@ export function BuyersPresenter({
   blastNotice,
   blastActionError,
   marketsError,
+  isBatchTextOpen,
+  setIsBatchTextOpen,
+  batchTextSending,
+  batchTextError,
+  onBatchText,
 }: UseBuyersResult) {
   return (
     <div class="space-y-6">
       <PageHeader
         title="Buyers"
         actions={
-          <Button onClick={openCreateModal}>
-            Add Buyer
-          </Button>
+          <>
+            <Button variant="primary" outline onClick={() => setIsBatchTextOpen(true)} data-testid="batch-text-buyers-button">
+              💬 Batch Text Buyers
+            </Button>
+            <Button onClick={openCreateModal}>
+              Add Buyer
+            </Button>
+          </>
         }
       />
 
@@ -401,6 +412,16 @@ export function BuyersPresenter({
           onClose={closeEditor}
         />
       </Modal>
+
+      {/* ── Batch text buyers modal ─────────────────────────────────── */}
+      <SmsBatchComposer
+        open={isBatchTextOpen}
+        onClose={() => setIsBatchTextOpen(false)}
+        busy={batchTextSending}
+        error={batchTextError}
+        prefill={{ audience: 'buyer', templateKey: 'buyer_deal' }}
+        onSend={onBatchText}
+      />
     </div>
   );
 }
