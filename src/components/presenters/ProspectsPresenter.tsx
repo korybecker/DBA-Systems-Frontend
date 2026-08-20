@@ -348,15 +348,6 @@ export function ProspectsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'prospect-no-answer-text-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-no-answer-text-list')}
-                >
-                  💬 No Answer (Text)
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
                   class={activeListId === 'prospect-callbacks-list' ? 'active font-bold' : ''}
                   onClick={() => onSelectList('prospect-callbacks-list')}
                 >
@@ -370,7 +361,6 @@ export function ProspectsPresenter({
                 .filter(
                   (list) =>
                     list.id !== 'prospect-no-answer-list' &&
-                    list.id !== 'prospect-no-answer-text-list' &&
                     list.id !== 'prospect-callbacks-list'
                 )
                 .map((list) => (

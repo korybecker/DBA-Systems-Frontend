@@ -18,6 +18,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useLocation } from 'wouter-preact';
 import {
   apiGetSmsConversations,
   apiGetSmsMessages,
@@ -64,6 +65,9 @@ export interface UseSmsThreadsResult {
   messagesLoading: boolean;
   messagesError: string | null;
   selectConversation: (id: string | null) => void;
+  // Open the contact's detail page (prospect → /leads/:id, agent →
+  // /agents?agent=:id; buyers/unknown have no detail page — no-op).
+  onOpenContact: (conversation: SmsConversation) => void;
   // Composer actions
   sending: boolean;
   sendMessage: (body: string) => Promise<void>;
@@ -103,6 +107,7 @@ const EMPTY_CONVERSATIONS: SmsListResponse = {
 };
 
 export function useSmsThreads(): UseSmsThreadsResult {
+  const [, setLocation] = useLocation();
   const [page, setPage] = useState(1);
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [kindFilter, setKindFilter] = useState<SmsEntityKind | null>(null);
@@ -228,7 +233,11 @@ export function useSmsThreads(): UseSmsThreadsResult {
     if (!contactParam) return;
     const sep = contactParam.indexOf(':');
     if (sep < 1) return;
-    const kind = contactParam.slice(0, sep) as SmsEntityKind;
+    // Defensive normalization: the legacy deep-link label for prospects was
+    // 'lead' (retired textTarget), but the SMS conversation entity kind is
+    // 'prospect' — never send a 422 to the backend over vocabulary drift.
+    const rawKind = contactParam.slice(0, sep);
+    const kind: SmsEntityKind = rawKind === 'lead' ? 'prospect' : (rawKind as SmsEntityKind);
     const entityId = contactParam.slice(sep + 1);
     if (!kind || !entityId) return;
     setPendingContact({ kind, entity_id: entityId });
@@ -266,6 +275,24 @@ export function useSmsThreads(): UseSmsThreadsResult {
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
+
+  // Click-through from the chat to the contact's detail surface. Agents open
+  // their details modal via the /agents?agent=<id> deep link (the Agents
+  // page reads the param on mount); prospects open the lead details page.
+  // Buyers/unknown have no detail page, so those stay no-ops.
+  const handleOpenContact = useCallback(
+    (conversation: SmsConversation) => {
+      const kind = conversation.entity_kind;
+      const entityId = conversation.entity_id;
+      if (!entityId || (kind !== 'prospect' && kind !== 'agent')) return;
+      if (kind === 'prospect') {
+        setLocation(`/leads/${encodeURIComponent(entityId)}`);
+      } else {
+        setLocation(`/agents?agent=${encodeURIComponent(entityId)}`);
+      }
+    },
+    [setLocation],
+  );
 
   const sendMessage = useCallback(
     async (body: string) => {
@@ -389,6 +416,7 @@ export function useSmsThreads(): UseSmsThreadsResult {
     messagesLoading,
     messagesError,
     selectConversation,
+    onOpenContact: handleOpenContact,
     sending,
     sendMessage,
     sendReconsent,

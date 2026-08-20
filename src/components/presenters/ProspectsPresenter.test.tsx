@@ -3,9 +3,10 @@
  *
  * No-Answer-list batch-text contract (spec §9 — the KEY product change):
  *
- *   1. The prospect-no-answer-list and prospect-no-answer-text-list views
- *      render a "Batch Text" button instead of the power-dialer "Start
- *      Dialing" button.
+ *   1. The prospect-no-answer-list view renders a "Batch Text" button instead
+ *      of the power-dialer "Start Dialing" button. (The retired
+ *      prospect-no-answer-text-list second-hop list was removed — the No
+ *      Answer list is texted directly.)
  *   2. Every other list keeps the dial button.
  *
  * Pure-presenter test: renders ProspectsPresenter with hand-built props so
@@ -59,13 +60,6 @@ describe('ProspectsPresenter No-Answer batch text', () => {
 
     expect(screen.getByTestId('batch-text-button')).toBeInTheDocument();
     expect(screen.getByText('💬 Batch Text')).toBeInTheDocument();
-    expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
-  });
-
-  it('also swaps on the No-Answer (Text) second-hop list', () => {
-    render(<ProspectsPresenter {...BASE_PROPS} activeListId="prospect-no-answer-text-list" isBatchTextList />);
-
-    expect(screen.getByTestId('batch-text-button')).toBeInTheDocument();
     expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
   });
 

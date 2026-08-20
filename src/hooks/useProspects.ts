@@ -29,16 +29,16 @@ const PER_PAGE = 50;
 
 const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
   'prospect-no-answer-list': 'No Answer',
-  'prospect-no-answer-text-list': 'No Answer (Text)',
   'prospect-callbacks-list': 'Callbacks',
 };
 
 // Lists that show a "Batch Text" button instead of the power-dialer button
 // (product rule: batch-text the ENTIRE no-answer list; every other list
-// keeps the dial button).
+// keeps the dial button). Batch-texting the No Answer list also delists its
+// members (backend sms/service.py NO_ANSWER_LIST_IDS) so they can't be
+// re-blasted — they stay in All Prospects.
 export const PROSPECT_BATCH_TEXT_LISTS = new Set([
   'prospect-no-answer-list',
-  'prospect-no-answer-text-list',
 ]);
 
 export function useProspects() {
@@ -141,7 +141,11 @@ export function useProspects() {
       setBatchTextSending(true);
       setBatchTextError(null);
       try {
-        return await apiSendSmsBatch(templateKey, recipients, body);
+        const result = await apiSendSmsBatch(templateKey, recipients, body);
+        // The backend delists No Answer members synchronously before the 202
+        // — refetch so the blasted rows drop out of the current list view.
+        await refetchLeads();
+        return result;
       } catch (err) {
         setBatchTextError(err instanceof APIError ? err.message : 'Failed to queue batch text.');
         throw err;
@@ -149,7 +153,7 @@ export function useProspects() {
         setBatchTextSending(false);
       }
     },
-    [],
+    [refetchLeads],
   );
 
   return {

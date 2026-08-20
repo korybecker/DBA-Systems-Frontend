@@ -421,7 +421,11 @@ export function useAgents() {
       setBatchTextSending(true);
       setBatchTextError(null);
       try {
-        return await apiSendSmsBatch(templateKey, recipients, body);
+        const result = await apiSendSmsBatch(templateKey, recipients, body);
+        // The backend delists No Answer members synchronously before the 202
+        // — refetch so the blasted rows drop out of the current list view.
+        await refetchAgents();
+        return result;
       } catch (err) {
         setBatchTextError(err instanceof APIError ? err.message : 'Failed to queue batch text.');
         throw err;
@@ -429,7 +433,7 @@ export function useAgents() {
         setBatchTextSending(false);
       }
     },
-    [],
+    [refetchAgents],
   );
 
   return {

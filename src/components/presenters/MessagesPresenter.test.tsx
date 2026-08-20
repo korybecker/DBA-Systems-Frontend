@@ -261,7 +261,8 @@ describe('MessagesPresenter rail', () => {
 describe('MessagesPresenter thread', () => {
   it('loads messages on select and carries the kind label in header and bubble meta', async () => {
     renderPage();
-    const row = await screen.findByText('John Smith');
+    // Click the row (not the contact-name button, which opens details).
+    const row = await screen.findByTestId('conversation-conv-1');
 
     fireEvent.click(row);
 
@@ -279,7 +280,7 @@ describe('MessagesPresenter thread', () => {
 
   it('zeroes the unread badge and POSTs /read on select', async () => {
     renderPage();
-    const row = await screen.findByText('John Smith');
+    const row = await screen.findByTestId('conversation-conv-1');
     fireEvent.click(row);
 
     await waitFor(() => expect(readCalls).toContain('conv-1'));
@@ -290,7 +291,7 @@ describe('MessagesPresenter thread', () => {
 
   it('closed thread shows the DNC alert + re-consent action and disables the composer', async () => {
     renderPage();
-    const row = await screen.findByText('Jane Broker');
+    const row = await screen.findByTestId('conversation-conv-2');
     fireEvent.click(row);
 
     await screen.findByTestId('dnc-alert');
@@ -298,6 +299,42 @@ describe('MessagesPresenter thread', () => {
     expect(screen.getByTestId('reconsent-button')).toBeInTheDocument();
     // Composer is replaced by the DNC banner — no send button.
     expect(screen.queryByTestId('send-button')).not.toBeInTheDocument();
+  });
+});
+
+// ── 2b. click-through to contact details ────────────────────────────────────
+
+describe('MessagesPresenter contact details', () => {
+  it('opens the prospect lead details page when the person is clicked', async () => {
+    renderPage();
+    await screen.findByText('John Smith');
+
+    fireEvent.click(screen.getByTestId('open-contact-conv-1'));
+    expect(window.location.pathname).toBe('/leads/lead-1');
+  });
+
+  it('opens the agent details page when the person is clicked', async () => {
+    renderPage();
+    await screen.findByText('Jane Broker');
+
+    fireEvent.click(screen.getByTestId('open-contact-conv-2'));
+    expect(window.location.pathname).toBe('/agents');
+    expect(window.location.search).toContain('agent=agent-1');
+  });
+
+  it('opens the details page from the thread header too', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByTestId('conversation-conv-1'));
+    await screen.findByTestId('thread-open-contact');
+
+    fireEvent.click(screen.getByTestId('thread-open-contact'));
+    expect(window.location.pathname).toBe('/leads/lead-1');
+  });
+
+  it('buyer rows carry no details affordance', async () => {
+    renderPage();
+    await screen.findByText('Mark Investor');
+    expect(screen.queryByTestId('open-contact-conv-3')).not.toBeInTheDocument();
   });
 });
 
@@ -318,6 +355,16 @@ describe('MessagesPresenter deep link', () => {
     expect(
       screen.getAllByText((_, el) => el?.textContent?.includes('Sarah Owner') ?? false).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('normalizes the legacy lead: deep-link label to prospect', async () => {
+    // The retired prospect textTarget used contact=lead:<id>; the parser
+    // maps the legacy label to the SMS entity kind so old links still work.
+    window.history.pushState({}, '', '/?contact=lead:lead-out');
+    renderPage();
+
+    const bubble = await screen.findByTestId('sms-bubble-outbound');
+    expect(bubble.textContent).toContain('Hi Sarah, Driven By Assets checking in');
   });
 });
 
