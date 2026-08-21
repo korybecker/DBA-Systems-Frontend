@@ -51,8 +51,8 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
     const queryObject = {
       usersSearchTerm: `${selectedMarket.city}, ${selectedMarket.state}`,
       filterState: {
-        price: { max: Math.floor(selectedMarket.median_price / 100) },
-        doz: { value: "90" },
+        sort: { value: "globalrelevanceex" },
+        price: { min: null, max: Math.floor(selectedMarket.median_price / 100) },
         fsba: { value: true },
         fsbo: { value: false },
         nc: { value: false },
@@ -64,7 +64,11 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
         land: { value: false },
         apa: { value: false },
         manu: { value: false },
-        apco: { value: false }
+        apco: { value: false },
+        mf: { value: false },          // Uncheck Multi-Family
+        lscmsn: { value: false },      // Uncheck Listing Status: Coming Soon
+        lszp: { value: false },        // Uncheck Listing Status: Zillow Preview
+        '55plus': { value: 'e' }       // Exclude 55+ Communities
       }
     };
 
