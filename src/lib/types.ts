@@ -21,6 +21,7 @@ export interface Lead {
   dom: number | null;
   price_cuts: number[] | null;
   raw_description: string | null;
+  notes: string | null;
   kanban_stage: string;
   estimated_repairs: number | null;
   hvac_condition: string | null;

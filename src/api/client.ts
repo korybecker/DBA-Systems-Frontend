@@ -29,6 +29,21 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 /** Well-known slug ID for the "System: No Answer" campaign list. */
 export const NO_ANSWER_LIST_ID = 'prospect-no-answer-list';
 
+/** Facebook inbound-lead queue (speed-to-lead default drop point). */
+export const FACEBOOK_LIST_ID = 'prospect-facebook-list';
+
+/** Dialable Facebook no-answer redial queue. */
+export const FACEBOOK_NO_ANSWER_LIST_ID = 'prospect-facebook-no-answer-list';
+
+/**
+ * The Facebook inbound + redial queues. Members hold raw inbound leads
+ * (kanban_stage = 'Ingested') plus requeued no-answers, so queue fetches for
+ * these lists must NOT filter on stage = 'Prospect'; they never contain
+ * later-pipeline stages, so omitting the filter cannot leak Offer Submitted
+ * leads. Mirrors backend facebook_leads/schemas.py FACEBOOK_LIST_ID.
+ */
+export const FACEBOOK_DIAL_LISTS = new Set([FACEBOOK_LIST_ID, FACEBOOK_NO_ANSWER_LIST_ID]);
+
 function authHeaders(): HeadersInit {
   const token = getToken();
   if (!token) return {};

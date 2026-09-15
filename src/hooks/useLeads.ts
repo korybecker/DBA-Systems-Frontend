@@ -32,9 +32,15 @@ export const LEAD_SOURCES = [
   'Propwire',
   'DealMachine',
   'Referral',
+  'Facebook',
   'Drive for Dollars',
   'Other',
 ] as const;
+
+// System list IDs for the Facebook inbound-lead queues. The strings are
+// defined once in api/client.ts (the documented home for well-known IDs) and
+// re-exported here so hooks/components never inline literals.
+export { FACEBOOK_LIST_ID, FACEBOOK_NO_ANSWER_LIST_ID } from '../api/client';
 
 export type SortKey = 'address' | 'listed_price' | 'lead_source' | 'kanban_stage' | 'created_at';
 export type SortDir = 'asc' | 'desc';

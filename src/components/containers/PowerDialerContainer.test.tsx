@@ -1,0 +1,189 @@
+/**
+ * frontend/src/components/containers/PowerDialerContainer.test.tsx
+ *
+ * A4 §3/§4/§2 contract for the power dialer's Facebook prospect queue:
+ *
+ *   1. The Facebook queues omit the stage='Prospect' filter (Ingested leads
+ *      still load); every other list keeps it.
+ *   2. No Answer on a Facebook-list lead PATCHes it onto the DIALABLE
+ *      prospect-facebook-no-answer-list; a normal prospect list keeps the
+ *      generic No Answer list.
+ *   3. Second No Answer on a lead already on the Facebook list keeps it there.
+ *   4. "Qualify to Lead" on an already-Ingested Facebook lead cleanly advances
+ *      the queue pointer (the stage re-set is a backend no-op).
+ *
+ * useVoice is mocked (the container otherwise requires the TwilioVoice
+ * provider); msw intercepts the single fetch gateway.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+
+import { PowerDialerContainer } from './PowerDialerContainer';
+import { FACEBOOK_NO_ANSWER_LIST_ID, NO_ANSWER_LIST_ID } from '../../api/client';
+import type { Lead } from '../../lib/types';
+
+const voice = vi.hoisted(() => ({
+  makeCall: vi.fn(),
+  hangup: vi.fn(),
+  toggleMute: vi.fn(),
+  tagDisposition: vi.fn(),
+}));
+
+vi.mock('../../hooks/useVoice', () => ({
+  useVoice: () => ({
+    status: 'ready',
+    isMuted: false,
+    ...voice,
+  }),
+}));
+
+function makeLead(overrides: Partial<Lead> = {}): Lead {
+  return {
+    id: 'lead-1',
+    source_url: null,
+    address: '123 Main St',
+    listed_price: 250000,
+    arv_override: null,
+    owner_name: 'John Smith',
+    owner_phone: '+13145550111',
+    owner_email: null,
+    lead_source: 'Facebook',
+    agent_id: null,
+    list_id: 'prospect-facebook-list',
+    beds: 3,
+    baths: 2,
+    sqft: 1500,
+    year_built: 1990,
+    dom: 5,
+    price_cuts: null,
+    raw_description: null,
+    notes: null,
+    kanban_stage: 'Ingested',
+    estimated_repairs: null,
+    hvac_condition: null,
+    roof_condition: null,
+    motivation_level: null,
+    offer_type: null,
+    loi_pdf_path: null,
+    offer_submitted_at: null,
+    contract_signed_at: null,
+    verbal_offer_given_at: null,
+    verbal_offer_given_by: null,
+    next_follow_up_at: null,
+    potential_contacts: null,
+    last_inbound_call_at: null,
+    created_at: '2026-09-15T00:00:00.000Z',
+    updated_at: '2026-09-15T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+let leads: Lead[] = [];
+let leadRequestUrls: string[] = [];
+let patches: Array<{ path: string; body: any }> = [];
+
+const server = setupServer(
+  http.get('/api/leads', ({ request }) => {
+    const url = new URL(request.url);
+    leadRequestUrls.push(url.toString());
+    const listId = url.searchParams.get('list_id');
+    const items = listId ? leads.filter((l) => l.list_id === listId) : leads;
+    return HttpResponse.json({ items, total: items.length, page: 1, per_page: 50, pages: 1 });
+  }),
+  http.patch('/api/leads/:id/stage', async ({ request, params }) => {
+    patches.push({ path: `/api/leads/${params.id}/stage`, body: await request.json() });
+    return HttpResponse.json(leads.find((l) => l.id === params.id) ?? {});
+  }),
+  http.patch('/api/leads/:id', async ({ request, params }) => {
+    patches.push({ path: `/api/leads/${params.id}`, body: await request.json() });
+    return HttpResponse.json(leads.find((l) => l.id === params.id) ?? {});
+  }),
+);
+
+beforeAll(() => server.listen());
+afterAll(() => server.close());
+afterEach(() => {
+  server.resetHandlers();
+  leads = [];
+  leadRequestUrls = [];
+  patches = [];
+  vi.clearAllMocks();
+});
+
+describe('PowerDialerContainer Facebook queue', () => {
+  it('omits stage for the Facebook inbound queue', async () => {
+    leads = [makeLead()];
+    render(<PowerDialerContainer listId="prospect-facebook-list" />);
+
+    await screen.findByTestId('dialer-address');
+    const url = leadRequestUrls[leadRequestUrls.length - 1];
+    expect(url).toContain('list_id=prospect-facebook-list');
+    expect(url).not.toContain('stage=');
+  });
+
+  it('keeps stage=Prospect for other prospect queues', async () => {
+    leads = [makeLead({ list_id: 'prospect-callbacks-list' })];
+    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
+
+    await screen.findByTestId('dialer-address');
+    const url = leadRequestUrls[leadRequestUrls.length - 1];
+    expect(url).toContain('stage=Prospect');
+  });
+
+  it('routes No Answer on a Facebook lead to the dialable Facebook list', async () => {
+    leads = [makeLead({ list_id: 'prospect-facebook-list' })];
+    render(<PowerDialerContainer listId="prospect-facebook-list" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
+
+    await waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0].path).toBe('/api/leads/lead-1');
+    expect(patches[0].body).toEqual({ list_id: FACEBOOK_NO_ANSWER_LIST_ID });
+  });
+
+  it('routes No Answer on a normal prospect list to the generic list', async () => {
+    leads = [makeLead({ id: 'lead-2', list_id: 'prospect-callbacks-list', address: '9 Elm St' })];
+    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
+
+    await waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0].body).toEqual({ list_id: NO_ANSWER_LIST_ID });
+  });
+
+  it('keeps a second No Answer on the Facebook no-answer list', async () => {
+    leads = [makeLead({ list_id: FACEBOOK_NO_ANSWER_LIST_ID, address: '55 Oak Ave' })];
+    render(<PowerDialerContainer listId={FACEBOOK_NO_ANSWER_LIST_ID} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
+
+    await waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0].body).toEqual({ list_id: FACEBOOK_NO_ANSWER_LIST_ID });
+  });
+
+  it('Qualify to Lead advances the queue for an already-Ingested Facebook lead', async () => {
+    leads = [
+      makeLead({ id: 'lead-1', address: '123 Main St' }),
+      makeLead({ id: 'lead-2', address: '9 Elm St' }),
+    ];
+    render(<PowerDialerContainer listId="prospect-facebook-list" />);
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('123 Main St');
+    fireEvent.click(screen.getByRole('button', { name: 'Qualify to Lead' }));
+
+    // The queue pointer advances even though the stage re-set is a no-op.
+    expect(await screen.findByText('2 of 2')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-address')).toHaveTextContent('9 Elm St');
+    // The stage call still fires with the already-current stage, exercising
+    // the backend no-op path that must not throw.
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) => p.path === '/api/leads/lead-1/stage' && p.body.kanban_stage === 'Ingested',
+        ),
+      ).toBe(true),
+    );
+  });
+});

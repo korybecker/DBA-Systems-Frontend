@@ -15,6 +15,7 @@ import {
   apiDeleteCampaignList,
   apiSendSmsBatch,
   APIError,
+  FACEBOOK_DIAL_LISTS,
   type SmsBatchRecipient,
   type SmsBatchResult,
   type SmsTemplateKey,
@@ -28,6 +29,8 @@ import { useListClaims } from './useListClaims';
 const PER_PAGE = 50;
 
 const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
+  'prospect-facebook-list': 'Facebook Inbound',
+  'prospect-facebook-no-answer-list': 'Facebook: No Answer',
   'prospect-no-answer-list': 'No Answer',
   'prospect-callbacks-list': 'Callbacks',
 };
@@ -38,6 +41,11 @@ const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
 // ones where "Start Dialing" is hidden. Batch-texting the No Answer list
 // also delists its members (backend sms/service.py NO_ANSWER_LIST_IDS) so
 // they can't be re-blasted — they stay in All Prospects.
+//
+// A-series decision 1 (Option B): 'prospect-facebook-no-answer-list' is
+// DELIBERATELY absent — it must stay dialable (Dial button visible) so
+// Facebook inbound leads are reworked after the main list finishes, even
+// though it is batch-texted by the backend delisting path.
 export const PROSPECT_BATCH_TEXT_LISTS = new Set([
   'prospect-no-answer-list',
 ]);
@@ -69,7 +77,13 @@ export function useProspects() {
   } = useApiData<LeadListResponse>(
     () =>
       apiGetLeadsFiltered({
-        stage: 'Prospect',
+        // A-series decision 1 (Option 1): Facebook queues hold raw inbound
+        // (kanban_stage = 'Ingested') and requeued no-answers, so the
+        // stage='Prospect' filter would hide every new ad lead. These lists
+        // never carry later-pipeline stages, so omitting the filter is safe.
+        ...(activeListId && FACEBOOK_DIAL_LISTS.has(activeListId)
+          ? {}
+          : { stage: 'Prospect' }),
         page: currentPage,
         per_page: PER_PAGE,
         ...(activeListId ? { list_id: activeListId } : {}),

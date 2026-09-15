@@ -23,6 +23,8 @@ import {
   apiUpdateAgent,
   apiRecordVerbalOffer,
   NO_ANSWER_LIST_ID,
+  FACEBOOK_DIAL_LISTS,
+  FACEBOOK_NO_ANSWER_LIST_ID,
 } from '../../api/client';
 import type { Lead } from '../../lib/types';
 import type { RecurrenceConfig } from '../../lib/recurrence';
@@ -320,7 +322,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
               per_page: 100,
               ...(listId.startsWith('agent-') ? {} : { status: 'Cold' }),
             })
-          : await apiGetLeadsFiltered({ stage: 'Prospect', list_id: listId });
+          : await apiGetLeadsFiltered({
+              // A-series decision 1 (Option 1): the Facebook queues carry raw
+              // inbound leads in kanban_stage 'Ingested', so the prospect-only
+              // stage filter would leave the speed-to-lead queue empty. These
+              // lists never hold later-pipeline stages, so no leak is possible.
+              ...(FACEBOOK_DIAL_LISTS.has(listId) ? {} : { stage: 'Prospect' }),
+              list_id: listId,
+            });
 
         if (!cancelled) {
           setQueue(data.items || []);
@@ -563,10 +572,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         return;
       }
 
-      // No Answer keeps the lead on the primary No Answer list — the retired
-      // 'No Answer (Text)' second-hop list no longer exists (migration 029):
-      // the No Answer list itself is batch-texted from the Prospects page.
-      const targetListId = NO_ANSWER_LIST_ID;
+      // Option B (A-series decision 1): Facebook inbound leads keep a DIALABLE
+      // no-answer list so they are reworked after the main list finishes; all
+      // other prospect lists keep the generic batch-text-only No Answer list.
+      // Drive the choice off the ENTITY's list_id (not the dialed listId) so it
+      // stays correct when the queue was entered from elsewhere.
+      const entity = queue.find((e) => e.id === entityId) ?? queue[queueIndex];
+      const onFacebookList = FACEBOOK_DIAL_LISTS.has(entity?.list_id ?? '');
+      const targetListId = onFacebookList ? FACEBOOK_NO_ANSWER_LIST_ID : NO_ANSWER_LIST_ID;
       await apiAssignToNoAnswerList(entityId, targetListId);
       updateQueueEntity(entityId, { list_id: targetListId });
       pushHistory({ index: queueIndex });
@@ -574,7 +587,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reassign No Answer');
     }
-  }, [listId, isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
+  }, [isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex, queue]);
 
   // ── Dead (trash) handler ──────────────────────────────────
   // 'Dead' is not a disposition — the VALID_DISPOSITIONS registry dropped it

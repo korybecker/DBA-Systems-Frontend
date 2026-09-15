@@ -16,6 +16,7 @@ import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { CallHistory } from '../components/common/CallHistory';
 import {
   Alert,
+  Badge,
   Button,
   Card,
   CardActions,
@@ -25,6 +26,7 @@ import {
   LoadingBlock,
   Modal,
   SelectInput,
+  TextArea,
   TextInput,
 } from '../components/ui';
 import type { Lead } from '../lib/types';
@@ -54,6 +56,7 @@ function EditLeadModal({
   const [ownerName, setOwnerName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [leadSource, setLeadSource] = useState('');
+  const [notes, setNotes] = useState('');
   const [arvOverride, setArvOverride] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -69,6 +72,7 @@ function EditLeadModal({
     setOwnerName(lead.owner_name ?? '');
     setOwnerPhone(lead.owner_phone ?? '');
     setLeadSource(lead.lead_source ?? '');
+    setNotes(lead.notes ?? '');
     setArvOverride(lead.arv_override !== null ? String(lead.arv_override) : '');
     setError(null);
   }, [isOpen, lead]);
@@ -89,6 +93,7 @@ function EditLeadModal({
         owner_name: ownerName === '' ? null : ownerName,
         owner_phone: ownerPhone === '' ? null : ownerPhone,
         lead_source: leadSource === '' ? null : leadSource,
+        notes: notes === '' ? null : notes,
         arv_override: arvOverride === '' ? null : parseFloat(arvOverride),
       });
     } catch (err) {
@@ -214,6 +219,16 @@ function EditLeadModal({
             ))}
           </SelectInput>
         </FormField>
+
+        <FormField label="Notes" className="mb-3">
+          <TextArea
+            rows={2}
+            maxLength={4000}
+            placeholder="Operator notes (calls, motivation, next steps)"
+            value={notes}
+            onInput={(e: any) => setNotes(e.currentTarget.value)}
+          />
+        </FormField>
       </form>
     </Modal>
   );
@@ -255,7 +270,14 @@ export function LeadDetail({ params }: LeadDetailProps) {
       <div class="space-y-6">
         <Card>
           <CardBody>
-            <CardTitle size="2xl" className="mb-4">{lead.address}</CardTitle>
+            <CardTitle size="2xl" className="mb-4">
+              {lead.address}
+              {/* Facebook-ad provenance marker (A5 §2.2); card-title is a flex
+                  row so the badge sits inline with the address. */}
+              {lead.lead_source === 'Facebook' && (
+                <Badge variant="info" size="sm" testId="facebook-source-badge">Facebook</Badge>
+              )}
+            </CardTitle>
             <div class="space-y-2">
               <div class="flex justify-between">
                 <span class="text-base-content/60">Beds:</span>
@@ -322,6 +344,18 @@ export function LeadDetail({ params }: LeadDetailProps) {
             </CardActions>
           </CardBody>
         </Card>
+
+        {/* Operator/AI notes — where acquisitions read the ingested Meta form
+            answers (Condition:/Timeline:/Occupancy:) and any duplicate-ad
+            submission lines. whitespace-pre-wrap preserves the line breaks. */}
+        {lead.notes && (
+          <Card>
+            <CardBody>
+              <CardTitle>Notes</CardTitle>
+              <p class="whitespace-pre-wrap text-sm text-base-content/80">{lead.notes}</p>
+            </CardBody>
+          </Card>
+        )}
       </div>
 
       {/* Right Column - Actions */}

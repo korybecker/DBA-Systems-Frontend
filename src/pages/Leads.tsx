@@ -41,9 +41,15 @@ function LeadCard({ lead }: LeadCardProps) {
           <p class="text-primary font-semibold">
             {formatPrice(lead.listed_price ?? 0)}
           </p>
-          <p class="text-xs text-base-content/60">
-            {new Date(lead.created_at).toLocaleDateString()}
-          </p>
+          <div class="flex items-center gap-2 text-xs text-base-content/60">
+            <span>{new Date(lead.created_at).toLocaleDateString()}</span>
+            {/* Source marker so Meta-ad leads in 'Ingested' are identifiable at
+                a glance. lead_source is free text, so the same badge pattern
+                can cover other sources later. */}
+            {lead.lead_source === 'Facebook' && (
+              <Badge variant="info" size="sm" testId="facebook-source-badge">Facebook</Badge>
+            )}
+          </div>
         </div>
       </Link>
     </div>
