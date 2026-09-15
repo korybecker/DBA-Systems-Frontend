@@ -76,6 +76,22 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.queryByText('Import CSV')).not.toBeInTheDocument();
   });
 
+  it('keeps Start Dialing on the Facebook no-answer list (Option B)', () => {
+    // Inverse of the generic No-Answer assertion above: this list is
+    // intentionally NOT batch-text-only so Facebook leads are reworked
+    // after the main list finishes.
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId="prospect-facebook-no-answer-list"
+        isBatchTextList={false}
+      />,
+    );
+
+    expect(screen.getByText('📞 Start Dialing')).toBeInTheDocument();
+    expect(screen.getByTestId('batch-text-button')).toBeInTheDocument();
+  });
+
   it('shows Import CSV on the All Prospects view (no list selected)', () => {
     render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} />);
 
