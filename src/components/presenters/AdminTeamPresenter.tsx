@@ -25,6 +25,7 @@ import {
   SelectInput,
   TableEmptyRow,
   TableLoadingRow,
+  TextArea,
   TextInput,
   Toggle,
 } from '../ui';
@@ -38,6 +39,11 @@ interface AdminTeamPresenterProps {
   recordingsEnabled: boolean;
   isSavingRecordings: boolean;
   setRecordingsEnabled: (enabled: boolean) => Promise<void>;
+  autoTtsVoicemailEnabled: boolean;
+  voicemailTtsMessage: string;
+  isSavingVoicemail: boolean;
+  setAutoTtsVoicemail: (enabled: boolean) => Promise<void>;
+  saveVoicemailMessage: (message: string) => Promise<void>;
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
   closeCreateModal: () => void;
@@ -145,6 +151,11 @@ export function AdminTeamPresenter({
   recordingsEnabled,
   isSavingRecordings,
   setRecordingsEnabled,
+  autoTtsVoicemailEnabled,
+  voicemailTtsMessage,
+  isSavingVoicemail,
+  setAutoTtsVoicemail,
+  saveVoicemailMessage,
   isCreateModalOpen,
   openCreateModal,
   closeCreateModal,
@@ -240,6 +251,15 @@ export function AdminTeamPresenter({
     await updateEmployee(editingEmployee.id, payload);
   };
 
+  // ── Auto-TTS voicemail script draft ───────────────────────────────────────
+  // Local draft mirrors the persisted script; edits are only persisted on Save
+  // so typing never fires a PATCH per keystroke. Re-syncs after each refetch.
+  const [ttsDraft, setTtsDraft] = useState(voicemailTtsMessage);
+  useEffect(() => {
+    setTtsDraft(voicemailTtsMessage);
+  }, [voicemailTtsMessage]);
+  const ttsDirty = ttsDraft.trim() !== voicemailTtsMessage.trim();
+
   return (
     <div data-testid="admin-team-page">
       <PageHeader
@@ -278,6 +298,64 @@ export function AdminTeamPresenter({
           size="sm"
           testId="call-recordings-toggle"
         />
+      </div>
+
+      {/* Auto-TTS voicemail drop — org-wide script for AMD-detected machines.
+          Off: the operator stays on the line and leaves the voicemail. */}
+      <div
+        class="mt-4 bg-base-100 rounded-box shadow-sm p-4"
+        data-testid="voicemail-drop-settings"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div class="font-semibold">Auto-TTS Voicemail Drop</div>
+            <p class="text-sm text-base-content/60 mt-1 max-w-md">
+              When a power-dialed call reaches an answering machine, play the
+              script below and hang up. Turn off to stay on the line after the
+              beep and leave the voicemail yourself.
+            </p>
+          </div>
+          <Toggle
+            label="Play voicemail script"
+            checked={autoTtsVoicemailEnabled}
+            onChange={setAutoTtsVoicemail}
+            disabled={isSavingVoicemail}
+            size="sm"
+            testId="auto-tts-voicemail-toggle"
+          />
+        </div>
+
+        {/* The script is never empty server-side (blank falls back to the
+            default), so requiring a loaded value avoids flashing an empty
+            textarea while the settings fetch is still in flight. */}
+        {autoTtsVoicemailEnabled && voicemailTtsMessage.length > 0 && (
+          <div class="mt-4 max-w-2xl" data-testid="voicemail-message-field">
+            <FormField
+              label="Voicemail script"
+              hint="Read aloud after the beep, then the call hangs up."
+            >
+              <TextArea
+                rows={3}
+                maxLength={1000}
+                value={ttsDraft}
+                onInput={(e) => setTtsDraft((e.target as HTMLTextAreaElement).value)}
+                disabled={isSavingVoicemail}
+                data-testid="voicemail-message-input"
+              />
+            </FormField>
+            <div class="mt-2">
+              <Button
+                size="sm"
+                loading={isSavingVoicemail}
+                disabled={!ttsDirty || ttsDraft.trim().length === 0}
+                onClick={() => saveVoicemailMessage(ttsDraft.trim())}
+                testId="save-voicemail-message"
+              >
+                Save message
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div class="mt-6 bg-base-100 rounded-box shadow-sm">

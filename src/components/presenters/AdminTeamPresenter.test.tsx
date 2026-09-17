@@ -1,0 +1,94 @@
+/**
+ * frontend/src/components/presenters/AdminTeamPresenter.test.tsx
+ *
+ * Admin Team page — organization voicemail-drop settings contract:
+ *
+ *   1. The auto-TTS toggle reflects the org setting and toggling it calls the
+ *      setter.
+ *   2. The script textarea only renders while auto-TTS is enabled and is
+ *      populated with the persisted script.
+ *   3. Editing the script enables "Save message", and saving sends the
+ *      trimmed draft to the saver.
+ *
+ * Pure-presenter test: renders AdminTeamPresenter with hand-built props so the
+ * settings rules are asserted without hook/msw machinery.
+ */
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/preact';
+
+import { AdminTeamPresenter } from './AdminTeamPresenter';
+
+const BASE_PROPS = {
+  employees: [],
+  managerOptions: [],
+  isLoading: false,
+  error: null,
+  currentUserId: null,
+  recordingsEnabled: true,
+  isSavingRecordings: false,
+  setRecordingsEnabled: vi.fn(async () => {}),
+  autoTtsVoicemailEnabled: true,
+  voicemailTtsMessage: 'Hey there, this is Driven By Assets.',
+  isSavingVoicemail: false,
+  setAutoTtsVoicemail: vi.fn(async () => {}),
+  saveVoicemailMessage: vi.fn(async () => {}),
+  isCreateModalOpen: false,
+  openCreateModal: vi.fn(),
+  closeCreateModal: vi.fn(),
+  isCreating: false,
+  createError: null,
+  createEmployee: vi.fn(async () => {}),
+  editingEmployee: null,
+  openEdit: vi.fn(),
+  closeEdit: vi.fn(),
+  isUpdating: false,
+  updateError: null,
+  updateEmployee: vi.fn(async () => {}),
+  busyEmployeeId: null,
+  toggleActive: vi.fn(async () => {}),
+};
+
+describe('AdminTeamPresenter voicemail-drop settings', () => {
+  it('hides the script textarea while auto-TTS is disabled and toggles it on', () => {
+    const setAutoTtsVoicemail = vi.fn(async () => {});
+    render(
+      <AdminTeamPresenter
+        {...BASE_PROPS}
+        autoTtsVoicemailEnabled={false}
+        setAutoTtsVoicemail={setAutoTtsVoicemail}
+      />,
+    );
+
+    const toggle = screen.getByTestId('auto-tts-voicemail-toggle') as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByTestId('voicemail-message-field')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(setAutoTtsVoicemail).toHaveBeenCalledWith(true);
+  });
+
+  it('shows the persisted script when auto-TTS is enabled', () => {
+    render(<AdminTeamPresenter {...BASE_PROPS} />);
+
+    const input = screen.getByTestId('voicemail-message-input') as HTMLTextAreaElement;
+    expect(input.value).toBe('Hey there, this is Driven By Assets.');
+    // Unchanged draft -> nothing to save yet.
+    expect((screen.getByTestId('save-voicemail-message') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('saves the edited script', () => {
+    const saveVoicemailMessage = vi.fn(async () => {});
+    render(
+      <AdminTeamPresenter {...BASE_PROPS} saveVoicemailMessage={saveVoicemailMessage} />,
+    );
+
+    const input = screen.getByTestId('voicemail-message-input') as HTMLTextAreaElement;
+    fireEvent.input(input, { target: { value: '  New script.  ' } });
+
+    const save = screen.getByTestId('save-voicemail-message') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+
+    expect(saveVoicemailMessage).toHaveBeenCalledWith('New script.');
+  });
+});
