@@ -32,6 +32,12 @@ export interface UseAdminTeamResult {
   recordingsEnabled: boolean;
   isSavingRecordings: boolean;
   setRecordingsEnabled: (enabled: boolean) => Promise<void>;
+  // Organization voicemail-drop settings (auto-TTS toggle + script)
+  autoTtsVoicemailEnabled: boolean;
+  voicemailTtsMessage: string;
+  isSavingVoicemail: boolean;
+  setAutoTtsVoicemail: (enabled: boolean) => Promise<void>;
+  saveVoicemailMessage: (message: string) => Promise<void>;
   // Create-employee modal
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
@@ -61,14 +67,17 @@ export function useAdminTeam(): UseAdminTeamResult {
 
   const employees = employeesData ?? [];
 
-  // Org telephony settings. Defaults to enabled so the toggle never renders
-  // off while its settings row is still loading.
+  // Org telephony settings. Defaults to enabled so the toggles never render
+  // off while their settings row is still loading.
   const {
     data: settingsData,
     refetch: refetchSettings,
   } = useApiData(() => apiGetOrgSettings(), []);
   const recordingsEnabled = settingsData?.call_recordings_enabled ?? true;
+  const autoTtsVoicemailEnabled = settingsData?.auto_tts_voicemail_enabled ?? true;
+  const voicemailTtsMessage = settingsData?.voicemail_tts_message ?? '';
   const [isSavingRecordings, setIsSavingRecordings] = useState(false);
+  const [isSavingVoicemail, setIsSavingVoicemail] = useState(false);
 
   const setRecordingsEnabled = useCallback(
     async (enabled: boolean) => {
@@ -80,6 +89,36 @@ export function useAdminTeam(): UseAdminTeamResult {
         alert(err instanceof APIError ? err.message : 'Failed to update recording settings.');
       } finally {
         setIsSavingRecordings(false);
+      }
+    },
+    [refetchSettings],
+  );
+
+  const setAutoTtsVoicemail = useCallback(
+    async (enabled: boolean) => {
+      setIsSavingVoicemail(true);
+      try {
+        await apiUpdateOrgSettings({ auto_tts_voicemail_enabled: enabled });
+        await refetchSettings();
+      } catch (err) {
+        alert(err instanceof APIError ? err.message : 'Failed to update voicemail settings.');
+      } finally {
+        setIsSavingVoicemail(false);
+      }
+    },
+    [refetchSettings],
+  );
+
+  const saveVoicemailMessage = useCallback(
+    async (message: string) => {
+      setIsSavingVoicemail(true);
+      try {
+        await apiUpdateOrgSettings({ voicemail_tts_message: message });
+        await refetchSettings();
+      } catch (err) {
+        alert(err instanceof APIError ? err.message : 'Failed to save voicemail message.');
+      } finally {
+        setIsSavingVoicemail(false);
       }
     },
     [refetchSettings],
@@ -184,6 +223,11 @@ export function useAdminTeam(): UseAdminTeamResult {
     recordingsEnabled,
     isSavingRecordings,
     setRecordingsEnabled,
+    autoTtsVoicemailEnabled,
+    voicemailTtsMessage,
+    isSavingVoicemail,
+    setAutoTtsVoicemail,
+    saveVoicemailMessage,
     isCreateModalOpen,
     openCreateModal,
     closeCreateModal,

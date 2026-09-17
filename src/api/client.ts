@@ -574,7 +574,14 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
 export interface OrgSettings {
   /** Twilio call recording is a recording-only switch; calling is unaffected. */
   call_recordings_enabled: boolean;
+  /** When true, AMD-detected machines get the automatic TTS voicemail drop. */
+  auto_tts_voicemail_enabled: boolean;
+  /** Script the automatic voicemail drop speaks. */
+  voicemail_tts_message: string;
 }
+
+/** Partial PATCH body — omitted fields are left unchanged server-side. */
+export type OrgSettingsUpdate = Partial<OrgSettings>;
 
 /**
  * Read organization telephony settings (ADMIN only).
@@ -589,8 +596,12 @@ export async function apiGetOrgSettings(): Promise<OrgSettings> {
  * PATCH /api/admin/settings
  * Preserves the backend's RFC 7807 detail message on failure.
  */
-export async function apiUpdateOrgSettings(payload: OrgSettings): Promise<OrgSettings> {
-  return patchWithProblemDetail<OrgSettings>('/api/admin/settings', payload, 'Failed to update recording settings');
+export async function apiUpdateOrgSettings(payload: OrgSettingsUpdate): Promise<OrgSettings> {
+  return patchWithProblemDetail<OrgSettings>(
+    '/api/admin/settings',
+    payload,
+    'Failed to update organization settings',
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
