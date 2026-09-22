@@ -103,9 +103,33 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     clearError,
     markConversationRead,
     onReconsent,
+    pendingContact,
   } = props;
 
   const [batchOpen, setBatchOpen] = useState(false);
+
+  // A deep link to a contact with no thread yet (e.g. the agent details
+  // modal's Text button on a never-texted agent) has no conversation to
+  // select — render a draft thread so the composer is reachable and the
+  // first send creates the conversation server-side (useSmsThreads.sendMessage
+  // already handles the pendingContact path).
+  const draftConversation: SmsConversation | null =
+    !selectedConversation && !selectedConversationId && pendingContact
+      ? {
+          id: '',
+          entity_kind: pendingContact.kind,
+          entity_id: pendingContact.entity_id,
+          contact_name: pendingContact.name ?? null,
+          contact_phone: pendingContact.phone ?? '',
+          status: 'open',
+          unread_count: 0,
+          last_message_at: '',
+          last_message_body: null,
+          last_message_direction: null,
+          opted_out_at: null,
+        }
+      : null;
+  const threadConversation = selectedConversation ?? draftConversation;
 
   const handleSelect = (id: string) => {
     selectConversation(id);
@@ -276,13 +300,13 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
 
         {/* ── Thread panel ──────────────────────────────────────────────── */}
         <section class="flex-1 bg-base-100 border border-base-300 rounded-box min-h-0" data-testid="sms-thread-panel">
-          {!selectedConversation && !selectedConversationId ? (
+          {!threadConversation && !selectedConversationId ? (
             <EmptyState testId="sms-empty-thread">
               Select a conversation from the rail, or use Batch Text to start a new one.
             </EmptyState>
           ) : (
             <SmsThread
-              conversation={selectedConversation}
+              conversation={threadConversation}
               messages={messages}
               isLoading={messagesLoading}
               sending={sending}
