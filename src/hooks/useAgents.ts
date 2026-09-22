@@ -21,13 +21,9 @@ import {
   apiCreateAgent,
   apiCreateLead,
   apiDeleteCampaignList,
-  apiSendSmsBatch,
   APIError,
   type AgentListResponse,
   type EventRecord,
-  type SmsBatchRecipient,
-  type SmsBatchResult,
-  type SmsTemplateKey,
 } from '../api/client';
 import type { Agent, AgentStatusAction, Lead, Market } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
@@ -49,10 +45,6 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-referral-list': 'Referral',
   'agent-website-list': 'Website',
 };
-
-// The Agent No-Answer list shows a "Batch Text" button instead of the
-// power-dialer button (product rule — every other list keeps the dial).
-export const AGENT_BATCH_TEXT_LIST = 'agent-no-answer-list';
 
 export function useAgents() {
   // Fetch failures log to the console and preserve previously loaded data.
@@ -406,38 +398,6 @@ export function useAgents() {
     [refetchAgents],
   );
 
-  // ── Batch text on the Agent No-Answer list ────────────────
-  const isBatchTextList = activeListId === AGENT_BATCH_TEXT_LIST;
-  const [isBatchTextOpen, setIsBatchTextOpen] = useState(false);
-  const [batchTextSending, setBatchTextSending] = useState(false);
-  const [batchTextError, setBatchTextError] = useState<string | null>(null);
-
-  const handleBatchText = useCallback(
-    async (
-      templateKey: SmsTemplateKey | null,
-      recipients: SmsBatchRecipient[],
-      body?: string,
-      listIds?: string[],
-    ): Promise<SmsBatchResult> => {
-      setBatchTextSending(true);
-      setBatchTextError(null);
-      try {
-        const result = await apiSendSmsBatch(templateKey, recipients, body, listIds);
-        // The backend delists No Answer members synchronously before the 202
-        // and stamps the source lists as Texted — refetch so the blasted rows
-        // drop out of the current list view and the sidebar tag appears.
-        await Promise.all([refetchAgents(), refetchCampaignLists()]);
-        return result;
-      } catch (err) {
-        setBatchTextError(err instanceof APIError ? err.message : 'Failed to queue batch text.');
-        throw err;
-      } finally {
-        setBatchTextSending(false);
-      }
-    },
-    [refetchAgents, refetchCampaignLists],
-  );
-
   return {
     // List data
     campaignLists,
@@ -494,13 +454,6 @@ export function useAgents() {
     handleSearchSelectAgent,
     // Add Agent
     handleCreateAgent,
-    // Batch text (Agent No-Answer list)
-    isBatchTextList,
-    isBatchTextOpen,
-    setIsBatchTextOpen,
-    batchTextSending,
-    batchTextError,
-    onBatchText: handleBatchText,
     // List claiming
     canClaimHere,
     claimBusyListId: claims.busyListId,

@@ -69,12 +69,6 @@ export function Agents() {
     onUnclaimList,
     isClaimedByMe,
     canAdminRelease,
-    isBatchTextList,
-    isBatchTextOpen,
-    setIsBatchTextOpen,
-    batchTextSending,
-    batchTextError,
-    onBatchText,
   } = useAgents();
 
   return (
@@ -117,12 +111,6 @@ export function Agents() {
         onUnclaimList={onUnclaimList}
         isClaimedByMe={isClaimedByMe}
         canAdminRelease={canAdminRelease}
-        isBatchTextList={isBatchTextList}
-        isBatchTextOpen={isBatchTextOpen}
-        setIsBatchTextOpen={setIsBatchTextOpen}
-        batchTextSending={batchTextSending}
-        batchTextError={batchTextError}
-        onBatchText={onBatchText}
       />
 
       <AgentDetailsModal
