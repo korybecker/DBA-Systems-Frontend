@@ -7,7 +7,7 @@
  */
 
 import { Link } from 'wouter-preact';
-import type { Agent, Market, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
+import type { Agent, Market } from '../../lib/types';
 import {
   Alert,
   Badge,
@@ -20,7 +20,6 @@ import {
   type BadgeVariant,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
-import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { formatDateTimeShort } from '../../lib/format';
 
 interface CampaignList {
@@ -77,18 +76,6 @@ interface AgentsPresenterProps {
   onUnclaimList: (listId: string) => void;
   isClaimedByMe: (claimedByUserId: string | null | undefined) => boolean;
   canAdminRelease: boolean;
-  // Batch text (Agent No-Answer list shows Batch Text instead of dialing)
-  isBatchTextList: boolean;
-  isBatchTextOpen: boolean;
-  setIsBatchTextOpen: (open: boolean) => void;
-  batchTextSending: boolean;
-  batchTextError: string | null;
-  onBatchText: (
-    templateKey: SmsTemplateKey | null,
-    recipients: SmsBatchRecipient[],
-    body?: string,
-    listIds?: string[],
-  ) => Promise<SmsBatchResult>;
 }
 
 function getStatusBadgeVariant(status: string): BadgeVariant {
@@ -138,12 +125,6 @@ export function AgentsPresenter({
   onUnclaimList,
   isClaimedByMe,
   canAdminRelease,
-  isBatchTextList,
-  isBatchTextOpen,
-  setIsBatchTextOpen,
-  batchTextSending,
-  batchTextError,
-  onBatchText,
 }: AgentsPresenterProps) {
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
@@ -206,17 +187,7 @@ export function AgentsPresenter({
 
           {/* Action Buttons */}
           <div class="flex items-center gap-2 flex-wrap">
-            {activeListId && agents.length > 0 && !activeListClaimedByOther && isBatchTextList && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => setIsBatchTextOpen(true)}
-                data-testid="batch-text-button"
-              >
-                💬 Batch Text
-              </Button>
-            )}
-            {activeListId && agents.length > 0 && !activeListClaimedByOther && !isBatchTextList && (
+            {activeListId && agents.length > 0 && !activeListClaimedByOther && (
               <Link href={`/dialer/${activeListId}?type=agent`} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
@@ -533,20 +504,6 @@ export function AgentsPresenter({
           </div>
         </aside>
       </div>
-
-      {/* Batch text modal — prefilled for the active Agent No-Answer list. */}
-      <SmsBatchComposer
-        open={isBatchTextOpen}
-        onClose={() => setIsBatchTextOpen(false)}
-        busy={batchTextSending}
-        error={batchTextError}
-        prefill={{
-          audience: 'agent',
-          listId: activeListId ?? undefined,
-          templateKey: 'agent_missed_call',
-        }}
-        onSend={onBatchText}
-      />
     </div>
   );
 }
