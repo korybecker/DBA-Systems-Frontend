@@ -4,8 +4,9 @@
  * Reusable batch-text modal: audience checkboxes (Prospects / Agents /
  * Buyers) each with a source picker (campaign list for prospect/agent,
  * market/state for buyers), the 3 registered campaign templates, a variable
- * preview, a live recipient count (<= 1000), and a Confirm & Send that
- * surfaces the 202 result (queued/skipped table).
+ * preview, a live recipient count (<= 1000) and custom-body character count
+ * (<= SMS_BODY_MAX), and a Confirm & Send that surfaces the 202 result
+ * (queued/skipped table).
  *
  * Used by the Messages page and by the No-Answer-list "Batch Text" buttons
  * (Prospects / Agents / Buyers pages), which prefill audience + list_id +
@@ -25,6 +26,7 @@ import {
   type SmsTemplateKey,
 } from '../../api/client';
 import type { Agent, Buyer, Lead, Market } from '../../lib/types';
+import { SMS_BODY_MAX } from '../../lib/smsLimits';
 import { SMS_TEMPLATE_SOURCES } from '../../lib/smsTemplates';
 import {
   Alert,
@@ -401,15 +403,23 @@ export function SmsBatchComposer({
             </div>
 
             {useCustomBody ? (
-              <textarea
-                class="textarea textarea-bordered textarea-sm w-full"
-                rows={3}
-                maxLength={160}
-                value={customBody}
-                onInput={(e: any) => setCustomBody(e.currentTarget.value)}
-                placeholder="Type the batch message (per-recipient spintax allowed)…"
-                data-testid="batch-custom-body"
-              ></textarea>
+              <div class="flex flex-col gap-1">
+                <textarea
+                  class="textarea textarea-bordered textarea-sm w-full"
+                  rows={3}
+                  maxLength={SMS_BODY_MAX}
+                  value={customBody}
+                  onInput={(e: any) => setCustomBody(e.currentTarget.value)}
+                  placeholder="Type the batch message (per-recipient spintax allowed)…"
+                  data-testid="batch-custom-body"
+                ></textarea>
+                <span
+                  class="text-xs self-end tabular-nums text-base-content/50"
+                  data-testid="batch-custom-body-counter"
+                >
+                  {customBody.length}/{SMS_BODY_MAX}
+                </span>
+              </div>
             ) : (
               selectedTemplate && (
                 <div class="rounded-box border border-base-300 bg-base-200/50 p-3 text-xs text-base-content/80" data-testid="template-preview">

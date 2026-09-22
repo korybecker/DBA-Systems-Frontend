@@ -4,7 +4,7 @@
  * Reusable 1:1 SMS thread widget: header (kind badge + icon + identity),
  * the message-bubble scroll area (inbound left, outbound right, kind label
  * on every bubble meta so a scrolled thread never loses source identity),
- * and a composer with live 160-char countdown + campaign template picker.
+ * and a composer with a live character countdown + campaign template picker.
  *
  * Used by MessagesPresenter now; designed for embed in page drawers/modals
  * later. Pure UI — all state lives in the owning hook (useSmsThreads).
@@ -24,11 +24,12 @@ import {
   TextArea,
 } from '../ui';
 import { formatTime } from '../../lib/format';
+import { SMS_BODY_MAX } from '../../lib/smsLimits';
 import { smsConversationSecondary, smsInitials, smsKindMeta } from '../../lib/smsMeta';
 import { SMS_TEMPLATE_SOURCES, type SmsTemplateSource } from '../../lib/smsTemplates';
 import type { SmsConversation, SmsMessage } from '../../lib/types';
 
-export const SMS_COMPOSER_MAX = 160;
+export const SMS_COMPOSER_MAX = SMS_BODY_MAX;
 
 export interface SmsThreadProps {
   conversation: SmsConversation | null;

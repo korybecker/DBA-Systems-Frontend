@@ -44,6 +44,9 @@ export const SMS_PAGE_SIZE = 50;
 export interface SmsDraftContact {
   kind: SmsEntityKind;
   entity_id: string;
+  /** Display-only identity for a thread that does not exist yet (deep link). */
+  name?: string | null;
+  phone?: string | null;
 }
 
 export interface UseSmsThreadsResult {
@@ -230,7 +233,8 @@ export function useSmsThreads(): UseSmsThreadsResult {
 
   // ── Deep link: /messages?contact=kind:id ────────────────────────────────
   useEffect(() => {
-    const contactParam = new URLSearchParams(window.location.search).get('contact');
+    const params = new URLSearchParams(window.location.search);
+    const contactParam = params.get('contact');
     if (!contactParam) return;
     const sep = contactParam.indexOf(':');
     if (sep < 1) return;
@@ -241,7 +245,15 @@ export function useSmsThreads(): UseSmsThreadsResult {
     const kind: SmsEntityKind = rawKind === 'lead' ? 'prospect' : (rawKind as SmsEntityKind);
     const entityId = contactParam.slice(sep + 1);
     if (!kind || !entityId) return;
-    setPendingContact({ kind, entity_id: entityId });
+    // Optional display-only identity (the agent details modal / card passes the
+    // name + phone so a brand-new thread can render its header before the
+    // first message creates the conversation server-side).
+    setPendingContact({
+      kind,
+      entity_id: entityId,
+      name: params.get('name'),
+      phone: params.get('phone'),
+    });
     // Mount-only — the param stays in the URL so a reload re-resolves it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -304,8 +316,11 @@ export function useSmsThreads(): UseSmsThreadsResult {
       const target = selectedConversationId
         ? conversations.find((c) => c.id === selectedConversationId)
         : null;
-      const kind = target?.entity_kind ?? pendingContact?.kind ?? 'unknown';
-      const entityId = target?.entity_id ?? pendingContact?.entity_id ?? '';
+      // Captured before the post-send resets clear pendingContact — the new
+      // thread's resolved header identity is built from it below.
+      const draft = pendingContact;
+      const kind = target?.entity_kind ?? draft?.kind ?? 'unknown';
+      const entityId = target?.entity_id ?? draft?.entity_id ?? '';
 
       setSending(true);
       setError(null);
@@ -336,8 +351,23 @@ export function useSmsThreads(): UseSmsThreadsResult {
         );
         if (!selectedConversationId && sent.conversation_id) {
           // First message of a brand-new thread — select the created
-          // conversation so the rail + header switch to it.
+          // conversation and pin a resolved thread so the header keeps the
+          // contact identity even though the reply-only rail does not list
+          // outbound-only conversations yet.
           setSelectedConversationId(sent.conversation_id);
+          setResolvedThread({
+            id: sent.conversation_id,
+            entity_kind: kind,
+            entity_id: entityId || null,
+            contact_name: draft?.name ?? null,
+            contact_phone: draft?.phone ?? '',
+            status: 'open',
+            unread_count: 0,
+            last_message_at: sent.created_at,
+            last_message_body: sent.body,
+            last_message_direction: 'outbound',
+            opted_out_at: null,
+          });
           setPendingContact(null);
           setPage(1);
         }

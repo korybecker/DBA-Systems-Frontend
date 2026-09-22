@@ -12,7 +12,8 @@
  *      and disables the composer.
  *   4. Selecting a conversation fires POST /read and zeroes its unread badge.
  *   5. A /messages?contact= deep link resolves an outbound-only thread via
- *      the entity lookup even though the reply-only rail excludes it.
+ *      the entity lookup even though the reply-only rail excludes it, and
+ *      opens a draft thread (composer reachable) when no thread exists yet.
  *   6. The batch composer shows the audience picker + template list and
  *      surfaces the queued/skipped result table.
  *
@@ -115,6 +116,7 @@ const msgsForOut: SmsMessage[] = [
 
 let readCalls: string[] = [];
 let batchCalls: any[] = [];
+let sendCalls: any[] = [];
 
 const server = setupServer(
   http.get('/api/sms/conversations', ({ request }) => {
@@ -161,6 +163,18 @@ const server = setupServer(
     readCalls.push(params.id as string);
     return new HttpResponse(null, { status: 204 });
   }),
+  http.post('/api/sms', async ({ request }) => {
+    const payload = (await request.json()) as { body: string };
+    sendCalls.push(payload);
+    return HttpResponse.json({
+      id: 'm-new',
+      conversation_id: 'conv-new',
+      direction: 'outbound',
+      body: payload.body,
+      status: 'sent',
+      created_at: '2026-08-21T09:00:00.000Z',
+    });
+  }),
   http.post('/api/sms/batch', async ({ request }) => {
     const body = await request.json();
     batchCalls.push(body);
@@ -203,6 +217,7 @@ afterAll(() => server.close());
 afterEach(() => {
   readCalls = [];
   batchCalls = [];
+  sendCalls = [];
   vi.restoreAllMocks();
   // Deep-link tests push a ?contact= URL; reset so later tests start clean.
   window.history.pushState({}, '', '/');
@@ -365,6 +380,32 @@ describe('MessagesPresenter deep link', () => {
 
     const bubble = await screen.findByTestId('sms-bubble-outbound');
     expect(bubble.textContent).toContain('Hi Sarah, Driven By Assets checking in');
+  });
+
+  it('opens a draft thread with a composer when no conversation exists yet', async () => {
+    // The agent details modal's Text button deep-links a never-texted agent:
+    // the entity lookup returns nothing, so the presenter must render a draft
+    // thread (header identity from the URL + reachable composer) and the
+    // first send must create the conversation.
+    window.history.pushState(
+      {},
+      '',
+      '/?contact=agent:agent-new&name=New%20Agent&phone=%2B13145550000',
+    );
+    renderPage();
+
+    await screen.findByTestId('sms-composer');
+    expect(
+      screen.getAllByText((_, el) => el?.textContent?.includes('New Agent') ?? false).length,
+    ).toBeGreaterThan(0);
+
+    fireEvent.input(screen.getByTestId('sms-composer'), { target: { value: 'Hello there' } });
+    fireEvent.click(screen.getByTestId('send-button'));
+
+    await waitFor(() => expect(sendCalls.length).toBe(1));
+    expect(sendCalls[0].entity_kind).toBe('agent');
+    expect(sendCalls[0].entity_id).toBe('agent-new');
+    expect(sendCalls[0].body).toBe('Hello there');
   });
 });
 

@@ -45,7 +45,7 @@ export function AgentCard({ agent }: AgentCardProps) {
             metadata={{ agentId: agent.id }}
           />
           <Link
-            href={`/messages?contact=agent:${encodeURIComponent(agent.id)}`}
+            href={`/messages?contact=agent:${encodeURIComponent(agent.id)}&name=${encodeURIComponent(agent.full_name)}&phone=${encodeURIComponent(agent.phone)}`}
             class="btn btn-sm btn-outline w-full"
           >
             💬 Text
