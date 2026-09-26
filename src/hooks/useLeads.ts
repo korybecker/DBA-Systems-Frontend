@@ -33,6 +33,7 @@ export const LEAD_SOURCES = [
   'DealMachine',
   'Referral',
   'Facebook',
+  'Website',
   'Drive for Dollars',
   'Other',
 ] as const;
