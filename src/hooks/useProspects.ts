@@ -33,6 +33,9 @@ const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
   'prospect-facebook-no-answer-list': 'Facebook: No Answer',
   'prospect-no-answer-list': 'No Answer',
   'prospect-callbacks-list': 'Callbacks',
+  // Missed inbound calls from numbers with no CRM match land here so they are
+  // worked separately from known-prospect callbacks. Dialable + batch-textable.
+  'prospect-callbacks-unknown-list': 'Callbacks Unknown',
 };
 
 // Lists where the power-dialer button is suppressed in favor of batch

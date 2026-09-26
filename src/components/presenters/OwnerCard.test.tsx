@@ -7,6 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/preact';
+import { Router } from 'wouter-preact';
 
 vi.mock('../../hooks/useVoice', () => ({
   useVoice: () => ({
@@ -64,8 +65,10 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
 }
 
 describe('OwnerCard', () => {
+  const renderCard = (lead: Lead) => render(<Router><OwnerCard lead={lead} /></Router>);
+
   it('shows the owner name and a click-to-call phone button', () => {
-    render(<OwnerCard lead={makeLead()} />);
+    renderCard(makeLead());
 
     expect(screen.getByTestId('owner-card')).toBeInTheDocument();
     expect(screen.getByTestId('owner-name')).toHaveTextContent('John Smith');
@@ -74,24 +77,40 @@ describe('OwnerCard', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers an in-app Text button next to Call when a phone exists', () => {
+    renderCard(makeLead());
+
+    expect(screen.getByTestId('owner-text-btn')).toHaveTextContent('Text');
+    expect(screen.getByTestId('owner-text-btn')).toHaveAttribute(
+      'href',
+      expect.stringContaining('contact=prospect:lead-1'),
+    );
+  });
+
   it('falls back to a generic label when only a phone is present', () => {
-    render(<OwnerCard lead={makeLead({ owner_name: null })} />);
+    renderCard(makeLead({ owner_name: null }));
 
     expect(screen.getByTestId('owner-name')).toHaveTextContent('Unknown owner');
     expect(
       screen.getByRole('button', { name: /\+13145550111/ }),
     ).toBeInTheDocument();
+    // No name -> the thread header falls back to the phone number.
+    expect(screen.getByTestId('owner-text-btn')).toHaveAttribute(
+      'href',
+      expect.stringContaining('name=%2B13145550111'),
+    );
   });
 
   it('notes a missing phone when only the name is present', () => {
-    render(<OwnerCard lead={makeLead({ owner_phone: null })} />);
+    renderCard(makeLead({ owner_phone: null }));
 
     expect(screen.getByTestId('owner-name')).toHaveTextContent('John Smith');
     expect(screen.getByText('No phone number on file')).toBeInTheDocument();
+    expect(screen.queryByTestId('owner-text-btn')).not.toBeInTheDocument();
   });
 
   it('shows the empty state when no owner contact exists', () => {
-    render(<OwnerCard lead={makeLead({ owner_name: null, owner_phone: null })} />);
+    renderCard(makeLead({ owner_name: null, owner_phone: null }));
 
     expect(screen.getByTestId('owner-empty')).toBeInTheDocument();
     expect(screen.queryByTestId('owner-name')).not.toBeInTheDocument();
