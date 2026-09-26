@@ -84,6 +84,10 @@ describe('Leads source vocabulary', () => {
     expect(LEAD_SOURCES).toContain('Facebook');
   });
 
+  it("includes Website in LEAD_SOURCES (website cash-offer signup)", () => {
+    expect(LEAD_SOURCES).toContain('Website');
+  });
+
   it('re-exports the Facebook list ids from the client definition', () => {
     expect(FACEBOOK_LIST_ID).toBe('prospect-facebook-list');
     expect(FACEBOOK_NO_ANSWER_LIST_ID).toBe('prospect-facebook-no-answer-list');
