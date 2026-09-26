@@ -100,6 +100,20 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
   });
 
+  it('offers Callbacks Unknown as a hardcoded list with both actions', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId="prospect-callbacks-unknown-list"
+        isBatchTextList={false}
+      />,
+    );
+
+    expect(screen.getByTestId('callbacks-unknown-nav')).toHaveTextContent('Callbacks Unknown');
+    expect(screen.getByText('💬 Batch Text')).toBeInTheDocument();
+    expect(screen.getByText('📞 Start Dialing')).toBeInTheDocument();
+  });
+
   it('tags campaign lists that have been batch-texted', () => {
     render(
       <ProspectsPresenter

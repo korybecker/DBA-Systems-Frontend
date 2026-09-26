@@ -139,9 +139,12 @@ export function ProspectsPresenter({
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
 
-  // Callbacks view adds a "Last Callback" column (most recent missed inbound
+  // Callbacks views add a "Last Callback" column (most recent missed inbound
   // call) so callers don't have to open each lead to see when they called.
-  const isCallbacksView = activeListId === 'prospect-callbacks-list';
+  // The unknown-caller queue is a callbacks surface too.
+  const isCallbacksView =
+    activeListId === 'prospect-callbacks-list' ||
+    activeListId === 'prospect-callbacks-unknown-list';
   const colSpan = isCallbacksView ? 8 : 7;
 
   return (
@@ -371,6 +374,19 @@ export function ProspectsPresenter({
                   📞 Callbacks
                 </button>
               </li>
+              {/* Missed inbound calls from numbers with no CRM match. Hardcoded
+                  directly under Callbacks so the queue is always reachable,
+                  even before it has any members. */}
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-callbacks-unknown-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-callbacks-unknown-list')}
+                  data-testid="callbacks-unknown-nav"
+                >
+                  📞 Callbacks Unknown
+                </button>
+              </li>
 
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
@@ -378,7 +394,8 @@ export function ProspectsPresenter({
                 .filter(
                   (list) =>
                     list.id !== 'prospect-no-answer-list' &&
-                    list.id !== 'prospect-callbacks-list'
+                    list.id !== 'prospect-callbacks-list' &&
+                    list.id !== 'prospect-callbacks-unknown-list'
                 )
                 .map((list) => (
                   <li key={list.id}>
