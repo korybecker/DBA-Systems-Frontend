@@ -12,6 +12,7 @@ import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { LEAD_SOURCES } from '../hooks/useLeads';
 import { AgentCard } from '../components/presenters/AgentCard';
+import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { CallHistory } from '../components/common/CallHistory';
 import {
@@ -264,6 +265,14 @@ export function LeadDetail({ params }: LeadDetailProps) {
     return <Alert variant="error">Lead not found</Alert>;
   }
 
+  // Off-market leads (Meta/Facebook ad leads and prospects from campaign
+  // lists) have no listing agent, so the Agent / Broker card is replaced by the
+  // seller's direct contact details. Without this, the card rendered an empty
+  // "Direct to Seller" placeholder and the owner name/phone were only visible
+  // in the edit modal.
+  const showsOwnerContact =
+    lead.lead_source === 'Facebook' || lead.kanban_stage === 'Prospect';
+
   return (
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Left Column - Property Details */}
@@ -360,8 +369,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
 
       {/* Right Column - Actions */}
       <div class="space-y-6">
-        {/* Agent / Broker Card */}
-        <AgentCard agent={agent} />
+        {/* Off-market leads: owner contact card instead of Agent / Broker. */}
+        {showsOwnerContact ? <OwnerCard lead={lead} /> : <AgentCard agent={agent} />}
 
         <DocumentHistory {...documentHistory} />
 
