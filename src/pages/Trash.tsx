@@ -39,6 +39,7 @@ import {
   EmptyState,
   LoadingBlock,
   PageHeader,
+  Pagination,
 } from '../components/ui';
 
 type Section = 'leads' | 'prospects' | 'agents' | 'events';
@@ -98,12 +99,8 @@ export function Trash() {
 function PaginationControls({ page, pages, onPageChange }: { page: number, pages: number, onPageChange: (p: number) => void }) {
   if (pages <= 1) return null;
   return (
-    <div class="flex justify-between items-center p-4 bg-base-200 rounded-b-2xl">
-      <span class="text-sm text-base-content/70">Page {page} of {pages}</span>
-      <div class="join">
-        <button type="button" class="join-item btn btn-sm" disabled={page === 1} onClick={() => onPageChange(page - 1)}>« Prev</button>
-        <button type="button" class="join-item btn btn-sm" disabled={page === pages} onClick={() => onPageChange(page + 1)}>Next »</button>
-      </div>
+    <div class="flex justify-end items-center p-4 bg-base-200 rounded-b-2xl">
+      <Pagination page={page} totalPages={pages} onPageChange={onPageChange} />
     </div>
   );
 }
