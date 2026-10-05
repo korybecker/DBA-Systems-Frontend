@@ -16,10 +16,14 @@ export interface MarketSearchModalProps {
   isOpen: boolean;
   markets: Market[];
   onClose: () => void;
+  /** Switch to the Edit Markets modal (admin CRUD). */
+  onEditMarkets: () => void;
+  /** Only admins may mutate markets; hides the Edit button for everyone else. */
+  canEditMarkets: boolean;
 }
 
 export function MarketSearchModal(props: MarketSearchModalProps) {
-  const { isOpen, markets, onClose } = props;
+  const { isOpen, markets, onClose, onEditMarkets, canEditMarkets } = props;
 
   const [searchQuery, setSearchQuery] = useState('');
   // Sticky state: dba_active_market persists across sessions via localStorage
@@ -94,6 +98,16 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
+          {canEditMarkets && (
+            <Button
+              variant="neutral"
+              outline
+              onClick={onEditMarkets}
+              data-testid="edit-markets-button"
+            >
+              Edit Markets
+            </Button>
+          )}
           <Button
             disabled={!selectedMarket}
             onClick={handleLaunch}

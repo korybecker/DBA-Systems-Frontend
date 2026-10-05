@@ -14,6 +14,9 @@ import {
   apiGetLeadsFiltered,
   apiGetAgentEvents,
   apiGetMarkets,
+  apiCreateMarket,
+  apiUpdateMarket,
+  apiDeleteMarket,
   apiCreateEvent,
   apiUpdateEvent,
   apiUpdateAgent,
@@ -25,7 +28,7 @@ import {
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
-import type { Agent, AgentStatusAction, Lead, Market } from '../lib/types';
+import type { Agent, AgentStatusAction, Lead, Market, MarketPayload } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
 import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
@@ -104,12 +107,13 @@ export function useAgents() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
   const [isMarketModalOpen, setIsMarketModalOpen] = useState(false);
+  const [isEditMarketsModalOpen, setIsEditMarketsModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
 
   // Registered markets (markets table, seeded from the Market Execution CSV)
   // power both the Market Search modal and the market filter dropdown.
   // Loaded eagerly so the filter options are ready when the page renders.
-  const { data: marketsData } = useApiData<Market[]>(
+  const { data: marketsData, refetch: refetchMarkets } = useApiData<Market[]>(
     () =>
       apiGetMarkets().catch((e) => {
         console.error('Failed to fetch markets', e);
@@ -168,6 +172,44 @@ export function useAgents() {
   const handleOpenMarketSearch = useCallback(() => {
     setIsMarketModalOpen(true);
   }, []);
+
+  // Market editor navigation: the Search and Edit modals are mutually
+  // exclusive, so each transition closes the other before opening its target.
+  const handleOpenEditMarkets = useCallback(() => {
+    setIsMarketModalOpen(false);
+    setIsEditMarketsModalOpen(true);
+  }, []);
+
+  const handleBackToMarketSearch = useCallback(() => {
+    setIsEditMarketsModalOpen(false);
+    setIsMarketModalOpen(true);
+  }, []);
+
+  // Market CRUD (admin-only on the backend). Refetch after each write so both
+  // the editor list and the market search / filter dropdown see the new state.
+  const handleCreateMarket = useCallback(
+    async (data: MarketPayload) => {
+      await apiCreateMarket(data);
+      await refetchMarkets();
+    },
+    [refetchMarkets],
+  );
+
+  const handleUpdateMarket = useCallback(
+    async (marketId: string, data: MarketPayload) => {
+      await apiUpdateMarket(marketId, data);
+      await refetchMarkets();
+    },
+    [refetchMarkets],
+  );
+
+  const handleDeleteMarket = useCallback(
+    async (marketId: string) => {
+      await apiDeleteMarket(marketId);
+      await refetchMarkets();
+    },
+    [refetchMarkets],
+  );
 
   // Market filter selection. Resets to page 1 so the new filter starts from
   // the top of the result set (mirrors selectList's page reset).
@@ -426,6 +468,8 @@ export function useAgents() {
     setIsDetailsModalOpen,
     isMarketModalOpen,
     setIsMarketModalOpen,
+    isEditMarketsModalOpen,
+    setIsEditMarketsModalOpen,
     isScheduleModalOpen,
     setIsScheduleModalOpen,
     // Selected agent data
@@ -440,6 +484,13 @@ export function useAgents() {
     // Actions
     handleRowClick,
     handleOpenMarketSearch,
+    handleOpenEditMarkets,
+    handleBackToMarketSearch,
+    // Market CRUD (ADMIN only — backend also enforces this)
+    canEditMarkets: isAdmin.value,
+    handleCreateMarket,
+    handleUpdateMarket,
+    handleDeleteMarket,
     handleScheduleEvent,
     handleSaveAgent,
     handleChangeStatus,
