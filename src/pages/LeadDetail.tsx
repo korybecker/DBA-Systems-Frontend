@@ -10,8 +10,10 @@ import { useEffect, useState } from 'preact/hooks';
 import { formatPrice, formatDateTime } from '../lib/format';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
+import { useLeadAdCreative } from '../hooks/useLeadAdCreative';
 import { LEAD_SOURCES } from '../hooks/useLeads';
 import { AgentCard } from '../components/presenters/AgentCard';
+import { AdCreativeCard } from '../components/presenters/AdCreativeCard';
 import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { CallHistory } from '../components/common/CallHistory';
@@ -253,6 +255,9 @@ export function LeadDetail({ params }: LeadDetailProps) {
 
   const documentHistory = useLeadDocuments(params.id);
 
+  // Meta ad creative for an attributed Facebook lead (null/no-op otherwise).
+  const adCreative = useLeadAdCreative(lead);
+
   if (isLoading) {
     return <LoadingBlock />;
   }
@@ -369,6 +374,10 @@ export function LeadDetail({ params }: LeadDetailProps) {
 
       {/* Right Column - Actions */}
       <div class="space-y-6">
+        {/* Which Meta ad copy the seller clicked (image/video). Renders only
+            for an attributed Facebook lead. */}
+        <AdCreativeCard {...adCreative} />
+
         {/* Off-market leads: owner contact card instead of Agent / Broker. */}
         {showsOwnerContact ? <OwnerCard lead={lead} /> : <AgentCard agent={agent} />}
 

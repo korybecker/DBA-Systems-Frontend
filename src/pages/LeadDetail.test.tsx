@@ -42,6 +42,12 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
     lead_source: 'Facebook',
     agent_id: null,
     list_id: 'prospect-facebook-list',
+    facebook_ad_id: null,
+    facebook_adset_id: null,
+    facebook_adset_name: null,
+    facebook_ad_name: null,
+    ad_creative_media_type: null,
+    ad_creative_label: null,
     beds: null,
     baths: null,
     sqft: null,
@@ -146,5 +152,47 @@ describe('LeadDetail owner vs agent card', () => {
 
     expect(await screen.findByText('Agent / Broker')).toBeInTheDocument();
     expect(screen.queryByTestId('owner-card')).not.toBeInTheDocument();
+    // Non-Facebook leads never show an ad copy card.
+    expect(screen.queryByTestId('ad-creative-card')).not.toBeInTheDocument();
+  });
+
+  it('renders the Meta ad copy card for an attributed Facebook lead', async () => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn(() => 'blob:ad-creative'),
+      configurable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+    });
+    server.use(
+      http.get('/api/leads/:id/ad-creative', () =>
+        new HttpResponse(new Blob(['video-bytes'], { type: 'video/mp4' }), {
+          headers: { 'Content-Type': 'video/mp4' },
+        }),
+      ),
+    );
+
+    renderDetail(
+      makeLead({
+        lead_source: 'Facebook',
+        facebook_adset_id: '1639231707800150',
+        facebook_adset_name: 'AL/GA Videos - WW General',
+        facebook_ad_name: 'WW Gen A',
+        ad_creative_media_type: 'video',
+        ad_creative_label: 'WW Gen A · AL/GA Videos - WW General',
+      }),
+    );
+
+    expect(await screen.findByTestId('ad-creative-card')).toBeInTheDocument();
+    expect(screen.getByTestId('ad-creative-label')).toHaveTextContent('WW Gen A');
+    expect(await screen.findByTestId('ad-creative-video')).toBeInTheDocument();
+  });
+
+  it('hides the ad copy card for an unattributed Facebook lead', async () => {
+    renderDetail(makeLead({ lead_source: 'Facebook', ad_creative_media_type: null }));
+
+    expect(await screen.findByTestId('owner-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('ad-creative-card')).not.toBeInTheDocument();
   });
 });
