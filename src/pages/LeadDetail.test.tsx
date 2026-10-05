@@ -26,6 +26,18 @@ vi.mock('../hooks/useVoice', () => ({
   }),
 }));
 
+// Mock only the ad-creative gateway so the media-render assertion is
+// deterministic in CI — the real function returns a blob via msw +
+// URL.createObjectURL, which is not reliably serialized across environments.
+// Everything else in the client stays real (msw still serves the lead/agent).
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    apiCreateLeadAdCreativeUrl: vi.fn(async () => 'blob:ad-creative'),
+  };
+});
+
 import { LeadDetail } from './LeadDetail';
 import type { Agent, Lead } from '../lib/types';
 
@@ -42,6 +54,12 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
     lead_source: 'Facebook',
     agent_id: null,
     list_id: 'prospect-facebook-list',
+    facebook_ad_id: null,
+    facebook_adset_id: null,
+    facebook_adset_name: null,
+    facebook_ad_name: null,
+    ad_creative_media_type: null,
+    ad_creative_label: null,
     beds: null,
     baths: null,
     sqft: null,
@@ -93,7 +111,15 @@ const server = setupServer(
   http.get('/api/twilio/call-logs', () => HttpResponse.json([])),
 );
 
-beforeAll(() => server.listen());
+beforeAll(() => {
+  server.listen();
+  // jsdom does not implement object URLs; the mocked ad-creative helper does
+  // not create one, but the hook revokes it on unmount.
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    value: vi.fn(),
+    configurable: true,
+  });
+});
 afterAll(() => server.close());
 afterEach(() => server.resetHandlers());
 
@@ -146,5 +172,31 @@ describe('LeadDetail owner vs agent card', () => {
 
     expect(await screen.findByText('Agent / Broker')).toBeInTheDocument();
     expect(screen.queryByTestId('owner-card')).not.toBeInTheDocument();
+    // Non-Facebook leads never show an ad copy card.
+    expect(screen.queryByTestId('ad-creative-card')).not.toBeInTheDocument();
+  });
+
+  it('renders the Meta ad copy card for an attributed Facebook lead', async () => {
+    renderDetail(
+      makeLead({
+        lead_source: 'Facebook',
+        facebook_adset_id: '1639231707800150',
+        facebook_adset_name: 'AL/GA Videos - WW General',
+        facebook_ad_name: 'WW Gen A',
+        ad_creative_media_type: 'video',
+        ad_creative_label: 'WW Gen A · AL/GA Videos - WW General',
+      }),
+    );
+
+    expect(await screen.findByTestId('ad-creative-card')).toBeInTheDocument();
+    expect(screen.getByTestId('ad-creative-label')).toHaveTextContent('WW Gen A');
+    expect(await screen.findByTestId('ad-creative-video')).toBeInTheDocument();
+  });
+
+  it('hides the ad copy card for an unattributed Facebook lead', async () => {
+    renderDetail(makeLead({ lead_source: 'Facebook', ad_creative_media_type: null }));
+
+    expect(await screen.findByTestId('owner-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('ad-creative-card')).not.toBeInTheDocument();
   });
 });

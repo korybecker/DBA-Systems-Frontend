@@ -226,6 +226,29 @@ export async function apiGetLead(id: string): Promise<Lead> {
 }
 
 /**
+ * Fetch the Meta ad creative a lead clicked as an object URL for <img>/<video>.
+ * GET /api/leads/{id}/ad-creative with the Bearer token in the Authorization
+ * header (never the URL). Returns a blob: object URL the caller MUST revoke on
+ * unmount. Throws APIError 404 when the lead has no attributable creative, so
+ * callers treat it as "no media" rather than an error.
+ */
+export async function apiCreateLeadAdCreativeUrl(leadId: string): Promise<string> {
+  const response = await fetch(`${BASE_URL}/api/leads/${encodeURIComponent(leadId)}/ad-creative`, {
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    throw new APIError(`Failed to load ad creative: ${response.status}`, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+/**
  * Fetch recent leads (limited for dashboard activity).
  * Returns the LeadListResponse with items, total, page, per_page, pages.
  */

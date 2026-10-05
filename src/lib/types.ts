@@ -14,6 +14,15 @@ export interface Lead {
   lead_source: string | null;
   agent_id: string | null;
   list_id: string | null;
+  // Meta/Facebook ad attribution (Ad Creative feature). Raw provenance is
+  // captured at leadgen ingest; ad_creative_media_type/label are resolved
+  // server-side and are null for organic / non-Facebook / unattributed leads.
+  facebook_ad_id: string | null;
+  facebook_adset_id: string | null;
+  facebook_adset_name: string | null;
+  facebook_ad_name: string | null;
+  ad_creative_media_type: 'image' | 'video' | null;
+  ad_creative_label: string | null;
   beds: number | null;
   baths: number | null;
   sqft: number | null;
