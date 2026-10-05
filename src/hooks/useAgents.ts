@@ -324,7 +324,14 @@ export function useAgents() {
 
   const handleScheduleMeeting = useCallback(
     (id: string) => {
-      setSelectedAgent(agents.find((a) => a.id === id) || null);
+      // Keep the currently-open agent. A calendar deep-link (/agents?agent=)
+      // opens an agent that may not be on the loaded page/list (pagination,
+      // market/list filters), so re-resolving purely from `agents` used to set
+      // the selection to null — which closed the details modal and left the
+      // schedule modal with no owner id (FollowUpModal renders nothing then).
+      setSelectedAgent((prev) =>
+        prev && prev.id === id ? prev : agents.find((a) => a.id === id) || prev,
+      );
       setIsScheduleModalOpen(true);
     },
     [agents],

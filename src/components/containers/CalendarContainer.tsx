@@ -32,6 +32,7 @@ export function CalendarContainer() {
     offerTarget,
     setOfferTarget,
     offerSuccessMessage,
+    actionError,
     onPrevMonth,
     onNextMonth,
     onDayClick,
@@ -105,6 +106,7 @@ export function CalendarContainer() {
         initialDate={followUpInitialDate}
         initialTime={followUpInitialTime}
         initialNotes={followUpInitialNotes}
+        editingEventId={followUpEventId}
         allowRecurring={false}
         onClose={handleFollowUpClose}
         onSchedule={handleFollowUpSchedule}
@@ -138,6 +140,15 @@ export function CalendarContainer() {
         <div class="toast toast-bottom toast-end z-50">
           <Alert variant="success" className="shadow-lg">
             {offerSuccessMessage}
+          </Alert>
+        </div>
+      )}
+
+      {/* Action failure toast (e.g. a failed whole-series cancel) */}
+      {actionError && (
+        <div class="toast toast-bottom toast-end z-50">
+          <Alert variant="error" className="shadow-lg">
+            {actionError}
           </Alert>
         </div>
       )}

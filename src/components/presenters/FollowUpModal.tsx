@@ -24,6 +24,11 @@ export interface FollowUpModalProps {
   initialDate?: string;
   initialTime?: string;
   initialNotes?: string;
+  /**
+   * When rescheduling, the id of the event being edited. Excluded from the
+   * agenda's conflict detection so the event does not conflict with itself.
+   */
+  editingEventId?: string | null;
   /** Permit creating a weekly recurring series. Disabled when rescheduling. */
   allowRecurring?: boolean;
   onClose: () => void;
@@ -37,7 +42,7 @@ export interface FollowUpModalProps {
 }
 
 export function FollowUpModal(props: FollowUpModalProps) {
-  const { isOpen, leadId, agentId, initialDate = '', initialTime = '', initialNotes = '', allowRecurring = true, onClose, onSchedule } = props;
+  const { isOpen, leadId, agentId, initialDate = '', initialTime = '', initialNotes = '', editingEventId = null, allowRecurring = true, onClose, onSchedule } = props;
 
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState(initialTime);
@@ -47,7 +52,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
   const [formError, setFormError] = useState<string | null>(null);
 
   // Real-time conflict & agenda state (fetch + derivation in the hook)
-  const { dayEvents, conflictWarning, isLoadingAgenda } = useFollowUpAgenda(isOpen, date, time);
+  const { dayEvents, conflictWarning, isLoadingAgenda } = useFollowUpAgenda(isOpen, date, time, editingEventId);
 
   const dateValRef = useRef(initialDate);
   const timeValRef = useRef(initialTime);

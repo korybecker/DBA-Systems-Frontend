@@ -136,6 +136,7 @@ export function Agents() {
         isOpen={isScheduleModalOpen}
         leadId={null}
         agentId={selectedAgent?.id || null}
+        editingEventId={agentEvent?.id ?? null}
         onClose={() => setIsScheduleModalOpen(false)}
         onSchedule={handleScheduleEvent}
       />

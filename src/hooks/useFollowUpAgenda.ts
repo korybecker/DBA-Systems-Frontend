@@ -23,7 +23,12 @@ function eventMinutesLocal(iso: string): number | null {
   return dt.getHours() * 60 + dt.getMinutes();
 }
 
-export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): UseFollowUpAgendaResult {
+export function useFollowUpAgenda(
+  isOpen: boolean,
+  date: string,
+  time: string,
+  excludeEventId: string | null = null,
+): UseFollowUpAgendaResult {
   const [dayEvents, setDayEvents] = useState<EventRecord[]>([]);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [isLoadingAgenda, setIsLoadingAgenda] = useState(false);
@@ -68,6 +73,10 @@ export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): 
     let conflict: EventRecord | null = null;
 
     for (const event of dayEvents) {
+      // Rescheduling an existing event must not flag that same event as a
+      // conflict with itself (its current time is still on the agenda).
+      if (excludeEventId && event.id === excludeEventId) continue;
+
       const eventTotalMins = eventMinutesLocal(event.event_time);
       if (eventTotalMins === null) continue;
 
@@ -85,7 +94,7 @@ export function useFollowUpAgenda(isOpen: boolean, date: string, time: string): 
     } else {
       setConflictWarning(null);
     }
-  }, [time, dayEvents]);
+  }, [time, dayEvents, excludeEventId]);
 
   return { dayEvents, conflictWarning, isLoadingAgenda };
 }

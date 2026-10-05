@@ -256,20 +256,22 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         </Button>
                       </>
                     )}
-                    {/* Whole-series cancel for recurring follow-ups: stops
-                        future generation and cancels every Pending instance
-                        (single-instance Cancel above affects this day only). */}
+                    {/* Whole-series stop for recurring follow-ups: cancels
+                        future generation and every Pending instance
+                        (single-instance Cancel above affects this day only).
+                        Labeled "Stop Recurring" so it reads as turning the
+                        series off, not cancelling today's occurrence. */}
                     {isRecurring && !isSeriesCanceled && !isCompleted && onCancelRecurring && (
                       <Button
                         variant="error"
                         outline
                         size="sm"
                         className="w-full sm:flex-1"
-                        aria-label="Cancel all recurring occurrences"
+                        aria-label="Stop recurring follow-up"
                         data-testid={`event-cancel-all-${item.id}`}
                         onClick={() => onCancelRecurring(item.recurrence_id!)}
                       >
-                        Cancel All
+                        Stop Recurring
                       </Button>
                     )}
                     {isCanceled && (
