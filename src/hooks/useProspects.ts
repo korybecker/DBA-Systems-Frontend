@@ -25,6 +25,7 @@ import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useTabbedLists } from './useTabbedLists';
 import { useListClaims } from './useListClaims';
+import { useLeadSearch } from './useLeadSearch';
 
 const PER_PAGE = 50;
 
@@ -103,6 +104,27 @@ export function useProspects() {
       setLocation(`/leads/${leadId}`);
     },
     [setLocation],
+  );
+
+  // ── Prospect search bar (debounced autocomplete) ──────────
+  // Mirrors the Agents page search: free-text across every prospect (not just
+  // the active list), and picking a result opens that lead's detail page.
+  const {
+    leadSearch,
+    setLeadSearch,
+    leadResults,
+    leadSearching,
+    showLeadDropdown,
+    setShowLeadDropdown,
+    reset: resetLeadSearch,
+  } = useLeadSearch();
+
+  const handleSearchSelectLead = useCallback(
+    (lead: Lead) => {
+      resetLeadSearch();
+      setLocation(`/leads/${lead.id}`);
+    },
+    [resetLeadSearch, setLocation],
   );
 
   // Delete a campaign list: every prospect in it moves to the trash page.
@@ -190,6 +212,14 @@ export function useProspects() {
     onPageChange: setCurrentPage,
     onRowClick: handleRowClick,
     onDeleteLead: handleDeleteLead,
+    // Prospect search bar
+    leadSearch,
+    onLeadSearchChange: setLeadSearch,
+    leadResults,
+    leadSearching,
+    showLeadDropdown,
+    onShowLeadDropdown: setShowLeadDropdown,
+    onSearchSelectLead: handleSearchSelectLead,
     // List deletion (ADMIN only)
     canDeleteLists,
     onDeleteList: handleDeleteList,

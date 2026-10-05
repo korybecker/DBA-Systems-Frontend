@@ -15,11 +15,12 @@ import {
   Pagination,
   TableEmptyRow,
   TableLoadingRow,
+  TextInput,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { formatDateTimeShort } from '../../lib/format';
-import type { SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
+import type { Lead, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
 
 interface CampaignList {
   id: string;
@@ -61,6 +62,14 @@ interface ProspectsPresenterProps {
   onPageChange: (page: number) => void;
   onRowClick: (id: string) => void;
   onDeleteLead: (id: string) => void;
+  // Prospect search bar (debounced autocomplete over all leads)
+  leadSearch: string;
+  onLeadSearchChange: (value: string) => void;
+  leadResults: Lead[];
+  leadSearching: boolean;
+  showLeadDropdown: boolean;
+  onShowLeadDropdown: (show: boolean) => void;
+  onSearchSelectLead: (lead: Lead) => void;
   // List deletion (ADMIN only)
   canDeleteLists: boolean;
   onDeleteList: (listId: string) => void;
@@ -114,6 +123,13 @@ export function ProspectsPresenter({
   onPageChange,
   onRowClick,
   onDeleteLead,
+  leadSearch,
+  onLeadSearchChange,
+  leadResults,
+  leadSearching,
+  showLeadDropdown,
+  onShowLeadDropdown,
+  onSearchSelectLead,
   canDeleteLists,
   onDeleteList,
   listDeleteError,
@@ -233,6 +249,49 @@ export function ProspectsPresenter({
 
         {/* Data Grid */}
         <div class="flex-1 overflow-auto p-4 bg-base-200">
+          {/* Prospect Search Bar with debounced autocomplete — mirrors the
+              Agents page search and searches across ALL prospects, not just
+              the open list. Selecting a result opens that lead's detail page. */}
+          <div class="relative w-full max-w-md mb-4" data-testid="prospect-search-bar">
+            <TextInput
+              type="text"
+              placeholder="🔍 Search prospects by name or address..."
+              value={leadSearch}
+              onInput={(e: any) => onLeadSearchChange(e.currentTarget.value)}
+              onFocus={() => {
+                if (leadResults.length > 0) onShowLeadDropdown(true);
+              }}
+              onBlur={() => {
+                setTimeout(() => onShowLeadDropdown(false), 200);
+              }}
+              data-testid="prospect-search-input"
+            />
+            {leadSearching && (
+              <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+            )}
+            {showLeadDropdown && leadResults.length > 0 && (
+              <ul
+                class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
+                data-testid="prospect-search-dropdown"
+              >
+                {leadResults.map((lead) => (
+                  <li key={lead.id}>
+                    <button
+                      type="button"
+                      class="text-left"
+                      onMouseDown={() => onSearchSelectLead(lead)}
+                    >
+                      {lead.address}
+                      <span class="text-xs text-base-content/60 ml-2">
+                        {lead.owner_name || 'No owner'}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <DataTable
             framed
             pinRows

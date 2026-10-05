@@ -16,10 +16,10 @@
  * the button rules are asserted without hook/msw machinery.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen } from '@testing-library/preact';
 
 import { ProspectsPresenter } from './ProspectsPresenter';
-import type { SmsBatchResult } from '../../lib/types';
+import type { Lead, SmsBatchResult } from '../../lib/types';
 
 const BASE_PROPS = {
   campaignLists: [
@@ -37,6 +37,13 @@ const BASE_PROPS = {
   onPageChange: vi.fn(),
   onRowClick: vi.fn(),
   onDeleteLead: vi.fn(),
+  leadSearch: '',
+  onLeadSearchChange: vi.fn(),
+  leadResults: [],
+  leadSearching: false,
+  showLeadDropdown: false,
+  onShowLeadDropdown: vi.fn(),
+  onSearchSelectLead: vi.fn(),
   canDeleteLists: false,
   onDeleteList: vi.fn(),
   listDeleteError: null,
@@ -140,5 +147,44 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.getByText('Texted')).toBeInTheDocument();
     expect(screen.getByText('Fresh Import')).toBeInTheDocument();
     expect(screen.getAllByText('Texted')).toHaveLength(1);
+  });
+});
+
+describe('ProspectsPresenter prospect search', () => {
+  it('renders the debounced search input', () => {
+    render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} />);
+
+    expect(screen.getByTestId('prospect-search-input')).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText('🔍 Search prospects by name or address...'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders matching prospects and selects one on mousedown', () => {
+    const onSearchSelectLead = vi.fn();
+    const result = {
+      id: 'lead-42',
+      address: '42 Oak Ave',
+      owner_name: 'Jane Doe',
+    } as unknown as Lead;
+
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId={null}
+        leadResults={[result]}
+        showLeadDropdown
+        onSearchSelectLead={onSearchSelectLead}
+      />,
+    );
+
+    const dropdown = screen.getByTestId('prospect-search-dropdown');
+    expect(dropdown).toHaveTextContent('42 Oak Ave');
+    expect(dropdown).toHaveTextContent('Jane Doe');
+
+    // onMouseDown (not click) is the selection trigger, matching the Agents
+    // search: it fires before the input's onBlur closes the dropdown.
+    fireEvent.mouseDown(screen.getByText('42 Oak Ave'));
+    expect(onSearchSelectLead).toHaveBeenCalledWith(result);
   });
 });
