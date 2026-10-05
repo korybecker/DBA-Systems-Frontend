@@ -35,12 +35,23 @@ export function useCalendar() {
   const [offerTarget, setOfferTarget] = useState<CalendarDayItem | null>(null);
   const [offerSuccessMessage, setOfferSuccessMessage] = useState<string | null>(null);
 
+  // Lightweight action-error toast. Previously a failed whole-series cancel
+  // was swallowed by an empty catch, so the UI looked like the button did
+  // nothing; surfacing it tells the operator to retry instead.
+  const [actionError, setActionError] = useState<string | null>(null);
+
   // Auto-dismiss the offer success toast
   useEffect(() => {
     if (!offerSuccessMessage) return;
     const t = window.setTimeout(() => setOfferSuccessMessage(null), 6000);
     return () => clearTimeout(t);
   }, [offerSuccessMessage]);
+
+  useEffect(() => {
+    if (!actionError) return;
+    const t = window.setTimeout(() => setActionError(null), 6000);
+    return () => clearTimeout(t);
+  }, [actionError]);
 
   // Fetch calendar data whenever year/month changes
   useEffect(() => {
@@ -162,7 +173,7 @@ export function useCalendar() {
         await apiCancelRecurringEvents(recurrenceId);
         apiGetCalendar(year, month).then(setData);
       } catch {
-        // Silent — the calendar refresh below keeps the UI truthful.
+        setActionError('Failed to stop the recurring follow-up. Please try again.');
       }
     },
     [year, month],
@@ -263,6 +274,7 @@ export function useCalendar() {
     offerTarget,
     setOfferTarget,
     offerSuccessMessage,
+    actionError,
     onPrevMonth,
     onNextMonth,
     onDayClick,
