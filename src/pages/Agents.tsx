@@ -9,6 +9,7 @@
 import { AgentsPresenter } from '../components/presenters/AgentsPresenter';
 import { AgentDetailsModal } from '../components/presenters/AgentDetailsModal';
 import { MarketSearchModal } from '../components/presenters/MarketSearchModal';
+import { EditMarketsModal } from '../components/presenters/EditMarketsModal';
 import { FollowUpModal } from '../components/presenters/FollowUpModal';
 import { AddAgentModal } from '../components/presenters/AddAgentModal';
 import { useAgents } from '../hooks/useAgents';
@@ -30,6 +31,8 @@ export function Agents() {
     setIsDetailsModalOpen,
     isMarketModalOpen,
     setIsMarketModalOpen,
+    isEditMarketsModalOpen,
+    setIsEditMarketsModalOpen,
     isScheduleModalOpen,
     setIsScheduleModalOpen,
     selectedAgent,
@@ -38,6 +41,12 @@ export function Agents() {
     markets,
     handleRowClick,
     handleOpenMarketSearch,
+    handleOpenEditMarkets,
+    handleBackToMarketSearch,
+    canEditMarkets,
+    handleCreateMarket,
+    handleUpdateMarket,
+    handleDeleteMarket,
     handleScheduleEvent,
     handleSaveAgent,
     handleChangeStatus,
@@ -130,6 +139,18 @@ export function Agents() {
         isOpen={isMarketModalOpen}
         markets={markets}
         onClose={() => setIsMarketModalOpen(false)}
+        onEditMarkets={handleOpenEditMarkets}
+        canEditMarkets={canEditMarkets}
+      />
+
+      <EditMarketsModal
+        isOpen={isEditMarketsModalOpen}
+        markets={markets}
+        onClose={() => setIsEditMarketsModalOpen(false)}
+        onBackToSearch={handleBackToMarketSearch}
+        onCreate={handleCreateMarket}
+        onUpdate={handleUpdateMarket}
+        onDelete={handleDeleteMarket}
       />
 
       <FollowUpModal

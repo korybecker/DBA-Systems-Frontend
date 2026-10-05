@@ -141,6 +141,17 @@ export interface Market {
 }
 
 /**
+ * Create/update payload for a tracked market. `median_price` is integer cents
+ * (mirrors MarketCreateRequest / MarketUpdateRequest in backend/markets/schemas.py).
+ */
+export interface MarketPayload {
+  city: string;
+  state: string;
+  median_price: number;
+  is_active: boolean;
+}
+
+/**
  * One market entry for a buyer. `city` null means the buyer wants blasts for
  * the ENTIRE state. Mirrors BuyerMarketResponse in backend/buyers/schemas.py.
  */

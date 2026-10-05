@@ -20,6 +20,7 @@ import type {
   Lead,
   LeadListResponse,
   Market,
+  MarketPayload,
   TrashEvent,
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
@@ -887,6 +888,37 @@ export async function apiGetMarkets(): Promise<Market[]> {
   // Extract the 'items' array from the backend response wrapper
   const data = await get<{ items: Market[] }>('/api/markets');
   return data.items;
+}
+
+/**
+ * Create a tracked market (admin).
+ * POST /api/markets
+ */
+export async function apiCreateMarket(data: MarketPayload): Promise<Market> {
+  return post<Market>('/api/markets', data);
+}
+
+/**
+ * Update a tracked market (admin).
+ * PATCH /api/markets/{marketId}
+ */
+export async function apiUpdateMarket(
+  marketId: string,
+  updates: Partial<MarketPayload>,
+): Promise<Market> {
+  return patchWithProblemDetail<Market>(
+    `/api/markets/${marketId}`,
+    updates,
+    'Failed to update market',
+  );
+}
+
+/**
+ * Soft-delete a tracked market (admin).
+ * DELETE /api/markets/{marketId}
+ */
+export async function apiDeleteMarket(marketId: string): Promise<void> {
+  return del(`/api/markets/${marketId}`);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
