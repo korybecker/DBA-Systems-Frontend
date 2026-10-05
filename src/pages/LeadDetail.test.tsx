@@ -26,6 +26,18 @@ vi.mock('../hooks/useVoice', () => ({
   }),
 }));
 
+// Mock only the ad-creative gateway so the media-render assertion is
+// deterministic in CI — the real function returns a blob via msw +
+// URL.createObjectURL, which is not reliably serialized across environments.
+// Everything else in the client stays real (msw still serves the lead/agent).
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    apiCreateLeadAdCreativeUrl: vi.fn(async () => 'blob:ad-creative'),
+  };
+});
+
 import { LeadDetail } from './LeadDetail';
 import type { Agent, Lead } from '../lib/types';
 
@@ -99,7 +111,15 @@ const server = setupServer(
   http.get('/api/twilio/call-logs', () => HttpResponse.json([])),
 );
 
-beforeAll(() => server.listen());
+beforeAll(() => {
+  server.listen();
+  // jsdom does not implement object URLs; the mocked ad-creative helper does
+  // not create one, but the hook revokes it on unmount.
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    value: vi.fn(),
+    configurable: true,
+  });
+});
 afterAll(() => server.close());
 afterEach(() => server.resetHandlers());
 
@@ -157,22 +177,6 @@ describe('LeadDetail owner vs agent card', () => {
   });
 
   it('renders the Meta ad copy card for an attributed Facebook lead', async () => {
-    Object.defineProperty(URL, 'createObjectURL', {
-      value: vi.fn(() => 'blob:ad-creative'),
-      configurable: true,
-    });
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      value: vi.fn(),
-      configurable: true,
-    });
-    server.use(
-      http.get('/api/leads/:id/ad-creative', () =>
-        new HttpResponse(new Blob(['video-bytes'], { type: 'video/mp4' }), {
-          headers: { 'Content-Type': 'video/mp4' },
-        }),
-      ),
-    );
-
     renderDetail(
       makeLead({
         lead_source: 'Facebook',
