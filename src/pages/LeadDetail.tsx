@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { formatPrice, formatDateTime } from '../lib/format';
+import { leadDisplayTitle } from '../lib/leads';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { useLeadAdCreative } from '../hooks/useLeadAdCreative';
@@ -285,7 +286,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
         <Card>
           <CardBody>
             <CardTitle size="2xl" className="mb-4">
-              {lead.address}
+              {leadDisplayTitle(lead)}
               {/* Facebook-ad provenance marker (A5 §2.2); card-title is a flex
                   row so the badge sits inline with the address. */}
               {lead.lead_source === 'Facebook' && (
