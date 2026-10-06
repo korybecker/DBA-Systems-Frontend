@@ -261,7 +261,21 @@ function TrashedAgents() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const eventColumns: ColumnDef<TrashEvent>[] = [
-  { header: 'Date/Time', className: 'font-medium', render: (event) => formatDateTime(event.event_time) },
+  {
+    header: 'Date/Time',
+    className: 'font-medium',
+    // A stopped recurring series is collapsed to a single entry keyed by its
+    // recurrence_id — show that it stands for multiple occurrences instead of
+    // a single representative date.
+    render: (event) =>
+      event.recurrence_id ? (
+        <Badge variant="info" size="sm">
+          ↻ Recurring{event.instance_count && event.instance_count > 1 ? ` ×${event.instance_count}` : ''}
+        </Badge>
+      ) : (
+        formatDateTime(event.event_time)
+      ),
+  },
   { header: 'Notes', className: 'truncate max-w-xs', render: (event) => event.notes },
   {
     header: 'Type',
