@@ -833,14 +833,15 @@ export async function apiCreateEvent(params: {
 }
 
 /**
- * Cancel a whole recurring follow-up series: flips every still-Pending
- * instance to Canceled and stops future instance generation.
- * POST /api/events/recurrence/{recurrence_id}/cancel
+ * Stop a whole recurring follow-up series and remove it from the calendar:
+ * every remaining instance is soft-deleted (moved to trash) so no occurrence
+ * shows on any day and no new instances are generated.
+ * POST /api/events/recurrence/{recurrence_id}/stop
  */
-export async function apiCancelRecurringEvents(
+export async function apiStopRecurringEvents(
   recurrenceId: string,
-): Promise<{ recurrence_id: string; canceled_count: number }> {
-  return post(`/api/events/recurrence/${encodeURIComponent(recurrenceId)}/cancel`);
+): Promise<{ recurrence_id: string; removed_count: number }> {
+  return post(`/api/events/recurrence/${encodeURIComponent(recurrenceId)}/stop`);
 }
 
 /**

@@ -256,11 +256,10 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         </Button>
                       </>
                     )}
-                    {/* Whole-series stop for recurring follow-ups: cancels
-                        future generation and every Pending instance
-                        (single-instance Cancel above affects this day only).
-                        Labeled "Stop Recurring" so it reads as turning the
-                        series off, not cancelling today's occurrence. */}
+                    {/* Whole-series stop for recurring follow-ups: removes
+                        the series from the calendar (every instance is moved
+                        to trash) and stops future generation (single-instance
+                        Cancel above affects this day only). */}
                     {isRecurring && !isSeriesCanceled && !isCompleted && onCancelRecurring && (
                       <Button
                         variant="error"
