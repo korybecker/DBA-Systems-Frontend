@@ -135,3 +135,57 @@ describe('Facebook lead marker (A5 §2.1)', () => {
     expect(screen.queryByTestId('facebook-source-badge')).not.toBeInTheDocument();
   });
 });
+
+describe('Meta pending-address display', () => {
+  it('titles a pending Meta lead by owner name instead of the sentinel address', async () => {
+    server.use(
+      http.get('/api/leads', () =>
+        HttpResponse.json({
+          items: [
+            makeLead({
+              address: '[Address Pending - Meta Lead]',
+              owner_name: 'Theresa Clark',
+            }),
+          ],
+          total: 1,
+          page: 1,
+          per_page: 100,
+          pages: 1,
+        }),
+      ),
+    );
+
+    render(<Leads />);
+
+    expect(await screen.findByText('Theresa Clark')).toBeInTheDocument();
+    expect(screen.queryByText('[Address Pending - Meta Lead]')).not.toBeInTheDocument();
+  });
+});
+
+describe('Leads pipeline pagination', () => {
+  it('loads every API page so leads beyond the first page reach the board', async () => {
+    server.use(
+      http.get('/api/leads', ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
+        return HttpResponse.json({
+          items: [
+            makeLead({
+              id: `lead-page-${page}`,
+              address: `${page} Main St`,
+              owner_name: null,
+            }),
+          ],
+          total: 2,
+          page,
+          per_page: 100,
+          pages: 2,
+        });
+      }),
+    );
+
+    render(<Leads />);
+
+    expect(await screen.findByText('1 Main St')).toBeInTheDocument();
+    expect(await screen.findByText('2 Main St')).toBeInTheDocument();
+  });
+});

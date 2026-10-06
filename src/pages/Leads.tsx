@@ -11,6 +11,7 @@ import { Link } from 'wouter-preact';
 import { apiCreateLead } from '../api/client';
 import type { Lead } from '../lib/types';
 import { formatPrice } from '../lib/format';
+import { leadDisplayTitle } from '../lib/leads';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
 import { useAgentSearch } from '../hooks/useAgentSearch';
 import {
@@ -37,7 +38,7 @@ function LeadCard({ lead }: LeadCardProps) {
     <div class="card bg-base-100 shadow-sm hover:shadow-md transition-shadow">
       <Link href={`/leads/${lead.id}`}>
         <div class="card-body p-2 md:p-4 cursor-pointer">
-          <h3 class="card-title text-sm">{lead.address}</h3>
+          <h3 class="card-title text-sm">{leadDisplayTitle(lead)}</h3>
           <p class="text-primary font-semibold">
             {formatPrice(lead.listed_price ?? 0)}
           </p>
@@ -492,7 +493,7 @@ export function Leads() {
                 <tr key={lead.id} class="hover">
                   <td>
                     <Link href={`/leads/${lead.id}`} class="link link-hover">
-                      {lead.address}
+                      {leadDisplayTitle(lead)}
                     </Link>
                   </td>
                   <td class="text-primary font-semibold">

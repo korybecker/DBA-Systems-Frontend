@@ -8,7 +8,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
-import { apiGetLeads, apiDeleteLead } from '../api/client';
+import { apiGetLeadsFiltered, apiDeleteLead } from '../api/client';
 import type { Lead } from '../lib/types';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
@@ -64,8 +64,20 @@ export function useLeads() {
 
   const fetchLeads = useCallback(async () => {
     try {
-      const result = await apiGetLeads();
-      const filtered = result.items.filter(
+      // The board renders every stage at once and the list paginates
+      // in-client, so the hook must load the FULL lead set. Walking the API
+      // page by page (it clamps per_page to 100) keeps each request bounded
+      // and fixes leads beyond the newest page silently vanishing from the
+      // pipeline — e.g. inbound Meta leads once the org has >50 leads.
+      const collected: Lead[] = [];
+      let page = 1;
+      for (;;) {
+        const result = await apiGetLeadsFiltered({ page, per_page: 100 });
+        collected.push(...result.items);
+        if (result.items.length === 0 || collected.length >= result.total) break;
+        page += 1;
+      }
+      const filtered = collected.filter(
         (lead) => lead.kanban_stage !== 'Prospect' && lead.kanban_stage !== 'Agent Listing',
       );
       setLeads(filtered);
