@@ -12,7 +12,7 @@ import {
   apiUpdateEvent,
   apiDeleteEvent,
   apiCreateEvent,
-  apiCancelRecurringEvents,
+  apiStopRecurringEvents,
 } from '../api/client';
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
@@ -157,20 +157,21 @@ export function useCalendar() {
     [year, month],
   );
 
-  // Cancel a whole recurring follow-up series from a day-modal instance.
-  // Confirms first (destructive action contract); the series stops generating
-  // future instances and every still-Pending occurrence flips to Canceled.
+  // Stop a whole recurring follow-up series from a day-modal instance.
+  // Confirms first (destructive action contract); every instance is removed
+  // from the calendar (moved to trash) and no new ones are scheduled, so the
+  // series no longer appears on any day/week/month.
   const handleCancelRecurring = useCallback(
     async (recurrenceId: string) => {
       if (
         !confirm(
-          'Cancel this recurring follow-up on all days? All remaining occurrences will be canceled and no new ones will be scheduled.',
+          'Stop this recurring follow-up? All occurrences will be removed from the calendar and no new ones will be scheduled.',
         )
       ) {
         return;
       }
       try {
-        await apiCancelRecurringEvents(recurrenceId);
+        await apiStopRecurringEvents(recurrenceId);
         apiGetCalendar(year, month).then(setData);
       } catch {
         setActionError('Failed to stop the recurring follow-up. Please try again.');

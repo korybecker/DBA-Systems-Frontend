@@ -231,6 +231,10 @@ export interface TrashEvent {
   event_time: string;
   notes: string;
   created_at: string;
+  // A recurring series is collapsed into one trash entry keyed by its
+  // recurrence_id; instance_count is how many occurrences it represents.
+  recurrence_id?: string | null;
+  instance_count?: number;
 }
 
 /**
