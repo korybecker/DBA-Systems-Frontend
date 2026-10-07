@@ -96,8 +96,8 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
         city: m.entireState ? null : (m.city.trim() || null),
         state: m.state.trim().toUpperCase(),
       }));
-    if (!fullName.trim() || !phone.trim() || !email.trim()) {
-      setFormError('Name, phone, and email are required.');
+    if (!fullName.trim() || !phone.trim()) {
+      setFormError('Name and phone are required.');
       return;
     }
     if (cleanMarkets.length === 0) {
@@ -108,7 +108,7 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
     await onSave({
       full_name: fullName.trim(),
       phone: phone.trim(),
-      email: email.trim(),
+      email: email.trim() || null,
       markets: cleanMarkets,
     });
   };
@@ -126,8 +126,8 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
         <FormField label="Phone">
           <TextInput value={phone} onInput={(e: any) => setPhone(e.target.value)} placeholder="(615) 555-0123" required />
         </FormField>
-        <FormField label="Email">
-          <TextInput type="email" value={email} onInput={(e: any) => setEmail(e.target.value)} placeholder="buyer@example.com" required />
+        <FormField label="Email" hint="Optional">
+          <TextInput type="email" value={email} onInput={(e: any) => setEmail(e.target.value)} placeholder="buyer@example.com" />
         </FormField>
       </div>
 
@@ -277,7 +277,7 @@ export function BuyersPresenter({
                 <tr key={buyer.id}>
                   <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
                   <td class="whitespace-nowrap">{buyer.phone}</td>
-                  <td class="whitespace-nowrap">{buyer.email}</td>
+                  <td class="whitespace-nowrap">{buyer.email || '—'}</td>
                   <td>
                     <div class="flex flex-wrap gap-1">
                       {buyer.markets.map((market) => (

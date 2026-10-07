@@ -169,7 +169,7 @@ export interface Buyer {
   organization_id: string | null;
   full_name: string;
   phone: string;
-  email: string;
+  email: string | null;
   source: 'manual' | 'public_form' | 'dialer';
   markets: BuyerMarket[];
   created_at: string;
@@ -184,11 +184,13 @@ export interface BuyerListResponse {
   pages: number;
 }
 
-/** Payload for creating a buyer (admin) or the public signup form. */
+/** Payload for creating a buyer (admin) or the public signup form.
+ *  Email is optional — a buyer qualified from a buyer list may have only a
+ *  name and phone. */
 export interface BuyerPayload {
   full_name: string;
   phone: string;
-  email: string;
+  email: string | null;
   markets: Array<{ city?: string | null; state: string }>;
 }
 
