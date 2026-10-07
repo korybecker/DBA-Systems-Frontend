@@ -16,6 +16,7 @@ import {
   FormField,
   PageHeader,
   TextInput,
+  Toggle,
 } from '../ui';
 
 interface CsvColumn {
@@ -25,6 +26,7 @@ interface CsvColumn {
 
 interface LeadImportPresenterProps {
   listName: string;
+  isBuyerList: boolean;
   fileName: string | null;
   parsedColumns: CsvColumn[];
   parsedRowCount: number;
@@ -32,12 +34,14 @@ interface LeadImportPresenterProps {
   importResult: { imported_count: number } | null;
   error: string | null;
   onListNameChange: (value: string) => void;
+  onBuyerListChange: (value: boolean) => void;
   onFileSelect: (file: File) => void;
   onImport: () => void;
 }
 
 export function LeadImportPresenter({
   listName,
+  isBuyerList,
   fileName,
   parsedColumns,
   parsedRowCount,
@@ -45,6 +49,7 @@ export function LeadImportPresenter({
   importResult,
   error,
   onListNameChange,
+  onBuyerListChange,
   onFileSelect,
   onImport,
 }: LeadImportPresenterProps) {
@@ -71,6 +76,15 @@ export function LeadImportPresenter({
           onChange={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
         />
       </FormField>
+
+      {/* Buyer list flag */}
+      <Toggle
+        label="These are prospective buyers"
+        checked={isBuyerList}
+        onChange={onBuyerListChange}
+        testId="buyer-list-toggle"
+        hint="Shows 'Qualify to Buyer' in the power dialer, adding serious buyers to the Buyers page."
+      />
 
       {/* CSV File Dropzone */}
       <FormField label="CSV File">

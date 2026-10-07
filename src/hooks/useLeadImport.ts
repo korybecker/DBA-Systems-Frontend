@@ -16,6 +16,7 @@ export interface CsvColumn {
 
 export function useLeadImport() {
   const [listName, setListName] = useState('');
+  const [isBuyerList, setIsBuyerList] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsedColumns, setParsedColumns] = useState<CsvColumn[]>([]);
   const [parsedRowCount, setParsedRowCount] = useState(0);
@@ -68,17 +69,18 @@ export function useLeadImport() {
         raw_description: row['raw_description'] || null,
       }));
 
-      const result = await apiImportLeads(listName, leads);
+      const result = await apiImportLeads(listName, leads, { isBuyerList });
       setImportResult({ imported_count: result.imported_count });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An unexpected error occurred');
     } finally {
       setIsImporting(false);
     }
-  }, [listName, parsedRows]);
+  }, [listName, parsedRows, isBuyerList]);
 
   return {
     listName,
+    isBuyerList,
     fileName,
     parsedColumns,
     parsedRowCount,
@@ -86,6 +88,7 @@ export function useLeadImport() {
     importResult,
     error,
     onListNameChange: setListName,
+    onBuyerListChange: setIsBuyerList,
     onFileSelect: handleFileSelect,
     onImport: handleImport,
   };

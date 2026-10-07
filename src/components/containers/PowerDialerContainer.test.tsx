@@ -89,6 +89,7 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
 let leads: Lead[] = [];
 let leadRequestUrls: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
+let buyerPosts: string[] = [];
 
 const server = setupServer(
   http.get('/api/leads', ({ request }) => {
@@ -106,6 +107,10 @@ const server = setupServer(
     patches.push({ path: `/api/leads/${params.id}`, body: await request.json() });
     return HttpResponse.json(leads.find((l) => l.id === params.id) ?? {});
   }),
+  http.post('/api/buyers/from-lead/:id', ({ params }) => {
+    buyerPosts.push(`/api/buyers/from-lead/${params.id}`);
+    return HttpResponse.json({ id: 'buyer-1', full_name: 'John Smith' }, { status: 201 });
+  }),
 );
 
 beforeAll(() => server.listen());
@@ -115,6 +120,7 @@ afterEach(() => {
   leads = [];
   leadRequestUrls = [];
   patches = [];
+  buyerPosts = [];
   vi.clearAllMocks();
 });
 
@@ -191,5 +197,18 @@ describe('PowerDialerContainer Facebook queue', () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it('shows Qualify to Buyer on a buyer list and posts to /api/buyers/from-lead', async () => {
+    leads = [makeLead({ id: 'lead-9', list_id: 'buyers-list', address: '5 Buyer Way' })];
+    render(<PowerDialerContainer listId="buyers-list" isBuyerList={true} />);
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('5 Buyer Way');
+    // Buyer lists swap the lead action for the buyer action.
+    expect(screen.queryByRole('button', { name: 'Qualify to Lead' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Qualify to Buyer' }));
+
+    await waitFor(() => expect(buyerPosts).toEqual(['/api/buyers/from-lead/lead-9']));
+    expect(await screen.findByText(/Buyer added to the Buyers page!/)).toBeInTheDocument();
   });
 });

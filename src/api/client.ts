@@ -333,7 +333,7 @@ export async function apiDeleteLead(leadId: string): Promise<void> {
 
 /**
  * Bulk-import leads from a parsed CSV.
- * POST /api/leads/import with { list_name, leads }
+ * POST /api/leads/import with { list_name, is_buyer_list, leads }
  * Preserves the backend's RFC 7807 detail message on failure.
  */
 export interface BulkImportResponse {
@@ -343,23 +343,16 @@ export interface BulkImportResponse {
   lead_ids: string[];
 }
 
-export async function apiImportLeads(listName: string, leads: Record<string, unknown>[]): Promise<BulkImportResponse> {
-  const response = await fetch(`${BASE_URL}/api/leads/import`, {
-    method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ list_name: listName, leads }),
-  });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
-  if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || 'Import failed';
-    throw new APIError(typeof detail === 'string' ? detail : 'Import failed', response.status);
-  }
-  return response.json() as Promise<BulkImportResponse>;
+export async function apiImportLeads(
+  listName: string,
+  leads: Record<string, unknown>[],
+  options?: { isBuyerList?: boolean },
+): Promise<BulkImportResponse> {
+  return postWithProblemDetail<BulkImportResponse>(
+    '/api/leads/import',
+    { list_name: listName, is_buyer_list: options?.isBuyerList ?? false, leads },
+    'Import failed',
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -370,6 +363,8 @@ export interface CampaignList {
   id: string;
   name: string;
   list_type?: string;
+  /** Buyer list (migration 037): the dialer offers "Qualify to Buyer". */
+  is_buyer_list?: boolean;
   created_at: string;
   claimed_by_user_id?: string | null;
   claimed_by_name?: string | null;
@@ -420,13 +415,15 @@ export interface ClaimState {
 }
 
 /**
- * POST helper that preserves the backend's RFC 7807 detail message on failure
- * (used by the claim endpoints so limit/conflict alerts read cleanly).
+ * POST helper that preserves the backend's RFC 7807 detail message on failure.
+ * `body` is optional (the claim endpoints post an empty body); `fallback` is
+ * used when the response carries no parseable problem detail.
  */
-async function postWithProblemDetail<T>(path: string): Promise<T> {
+async function postWithProblemDetail<T>(path: string, body?: unknown, fallback?: string): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (response.status === 401) {
     logout();
@@ -435,8 +432,9 @@ async function postWithProblemDetail<T>(path: string): Promise<T> {
   }
   if (!response.ok) {
     const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || `Request failed: ${response.status}`;
-    throw new APIError(typeof detail === 'string' ? detail : 'Request failed', response.status);
+    const detail =
+      errData?.detail?.detail || errData?.detail || fallback || `Request failed: ${response.status}`;
+    throw new APIError(typeof detail === 'string' ? detail : (fallback || 'Request failed'), response.status);
   }
   return response.json() as Promise<T>;
 }
@@ -1824,6 +1822,20 @@ export async function apiUpdateBuyer(buyerId: string, body: Partial<BuyerPayload
  */
 export async function apiDeleteBuyer(buyerId: string): Promise<void> {
   return del(`/api/buyers/${encodeURIComponent(buyerId)}`);
+}
+
+/**
+ * Upgrade a prospect lead to a buyer ("Qualify to Buyer" in the power dialer).
+ * Creates the buyer from the lead's contact info + address market and moves
+ * the prospect to trash. Prospect-scope (not admin-only) so dialer operators
+ * can qualify. POST /api/buyers/from-lead/{leadId}
+ */
+export async function apiQualifyBuyerFromLead(leadId: string): Promise<Buyer> {
+  return postWithProblemDetail<Buyer>(
+    `/api/buyers/from-lead/${encodeURIComponent(leadId)}`,
+    {},
+    'Failed to qualify buyer.',
+  );
 }
 
 /**

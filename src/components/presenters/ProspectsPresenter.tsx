@@ -25,6 +25,8 @@ import type { Lead, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '..
 interface CampaignList {
   id: string;
   name: string;
+  /** Buyer list (migration 037): the dialer offers "Qualify to Buyer". */
+  is_buyer_list?: boolean;
   created_at: string;
   claimed_by_user_id?: string | null;
   claimed_by_name?: string | null;
@@ -228,7 +230,10 @@ export function ProspectsPresenter({
               </Button>
             )}
             {activeListId && leads.length > 0 && !activeListClaimedByOther && !isBatchTextList && (
-              <Link href={`/dialer/${activeListId}`} class="btn btn-success btn-sm">
+              <Link
+                href={`/dialer/${activeListId}${activeList?.is_buyer_list ? '?type=buyer' : ''}`}
+                class="btn btn-success btn-sm"
+              >
                 📞 Start Dialing
               </Link>
             )}

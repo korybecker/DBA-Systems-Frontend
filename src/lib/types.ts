@@ -170,7 +170,7 @@ export interface Buyer {
   full_name: string;
   phone: string;
   email: string;
-  source: 'manual' | 'public_form';
+  source: 'manual' | 'public_form' | 'dialer';
   markets: BuyerMarket[];
   created_at: string;
   updated_at: string;
