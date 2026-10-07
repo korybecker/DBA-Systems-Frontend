@@ -22,6 +22,7 @@ import {
   apiGetLeadsFiltered,
   apiUpdateAgent,
   apiRecordVerbalOffer,
+  apiQualifyBuyerFromLead,
   NO_ANSWER_LIST_ID,
   FACEBOOK_DIAL_LISTS,
   FACEBOOK_NO_ANSWER_LIST_ID,
@@ -34,6 +35,8 @@ import { Alert } from '../ui';
 export interface PowerDialerContainerProps {
   listId: string;
   isAgentList?: boolean;
+  /** Buyer-list queue: offer "Qualify to Buyer" (adds to the Buyers page). */
+  isBuyerList?: boolean;
 }
 
 /**
@@ -79,7 +82,7 @@ interface DialerHistoryEntry {
 }
 
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
-  const { listId, isAgentList = false } = props;
+  const { listId, isAgentList = false, isBuyerList = false } = props;
 
   const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition } = useVoice();
 
@@ -406,6 +409,23 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to disposition');
     }
   }, [isAgentList, notesDraft, tagDisposition, autoHangup, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
+
+  // ── Qualify to Buyer (buyer lists) ─────────────────────────
+  // Upgrades the prospect into a buyer on the Buyers page and soft-deletes the
+  // prospect server-side. The entity stays on screen so the confirmation is
+  // visible; the success block's "Next Lead" advances the queue.
+  const handleQualifyBuyer = useCallback(async (entityId: string) => {
+    autoHangup();
+    clearTimer();
+    tagDisposition('Answered');
+    try {
+      await apiQualifyBuyerFromLead(entityId);
+      pushHistory({ index: queueIndex });
+      setActionSuccessMessage('Buyer added to the Buyers page!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to qualify buyer');
+    }
+  }, [tagDisposition, autoHangup, clearTimer, pushHistory, queueIndex]);
 
   // ── Follow-up modal handlers ───────────────────────────────
   const handleOpenFollowUpModal = useCallback((entityId: string) => {
@@ -748,6 +768,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         notesDraft={notesDraft}
         onNotesChange={setNotesDraft}
         onDisposition={handleDisposition}
+        isBuyerList={isBuyerList}
+        onQualifyBuyer={handleQualifyBuyer}
         onBack={handleBack}
         onOpenFollowUpModal={handleOpenFollowUpModal}
         onNoAnswer={handleNoAnswer}

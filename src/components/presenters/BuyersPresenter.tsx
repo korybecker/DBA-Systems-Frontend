@@ -289,7 +289,11 @@ export function BuyersPresenter({
                   </td>
                   <td class="whitespace-nowrap">
                     <Badge variant={buyer.source === 'public_form' ? 'success' : 'neutral'} size="sm">
-                      {buyer.source === 'public_form' ? 'self-signed' : 'manual'}
+                      {buyer.source === 'public_form'
+                        ? 'self-signed'
+                        : buyer.source === 'dialer'
+                          ? 'dialer'
+                          : 'manual'}
                     </Badge>
                   </td>
                   <td class="whitespace-nowrap">{formatDateTime(buyer.created_at)}</td>
