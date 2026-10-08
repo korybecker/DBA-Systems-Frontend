@@ -9,6 +9,7 @@ import { useEffect, useState, useCallback, useRef } from 'preact/hooks';
 import { PowerDialerPresenter } from '../presenters/PowerDialerPresenter';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
+import { QualifyLeadsModal } from '../presenters/QualifyLeadsModal';
 import {
   apiCreateEvent,
   apiScheduleFollowUp,
@@ -114,6 +115,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
   const [isAddPropertyModalOpen, setIsAddPropertyModalOpen] = useState(false);
   const [newPropertyAddress, setNewPropertyAddress] = useState('');
+
+  // ── Qualify-to-Lead listing picker (agent lists) ────────────
+  const [isQualifyLeadsModalOpen, setIsQualifyLeadsModalOpen] = useState(false);
+  const [qualifySelectedIds, setQualifySelectedIds] = useState<string[]>([]);
+  const [isQualifyingListings, setIsQualifyingListings] = useState(false);
 
   const timerRef = useRef<number | null>(null);
   const prevCallStatusRef = useRef(callStatus);
@@ -426,6 +432,92 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to qualify buyer');
     }
   }, [tagDisposition, autoHangup, clearTimer, pushHistory, queueIndex]);
+
+  // ── Qualify to Lead (agent lists) ──────────────────────────
+  // Pocket listings are leads in the 'Agent Listing' kanban stage, which the
+  // Leads page hides (useLeads filters that stage out). Pressing Qualify to
+  // Lead opens a picker so the operator chooses which of the agent's listings
+  // advance onto the pipeline ('Ingested'); the agent itself is moved to Active
+  // Deals regardless — the same promotion the plain disposition always did.
+  const handleQualifyToLead = useCallback(() => {
+    if (!isAgentList) return;
+    const pending = agentProperties.filter((p) => p.kanban_stage === 'Agent Listing');
+    if (pending.length === 0) {
+      // No pocket listings — keep the original agent disposition path.
+      const agentId = queue[queueIndex]?.id;
+      if (agentId) handleDisposition(agentId, 'Ingested');
+      return;
+    }
+    setQualifySelectedIds(pending.map((p) => p.id));
+    setIsQualifyLeadsModalOpen(true);
+  }, [isAgentList, agentProperties, queue, queueIndex, handleDisposition]);
+
+  const handleToggleQualifyListing = useCallback((id: string) => {
+    setQualifySelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }, []);
+
+  const handleSelectAllQualifyListings = useCallback(() => {
+    setQualifySelectedIds(
+      agentProperties.filter((p) => p.kanban_stage === 'Agent Listing').map((p) => p.id),
+    );
+  }, [agentProperties]);
+
+  const handleClearQualifyListings = useCallback(() => setQualifySelectedIds([]), []);
+
+  const handleConfirmQualifyListings = useCallback(async () => {
+    if (!isAgentList) return;
+    const agentId = queue[queueIndex]?.id;
+    const toSend = agentProperties.filter(
+      (p) => p.kanban_stage === 'Agent Listing' && qualifySelectedIds.includes(p.id),
+    );
+
+    autoHangup();
+    clearTimer();
+    tagDisposition('Answered');
+    setIsQualifyingListings(true);
+    try {
+      // Advance each selected pocket listing onto the Leads pipeline.
+      await Promise.all(toSend.map((p) => apiUpdateLeadStage(p.id, 'Ingested')));
+
+      // Agent promotion — identical to the plain Qualify to Lead behavior.
+      if (agentId) {
+        await apiUpdateAgent(agentId, {
+          connection_status: 'Active Deals',
+          list_id: 'agent-active-deals-list',
+          description: notesDraft,
+          last_contacted_at: new Date().toISOString(),
+        });
+        updateQueueEntity(agentId, {
+          connection_status: 'Active Deals',
+          list_id: 'agent-active-deals-list',
+          description: notesDraft,
+        });
+      }
+
+      // Reflect the stage locally so the picker no longer offers sent listings.
+      const sent = new Set(toSend.map((p) => p.id));
+      setAgentProperties((prev) =>
+        prev.map((p) => (sent.has(p.id) ? { ...p, kanban_stage: 'Ingested' } : p)),
+      );
+
+      setIsQualifyLeadsModalOpen(false);
+      setActionSuccessMessage(
+        toSend.length > 0
+          ? `${toSend.length} listing${toSend.length === 1 ? '' : 's'} sent to Leads!`
+          : 'Agent moved to Active Deals!',
+      );
+      pushHistory({ index: queueIndex });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send listings to Leads');
+    } finally {
+      setIsQualifyingListings(false);
+    }
+  }, [
+    isAgentList, queue, queueIndex, agentProperties, qualifySelectedIds,
+    autoHangup, clearTimer, tagDisposition, notesDraft, updateQueueEntity, pushHistory,
+  ]);
 
   // ── Follow-up modal handlers ───────────────────────────────
   const handleOpenFollowUpModal = useCallback((entityId: string) => {
@@ -770,6 +862,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onDisposition={handleDisposition}
         isBuyerList={isBuyerList}
         onQualifyBuyer={handleQualifyBuyer}
+        onQualifyToLead={handleQualifyToLead}
         onBack={handleBack}
         onOpenFollowUpModal={handleOpenFollowUpModal}
         onNoAnswer={handleNoAnswer}
@@ -839,6 +932,18 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           setIsOfferModalOpen(false);
           setActionSuccessMessage(message || 'Offer sent!');
         }}
+      />
+
+      <QualifyLeadsModal
+        isOpen={isQualifyLeadsModalOpen}
+        listings={agentProperties.filter((p) => p.kanban_stage === 'Agent Listing')}
+        selectedIds={qualifySelectedIds}
+        onToggle={handleToggleQualifyListing}
+        onSelectAll={handleSelectAllQualifyListings}
+        onClearAll={handleClearQualifyListings}
+        onConfirm={handleConfirmQualifyListings}
+        onClose={() => setIsQualifyLeadsModalOpen(false)}
+        isSubmitting={isQualifyingListings}
       />
     </div>
   );

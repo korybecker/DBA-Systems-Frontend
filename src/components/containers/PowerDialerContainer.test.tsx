@@ -16,7 +16,7 @@
  * provider); msw intercepts the single fetch gateway.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
@@ -87,9 +87,25 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
 }
 
 let leads: Lead[] = [];
+let agents: any[] = [];
 let leadRequestUrls: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
+
+function makeAgent(overrides: Record<string, any> = {}) {
+  return {
+    id: 'agent-1',
+    full_name: 'Pat Broker',
+    phone: '+13145559999',
+    email: 'pat@example.com',
+    connection_status: 'Cold',
+    list_id: 'agent-active-deals-list',
+    property_address: '10 Pine St',
+    property_price: 25000000,
+    property_source_url: null,
+    ...overrides,
+  };
+}
 
 const server = setupServer(
   http.get('/api/leads', ({ request }) => {
@@ -98,6 +114,13 @@ const server = setupServer(
     const listId = url.searchParams.get('list_id');
     const items = listId ? leads.filter((l) => l.list_id === listId) : leads;
     return HttpResponse.json({ items, total: items.length, page: 1, per_page: 50, pages: 1 });
+  }),
+  http.get('/api/agents', () =>
+    HttpResponse.json({ items: agents, total: agents.length, page: 1, per_page: 50, pages: 1 }),
+  ),
+  http.patch('/api/agents/:id', async ({ request, params }) => {
+    patches.push({ path: `/api/agents/${params.id}`, body: await request.json() });
+    return HttpResponse.json(agents.find((a) => a.id === params.id) ?? {});
   }),
   http.patch('/api/leads/:id/stage', async ({ request, params }) => {
     patches.push({ path: `/api/leads/${params.id}/stage`, body: await request.json() });
@@ -118,6 +141,7 @@ afterAll(() => server.close());
 afterEach(() => {
   server.resetHandlers();
   leads = [];
+  agents = [];
   leadRequestUrls = [];
   patches = [];
   buyerPosts = [];
@@ -210,5 +234,66 @@ describe('PowerDialerContainer Facebook queue', () => {
 
     await waitFor(() => expect(buyerPosts).toEqual(['/api/buyers/from-lead/lead-9']));
     expect(await screen.findByText(/Buyer added to the Buyers page!/)).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerContainer agent qualify to Lead', () => {
+  it('prompts for pocket listings, sends the selected ones to Leads, and promotes the agent', async () => {
+    agents = [makeAgent()];
+    leads = [
+      makeLead({ id: 'listing-1', address: '10 Pine St', list_id: null, agent_id: 'agent-1', kanban_stage: 'Agent Listing' }),
+      makeLead({ id: 'listing-2', address: '20 Cedar St', list_id: null, agent_id: 'agent-1', kanban_stage: 'Agent Listing' }),
+    ];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    // Wait for the agent's pocket listings to load before qualifying.
+    await screen.findByText('10 Pine St');
+    fireEvent.click(screen.getByRole('button', { name: 'Qualify to Lead' }));
+
+    // The picker lists every pocket listing, all pre-selected.
+    const modal = await screen.findByTestId('qualify-leads-modal');
+    expect(within(modal).getByText('10 Pine St')).toBeInTheDocument();
+    expect(within(modal).getByText('20 Cedar St')).toBeInTheDocument();
+
+    // Deselect the second listing — only the first should be sent.
+    const secondCheckbox = within(modal).getByText('20 Cedar St').closest('label')!.querySelector('input')!;
+    fireEvent.click(secondCheckbox);
+
+    fireEvent.click(within(modal).getByRole('button', { name: /Send 1 to Leads/ }));
+
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) => p.path === '/api/leads/listing-1/stage' && p.body.kanban_stage === 'Ingested',
+        ),
+      ).toBe(true),
+    );
+    expect(patches.some((p) => p.path === '/api/leads/listing-2/stage')).toBe(false);
+    // The agent is still moved to Active Deals.
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) => p.path === '/api/agents/agent-1' && p.body.connection_status === 'Active Deals',
+        ),
+      ).toBe(true),
+    );
+    expect(await screen.findByText(/1 listing sent to Leads!/)).toBeInTheDocument();
+  });
+
+  it('falls back to the plain agent disposition when there are no pocket listings', async () => {
+    agents = [makeAgent()];
+    leads = [];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Qualify to Lead' }));
+
+    expect(screen.queryByTestId('qualify-leads-modal')).toBeNull();
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) => p.path === '/api/agents/agent-1' && p.body.connection_status === 'Active Deals',
+        ),
+      ).toBe(true),
+    );
   });
 });
