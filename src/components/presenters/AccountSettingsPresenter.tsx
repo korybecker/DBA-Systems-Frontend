@@ -4,19 +4,21 @@
  * Presenter for the Account Settings page (/settings). Pure props-only
  * tab shell: Profile (read-only account details), API Keys
  * (delegated to ApiKeysPanel), Notifications (two-tier preferences), and
- * Organization (admin-only: email report subscriptions + contract
- * defaults). All state lives in the page's hooks.
+ * Organization (admin-only: Facebook lead SMS alerts, email report
+ * subscriptions + contract defaults). All state lives in the page's hooks.
  */
 
 import type { OperatorProfile } from '../../lib/auth';
 import type { UseApiKeysResult } from '../../hooks/useApiKeys';
 import type { UseContractTemplatesResult } from '../../hooks/useContractTemplates';
+import type { UseFacebookLeadSmsResult } from '../../hooks/useFacebookLeadSms';
 import type { UseNotificationSettingsResult } from '../../hooks/useNotificationSettings';
 import type { UseReportSettingsResult } from '../../hooks/useReportSettings';
 import { isAdmin } from '../../lib/auth';
 import { Badge, Card, CardBody, CardTitle, PageHeader } from '../ui';
 import { ApiKeysPanel } from './ApiKeysPanel';
 import { ContractDefaultsPanel } from './ContractDefaultsPanel';
+import { FacebookLeadSmsPanel } from './FacebookLeadSmsPanel';
 import { NotificationSettingsPanel } from './NotificationSettingsPanel';
 import { ReportSettingsPanel } from './ReportSettingsPanel';
 
@@ -28,6 +30,7 @@ export interface AccountSettingsPresenterProps {
   profile: OperatorProfile | null;
   apiKeys: UseApiKeysResult;
   contractDefaults: UseContractTemplatesResult;
+  facebookLeadSms: UseFacebookLeadSmsResult;
   notificationSettings: UseNotificationSettingsResult;
   reportSettings: UseReportSettingsResult;
 }
@@ -47,6 +50,7 @@ export function AccountSettingsPresenter({
   profile,
   apiKeys,
   contractDefaults,
+  facebookLeadSms,
   notificationSettings,
   reportSettings,
 }: AccountSettingsPresenterProps) {
@@ -99,6 +103,7 @@ export function AccountSettingsPresenter({
       ) : activeTab === 'organization' ? (
         isAdmin.value ? (
           <div class="space-y-6">
+            <FacebookLeadSmsPanel {...facebookLeadSms} />
             <ReportSettingsPanel {...reportSettings} />
             <ContractDefaultsPanel {...contractDefaults} />
           </div>

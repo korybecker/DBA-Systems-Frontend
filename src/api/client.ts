@@ -600,6 +600,12 @@ export interface OrgSettings {
   auto_tts_voicemail_enabled: boolean;
   /** Script the automatic voicemail drop speaks. */
   voicemail_tts_message: string;
+  /**
+   * Phone numbers that receive Meta/Facebook lead SMS alerts: the Instant
+   * Form answers when a new lead is ingested, and the property address once
+   * the seller completes the website form. Empty disables the alerts.
+   */
+  facebook_lead_sms_numbers: string[];
 }
 
 /** Partial PATCH body — omitted fields are left unchanged server-side. */
