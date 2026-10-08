@@ -65,6 +65,10 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
   const [fullName, setFullName] = useState(buyer?.full_name ?? '');
   const [phone, setPhone] = useState(buyer?.phone ?? '');
   const [email, setEmail] = useState(buyer?.email ?? '');
+  const [buyerType, setBuyerType] = useState<'buyer' | 'developer'>(
+    buyer?.buyer_type ?? 'buyer',
+  );
+  const [isNationwide, setIsNationwide] = useState(buyer?.is_nationwide ?? false);
   const [markets, setMarkets] = useState<MarketRowState[]>(
     buyer && buyer.markets.length > 0
       ? buyer.markets.map((m) => ({
@@ -100,8 +104,10 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
       setFormError('Name and phone are required.');
       return;
     }
-    if (cleanMarkets.length === 0) {
-      setFormError('Add at least one market.');
+    // A nationwide buyer covers every market, so markets are not required (and
+    // are cleared) while the checkbox is on.
+    if (!isNationwide && cleanMarkets.length === 0) {
+      setFormError('Add at least one market, or mark the buyer as Nationwide.');
       return;
     }
     setFormError(null);
@@ -109,7 +115,9 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
       full_name: fullName.trim(),
       phone: phone.trim(),
       email: email.trim() || null,
-      markets: cleanMarkets,
+      buyer_type: buyerType,
+      is_nationwide: isNationwide,
+      markets: isNationwide ? [] : cleanMarkets,
     });
   };
 
@@ -131,18 +139,43 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
         </FormField>
       </div>
 
-      <FormField label="Markets" hint="A buyer can have multiple markets; 'Entire state' covers every city in it.">
+      <FormField label="Buyer type">
+        <SelectInput value={buyerType} onChange={(e: any) => setBuyerType(e.target.value)}>
+          <option value="buyer">Buyer</option>
+          <option value="developer">Developer</option>
+        </SelectInput>
+      </FormField>
+
+      <label class="flex items-center gap-2 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          class="checkbox checkbox-sm"
+          checked={isNationwide}
+          onChange={(e: any) => setIsNationwide(e.target.checked)}
+        />
+        Nationwide — receives every blast regardless of market
+      </label>
+
+      <FormField
+        label="Markets"
+        hint={
+          isNationwide
+            ? 'Nationwide buyers cover every market; the picker is disabled.'
+            : "A buyer can have multiple markets; 'Entire state' covers every city in it."
+        }
+      >
         <div class="space-y-2">
           {markets.map((market, index) => (
             <div key={index} class="grid grid-cols-[1fr_6rem_auto] gap-2 items-center">
               <TextInput
                 value={market.city}
-                disabled={market.entireState}
+                disabled={isNationwide || market.entireState}
                 onInput={(e: any) => updateMarket(index, { city: e.target.value })}
                 placeholder={market.entireState ? 'Entire state' : 'City (e.g. Nashville)'}
               />
               <SelectInput
                 value={market.state}
+                disabled={isNationwide}
                 onChange={(e: any) => updateMarket(index, { state: e.target.value })}
               >
                 {US_STATES.map((s) => (
@@ -154,20 +187,21 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
                   <input
                     type="checkbox"
                     checked={market.entireState}
+                    disabled={isNationwide}
                     onChange={(e: any) => updateMarket(index, { entireState: e.target.checked })}
                     class="checkbox checkbox-xs"
                   />
                   All
                 </label>
                 {markets.length > 1 && (
-                  <Button size="xs" variant="ghost" onClick={() => removeMarket(index)}>
+                  <Button size="xs" variant="ghost" disabled={isNationwide} onClick={() => removeMarket(index)}>
                     ✕
                   </Button>
                 )}
               </div>
             </div>
           ))}
-          <Button size="sm" variant="secondary" outline onClick={addMarket}>
+          <Button size="sm" variant="secondary" outline disabled={isNationwide} onClick={addMarket}>
             + Add Market
           </Button>
         </div>
@@ -261,6 +295,7 @@ export function BuyersPresenter({
                 <th>Name</th>
                 <th>Phone</th>
                 <th>Email</th>
+                <th>Type</th>
                 <th>Markets</th>
                 <th>Source</th>
                 <th>Added</th>
@@ -269,23 +304,32 @@ export function BuyersPresenter({
             }
           >
             {isLoading ? (
-              <TableLoadingRow colSpan={7} />
+              <TableLoadingRow colSpan={8} />
             ) : buyers.length === 0 ? (
-              <TableEmptyRow colSpan={7} message="No buyers yet — add one or share the signup form on the main website." />
+              <TableEmptyRow colSpan={8} message="No buyers yet — add one or share the signup form on the main website." />
             ) : (
               buyers.map((buyer) => (
                 <tr key={buyer.id}>
                   <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
                   <td class="whitespace-nowrap">{buyer.phone}</td>
                   <td class="whitespace-nowrap">{buyer.email || '—'}</td>
+                  <td class="whitespace-nowrap">
+                    <Badge variant={buyer.buyer_type === 'developer' ? 'secondary' : 'neutral'} size="sm">
+                      {buyer.buyer_type === 'developer' ? 'Developer' : 'Buyer'}
+                    </Badge>
+                  </td>
                   <td>
-                    <div class="flex flex-wrap gap-1">
-                      {buyer.markets.map((market) => (
-                        <Badge key={market.id} variant="info" size="sm">
-                          {formatMarket(market)}
-                        </Badge>
-                      ))}
-                    </div>
+                    {buyer.is_nationwide ? (
+                      <Badge variant="warning" size="sm">Nationwide</Badge>
+                    ) : (
+                      <div class="flex flex-wrap gap-1">
+                        {buyer.markets.map((market) => (
+                          <Badge key={market.id} variant="info" size="sm">
+                            {formatMarket(market)}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td class="whitespace-nowrap">
                     <Badge variant={buyer.source === 'public_form' ? 'success' : 'neutral'} size="sm">

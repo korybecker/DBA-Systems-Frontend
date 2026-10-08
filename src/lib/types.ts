@@ -171,6 +171,10 @@ export interface Buyer {
   phone: string;
   email: string | null;
   source: 'manual' | 'public_form' | 'dialer';
+  /** 'buyer' or 'developer' (migration 042). Mirrors VALID_BUYER_TYPES. */
+  buyer_type: 'buyer' | 'developer';
+  /** Receives every blast regardless of market (markets is then empty). */
+  is_nationwide: boolean;
   markets: BuyerMarket[];
   created_at: string;
   updated_at: string;
@@ -186,11 +190,13 @@ export interface BuyerListResponse {
 
 /** Payload for creating a buyer (admin) or the public signup form.
  *  Email is optional — a buyer qualified from a buyer list may have only a
- *  name and phone. */
+ *  name and phone. Markets must be non-empty unless is_nationwide is set. */
 export interface BuyerPayload {
   full_name: string;
   phone: string;
   email: string | null;
+  buyer_type: 'buyer' | 'developer';
+  is_nationwide: boolean;
   markets: Array<{ city?: string | null; state: string }>;
 }
 
