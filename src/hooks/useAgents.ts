@@ -109,6 +109,8 @@ export function useAgents() {
   const [isMarketModalOpen, setIsMarketModalOpen] = useState(false);
   const [isEditMarketsModalOpen, setIsEditMarketsModalOpen] = useState(false);
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [isOfferModalOpen, setIsOfferModalOpen] = useState(false);
+  const [offerSuccessMessage, setOfferSuccessMessage] = useState<string | null>(null);
 
   // Registered markets (markets table, seeded from the Market Execution CSV)
   // power both the Market Search modal and the market filter dropdown.
@@ -379,6 +381,33 @@ export function useAgents() {
     [agents],
   );
 
+  // ── Submit Offer ──────────────────────────────────────────
+  // Replace the details modal with the shared Offer modal. The agent id is the
+  // offer target: the backend's agents flow finds-or-creates the linked lead
+  // from the agent record — the same contract the Calendar's agent-event offer
+  // uses. The details modal is closed first so the offer does not stack on top
+  // of it; closing the offer returns to the Agents page, not the details modal.
+  const handleOpenOffer = useCallback(
+    (id: string) => {
+      // Re-resolve like handleScheduleMeeting: a deep-linked agent may not be
+      // on the loaded page/list, so fall back to the current selection.
+      setSelectedAgent((prev) =>
+        prev && prev.id === id ? prev : agents.find((a) => a.id === id) || prev,
+      );
+      setIsDetailsModalOpen(false);
+      setOfferSuccessMessage(null);
+      setIsOfferModalOpen(true);
+    },
+    [agents],
+  );
+
+  const handleCloseOffer = useCallback(() => setIsOfferModalOpen(false), []);
+
+  const handleOfferSuccess = useCallback((message?: string) => {
+    setIsOfferModalOpen(false);
+    setOfferSuccessMessage(message || 'Offer sent!');
+  }, []);
+
   // Delete a campaign list: every agent in it moves to the trash page.
   // The list's tab is closed, and both the sidebar and the data grid
   // refetch so the trashed rows disappear from the current view.
@@ -497,6 +526,12 @@ export function useAgents() {
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
+    // Submit Offer (details modal -> shared Offer modal)
+    isOfferModalOpen,
+    handleOpenOffer,
+    handleCloseOffer,
+    offerSuccessMessage,
+    handleOfferSuccess,
     // List deletion (ADMIN only)
     canDeleteLists,
     onDeleteList: handleDeleteList,

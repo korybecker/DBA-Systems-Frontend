@@ -4,12 +4,12 @@
  * Pure UI DaisyUI modal component that acts as the primary agent profile view.
  * Displays full agent metadata (name, phone, editable email, licensing),
  * inline notes, upcoming-meeting alert, action buttons
- * (Call/Text/Schedule/Trash), call history, and the agent's Agent
+ * (Call/Text/Schedule/Submit Offer/Trash), call history, and the agent's Agent
  * Listing properties with a Zillow source link (same pattern as the Power
  * Dialer). Agent status changes via a select: moving an agent to Nurture /
- * Active Deals / No Answer is the modal's pipeline action — the Call Agent →
- * Submit Offer flow is owned by the dialer, so listing "Promote to Lead"
- * actions are intentionally absent here.
+ * Active Deals / No Answer is the modal's pipeline action. Submit Offer hands
+ * off to the page-level OfferModal (which replaces this modal). "Promote to
+ * Lead" listing actions remain the dialer's.
  * Built on the unified ui/ design-system primitives (theme-safe colors only).
  */
 
@@ -48,6 +48,11 @@ interface AgentDetailsModalProps {
   onDelete: (agentId: string) => void;
   onChangeStatus: (agentId: string, status: AgentStatusAction) => void | Promise<void>;
   onScheduleMeeting: (agentId: string) => void;
+  /**
+   * Hand off to the page-level Offer modal. The parent closes this details
+   * modal first so the offer replaces it rather than stacking on top.
+   */
+  onSubmitOffer?: (agentId: string) => void;
   /**
    * Persist agent field updates (description, email) via PATCH. Async
    * handlers are awaited — throw/reject to keep the inline editor open
@@ -121,7 +126,7 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSaveAgent, onAddPocketListing
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -475,6 +480,19 @@ export function AgentDetailsModal({
         >
           {event ? 'Reschedule Meeting' : 'Schedule Meeting'}
         </Button>
+
+        {/* Opens the shared Offer modal for this agent (the parent closes this
+            details modal first so the offer replaces it). */}
+        {onSubmitOffer && (
+          <Button
+            variant="primary"
+            size="sm"
+            data-testid="agent-submit-offer-btn"
+            onClick={() => onSubmitOffer(agent.id)}
+          >
+            ⚡ Submit Offer
+          </Button>
+        )}
 
         <Button
           variant="error"
