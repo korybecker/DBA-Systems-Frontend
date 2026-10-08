@@ -10,7 +10,7 @@
  * single fetch gateway.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen } from '@testing-library/preact';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { Router } from 'wouter-preact';
@@ -198,5 +198,17 @@ describe('LeadDetail owner vs agent card', () => {
 
     expect(await screen.findByTestId('owner-card')).toBeInTheDocument();
     expect(screen.queryByTestId('ad-creative-card')).not.toBeInTheDocument();
+  });
+
+  it('opens the shared Offer modal from Submit Offer with the lead prefilled', async () => {
+    renderDetail(makeLead({ lead_source: 'Facebook', agent_id: null }));
+
+    fireEvent.click(await screen.findByTestId('submit-offer-btn'));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    // Off-market lead → the Direct Cash flow, seller identity prefilled.
+    expect(screen.getByText(/Send Direct Cash Offer/)).toBeInTheDocument();
+    expect((screen.getByPlaceholderText('John & Jane Smith') as HTMLInputElement).value).toBe('John Smith');
   });
 });

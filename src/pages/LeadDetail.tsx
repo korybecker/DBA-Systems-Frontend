@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatPrice, formatDateTime } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
+import { canCustomizeDocuments } from '../lib/auth';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { useLeadAdCreative } from '../hooks/useLeadAdCreative';
@@ -17,6 +18,7 @@ import { AgentCard } from '../components/presenters/AgentCard';
 import { AdCreativeCard } from '../components/presenters/AdCreativeCard';
 import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
+import { OfferModal } from '../components/presenters/OfferModal';
 import { CallHistory } from '../components/common/CallHistory';
 import {
   Alert,
@@ -252,6 +254,11 @@ export function LeadDetail({ params }: LeadDetailProps) {
     handleDeleteLead,
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
+    isOfferModalOpen,
+    openOfferModal,
+    closeOfferModal,
+    offerMessage,
+    handleOfferSuccess,
   } = useLeadDetail(params.id);
 
   const documentHistory = useLeadDocuments(params.id);
@@ -281,6 +288,11 @@ export function LeadDetail({ params }: LeadDetailProps) {
 
   return (
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {offerMessage && (
+        <div class="lg:col-span-2">
+          <Alert variant="success">{offerMessage}</Alert>
+        </div>
+      )}
       {/* Left Column - Property Details */}
       <div class="space-y-6">
         <Card>
@@ -356,6 +368,16 @@ export function LeadDetail({ params }: LeadDetailProps) {
                   ? `✓ Verbal Offer Given · ${formatDateTime(lead.verbal_offer_given_at)}`
                   : 'Verbal Offer Given'}
               </Button>
+              {/* Opens the shared OfferModal with this lead already selected —
+                  the same document creator used on the Documents page. */}
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="submit-offer-btn"
+                onClick={openOfferModal}
+              >
+                ⚡ Submit Offer
+              </Button>
             </CardActions>
           </CardBody>
         </Card>
@@ -398,6 +420,25 @@ export function LeadDetail({ params }: LeadDetailProps) {
         onClose={() => setIsEditOpen(false)}
         onSaved={handleSaveLead}
         isSaving={isSavingEdit}
+      />
+
+      {/* Submit Offer — the shared OfferModal, opened with this lead already
+          selected (no entity picker). An on-market lead preloads its listing
+          agent; off-market leads default to the Direct Cash flow. */}
+      <OfferModal
+        isOpen={isOfferModalOpen}
+        prospectOrLeadId={lead.id}
+        dialerSource={lead.agent_id ? 'agents' : 'prospects'}
+        defaultEmail={lead.owner_email || ''}
+        defaultSellerName={lead.owner_name || ''}
+        defaultAgentName={agent?.full_name || ''}
+        defaultAgentEmail={agent?.email || ''}
+        canEditDocument={canCustomizeDocuments.value}
+        onClose={closeOfferModal}
+        onSuccess={(message) => {
+          handleOfferSuccess(message);
+          documentHistory.refetch();
+        }}
       />
     </div>
   );

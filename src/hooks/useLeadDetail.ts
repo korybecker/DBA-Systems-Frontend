@@ -2,9 +2,12 @@
  * frontend/src/hooks/useLeadDetail.ts
  *
  * All state, side effects, and API interactions for the Lead Detail page:
- * lead/agent loading, editing (PATCH), and soft-delete (trash).
- * The Deal Strategy & Offer and Direct Contact flows were removed with
- * their sections — this hook no longer loads communications.
+ * lead/agent loading, editing (PATCH), soft-delete (trash), the pipeline-neutral
+ * verbal offer, and the Submit Offer modal (the shared OfferModal, opened with
+ * this lead already selected).
+ *
+ * The Direct Contact flow was removed with its section — this hook no longer
+ * loads communications.
  */
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
@@ -21,6 +24,10 @@ export function useLeadDetail(leadId: string) {
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRecordingVerbalOffer, setIsRecordingVerbalOffer] = useState(false);
+
+  // ── Submit Offer modal (shared OfferModal) ─────────────────
+  const [isOfferModalOpen, setIsOfferModalOpen] = useState(false);
+  const [offerMessage, setOfferMessage] = useState<string | null>(null);
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -102,6 +109,22 @@ export function useLeadDetail(leadId: string) {
     }
   }, [lead, leadId]);
 
+  // ── Submit Offer modal ─────────────────────────────────────
+  // Opens the shared OfferModal with this lead already selected. Success
+  // closes the modal and surfaces the delivery message; the page also
+  // refreshes its document history so the new record appears immediately.
+  const openOfferModal = useCallback(() => {
+    setOfferMessage(null);
+    setIsOfferModalOpen(true);
+  }, []);
+
+  const closeOfferModal = useCallback(() => setIsOfferModalOpen(false), []);
+
+  const handleOfferSuccess = useCallback((message?: string) => {
+    setIsOfferModalOpen(false);
+    setOfferMessage(message || 'Offer sent!');
+  }, []);
+
   return {
     // Data
     lead,
@@ -120,5 +143,11 @@ export function useLeadDetail(leadId: string) {
     // Verbal offer
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
+    // Submit Offer modal
+    isOfferModalOpen,
+    openOfferModal,
+    closeOfferModal,
+    offerMessage,
+    handleOfferSuccess,
   };
 }
