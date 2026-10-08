@@ -8,7 +8,9 @@
  */
 
 import type { useDocuments } from '../../hooks/useDocuments';
+import { canCustomizeDocuments } from '../../lib/auth';
 import { formatDateTime } from '../../lib/format';
+import { OfferModal } from './OfferModal';
 import {
   Alert,
   Badge,
@@ -90,6 +92,11 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
     viewContract,
     downloadingDocId,
     downloadError,
+    isNewDocumentOpen,
+    newDocumentMessage,
+    openNewDocument,
+    closeNewDocument,
+    handleNewDocumentSuccess,
   } = props;
 
   return (
@@ -97,10 +104,14 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
       <PageHeader
         title="Documents"
         subtitle="Every generated draft and Documenso envelope in your organization — searchable, filterable, paginated, and viewable once signed."
+        actions={
+          <Button onClick={openNewDocument}>New Document</Button>
+        }
       />
 
       {error && <Alert variant="error">{error}</Alert>}
       {downloadError && <Alert variant="error">{downloadError}</Alert>}
+      {newDocumentMessage && <Alert variant="success">{newDocumentMessage}</Alert>}
 
       {/* Filters */}
       <Card>
@@ -229,6 +240,14 @@ export function DocumentsPresenter(props: DocumentsPresenterProps) {
       <div class="flex justify-end">
         <Pagination page={currentPage} totalPages={pages} onPageChange={(p) => setPage(p)} />
       </div>
+
+      <OfferModal
+        isOpen={isNewDocumentOpen}
+        entitySelector
+        canEditDocument={canCustomizeDocuments.value}
+        onClose={closeNewDocument}
+        onSuccess={handleNewDocumentSuccess}
+      />
     </div>
   );
 }

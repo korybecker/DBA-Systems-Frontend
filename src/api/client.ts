@@ -1148,8 +1148,25 @@ export async function apiJoinCoaching(callId: string, mode: CoachingMode): Promi
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface OfferRequest {
-  prospect_or_lead_id: string;
+  /**
+   * Lead/agent id to resolve. Omitted (undefined / null) means manual-entry
+   * mode: the document renders purely from the operator-supplied fields and
+   * no lead or agent record is read, created, or mutated.
+   */
+  prospect_or_lead_id?: string;
   dialer_source: 'prospects' | 'agents';
+  /**
+   * Subject property address — required context in manual-entry mode
+   * (overrides the lead record when both are present).
+   */
+  property_address?: string;
+  /**
+   * Operator-edited copy of the base template (seeded from
+   * `apiGetOfferTemplateSource`). When present the server renders it for THIS
+   * generation only; the base template file is never modified. Manager/admin
+   * capability.
+   */
+  custom_html?: string;
   purchase_price: number;
   seller_name?: string;
   seller_email?: string;
@@ -1262,6 +1279,42 @@ export async function apiPreviewOffer(body: PreviewOfferRequest): Promise<Blob> 
     throw new APIError(await extractOfferError(response, 'Failed to render preview'), response.status);
   }
   return response.blob();
+}
+
+export interface OfferTemplateSourceRequest {
+  dialer_source?: 'prospects' | 'agents';
+  creative_deal?: boolean;
+  novation_deal?: boolean;
+}
+
+export interface OfferTemplateSourceResponse {
+  template_key: string;
+  /** Untouched base template source (HTML/Jinja) — never a saved override. */
+  html_content: string;
+}
+
+/**
+ * Fetch the UNTOUCHED base template source a given deal configuration would
+ * render, to seed the per-generation document editor. Manager/admin only.
+ * POST /api/documenso/template-source
+ */
+export async function apiGetOfferTemplateSource(
+  body: OfferTemplateSourceRequest,
+): Promise<OfferTemplateSourceResponse> {
+  const response = await fetch(`${BASE_URL}/api/documenso/template-source`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    throw new APIError(await extractOfferError(response, 'Failed to load the base template'), response.status);
+  }
+  return response.json() as Promise<OfferTemplateSourceResponse>;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
