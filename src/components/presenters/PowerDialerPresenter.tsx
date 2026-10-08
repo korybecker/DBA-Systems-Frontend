@@ -55,6 +55,12 @@ export interface PowerDialerPresenterProps {
   /** Buyer-list mode: show "Qualify to Buyer" instead of "Qualify to Lead". */
   isBuyerList?: boolean;
   onQualifyBuyer?: (leadId: string) => void;
+  /**
+   * Agent-list mode: "Qualify to Lead" opens the pocket-listing picker so the
+   * operator chooses which listings advance onto the Leads pipeline. The
+   * container falls back to the plain agent disposition when there are none.
+   */
+  onQualifyToLead?: () => void;
   onBack: () => void;
   onOpenFollowUpModal: (leadId: string) => void;
   onNoAnswer: (leadId: string) => void;
@@ -92,7 +98,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -552,6 +558,13 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   onClick={() => onQualifyBuyer?.(currentLead.id)}
                 >
                   Qualify to Buyer
+                </Button>
+              ) : isAgentList ? (
+                <Button
+                  size="sm"
+                  onClick={() => onQualifyToLead?.()}
+                >
+                  Qualify to Lead
                 </Button>
               ) : (
                 <Button
