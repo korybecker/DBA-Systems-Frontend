@@ -115,6 +115,30 @@ export function useDocuments() {
     }
   }, []);
 
+  // ── New Document flow (create a draft/envelope from the Documents page) ──
+  // The list page has no dialer context, so the OfferModal runs in
+  // entity-selector mode. Success re-fetches the list and surfaces a message.
+  const [isNewDocumentOpen, setIsNewDocumentOpen] = useState(false);
+  const [newDocumentMessage, setNewDocumentMessage] = useState<string | null>(null);
+
+  const openNewDocument = useCallback(() => {
+    setNewDocumentMessage(null);
+    setIsNewDocumentOpen(true);
+  }, []);
+
+  const closeNewDocument = useCallback(() => {
+    setIsNewDocumentOpen(false);
+  }, []);
+
+  const handleNewDocumentSuccess = useCallback(
+    (message?: string) => {
+      setIsNewDocumentOpen(false);
+      setNewDocumentMessage(message || 'Document created.');
+      refetch();
+    },
+    [refetch],
+  );
+
   return {
     items,
     total,
@@ -134,5 +158,10 @@ export function useDocuments() {
     viewContract,
     downloadingDocId,
     downloadError,
+    isNewDocumentOpen,
+    newDocumentMessage,
+    openNewDocument,
+    closeNewDocument,
+    handleNewDocumentSuccess,
   };
 }

@@ -89,6 +89,14 @@ export const canAccessAgents = computed(
 export const canViewTeamMetrics = computed(
   () => isAdmin.value || authState.value.profile?.role === 'manager',
 );
+
+// Per-generation document editing (mirrors the manager/admin gate on
+// POST /api/documenso/template-source and the custom_html check on the offer
+// paths): admins and managers may customize document content; employees may
+// still create documents but not edit the template body.
+export const canCustomizeDocuments = computed(
+  () => isAdmin.value || authState.value.profile?.role === 'manager',
+);
 export const operatorDisplayName = computed(() => {
   const profile = authState.value.profile;
   if (!profile) return authState.value.username ?? '';
