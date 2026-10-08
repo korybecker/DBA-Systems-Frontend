@@ -3,12 +3,13 @@
  *
  * All state, side effects, and API interaction for the ADMIN Billing &
  * Infrastructure Expenses page (/admin/billing): summary stats, the static
- * expense CRUD (editor modal + soft-delete), and the Twilio usage section
- * with its manual sync action.
+ * expense CRUD (editor modal + soft-delete), the Twilio + Meta usage sections
+ * with their manual sync actions, and the on-demand expense-report download.
  *
- * Three independent useApiData loads (summary / expenses / usage) so each
- * mutation can refetch exactly what it invalidates: expense writes refetch
- * expenses + summary; a Twilio sync refetches usage + summary.
+ * Independent useApiData loads (summary / expenses / twilio usage / meta
+ * usage) so each mutation can refetch exactly what it invalidates: expense
+ * writes refetch expenses + summary; a usage sync refetches its usage +
+ * summary.
  */
 
 import { useCallback, useState } from 'preact/hooks';
@@ -16,14 +17,20 @@ import {
   APIError,
   apiCreateExpense,
   apiDeleteExpense,
+  apiDownloadExpenseReport,
   apiGetBillingExpenses,
   apiGetBillingSummary,
+  apiGetMetaUsage,
   apiGetTwilioUsage,
+  apiSyncMetaUsage,
   apiSyncTwilioUsage,
   apiUpdateExpense,
+  TAX_CATEGORIES,
   type BillingSummary,
   type ExpenseCreatePayload,
   type ExpenseItem,
+  type MetaUsageResponse,
+  type TaxCategory,
   type TwilioUsageResponse,
 } from '../api/client';
 import { useApiData } from './useApiData';
@@ -32,14 +39,25 @@ import { useApiData } from './useApiData';
  *  expense_items CHECK constraint (migration 009) — change all three together. */
 export const EXPENSE_CADENCES = ['monthly', 'yearly', 'one_time'] as const;
 
-const TWILIO_USAGE_DAYS = 30;
+/** Re-exported vocabulary mirror of VALID_TAX_CATEGORIES (backend
+ *  billing/schemas.py) and the expense_items CHECK constraint (migration 039).
+ *  Presenters import it from here so the hook remains the frontend source. */
+export { TAX_CATEGORIES };
+export type { TaxCategory };
+
+const USAGE_DAYS = 30;
 
 export interface UseBillingResult {
   summary: BillingSummary | null;
   expenses: ExpenseItem[];
   usage: TwilioUsageResponse | null;
+  metaUsage: MetaUsageResponse | null;
   isLoading: boolean;
   error: string | null;
+  // Report download (on-demand, not the scheduled email)
+  isDownloading: boolean;
+  downloadError: string | null;
+  downloadReport: () => Promise<void>;
   // Editor modal (create + edit share one form)
   isEditorOpen: boolean;
   editingExpense: ExpenseItem | null;
@@ -56,6 +74,10 @@ export interface UseBillingResult {
   isSyncing: boolean;
   syncError: string | null;
   syncUsage: () => Promise<void>;
+  // Meta ads sync
+  isMetaSyncing: boolean;
+  metaSyncError: string | null;
+  syncMetaUsage: () => Promise<void>;
 }
 
 export function useBilling(): UseBillingResult {
@@ -78,7 +100,30 @@ export function useBilling(): UseBillingResult {
     error: usageError,
     isLoading: usageLoading,
     refetch: refetchUsage,
-  } = useApiData<TwilioUsageResponse>(() => apiGetTwilioUsage(TWILIO_USAGE_DAYS), []);
+  } = useApiData<TwilioUsageResponse>(() => apiGetTwilioUsage(USAGE_DAYS), []);
+
+  const {
+    data: metaUsage,
+    error: metaUsageError,
+    isLoading: metaUsageLoading,
+    refetch: refetchMetaUsage,
+  } = useApiData<MetaUsageResponse>(() => apiGetMetaUsage(USAGE_DAYS), []);
+
+  // ── Report download ────────────────────────────────────────────────────────
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const downloadReport = useCallback(async () => {
+    setIsDownloading(true);
+    setDownloadError(null);
+    try {
+      await apiDownloadExpenseReport();
+    } catch (err) {
+      setDownloadError(err instanceof APIError ? err.message : 'Failed to download report.');
+    } finally {
+      setIsDownloading(false);
+    }
+  }, []);
 
   // ── Editor modal ─────────────────────────────────────────────────────────
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -162,12 +207,33 @@ export function useBilling(): UseBillingResult {
     }
   }, [refetchUsage, refetchSummary]);
 
+  // ── Meta ads sync ────────────────────────────────────────────────────────
+  const [isMetaSyncing, setIsMetaSyncing] = useState(false);
+  const [metaSyncError, setMetaSyncError] = useState<string | null>(null);
+
+  const syncMetaUsage = useCallback(async () => {
+    setIsMetaSyncing(true);
+    setMetaSyncError(null);
+    try {
+      await apiSyncMetaUsage();
+      await Promise.all([refetchMetaUsage(), refetchSummary()]);
+    } catch (err) {
+      setMetaSyncError(err instanceof APIError ? err.message : 'Meta sync failed.');
+    } finally {
+      setIsMetaSyncing(false);
+    }
+  }, [refetchMetaUsage, refetchSummary]);
+
   return {
     summary,
     expenses: expensesData?.items ?? [],
     usage,
-    isLoading: summaryLoading || expensesLoading || usageLoading,
-    error: summaryError ?? expensesError ?? usageError,
+    metaUsage,
+    isLoading: summaryLoading || expensesLoading || usageLoading || metaUsageLoading,
+    error: summaryError ?? expensesError ?? usageError ?? metaUsageError,
+    isDownloading,
+    downloadError,
+    downloadReport,
     isEditorOpen,
     editingExpense,
     openCreateModal,
@@ -181,5 +247,8 @@ export function useBilling(): UseBillingResult {
     isSyncing,
     syncError,
     syncUsage,
+    isMetaSyncing,
+    metaSyncError,
+    syncMetaUsage,
   };
 }
