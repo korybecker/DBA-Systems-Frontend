@@ -1418,6 +1418,23 @@ export async function apiGetCalendar(year: number, month: number): Promise<Calen
  *  expense_items CHECK constraint (migration 009) — change all three together. */
 export type ExpenseCadence = 'monthly' | 'yearly' | 'one_time';
 
+/** Mirrors VALID_TAX_CATEGORIES (backend billing/schemas.py) and the
+ *  expense_items.tax_category CHECK constraint (migration 039). */
+export const TAX_CATEGORIES = [
+  'advertising',
+  'telecommunications',
+  'software',
+  'hosting',
+  'professional_services',
+  'office',
+  'travel',
+  'equipment',
+  'insurance',
+  'other',
+] as const;
+
+export type TaxCategory = (typeof TAX_CATEGORIES)[number];
+
 /** All amounts are dollar floats on the wire (backend stores integer cents). */
 export interface ExpenseItem {
   id: string;
@@ -1428,6 +1445,13 @@ export interface ExpenseItem {
   start_date: string;
   end_date: string | null;
   notes: string | null;
+  /** Vendor invoice / receipt reference (tax audit). */
+  invoice_number: string | null;
+  tax_category: TaxCategory;
+  /** Date the cost was paid (YYYY-MM-DD); null when unrecorded. */
+  payment_date: string | null;
+  /** Whether the cost is a deductible business expense. */
+  tax_deductible: boolean;
   /** Monthly-equivalent dollars (yearly / 12); null for one_time. */
   monthly_equivalent: number | null;
   created_at: string;
@@ -1451,6 +1475,10 @@ export interface ExpenseCreatePayload {
   start_date: string;
   end_date?: string | null;
   notes?: string | null;
+  invoice_number?: string | null;
+  tax_category?: TaxCategory;
+  payment_date?: string | null;
+  tax_deductible?: boolean;
 }
 
 export type ExpenseUpdatePayload = Partial<ExpenseCreatePayload>;
@@ -1459,11 +1487,15 @@ export interface BillingSummary {
   monthly_run_rate: number;
   mtd_static: number;
   mtd_twilio: number;
+  mtd_meta: number;
   mtd_total: number;
   active_expense_count: number;
   twilio_configured: boolean;
   twilio_stale: boolean;
   twilio_synced_at: string | null;
+  meta_configured: boolean;
+  meta_stale: boolean;
+  meta_synced_at: string | null;
 }
 
 export interface TwilioUsageCategoryTotal {
@@ -1494,6 +1526,29 @@ export interface TwilioSyncResponse {
   synced: boolean;
   records_upserted: number;
   categories: string[];
+  synced_at: string;
+}
+
+export interface MetaUsageDay {
+  date: string;
+  amount: number;
+  currency: string;
+}
+
+export interface MetaUsageResponse {
+  days: number;
+  configured: boolean;
+  stale: boolean;
+  synced_at: string | null;
+  currency: string;
+  total_amount: number;
+  daily: MetaUsageDay[];
+}
+
+export interface MetaSyncResponse {
+  synced: boolean;
+  records_upserted: number;
+  ad_account_id: string | null;
   synced_at: string;
 }
 
@@ -1555,6 +1610,66 @@ export async function apiGetTwilioUsage(days: number = 30): Promise<TwilioUsageR
  */
 export async function apiSyncTwilioUsage(): Promise<TwilioSyncResponse> {
   return post<TwilioSyncResponse>('/api/billing/twilio-usage/sync');
+}
+
+/**
+ * Meta ad spend by day (ADMIN only).
+ * GET /api/billing/meta-usage?days=
+ */
+export async function apiGetMetaUsage(days: number = 30): Promise<MetaUsageResponse> {
+  return get<MetaUsageResponse>(`/api/billing/meta-usage${toQuery({ days })}`);
+}
+
+/**
+ * Force a Meta ad spend sync (ADMIN only, rate-limited).
+ * POST /api/billing/meta-usage/sync
+ */
+export async function apiSyncMetaUsage(): Promise<MetaSyncResponse> {
+  return post<MetaSyncResponse>('/api/billing/meta-usage/sync');
+}
+
+/** Extract a filename from a Content-Disposition header, or null. */
+function _attachmentFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(header);
+  return match ? decodeURIComponent(match[1].replace(/["']/g, '').trim()) : fallback;
+}
+
+/**
+ * Download the month-to-date expense report as a CSV (ADMIN only).
+ * GET /api/billing/report?format=csv
+ *
+ * Fetches with the Bearer token (never in the URL), then triggers a browser
+ * download from a blob object URL — the same authenticated-blob pattern as
+ * apiCreateLeadAdCreativeUrl. Returns when the download has been initiated.
+ */
+export async function apiDownloadExpenseReport(): Promise<void> {
+  const response = await fetch(`${BASE_URL}/api/billing/report?format=csv`, {
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new APIError(body || `Request failed: ${response.status}`, response.status);
+  }
+
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const filename = _attachmentFilename(
+    response.headers.get('Content-Disposition'),
+    'billing-expense-report.csv',
+  );
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

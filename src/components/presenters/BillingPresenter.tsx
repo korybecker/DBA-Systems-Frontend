@@ -4,9 +4,9 @@
  * Presenter for the ADMIN Billing & Infrastructure Expenses page
  * (/admin/billing). Pure UI — every prop comes from hooks/useBilling.ts.
  *
- * Sections: summary stats, stale/mock-mode Twilio notices, the static
- * expense table with the create/edit editor modal, and the Twilio usage
- * breakdown (per-category cards + per-day table).
+ * Sections: summary stats, download-report + sync actions, stale/mock-mode
+ * notices, the static expense table (with tax-audit columns) and its
+ * create/edit editor modal, and the Twilio + Meta usage breakdowns.
  */
 
 import { useState } from 'preact/hooks';
@@ -28,13 +28,15 @@ import {
   TableLoadingRow,
   TextArea,
   TextInput,
+  Toggle,
 } from '../ui';
 import type {
   ExpenseCadence,
   ExpenseCreatePayload,
   ExpenseItem,
+  TaxCategory,
 } from '../../api/client';
-import { EXPENSE_CADENCES, type UseBillingResult } from '../../hooks/useBilling';
+import { EXPENSE_CADENCES, TAX_CATEGORIES, type UseBillingResult } from '../../hooks/useBilling';
 import { formatCurrency, formatDateTime } from '../../lib/format';
 
 /** Human labels for Twilio usage categories (fallback: raw category). */
@@ -44,6 +46,14 @@ const CATEGORY_LABELS: Record<string, string> = {
   recordingstorage: 'Recording Storage',
   phonenumbers: 'Phone Numbers',
 };
+
+/** "professional_services" -> "Professional Services". */
+function formatTaxCategory(category: string): string {
+  return category
+    .split('_')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Editor modal form — keyed by expense id so opening a different expense
@@ -66,6 +76,10 @@ function ExpenseForm({ expense, isSaving, saveError, onSave, onClose }: ExpenseF
   const [startDate, setStartDate] = useState(expense?.start_date ?? '');
   const [endDate, setEndDate] = useState(expense?.end_date ?? '');
   const [notes, setNotes] = useState(expense?.notes ?? '');
+  const [invoiceNumber, setInvoiceNumber] = useState(expense?.invoice_number ?? '');
+  const [taxCategory, setTaxCategory] = useState<TaxCategory>(expense?.tax_category ?? 'other');
+  const [paymentDate, setPaymentDate] = useState(expense?.payment_date ?? '');
+  const [taxDeductible, setTaxDeductible] = useState(expense?.tax_deductible ?? true);
   const [formError, setFormError] = useState<string | null>(null);
 
   const handleSubmit = async (e: Event) => {
@@ -92,6 +106,10 @@ function ExpenseForm({ expense, isSaving, saveError, onSave, onClose }: ExpenseF
       start_date: startDate,
       end_date: endDate || null,
       notes: notes.trim() || null,
+      invoice_number: invoiceNumber.trim() || null,
+      tax_category: taxCategory,
+      payment_date: paymentDate || null,
+      tax_deductible: taxDeductible,
     });
   };
 
@@ -142,6 +160,36 @@ function ExpenseForm({ expense, isSaving, saveError, onSave, onClose }: ExpenseF
         </FormField>
       </div>
 
+      <div class="divider my-1 text-xs text-base-content/50">Tax details</div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <FormField label="Tax category">
+          <SelectInput value={taxCategory} onChange={(e: any) => setTaxCategory(e.target.value as TaxCategory)}>
+            {TAX_CATEGORIES.map((c) => (
+              <option key={c} value={c}>{formatTaxCategory(c)}</option>
+            ))}
+          </SelectInput>
+        </FormField>
+
+        <FormField label="Invoice #" hint="Vendor invoice / receipt reference">
+          <TextInput value={invoiceNumber} onInput={(e: any) => setInvoiceNumber(e.target.value)} placeholder="INV-1234" />
+        </FormField>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <FormField label="Payment date" hint="When the cost was paid">
+          <TextInput type="date" value={paymentDate} onInput={(e: any) => setPaymentDate(e.target.value)} />
+        </FormField>
+        <div class="flex items-end pb-1">
+          <Toggle
+            label="Tax deductible"
+            checked={taxDeductible}
+            onChange={setTaxDeductible}
+            hint="Uncheck for non-deductible costs"
+          />
+        </div>
+      </div>
+
       <FormField label="Notes">
         <TextArea value={notes} onInput={(e: any) => setNotes(e.target.value)} rows={2} placeholder="Optional" />
       </FormField>
@@ -166,8 +214,12 @@ export function BillingPresenter({
   summary,
   expenses,
   usage,
+  metaUsage,
   isLoading,
   error,
+  isDownloading,
+  downloadError,
+  downloadReport,
   isEditorOpen,
   editingExpense,
   openCreateModal,
@@ -181,32 +233,52 @@ export function BillingPresenter({
   isSyncing,
   syncError,
   syncUsage,
+  isMetaSyncing,
+  metaSyncError,
+  syncMetaUsage,
 }: UseBillingResult) {
   const twilioConfigured = summary?.twilio_configured ?? usage?.configured ?? false;
   const twilioStale = (summary?.twilio_stale ?? false) || (usage?.stale ?? false);
   const syncedAt = summary?.twilio_synced_at ?? usage?.synced_at ?? null;
+
+  const metaConfigured = summary?.meta_configured ?? metaUsage?.configured ?? false;
+  const metaStale = (summary?.meta_stale ?? false) || (metaUsage?.stale ?? false);
+  const metaSyncedAt = summary?.meta_synced_at ?? metaUsage?.synced_at ?? null;
+
   const activeDaily = usage?.daily.filter(
-  (day) => day.amount > 0 || parseFloat(day.usage_quantity ?? '0') > 0
-) ?? [];
+    (day) => day.amount > 0 || parseFloat(day.usage_quantity ?? '0') > 0
+  ) ?? [];
+  const activeMetaDaily = metaUsage?.daily.filter((day) => day.amount > 0) ?? [];
 
   return (
     <div class="space-y-6">
       <PageHeader
         title="Billing & Infrastructure"
         actions={
-          <Button
-            variant="secondary"
-            onClick={syncUsage}
-            loading={isSyncing}
-            disabled={!twilioConfigured}
-          >
-            Sync Twilio Usage
-          </Button>
+          <div class="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={downloadReport}
+              loading={isDownloading}
+            >
+              Download Report
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={syncUsage}
+              loading={isSyncing}
+              disabled={!twilioConfigured}
+            >
+              Sync Twilio Usage
+            </Button>
+          </div>
         }
       />
 
       {error && <Alert variant="error">{error}</Alert>}
       {syncError && <Alert variant="error">{syncError}</Alert>}
+      {metaSyncError && <Alert variant="error">{metaSyncError}</Alert>}
+      {downloadError && <Alert variant="error">{downloadError}</Alert>}
 
       {!isLoading && !twilioConfigured && (
         <Alert variant="info">
@@ -219,6 +291,20 @@ export function BillingPresenter({
         <Alert variant="warning">
           Twilio usage data may be stale — the last sync failed or is outdated.
           {syncedAt ? ` Last synced ${formatDateTime(syncedAt)}.` : ''}
+        </Alert>
+      )}
+
+      {!isLoading && !metaConfigured && (
+        <Alert variant="info">
+          Meta ad account credentials are not configured on this server — ad
+          spend is unavailable.
+        </Alert>
+      )}
+
+      {metaConfigured && metaStale && (
+        <Alert variant="warning">
+          Meta ad spend data may be stale — the last sync failed or is outdated.
+          {metaSyncedAt ? ` Last synced ${formatDateTime(metaSyncedAt)}.` : ''}
         </Alert>
       )}
 
@@ -240,10 +326,15 @@ export function BillingPresenter({
           desc={syncedAt ? `Synced ${formatDateTime(syncedAt)}` : 'Not synced yet'}
         />
         <StatItem
+          title="MTD Meta Ads"
+          value={summary ? formatCurrency(summary.mtd_meta) : '—'}
+          desc={metaSyncedAt ? `Synced ${formatDateTime(metaSyncedAt)}` : 'Not synced yet'}
+        />
+        <StatItem
           title="MTD Total"
           variant="primary"
           value={summary ? formatCurrency(summary.mtd_total) : '—'}
-          desc="Static + usage"
+          desc="Static + usage + ads"
         />
       </Stats>
 
@@ -265,6 +356,8 @@ export function BillingPresenter({
                 <th>Vendor</th>
                 <th>Amount</th>
                 <th>Cadence</th>
+                <th>Tax Category</th>
+                <th>Invoice #</th>
                 <th>Start</th>
                 <th>Monthly Equiv.</th>
                 <th></th>
@@ -272,9 +365,9 @@ export function BillingPresenter({
             }
           >
             {isLoading ? (
-              <TableLoadingRow colSpan={7} />
+              <TableLoadingRow colSpan={9} />
             ) : expenses.length === 0 ? (
-              <TableEmptyRow colSpan={7} message="No expenses yet — add your first infrastructure cost." />
+              <TableEmptyRow colSpan={9} message="No expenses yet — add your first infrastructure cost." />
             ) : (
               expenses.map((expense) => (
                 <tr key={expense.id}>
@@ -286,6 +379,13 @@ export function BillingPresenter({
                       {expense.cadence === 'one_time' ? 'one-time' : expense.cadence}
                     </Badge>
                   </td>
+                  <td>
+                    {formatTaxCategory(expense.tax_category)}
+                    {!expense.tax_deductible && (
+                      <span class="text-xs text-base-content/50"> (non-deductible)</span>
+                    )}
+                  </td>
+                  <td>{expense.invoice_number || '—'}</td>
                   <td>{expense.start_date}</td>
                   <td>
                     {expense.monthly_equivalent !== null
@@ -368,6 +468,70 @@ export function BillingPresenter({
                         {day.usage_quantity ?? '—'} {day.usage_unit ?? ''}
                       </td>
                       <td>{formatCurrency(day.amount)}</td>
+                    </tr>
+                  ))
+                )}
+              </DataTable>
+            </>
+          )}
+        </CardBody>
+      </Card>
+
+      {/* ── Meta ad spend ─────────────────────────────────────────────── */}
+      <Card>
+        <CardBody>
+          <div class="flex items-center justify-between">
+            <CardTitle>Meta Ads (last {metaUsage?.days ?? 30} days)</CardTitle>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={syncMetaUsage}
+              loading={isMetaSyncing}
+              disabled={!metaConfigured}
+            >
+              Sync Meta Ads
+            </Button>
+          </div>
+
+          {isLoading ? (
+            <div class="flex justify-center py-8">
+              <span class="loading loading-spinner loading-md"></span>
+            </div>
+          ) : !metaUsage || metaUsage.daily.length === 0 ? (
+            <p class="text-base-content/50 py-4">
+              {metaConfigured
+                ? 'No ad spend recorded in this window yet.'
+                : 'Ad spend tracking activates once Meta ad credentials are configured.'}
+            </p>
+          ) : (
+            <>
+              <div class="mb-4 bg-base-200 rounded-box p-3 inline-block">
+                <div class="text-sm text-base-content/60">Total spend (last {metaUsage.days} days)</div>
+                <div class="text-xl font-bold">
+                  {formatCurrency(metaUsage.total_amount)}
+                  {metaUsage.currency && metaUsage.currency !== 'USD' ? ` ${metaUsage.currency}` : ''}
+                </div>
+              </div>
+
+              <DataTable
+                framed={false}
+                head={
+                  <>
+                    <th>Date</th>
+                    <th>Spend</th>
+                  </>
+                }
+              >
+                {activeMetaDaily.length === 0 ? (
+                  <TableEmptyRow colSpan={2} message="No daily records in this window." />
+                ) : (
+                  activeMetaDaily.map((day) => (
+                    <tr key={day.date}>
+                      <td>{day.date}</td>
+                      <td>
+                        {formatCurrency(day.amount)}
+                        {day.currency && day.currency !== 'USD' ? ` ${day.currency}` : ''}
+                      </td>
                     </tr>
                   ))
                 )}
