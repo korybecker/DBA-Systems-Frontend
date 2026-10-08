@@ -14,6 +14,7 @@ import {
   type SettingsTab,
 } from '../components/presenters/AccountSettingsPresenter';
 import { useApiKeys } from '../hooks/useApiKeys';
+import { useFacebookLeadSms } from '../hooks/useFacebookLeadSms';
 import { useNotificationSettings } from '../hooks/useNotificationSettings';
 import { useReportSettings } from '../hooks/useReportSettings';
 import { authState } from '../lib/auth';
@@ -39,6 +40,7 @@ export function AccountSettings() {
 
   const apiKeys = useApiKeys();
   const contractDefaults = useContractTemplates();
+  const facebookLeadSms = useFacebookLeadSms();
   const notificationSettings = useNotificationSettings();
   const reportSettings = useReportSettings();
 
@@ -49,6 +51,7 @@ export function AccountSettings() {
       profile={authState.value.profile}
       apiKeys={apiKeys}
       contractDefaults={contractDefaults}
+      facebookLeadSms={facebookLeadSms}
       notificationSettings={notificationSettings}
       reportSettings={reportSettings}
     />
