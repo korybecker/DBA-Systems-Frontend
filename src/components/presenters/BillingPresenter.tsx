@@ -271,6 +271,14 @@ export function BillingPresenter({
             >
               Sync Twilio Usage
             </Button>
+            <Button
+              variant="secondary"
+              onClick={syncMetaUsage}
+              loading={isMetaSyncing}
+              disabled={!metaConfigured}
+            >
+              Sync Meta Ads
+            </Button>
           </div>
         }
       />
@@ -480,18 +488,7 @@ export function BillingPresenter({
       {/* ── Meta ad spend ─────────────────────────────────────────────── */}
       <Card>
         <CardBody>
-          <div class="flex items-center justify-between">
-            <CardTitle>Meta Ads (last {metaUsage?.days ?? 30} days)</CardTitle>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={syncMetaUsage}
-              loading={isMetaSyncing}
-              disabled={!metaConfigured}
-            >
-              Sync Meta Ads
-            </Button>
-          </div>
+          <CardTitle>Meta Ads (last {metaUsage?.days ?? 30} days)</CardTitle>
 
           {isLoading ? (
             <div class="flex justify-center py-8">
