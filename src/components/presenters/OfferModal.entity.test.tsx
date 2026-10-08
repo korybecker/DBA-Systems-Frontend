@@ -54,7 +54,9 @@ beforeEach(() => {
   vi.spyOn(window, 'open').mockReturnValue({ location: {}, close: vi.fn() } as any);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function fillPrice(value = '150000') {
   fireEvent.input(screen.getByPlaceholderText('e.g. 150000'), { target: { value } });
@@ -111,17 +113,18 @@ describe('OfferModal document editor', () => {
 
     await waitFor(() => expect(screen.getByTestId('document-content-editor')).toBeInTheDocument());
     expect(capturedSource).toMatchObject({ dialer_source: 'prospects' });
-    // The editor seeds with the untouched base source.
+    // The editor seeds with the untouched base body (head styles are hidden).
     expect((screen.getByTestId('document-content-editor') as HTMLTextAreaElement).value).toContain('BASE TEMPLATE');
 
-    const edited = '<html><body>MY EDITED CLAUSE {{signature, r1}}</body></html>';
-    fireEvent.input(screen.getByTestId('document-content-editor'), { target: { value: edited } });
+    const editedBody = 'MY EDITED CLAUSE {{signature, r1}}';
+    fireEvent.input(screen.getByTestId('document-content-editor'), { target: { value: editedBody } });
 
     fillPrice();
     fillOfficialFields();
     fireEvent.click(screen.getByRole('button', { name: /Preview/i }));
 
     await waitFor(() => expect(capturedPreview).not.toBeNull());
-    expect(capturedPreview.custom_html).toBe(edited);
+    // The static head/tail are re-attached verbatim around the edited body.
+    expect(capturedPreview.custom_html).toBe(`<html><body>${editedBody}</body></html>`);
   });
 });

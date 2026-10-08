@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { apiDraftOffer, apiPreviewOffer, apiSendOffer } from '../../api/client';
 import { useEntityPicker, type EntityOption } from '../../hooks/useEntityPicker';
 import { useOfferDocumentEditor } from '../../hooks/useOfferDocumentEditor';
-import { Alert, Badge, Button, FormField, Modal, TextArea, TextInput, Toggle } from '../ui';
+import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle } from '../ui';
 
 export interface OfferModalProps {
   isOpen: boolean;
@@ -64,6 +64,10 @@ export function OfferModal({
   // Per-generation document editor (manager/admin). The edited copy rides on
   // the next request as custom_html; the base template is never saved.
   const editor = useOfferDocumentEditor();
+  const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [editorWrap, setEditorWrap] = useState(true);
+  const [editorFind, setEditorFind] = useState('');
+  const [editorFindIndex, setEditorFindIndex] = useState<number | null>(null);
 
   // Creative (seller-financing) terms — revealed by a toggle on the agent
   // dialer. Down Payment + Amortization Period anchor the financing terms;
@@ -183,11 +187,53 @@ export function OfferModal({
   // configuration. Not manager/admin-gated here — the caller only exposes the
   // button when allowed, and the backend enforces the role on send.
   const loadDocumentEditor = () => {
+    setEditorFind('');
+    setEditorFindIndex(null);
+    setEditorWrap(true);
     void editor.load({
       dialer_source: effectiveSource,
       creative_deal: creativeBody().creative_deal,
       novation_deal: novationBody().novation_deal,
     });
+  };
+
+  // Scroll the editor to a character offset (used by the section jump list).
+  const scrollEditorTo = (index: number) => {
+    const el = editorTextareaRef.current;
+    if (!el) return;
+    const line = (el.value.slice(0, index).match(/\n/g) || []).length;
+    const lineHeight = parseFloat(window.getComputedStyle(el).lineHeight) || 16;
+    el.scrollTop = Math.max(0, line * lineHeight - lineHeight * 3);
+  };
+
+  const jumpToSection = (index: number) => {
+    const el = editorTextareaRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(index, index);
+    scrollEditorTo(index);
+  };
+
+  const findInEditor = (direction: 1 | -1) => {
+    const el = editorTextareaRef.current;
+    const query = editorFind;
+    if (!el || !query) return;
+    const from = editorFindIndex === null
+      ? (direction === 1 ? el.selectionEnd : el.selectionStart - 1)
+      : (direction === 1 ? editorFindIndex + query.length : editorFindIndex - 1);
+    let idx = direction === 1
+      ? el.value.indexOf(query, Math.max(0, from))
+      : el.value.lastIndexOf(query, Math.min(from, el.value.length));
+    if (idx === -1) {
+      // Wrap around so repeated clicks keep cycling.
+      idx = direction === 1 ? el.value.indexOf(query) : el.value.lastIndexOf(query);
+    }
+    if (idx !== -1) {
+      setEditorFindIndex(idx);
+      el.focus();
+      el.setSelectionRange(idx, idx + query.length);
+      scrollEditorTo(idx);
+    }
   };
 
   // Entity + per-generation document fields shared by all three actions.
@@ -800,20 +846,89 @@ export function OfferModal({
 
             {editor.isOpen && (
               <>
-                <p class="text-xs text-base-content/50">
-                  Base template: <code class="font-mono">{editor.templateKey}</code>
-                </p>
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <p class="text-xs text-base-content/50">
+                    Base template: <code class="font-mono">{editor.templateKey}</code>
+                  </p>
+                  <div class="flex items-center gap-3">
+                    <label class="flex items-center gap-1.5 text-xs cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        class="checkbox checkbox-xs"
+                        checked={editorWrap}
+                        onChange={(e: any) => setEditorWrap(e.target.checked)}
+                        disabled={isBusy}
+                      />
+                      Wrap lines
+                    </label>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setEditorWrap((w) => !w)}
+                      title="Toggle between wrapped and horizontally-scrollable lines"
+                    >
+                      {editorWrap ? '↔ No-wrap' : '↵ Wrap'}
+                    </Button>
+                  </div>
+                </div>
+
+                {editor.sections.length > 0 && (
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-base-content/50 shrink-0">Jump to</span>
+                    <SelectInput
+                      class="select-sm text-xs"
+                      value=""
+                      onChange={(e: any) => {
+                        const value = e.target.value;
+                        if (value !== '') {
+                          jumpToSection(Number(value));
+                          e.target.value = '';
+                        }
+                      }}
+                      disabled={isBusy}
+                    >
+                      <option value="">Section…</option>
+                      {editor.sections.map((section) => (
+                        <option key={section.id} value={section.index}>{section.label}</option>
+                      ))}
+                    </SelectInput>
+                  </div>
+                )}
+
+                <div class="flex items-center gap-2">
+                  <TextInput
+                    class="input-sm text-xs"
+                    placeholder="Find in document…"
+                    value={editorFind}
+                    onInput={(e: any) => { setEditorFind(e.target.value); setEditorFindIndex(null); }}
+                    disabled={isBusy}
+                  />
+                  <Button size="xs" variant="ghost" outline onClick={() => findInEditor(-1)} disabled={isBusy || !editorFind}>
+                    Prev
+                  </Button>
+                  <Button size="xs" variant="ghost" outline onClick={() => findInEditor(1)} disabled={isBusy || !editorFind}>
+                    Next
+                  </Button>
+                </div>
+
                 <TextArea
-                  className="font-mono text-xs leading-relaxed whitespace-pre"
-                  rows={18}
+                  innerRef={editorTextareaRef}
+                  className={`font-mono text-xs leading-relaxed ${editorWrap ? 'whitespace-pre-wrap break-words overflow-x-hidden' : 'whitespace-pre overflow-x-auto'}`}
+                  rows={20}
                   spellcheck={false}
                   data-testid="document-content-editor"
-                  value={editor.customHtml}
-                  onInput={(e: any) => editor.setCustomHtml(e.target.value)}
+                  value={editor.bodyHtml}
+                  onInput={(e: any) => editor.setBodyHtml(e.target.value)}
                   disabled={isBusy}
                 />
+
+                <details class="text-xs">
+                  <summary class="cursor-pointer text-base-content/60">Page setup &amp; styles (read-only)</summary>
+                  <pre class="mt-2 max-h-40 overflow-auto rounded bg-base-100 border border-base-300 p-2 text-[10px] leading-snug">{editor.headHtml}</pre>
+                </details>
+
                 <p class="text-xs text-base-content/50">
-                  {editor.customHtml.length.toLocaleString()} characters · keep{' '}
+                  {editor.bodyHtml.length.toLocaleString()} characters · keep{' '}
                   <code class="font-mono">{'{{signature, r1}}'}</code>, <code class="font-mono">{'{{date, r1}}'}</code>{' '}
                   and the r2 equivalents intact so signature envelopes stay valid.
                 </p>

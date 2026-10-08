@@ -7,7 +7,7 @@
  * (with `input-error` wiring) so every form in the app looks identical.
  */
 
-import type { ComponentChildren, JSX } from 'preact';
+import type { ComponentChildren, JSX, Ref } from 'preact';
 
 export interface FormFieldProps {
   label: ComponentChildren;
@@ -66,11 +66,18 @@ export function SelectInput({ error = false, className = '', class: classAttr = 
 
 export type TextAreaProps = JSX.IntrinsicElements['textarea'] & {
   error?: boolean;
+  /**
+   * Forwarded to the inner <textarea>. A function component cannot receive a
+   * `ref` prop directly, so callers that need imperative access (scroll/select,
+   * e.g. the document editor) pass it here.
+   */
+  innerRef?: Ref<HTMLTextAreaElement>;
 };
 
-export function TextArea({ error = false, className = '', class: classAttr = '', ...rest }: TextAreaProps) {
+export function TextArea({ error = false, className = '', class: classAttr = '', innerRef, ...rest }: TextAreaProps) {
   return (
     <textarea
+      ref={innerRef}
       class={`textarea textarea-bordered w-full ${error ? 'textarea-error' : ''} ${className} ${classAttr}`}
       {...rest}
     />
