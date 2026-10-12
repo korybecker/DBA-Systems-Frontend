@@ -119,8 +119,8 @@ export function useSmsThreads(): UseSmsThreadsResult {
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [pendingContact, setPendingContact] = useState<SmsDraftContact | null>(null);
   // A thread resolved via a deep link even though it has no inbound reply
-  // (outbound-only outreach). Kept in the rail while selected so the thread
-  // header and composer survive the reply-only rail filter on later polls.
+  // (outbound-only non-Facebook outreach). Kept in the rail while selected so
+  // the thread header and composer survive the rail filter on later polls.
   const [resolvedThread, setResolvedThread] = useState<SmsConversation | null>(null);
   const [sending, setSending] = useState(false);
   const [batchSending, setBatchSending] = useState(false);
@@ -146,10 +146,10 @@ export function useSmsThreads(): UseSmsThreadsResult {
   );
 
   // ── Deep-link thread lookup ─────────────────────────────────────────────
-  // The rail lists only conversations with an inbound reply (unanswered
-  // outreach never floods the feed), so a /messages?contact=kind:id deep
-  // link to an outbound-only thread must be resolved explicitly — the
-  // backend's entity_kind+entity_id lookup bypasses the reply-only rule.
+  // The rail lists conversations with an inbound reply, plus Facebook/Meta
+  // ad-lead outreach (which surfaces before a reply). A /messages?contact=
+  // deep link to any other outbound-only thread must be resolved explicitly —
+  // the backend's entity_kind+entity_id lookup bypasses the rail rule.
   const railHasContact = pendingContact
     ? (conversationsData?.items ?? []).some(
         (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
@@ -352,8 +352,8 @@ export function useSmsThreads(): UseSmsThreadsResult {
         if (!selectedConversationId && sent.conversation_id) {
           // First message of a brand-new thread — select the created
           // conversation and pin a resolved thread so the header keeps the
-          // contact identity even though the reply-only rail does not list
-          // outbound-only conversations yet.
+          // contact identity even though the rail does not list outbound-only
+          // non-Facebook conversations (Facebook leads do surface).
           setSelectedConversationId(sent.conversation_id);
           setResolvedThread({
             id: sent.conversation_id,

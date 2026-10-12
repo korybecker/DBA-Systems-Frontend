@@ -2180,9 +2180,10 @@ export async function apiSendSmsBatch(
  * GET /api/sms/conversations?page=&per_page=&only_unread=&kind=
  *     &entity_kind=&entity_id=
  *
- * The rail lists only conversations with an inbound reply. Pass BOTH
- * entity_kind AND entity_id to resolve one specific thread (the deep-link
- * lookup), which bypasses the reply-only rule.
+ * The rail lists conversations with an inbound reply, plus Facebook/Meta
+ * ad-lead outreach (which surfaces before a reply). Pass BOTH entity_kind
+ * AND entity_id to resolve one specific thread (the deep-link lookup),
+ * which bypasses the rail rule entirely.
  */
 export async function apiGetSmsConversations(params: {
   page?: number;
