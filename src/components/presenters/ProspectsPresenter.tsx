@@ -20,6 +20,7 @@ import {
 import { ListClaimControls } from '../common/ListClaimControls';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { formatDateTimeShort } from '../../lib/format';
+import { FACEBOOK_NO_ANSWER_LIST_ID } from '../../api/client';
 import type { Lead, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
 
 interface CampaignList {
@@ -524,7 +525,12 @@ export function ProspectsPresenter({
         prefill={{
           audience: 'prospect',
           listId: activeListId ?? undefined,
-          templateKey: 'homeowner_offer',
+          // Facebook/Meta no-answer leads get the ad-lead follow-up; every
+          // other prospect list keeps the generic homeowner offer copy.
+          templateKey:
+            activeListId === FACEBOOK_NO_ANSWER_LIST_ID
+              ? 'meta_lead_no_pickup'
+              : 'homeowner_offer',
         }}
         onSend={onBatchText}
       />
