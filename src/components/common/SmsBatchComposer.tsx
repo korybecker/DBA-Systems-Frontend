@@ -3,10 +3,10 @@
  *
  * Reusable batch-text modal: audience checkboxes (Prospects / Agents /
  * Buyers) each with a source picker (campaign list for prospect/agent,
- * market/state for buyers), the 3 registered campaign templates, a variable
- * preview, a live recipient count (<= 1000) and custom-body character count
- * (<= SMS_BODY_MAX), and a Confirm & Send that surfaces the 202 result
- * (queued/skipped table).
+ * market/state for buyers), the registered campaign templates (filtered to
+ * the selected audiences), a variable preview, a live recipient count
+ * (<= 1000) and custom-body character count (<= SMS_BODY_MAX), and a
+ * Confirm & Send that surfaces the 202 result (queued/skipped table).
  *
  * Used by the Messages page and by the No-Answer-list "Batch Text" buttons
  * (Prospects / Agents / Buyers pages), which prefill audience + list_id +
@@ -232,6 +232,26 @@ export function SmsBatchComposer({
     return out;
   }, [selectedKinds, prospects, agents, buyers, buyerMarket]);
 
+  // ── Template filtering by selected audience ────────────────────────────
+  // Only copy written for a selected recipient kind is offered; with no
+  // audience chosen the full set stays visible (so the operator can preview).
+  const visibleTemplates = useMemo(() => {
+    const kinds = (Object.keys(selectedKinds) as AudienceKind[]).filter(
+      (k) => selectedKinds[k],
+    );
+    if (kinds.length === 0) return SMS_TEMPLATE_SOURCES;
+    return SMS_TEMPLATE_SOURCES.filter((t) => kinds.includes(t.audience));
+  }, [selectedKinds]);
+
+  // Keep the selected template valid for the audience: when the current key is
+  // filtered out (audience toggled), fall back to the first visible template.
+  useEffect(() => {
+    if (useCustomBody) return;
+    if (templateKey && visibleTemplates.some((t) => t.key === templateKey)) return;
+    setTemplateKey(visibleTemplates[0]?.key ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleTemplates, useCustomBody]);
+
   const selectedTemplate = SMS_TEMPLATE_SOURCES.find((t) => t.key === templateKey) ?? null;
   const templateKeyLabel = templateKey
     ? SMS_TEMPLATE_SOURCES.find((t) => t.key === templateKey)?.label
@@ -393,7 +413,7 @@ export function SmsBatchComposer({
                   aria-label="Campaign template"
                   data-testid="batch-template-picker"
                 >
-                  {SMS_TEMPLATE_SOURCES.map((t) => (
+                  {visibleTemplates.map((t) => (
                     <option key={t.key} value={t.key}>
                       {t.label}
                     </option>

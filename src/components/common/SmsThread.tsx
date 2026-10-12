@@ -26,7 +26,7 @@ import {
 import { formatTime } from '../../lib/format';
 import { SMS_BODY_MAX } from '../../lib/smsLimits';
 import { smsConversationSecondary, smsInitials, smsKindMeta } from '../../lib/smsMeta';
-import { SMS_TEMPLATE_SOURCES, type SmsTemplateSource } from '../../lib/smsTemplates';
+import { smsTemplatesForAudience, type SmsTemplateSource } from '../../lib/smsTemplates';
 import type { SmsConversation, SmsMessage } from '../../lib/types';
 
 export const SMS_COMPOSER_MAX = SMS_BODY_MAX;
@@ -59,6 +59,8 @@ export function SmsThread({
   const [draft, setDraft] = useState('');
   const isClosed = conversation?.status === 'closed';
   const kindMeta = smsKindMeta(conversation?.entity_kind ?? 'unknown');
+  // Filter the picker to copy written for this thread's recipient kind.
+  const templates = smsTemplatesForAudience(conversation?.entity_kind ?? null);
   const disabled = isClosed || sending;
 
   const send = () => {
@@ -192,12 +194,12 @@ export function SmsThread({
               <select
                 class="select select-bordered select-sm max-w-[16rem] flex-shrink-0"
                 value=""
-                onChange={(e: any) => applyTemplate(SMS_TEMPLATE_SOURCES.find((t) => t.key === e.currentTarget.value) ?? null)}
+                onChange={(e: any) => applyTemplate(templates.find((t) => t.key === e.currentTarget.value) ?? null)}
                 aria-label="Insert campaign template"
                 data-testid="template-picker"
               >
                 <option value="">Insert template…</option>
-                {SMS_TEMPLATE_SOURCES.map((t) => (
+                {templates.map((t) => (
                   <option key={t.key} value={t.key}>
                     {t.label}
                   </option>

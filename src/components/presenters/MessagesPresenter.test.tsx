@@ -442,6 +442,8 @@ describe('MessagesPresenter batch composer', () => {
     expect(screen.getByText(/1 skipped/)).toBeInTheDocument();
     expect(screen.getByText(/dnc/)).toBeInTheDocument();
     expect(batchCalls.length).toBe(1);
-    expect(batchCalls[0].template_key).toBe('homeowner_offer');
+    // Selecting the buyer audience filters the picker to buyer copy, so the
+    // default template falls through to the buyer template.
+    expect(batchCalls[0].template_key).toBe('buyer_deal');
   });
 });

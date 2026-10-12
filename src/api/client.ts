@@ -2113,7 +2113,14 @@ export interface SmsUnreadCounts {
 }
 
 /** Registered campaign template keys (mirror backend/sms/schemas.py). */
-export type SmsTemplateKey = 'agent_missed_call' | 'homeowner_offer' | 'buyer_deal';
+export type SmsTemplateKey =
+  | 'agent_missed_call'
+  | 'homeowner_offer'
+  | 'buyer_deal'
+  | 'meta_lead_no_pickup'
+  | 'agent_missed_appointment'
+  | 'agent_initial_no_answer'
+  | 'buyer_market_deal';
 
 /**
  * Send a 1:1 SMS to an agent, prospect, or buyer.
