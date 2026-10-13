@@ -429,6 +429,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
         isOpen={isOfferModalOpen}
         prospectOrLeadId={lead.id}
         dialerSource={lead.agent_id ? 'agents' : 'prospects'}
+        agentId={lead.agent_id || undefined}
         defaultEmail={lead.owner_email || ''}
         defaultSellerName={lead.owner_name || ''}
         defaultAgentName={agent?.full_name || ''}

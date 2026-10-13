@@ -915,6 +915,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isOpen={isOfferModalOpen}
         prospectOrLeadId={isAgentList ? (selectedPropertyId || undefined) : rawEntity?.id}
         dialerSource={isAgentList ? 'agents' : 'prospects'}
+        agentId={isAgentList ? (rawEntity?.id || undefined) : undefined}
         defaultEmail={
           isAgentList
             ? (selectedAgentProperty?.owner_email || '')

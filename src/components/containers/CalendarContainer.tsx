@@ -127,6 +127,7 @@ export function CalendarContainer() {
             : undefined
         }
         dialerSource={offerTarget?.agent_id != null ? 'agents' : 'prospects'}
+        agentId={offerTarget?.agent_id != null ? String(offerTarget.agent_id) : undefined}
         defaultEmail={offerTarget?.owner_email || ''}
         defaultSellerName={offerTarget?.owner_name || ''}
         defaultAgentName={offerTarget?.agent_name || ''}

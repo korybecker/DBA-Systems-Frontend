@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { apiDraftOffer, apiPreviewOffer, apiSendOffer } from '../../api/client';
 import { useEntityPicker, type EntityOption } from '../../hooks/useEntityPicker';
+import { useAgentListings } from '../../hooks/useAgentListings';
 import { useOfferDocumentEditor } from '../../hooks/useOfferDocumentEditor';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle } from '../ui';
 
@@ -12,6 +13,14 @@ export interface OfferModalProps {
   defaultAgentEmail?: string;
   prospectOrLeadId?: string;
   dialerSource?: 'prospects' | 'agents';
+  /**
+   * The listing agent's id, when the caller already knows it (dialer/lead
+   * flows). Enables the agent-listings property-address dropdown so the
+   * contract's subject property is one of that agent's actual listings instead
+   * of the agent's office address. In entity-selector mode the agent id is
+   * resolved from the picked entity instead.
+   */
+  agentId?: string;
   onClose: () => void;
   onSuccess?: (message?: string) => void;
   isGenerating?: boolean;
@@ -27,7 +36,7 @@ export interface OfferModalProps {
 
 type FieldErrors = Partial<
   Record<
-    'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail' | 'downPayment' | 'amortizationPeriod' | 'sellerNet' | 'entity' | 'propertyAddress',
+    'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail' | 'downPayment' | 'amortizationPeriod' | 'sellerNet' | 'entity' | 'propertyAddress' | 'cashToSeller' | 'loanBalance' | 'existingInterestRate' | 'monthlyPayment',
     string
   >
 >;
@@ -40,6 +49,7 @@ export function OfferModal({
   defaultAgentEmail = '',
   prospectOrLeadId,
   dialerSource = 'prospects',
+  agentId,
   onClose,
   onSuccess,
   isGenerating: externalIsGenerating = false,
@@ -60,6 +70,9 @@ export function OfferModal({
   const [selectedEntity, setSelectedEntity] = useState<EntityOption | null>(null);
   const [manualEntry, setManualEntry] = useState(false);
   const [propertyAddress, setPropertyAddress] = useState('');
+  // Chosen listing id when the operator picks from the agent's listings
+  // dropdown; kept separate from the raw address so the <select> stays stable.
+  const [selectedListingId, setSelectedListingId] = useState('');
 
   // Per-generation document editor (manager/admin). The edited copy rides on
   // the next request as custom_html; the base template is never saved.
@@ -84,6 +97,19 @@ export function OfferModal({
   const [novationDeal, setNovationDeal] = useState(false);
   const [sellerNet, setSellerNet] = useState('');
   const [flipDays, setFlipDays] = useState('');
+
+  // Subject-To (existing-financing) terms — revealed by a toggle. The buyer
+  // takes title subject to the seller's existing mortgage. Cash to Seller,
+  // Loan Balance, Existing Interest Rate, and Monthly PITI are required when
+  // the toggle is on; arrears, servicer, and loan number are optional.
+  const [subtoDeal, setSubtoDeal] = useState(false);
+  const [cashToSeller, setCashToSeller] = useState('');
+  const [loanBalance, setLoanBalance] = useState('');
+  const [existingInterestRate, setExistingInterestRate] = useState('');
+  const [monthlyPayment, setMonthlyPayment] = useState('');
+  const [arrearsAmount, setArrearsAmount] = useState('');
+  const [loanServicer, setLoanServicer] = useState('');
+  const [loanNumber, setLoanNumber] = useState('');
 
   // Independent per-action pending states; the modal stays single-transaction
   // (all buttons + all inputs disable while any action is in flight).
@@ -118,6 +144,14 @@ export function OfferModal({
       setNovationDeal(false);
       setSellerNet('');
       setFlipDays('');
+      setSubtoDeal(false);
+      setCashToSeller('');
+      setLoanBalance('');
+      setExistingInterestRate('');
+      setMonthlyPayment('');
+      setArrearsAmount('');
+      setLoanServicer('');
+      setLoanNumber('');
       setPreviewMode('official');
       setFieldErrors({});
       setActionError(null);
@@ -125,6 +159,7 @@ export function OfferModal({
       setSelectedEntity(null);
       setManualEntry(false);
       setPropertyAddress('');
+      setSelectedListingId('');
       picker.setQuery('');
       picker.setKind('lead');
       editor.close();
@@ -148,6 +183,33 @@ export function OfferModal({
   // chose manual entry (parties typed by hand, no lead/agent id required).
   const hasResolvableEntity = !!effectiveId || isManualEntry;
 
+  // The agent whose listings populate the property-address dropdown: the
+  // picked entity in selector mode, or the caller-supplied agent id otherwise.
+  const agentEntityId = entitySelector
+    ? (selectedEntity?.kind === 'agent' ? selectedEntity.id : undefined)
+    : agentId;
+  // Only consult the agent's listings when the document's SUBJECT is the agent
+  // itself (entity-selector agent pick, or an agent-id flow like the calendar)
+  // — not when a specific listing/lead was already targeted (dialer property,
+  // Lead Detail), where the addressed property is already unambiguous.
+  const subjectIsAgent = !!agentEntityId && (!prospectOrLeadId || prospectOrLeadId === agentEntityId);
+  const agentListings = useAgentListings(
+    effectiveSource === 'agents' && subjectIsAgent ? agentEntityId : undefined,
+  );
+
+  // Seed the address from the agent's listings once they load (first listing,
+  // unless the operator has already typed a manual address).
+  useEffect(() => {
+    if (effectiveSource !== 'agents' || !subjectIsAgent) return;
+    if (!agentListings.listings.length) return;
+    if (manualEntry && propertyAddress.trim()) return;
+    if (selectedListingId) return;
+    const chosen = agentListings.listings[0];
+    setSelectedListingId(chosen.id);
+    setPropertyAddress(chosen.address);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentListings.listings, effectiveSource, subjectIsAgent]);
+
   const handleSelectEntity = (option: EntityOption) => {
     setSelectedEntity(option);
     setManualEntry(false);
@@ -155,9 +217,14 @@ export function OfferModal({
     if (option.kind === 'agent') {
       setAgentName(option.agentName || '');
       setAgentEmail(option.agentEmail || '');
+      // An agent has no single subject property — the listings dropdown
+      // (populated from the agent's listings) supplies the address.
+      setPropertyAddress('');
+      setSelectedListingId('');
     } else {
       setSellerName(option.ownerName || '');
       setSellerEmail(option.ownerEmail || '');
+      setSelectedListingId('');
       if (option.address) setPropertyAddress(option.address);
     }
   };
@@ -194,6 +261,7 @@ export function OfferModal({
       dialer_source: effectiveSource,
       creative_deal: creativeBody().creative_deal,
       novation_deal: novationBody().novation_deal,
+      subto_deal: subtoBody().subto_deal,
     });
   };
 
@@ -240,7 +308,10 @@ export function OfferModal({
   const documentFields = () => ({
     prospect_or_lead_id: effectiveId || undefined,
     dialer_source: effectiveSource,
-    property_address: isManualEntry ? (propertyAddress.trim() || undefined) : undefined,
+    // Sent whenever an address is resolved — manual entry, a lead's address, or
+    // a listing picked from the selected agent's listings. The backend treats an
+    // explicit property_address as an override of the record-derived address.
+    property_address: propertyAddress.trim() || undefined,
     custom_html: editor.isCustomized ? editor.customHtml : undefined,
   });
 
@@ -304,17 +375,71 @@ export function OfferModal({
 
   // The agent dialer offers two deal-mode toggles (creative vs novation) that
   // are mutually exclusive — flipping one on clears the other so exactly one
-  // deal-specific template renders.
+  // deal-specific template renders. The subject-to toggle is a third,
+  // mutually-exclusive deal mode available to both flows.
   const handleCreativeToggle = (on: boolean) => {
     setCreativeDeal(on);
-    if (on) setNovationDeal(false);
+    if (on) {
+      setNovationDeal(false);
+      setSubtoDeal(false);
+    }
   };
 
   const handleNovationToggle = (on: boolean) => {
     setNovationDeal(on);
     if (on) {
       setCreativeDeal(false);
+      setSubtoDeal(false);
       setRequireAgentSignature(false);
+    }
+  };
+
+  // Subject-To (existing-financing) terms. The core existing-mortgage
+  // economics are required when the toggle is on; arrears/servicer/loan number
+  // are optional. Unlike novation, the subject-to agreement supports the
+  // optional listing-agent acknowledgement (r3), so it does not force the
+  // agent signature off.
+  const validateSubtoTerms = (errors: FieldErrors) => {
+    if (!subtoDeal) return;
+    if (cashToSeller === '' || parseFloat(cashToSeller) < 0) {
+      errors.cashToSeller = 'Enter the cash paid to the seller (0 is allowed).';
+    }
+    if (!loanBalance || parseFloat(loanBalance) <= 0) {
+      errors.loanBalance = 'Enter the existing mortgage balance.';
+    }
+    if (existingInterestRate === '' || Number.isNaN(parseFloat(existingInterestRate)) || parseFloat(existingInterestRate) < 0) {
+      errors.existingInterestRate = 'Enter the existing interest rate.';
+    }
+    if (!monthlyPayment || parseFloat(monthlyPayment) <= 0) {
+      errors.monthlyPayment = 'Enter the monthly PITI payment.';
+    }
+  };
+
+  const subtoBody = () => ({
+    subto_deal: subtoDeal,
+    cash_to_seller:
+      subtoDeal && cashToSeller !== '' && !Number.isNaN(parseFloat(cashToSeller))
+        ? parseFloat(cashToSeller)
+        : undefined,
+    loan_balance:
+      subtoDeal && loanBalance !== '' && parseFloat(loanBalance) > 0 ? parseFloat(loanBalance) : undefined,
+    existing_interest_rate:
+      subtoDeal && existingInterestRate !== '' && !Number.isNaN(parseFloat(existingInterestRate))
+        ? parseFloat(existingInterestRate)
+        : undefined,
+    monthly_payment:
+      subtoDeal && monthlyPayment !== '' && parseFloat(monthlyPayment) > 0 ? parseFloat(monthlyPayment) : undefined,
+    arrears_amount:
+      subtoDeal && arrearsAmount !== '' && parseFloat(arrearsAmount) >= 0 ? parseFloat(arrearsAmount) : undefined,
+    loan_servicer: subtoDeal && loanServicer.trim() ? loanServicer.trim() : undefined,
+    loan_number: subtoDeal && loanNumber.trim() ? loanNumber.trim() : undefined,
+  });
+
+  const handleSubtoToggle = (on: boolean) => {
+    setSubtoDeal(on);
+    if (on) {
+      setCreativeDeal(false);
+      setNovationDeal(false);
     }
   };
 
@@ -325,6 +450,7 @@ export function OfferModal({
     if (!agentEmail.trim()) errors.agentEmail = 'Agent email is required — the draft is delivered there.';
     validateCreativeTerms(errors);
     validateNovationTerms(errors);
+    validateSubtoTerms(errors);
     validateEntity(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !hasResolvableEntity) return;
@@ -342,6 +468,7 @@ export function OfferModal({
         ...documentFields(),
         ...creativeBody(),
         ...novationBody(),
+        ...subtoBody(),
       });
 
       if (onSuccess) {
@@ -371,6 +498,7 @@ export function OfferModal({
     }
     validateCreativeTerms(errors);
     validateNovationTerms(errors);
+    validateSubtoTerms(errors);
     validateEntity(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !hasResolvableEntity) return;
@@ -389,6 +517,7 @@ export function OfferModal({
         ...documentFields(),
         ...creativeBody(),
         ...novationBody(),
+        ...subtoBody(),
       });
 
       if (onSuccess) {
@@ -420,6 +549,7 @@ export function OfferModal({
     }
     validateCreativeTerms(errors);
     validateNovationTerms(errors);
+    validateSubtoTerms(errors);
     validateEntity(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !hasResolvableEntity) return;
@@ -444,6 +574,7 @@ export function OfferModal({
         ...documentFields(),
         ...creativeBody(),
         ...novationBody(),
+        ...subtoBody(),
       });
       const url = URL.createObjectURL(blob);
       if (win) {
@@ -462,8 +593,8 @@ export function OfferModal({
   };
 
   const dealLabel = effectiveSource === 'agents'
-    ? (creativeDeal ? 'Creative' : novationDeal ? 'Novation' : 'On-Market Agent')
-    : 'Direct Cash';
+    ? (subtoDeal ? 'Subject-To' : creativeDeal ? 'Creative' : novationDeal ? 'Novation' : 'On-Market Agent')
+    : (subtoDeal ? 'Subject-To' : 'Direct Cash');
   const modalTitle = entitySelector ? '⚡ Create Document' : `⚡ Send ${dealLabel} Offer`;
 
   return (
@@ -609,6 +740,54 @@ export function OfferModal({
                 />
               </FormField>
             )}
+          </div>
+        )}
+
+        {/* Agent-listings property dropdown: when the document is generated
+            against an agent, the subject property is one of that agent's
+            listings rather than the agent's office address. The <select> seeds
+            the address; the text field lets the operator override it. */}
+        {effectiveSource === 'agents' && subjectIsAgent && !isManualEntry && (
+          <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
+            <FormField
+              label="Property Address (agent's listings)"
+              error={fieldErrors.propertyAddress}
+              hint={
+                agentListings.isLoading
+                  ? 'Loading the agent\u2019s listings…'
+                  : agentListings.listings.length > 0
+                    ? 'Select the listing this contract applies to.'
+                    : 'No listings found for this agent — type the property address below.'
+              }
+            >
+              {agentListings.listings.length > 0 && (
+                <SelectInput
+                  value={selectedListingId}
+                  onChange={(e: any) => {
+                    const id = e.target.value;
+                    setSelectedListingId(id);
+                    const chosen = agentListings.listings.find((l) => l.id === id);
+                    if (chosen) setPropertyAddress(chosen.address);
+                    clearFieldError('propertyAddress');
+                  }}
+                  disabled={isBusy}
+                >
+                  {agentListings.listings.map((l) => (
+                    <option key={l.id} value={l.id}>{l.address}</option>
+                  ))}
+                </SelectInput>
+              )}
+              <TextInput
+                type="text"
+                class={agentListings.listings.length > 0 ? 'mt-2' : ''}
+                error={!!fieldErrors.propertyAddress}
+                placeholder="123 Main St, Nashville, TN 37201"
+                value={propertyAddress}
+                onInput={(e: any) => { setPropertyAddress(e.target.value); clearFieldError('propertyAddress'); }}
+                disabled={isBusy}
+              />
+            </FormField>
+            {agentListings.error && <p class="text-error text-xs">{agentListings.error}</p>}
           </div>
         )}
 
@@ -806,6 +985,108 @@ export function OfferModal({
                 />
               </FormField>
             </div>
+          </div>
+        )}
+
+        <Toggle
+          label="Subject-To deal — take over the existing mortgage"
+          checked={subtoDeal}
+          onChange={handleSubtoToggle}
+          disabled={isBusy}
+          hint={
+            subtoDeal
+              ? 'On — the contract renders the existing-mortgage economics (cash to seller, loan balance, rate, PITI, arrears).'
+              : 'Off — a standard purchase agreement renders.'
+          }
+        />
+
+        {subtoDeal && (
+          <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Cash to Seller ($)" error={fieldErrors.cashToSeller} hint="Down payment to the seller at closing; 0 is allowed.">
+                <TextInput
+                  type="number"
+                  min="0"
+                  error={!!fieldErrors.cashToSeller}
+                  placeholder="e.g. 10000"
+                  value={cashToSeller}
+                  onInput={(e: any) => { setCashToSeller(e.target.value); clearFieldError('cashToSeller'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+
+              <FormField label="Existing Loan Balance ($)" error={fieldErrors.loanBalance} hint="Unpaid principal the buyer takes subject to.">
+                <TextInput
+                  type="number"
+                  min="1"
+                  error={!!fieldErrors.loanBalance}
+                  placeholder="e.g. 180000"
+                  value={loanBalance}
+                  onInput={(e: any) => { setLoanBalance(e.target.value); clearFieldError('loanBalance'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Existing Interest Rate (%)" error={fieldErrors.existingInterestRate}>
+                <TextInput
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  error={!!fieldErrors.existingInterestRate}
+                  placeholder="e.g. 3.5"
+                  value={existingInterestRate}
+                  onInput={(e: any) => { setExistingInterestRate(e.target.value); clearFieldError('existingInterestRate'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+
+              <FormField label="Monthly PITI Payment ($)" error={fieldErrors.monthlyPayment}>
+                <TextInput
+                  type="number"
+                  min="1"
+                  error={!!fieldErrors.monthlyPayment}
+                  placeholder="e.g. 1400"
+                  value={monthlyPayment}
+                  onInput={(e: any) => { setMonthlyPayment(e.target.value); clearFieldError('monthlyPayment'); }}
+                  disabled={isBusy}
+                />
+              </FormField>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Amount to Bring Current / Arrears ($, optional)" hint="Back payments needed to reinstate the loan.">
+                <TextInput
+                  type="number"
+                  min="0"
+                  placeholder="e.g. 2500"
+                  value={arrearsAmount}
+                  onInput={(e: any) => setArrearsAmount(e.target.value)}
+                  disabled={isBusy}
+                />
+              </FormField>
+
+              <FormField label="Lender / Servicer (optional)">
+                <TextInput
+                  type="text"
+                  placeholder="e.g. Acme Loan Servicing"
+                  value={loanServicer}
+                  onInput={(e: any) => setLoanServicer(e.target.value)}
+                  disabled={isBusy}
+                />
+              </FormField>
+            </div>
+
+            <FormField label="Loan Number (optional)">
+              <TextInput
+                type="text"
+                placeholder="e.g. LN-123456"
+                value={loanNumber}
+                onInput={(e: any) => setLoanNumber(e.target.value)}
+                disabled={isBusy}
+              />
+            </FormField>
           </div>
         )}
 
