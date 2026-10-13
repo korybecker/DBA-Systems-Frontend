@@ -1189,6 +1189,15 @@ export interface OfferRequest {
   novation_deal?: boolean;
   seller_net?: number;
   flip_days?: number;
+  // Subject-To (existing-financing) terms — rendered by the subject-to agreement
+  subto_deal?: boolean;
+  cash_to_seller?: number;
+  loan_balance?: number;
+  existing_interest_rate?: number;
+  monthly_payment?: number;
+  arrears_amount?: number;
+  loan_servicer?: string;
+  loan_number?: string;
 }
 
 export interface DraftOfferResponse {
@@ -1291,6 +1300,7 @@ export interface OfferTemplateSourceRequest {
   dialer_source?: 'prospects' | 'agents';
   creative_deal?: boolean;
   novation_deal?: boolean;
+  subto_deal?: boolean;
 }
 
 export interface OfferTemplateSourceResponse {
