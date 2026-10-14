@@ -28,6 +28,7 @@ import type {
   MarketingRecipientsResponse,
   MarketingSendLogResponse,
   MarketingSendResult,
+  MarketingSettings,
   MarketsToSourceResponse,
   SubscriptionStatus,
   TrashEvent,
@@ -2582,6 +2583,28 @@ export async function apiSendMarketingEntry(
     audience,
     buyer_ids: buyerIds ?? null,
   });
+}
+
+/**
+ * Send a single TEST email to one address (never reaches real recipients).
+ * POST /api/marketing/entries/{id}/send-test
+ */
+export async function apiSendMarketingTest(
+  entryId: string,
+  recipientEmail?: string | null,
+): Promise<MarketingSendResult> {
+  return post<MarketingSendResult>(
+    `/api/marketing/entries/${encodeURIComponent(entryId)}/send-test`,
+    { recipient_email: recipientEmail ?? null },
+  );
+}
+
+/**
+ * Marketing test-safety settings (test mode + default test recipients).
+ * GET /api/marketing/settings
+ */
+export async function apiGetMarketingSettings(): Promise<MarketingSettings> {
+  return get<MarketingSettings>('/api/marketing/settings');
 }
 
 /**

@@ -20,8 +20,10 @@ import {
   apiGetMarketingDocumentUrl,
   apiGetMarketingEntries,
   apiGetMarketingRecipients,
+  apiGetMarketingSettings,
   apiGetMarketsToSource,
   apiSendMarketingEntry,
+  apiSendMarketingTest,
   apiUpdateMarketingEntry,
   apiUploadMarketingDocument,
 } from '../api/client';
@@ -103,6 +105,20 @@ export interface UseMarketingResult {
   sendError: string | null;
   sendNotice: string | null;
   confirmSend: (buyerIds: string[] | null) => Promise<void>;
+  // Test-safety (test mode blocks real sends; Send test emails one address)
+  testMode: boolean;
+  testBuyerEmail: string | null;
+  testAgentEmail: string | null;
+  isTestOpen: boolean;
+  testEntry: MarketingEntry | null;
+  testRecipient: string;
+  setTestRecipient: (value: string) => void;
+  openTestModal: (entry: MarketingEntry) => void;
+  closeTestModal: () => void;
+  isSendingTest: boolean;
+  testError: string | null;
+  testNotice: string | null;
+  confirmTestSend: () => Promise<void>;
 }
 
 export function useMarketing(): UseMarketingResult {
@@ -358,6 +374,65 @@ export function useMarketing(): UseMarketingResult {
     [sendEntry],
   );
 
+  // ── Test safety (test mode blocks real sends; Send test emails one address) ─
+  const { data: settingsData } = useApiData(() => apiGetMarketingSettings(), []);
+  const testMode = settingsData?.test_mode ?? false;
+  const testBuyerEmail = settingsData?.test_buyer_email ?? null;
+  const testAgentEmail = settingsData?.test_agent_email ?? null;
+
+  const [isTestOpen, setIsTestOpen] = useState(false);
+  const [testEntry, setTestEntry] = useState<MarketingEntry | null>(null);
+  const [testRecipient, setTestRecipient] = useState('');
+  const [isSendingTest, setIsSendingTest] = useState(false);
+  const [testError, setTestError] = useState<string | null>(null);
+  const [testNotice, setTestNotice] = useState<string | null>(null);
+
+  const openTestModal = useCallback(
+    (entry: MarketingEntry) => {
+      setTestEntry(entry);
+      setTestError(null);
+      setTestNotice(null);
+      // Default to the audience's configured test address, or the entry's agent.
+      setTestRecipient(
+        entry.kind === 'agent_offer'
+          ? entry.agent_email || testAgentEmail || ''
+          : testBuyerEmail || '',
+      );
+      setIsTestOpen(true);
+    },
+    [testAgentEmail, testBuyerEmail],
+  );
+
+  const closeTestModal = useCallback(() => {
+    setIsTestOpen(false);
+    setTestEntry(null);
+    setTestError(null);
+    setTestNotice(null);
+  }, []);
+
+  const confirmTestSend = useCallback(async () => {
+    if (!testEntry) return;
+    const email = testRecipient.trim();
+    if (!email) {
+      setTestError('Enter the test recipient email.');
+      return;
+    }
+    setIsSendingTest(true);
+    setTestError(null);
+    setTestNotice(null);
+    try {
+      await apiSendMarketingTest(testEntry.id, email);
+      setTestNotice(`Test email queued to ${email}.`);
+      setIsTestOpen(false);
+      setTestEntry(null);
+      await refetchEntries();
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : 'Failed to send the test email');
+    } finally {
+      setIsSendingTest(false);
+    }
+  }, [testEntry, testRecipient, refetchEntries]);
+
   const goToPage = useCallback((p: number) => setPage(p), []);
 
   return {
@@ -408,5 +483,18 @@ export function useMarketing(): UseMarketingResult {
     sendError,
     sendNotice,
     confirmSend,
+    testMode,
+    testBuyerEmail,
+    testAgentEmail,
+    isTestOpen,
+    testEntry,
+    testRecipient,
+    setTestRecipient,
+    openTestModal,
+    closeTestModal,
+    isSendingTest,
+    testError,
+    testNotice,
+    confirmTestSend,
   };
 }
