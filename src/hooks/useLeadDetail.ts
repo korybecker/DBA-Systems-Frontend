@@ -93,9 +93,10 @@ export function useLeadDetail(leadId: string) {
     }
   }, [leadId, setLocation]);
 
-  // Verbal offer: pipeline-neutral record (the backend is idempotent per
-  // lead, so a second press — from this button or the power dialer — never
-  // creates a second record; the response simply re-syncs the timestamp).
+  // Verbal offer: the backend is idempotent per lead, so a second press —
+  // from this button or the power dialer — never creates a second record; the
+  // response re-syncs the timestamp and, for an 'Ingested' lead, the new
+  // 'Verbal Offer Submitted' stage (migration 044).
   const handleRecordVerbalOffer = useCallback(async () => {
     if (!lead || lead.verbal_offer_given_at) return;
     setIsRecordingVerbalOffer(true);
