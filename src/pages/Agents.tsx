@@ -12,6 +12,9 @@ import { MarketSearchModal } from '../components/presenters/MarketSearchModal';
 import { EditMarketsModal } from '../components/presenters/EditMarketsModal';
 import { FollowUpModal } from '../components/presenters/FollowUpModal';
 import { AddAgentModal } from '../components/presenters/AddAgentModal';
+import { OfferModal } from '../components/presenters/OfferModal';
+import { Alert } from '../components/ui';
+import { canCustomizeDocuments } from '../lib/auth';
 import { useAgents } from '../hooks/useAgents';
 
 export function Agents() {
@@ -53,6 +56,11 @@ export function Agents() {
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
+    isOfferModalOpen,
+    handleOpenOffer,
+    handleCloseOffer,
+    offerSuccessMessage,
+    handleOfferSuccess,
     isAddModalOpen,
     setIsAddModalOpen,
     agentSearch,
@@ -131,6 +139,7 @@ export function Agents() {
         onDelete={handleDeleteAgent}
         onChangeStatus={handleChangeStatus}
         onScheduleMeeting={handleScheduleMeeting}
+        onSubmitOffer={handleOpenOffer}
         onSaveAgent={handleSaveAgent}
         onAddPocketListing={handleAddPocketListing}
       />
@@ -167,6 +176,32 @@ export function Agents() {
         onClose={() => setIsAddModalOpen(false)}
         onSubmit={handleCreateAgent}
       />
+
+      {/* Submit Offer — the shared Offer modal, opened from the agent details
+          modal. The agent id is the target; the backend's agents flow resolves
+          the linked lead from the agent record. Closing it returns to the
+          Agents page (the details modal is closed when this opens). */}
+      <OfferModal
+        isOpen={isOfferModalOpen}
+        prospectOrLeadId={selectedAgent?.id}
+        dialerSource="agents"
+        defaultEmail={selectedAgent?.email || ''}
+        defaultSellerName={selectedAgent?.full_name || ''}
+        defaultAgentName={selectedAgent?.full_name || ''}
+        defaultAgentEmail={selectedAgent?.email || ''}
+        canEditDocument={canCustomizeDocuments.value}
+        onClose={handleCloseOffer}
+        onSuccess={handleOfferSuccess}
+      />
+
+      {/* Offer success toast */}
+      {offerSuccessMessage && (
+        <div class="toast toast-bottom toast-end z-50">
+          <Alert variant="success" className="shadow-lg">
+            {offerSuccessMessage}
+          </Alert>
+        </div>
+      )}
     </>
   );
 }
