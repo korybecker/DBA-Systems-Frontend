@@ -296,3 +296,112 @@ export interface SmsBatchResult {
  * Mirrors SmsTemplateKey in api/client.ts.
  */
 export type SmsTemplateKey = string;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Marketing (broadcast fliers to buyers, offers to agents) — mirrors
+// backend/marketing/schemas.py + migration 047 CHECK constraints.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type MarketingEntryKind = 'buyer_broadcast' | 'agent_offer';
+export type MarketingEntryStatus = 'active' | 'paused' | 'closed';
+export type MarketingOfferType = 'Cash' | 'Subject-To' | 'Seller Finance';
+
+export interface MarketingEntry {
+  id: string;
+  organization_id: string | null;
+  kind: MarketingEntryKind;
+  title: string | null;
+  lead_id: string | null;
+  lead_address: string | null;
+  agent_id: string | null;
+  agent_name: string | null;
+  agent_email: string | null;
+  market_city: string | null;
+  market_state: string | null;
+  market_id: string | null;
+  offer_type: MarketingOfferType | null;
+  /** Forward-compatible parameter bag (future flier/offer generation). */
+  params: Record<string, unknown> | null;
+  has_document: boolean;
+  document_filename: string | null;
+  status: MarketingEntryStatus;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Market-matched buyer count (buyer broadcasts only). */
+  buyer_count: number | null;
+}
+
+export interface MarketingEntryListResponse {
+  items: MarketingEntry[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface MarketingEntryPayload {
+  kind: MarketingEntryKind;
+  title?: string | null;
+  lead_id?: string | null;
+  agent_id?: string | null;
+  market_city?: string | null;
+  market_state?: string | null;
+  market_id?: string | null;
+  offer_type?: MarketingOfferType | null;
+  params?: Record<string, unknown> | null;
+  status?: MarketingEntryStatus;
+}
+
+export interface MarketingRecipient {
+  id: string;
+  full_name: string;
+  email: string | null;
+  is_nationwide: boolean;
+  buyer_type: string | null;
+  last_sent_at: string | null;
+}
+
+export interface MarketingRecipientsResponse {
+  items: MarketingRecipient[];
+  total: number;
+}
+
+export interface MarketToSource {
+  market_city: string | null;
+  market_state: string;
+  entry_count: number;
+  buyer_count: number;
+}
+
+export interface MarketsToSourceResponse {
+  items: MarketToSource[];
+}
+
+export interface MarketingSendResult {
+  entry_id: string;
+  audience: 'buyer' | 'agent';
+  queued_count: number;
+  skipped_count: number;
+  skipped: { email: string; reason: string }[];
+}
+
+export interface MarketingSendLogItem {
+  id: string;
+  entry_id: string;
+  audience: 'buyer' | 'agent';
+  recipient_email: string;
+  recipient_name: string | null;
+  status: 'queued' | 'sent' | 'failed' | 'skipped';
+  error: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface MarketingSendLogResponse {
+  items: MarketingSendLogItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}

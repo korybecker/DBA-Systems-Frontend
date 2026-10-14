@@ -41,6 +41,7 @@ import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
 import { Buyers } from './pages/Buyers';
+import { Marketing } from './pages/Marketing';
 import { AccountSettings } from './pages/AccountSettings';
 import { Messages } from './pages/Messages';
 import { NotFound } from './pages/NotFound';
@@ -157,6 +158,9 @@ export function App() {
           </Route>
           <Route path="/admin/buyers">
             {isAdmin.value ? <Buyers /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/marketing">
+            {isAdmin.value ? <Marketing /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/"><Redirect to="/dashboard" /></Route>
           <Route><NotFound /></Route>

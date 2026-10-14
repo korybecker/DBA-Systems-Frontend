@@ -33,6 +33,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
       { href: '/messages', label: 'Messages', isActive: (loc) => loc.startsWith('/messages'), show: () => canAccessProspects.value || canAccessAgents.value },
       { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
+      { href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing'), show: () => isAdmin.value },
     ],
   },
   {
