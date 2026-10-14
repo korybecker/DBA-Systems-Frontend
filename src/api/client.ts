@@ -28,6 +28,7 @@ import type {
   MarketingSendLogResponse,
   MarketingSendResult,
   MarketsToSourceResponse,
+  SubscriptionStatus,
   TrashEvent,
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
@@ -2571,4 +2572,37 @@ export async function apiGetMarketingSends(params: {
   per_page?: number;
 } = {}): Promise<MarketingSendLogResponse> {
   return get<MarketingSendLogResponse>(`/api/marketing/sends${toQuery(params)}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKETING SUBSCRIPTION (PUBLIC — token-gated, no session; /unsubscribe page)
+// The email's unsubscribe link lands on the CRM page, which calls these.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _subscriptionQuery(email: string, token: string): string {
+  return `?e=${encodeURIComponent(email)}&t=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Read-only subscription status for the public /unsubscribe page.
+ * GET /api/marketing/subscription?e=&t=
+ */
+export async function apiGetMarketingSubscription(email: string, token: string): Promise<SubscriptionStatus> {
+  return get<SubscriptionStatus>(`/api/marketing/subscription${_subscriptionQuery(email, token)}`);
+}
+
+/**
+ * Record an unsubscribe (public).
+ * POST /api/marketing/unsubscribe?e=&t=
+ */
+export async function apiUnsubscribeMarketing(email: string, token: string): Promise<SubscriptionStatus> {
+  return post<SubscriptionStatus>(`/api/marketing/unsubscribe${_subscriptionQuery(email, token)}`, {});
+}
+
+/**
+ * Record a resubscribe (public).
+ * POST /api/marketing/resubscribe?e=&t=
+ */
+export async function apiResubscribeMarketing(email: string, token: string): Promise<SubscriptionStatus> {
+  return post<SubscriptionStatus>(`/api/marketing/resubscribe${_subscriptionQuery(email, token)}`, {});
 }

@@ -405,3 +405,17 @@ export interface MarketingSendLogResponse {
   per_page: number;
   pages: number;
 }
+
+export interface SubscriptionMarket {
+  city: string | null;
+  state: string;
+}
+
+/** Email-subscription context for the public /unsubscribe page (token-gated). */
+export interface SubscriptionStatus {
+  email: string;
+  status: 'subscribed' | 'unsubscribed';
+  is_buyer: boolean;
+  name: string | null;
+  markets: SubscriptionMarket[];
+}
