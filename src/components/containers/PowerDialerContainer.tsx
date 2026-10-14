@@ -636,7 +636,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // button with a hint. The backend is idempotent per lead, so a second
   // press on the same property — from this dialer or the lead-details page —
   // never creates a second record; the response simply re-syncs the
-  // already-set timestamp.
+  // already-set timestamp. Recording the offer also graduates an 'Ingested'
+  // lead to 'Verbal Offer Submitted' (migration 044).
   const handleRecordVerbalOffer = useCallback(async (entityId: string) => {
     const targetId = isAgentList ? selectedPropertyId : entityId;
     if (!targetId) return;

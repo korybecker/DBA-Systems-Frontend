@@ -18,9 +18,12 @@ import { useWindowFocusSync } from './useWindowFocusSync';
 // 'Offer Submitted' when an offer is sent. 'Dead' was removed (migration 018):
 // trash (soft delete) replaces it. 'Sent to Buyers' was added (migration 019):
 // the buyer-blaster automation advances a lead here after its Under Contract
-// deal is emailed to the buyers in the lead's market.
+// deal is emailed to the buyers in the lead's market. 'Verbal Offer Submitted'
+// was added (migration 044): recording a verbal offer advances an 'Ingested'
+// lead here, so the Ingested column shows only fresh, unworked leads.
 export const KANBAN_STAGES = [
   'Ingested',
+  'Verbal Offer Submitted',
   'Offer Submitted',
   'Under Contract',
   'Sent to Buyers',
