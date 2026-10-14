@@ -1,13 +1,15 @@
 /**
  * frontend/src/pages/Leads.test.tsx
  *
- * Phase A1 vocabulary contract for the Leads pipeline page:
+ * Contracts for the Leads pipeline page:
  *   1. LEAD_SOURCES carries the 'Facebook' marker (feeds the list-view Source
  *      column, the source filter, and analytics).
  *   2. The Facebook list ids are re-exported from the single definition in
  *      api/client.ts (no inline literals downstream).
- *   3. The source filter renders a 'Facebook' option once the list view is
- *      open (msw intercepts the single fetch gateway).
+ *   3. The board is fed by the dedicated GET /api/leads/board endpoint (one
+ *      slim request), NOT by paging through /api/leads.
+ *   4. The list view paginates server-side via /api/leads (pipeline_only).
+ *   5. Meta pending-address display + Facebook badge still render.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/preact';
@@ -20,7 +22,7 @@ import {
   FACEBOOK_LIST_ID,
   FACEBOOK_NO_ANSWER_LIST_ID,
 } from '../hooks/useLeads';
-import type { Lead } from '../lib/types';
+import type { BoardLead, Lead } from '../lib/types';
 
 function makeLead(overrides: Partial<Lead> = {}): Lead {
   return {
@@ -69,16 +71,37 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
   };
 }
 
+/** Slim board card — mirrors the backend BoardLeadCard projection. */
+function makeBoardCard(overrides: Partial<BoardLead> = {}): BoardLead {
+  return {
+    id: 'lead-fb-1',
+    address: '123 Main St',
+    owner_name: 'John Smith',
+    listed_price: 250000,
+    lead_source: 'Facebook',
+    kanban_stage: 'Ingested',
+    created_at: '2026-09-15T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function boardResponse(items: BoardLead[]) {
+  return HttpResponse.json({ items, total: items.length });
+}
+
+function listResponse(items: Lead[]) {
+  return HttpResponse.json({
+    items,
+    total: items.length,
+    page: 1,
+    per_page: 50,
+    pages: 1,
+  });
+}
+
 const server = setupServer(
-  http.get('/api/leads', () =>
-    HttpResponse.json({
-      items: [makeLead()],
-      total: 1,
-      page: 1,
-      per_page: 50,
-      pages: 1,
-    }),
-  ),
+  http.get('/api/leads/board', () => boardResponse([makeBoardCard()])),
+  http.get('/api/leads', () => listResponse([makeLead()])),
 );
 
 beforeAll(() => server.listen());
@@ -108,6 +131,48 @@ describe('Leads source vocabulary', () => {
   });
 });
 
+describe('Board data source', () => {
+  it('loads the board from the dedicated board endpoint without paging /api/leads', async () => {
+    let listCalls = 0;
+    server.use(
+      http.get('/api/leads/board', () =>
+        boardResponse([
+          makeBoardCard({ id: 'b1', address: '1 Board St', owner_name: null }),
+          makeBoardCard({ id: 'b2', address: '2 Board St', owner_name: null, kanban_stage: 'Under Contract' }),
+        ]),
+      ),
+      http.get('/api/leads', () => {
+        listCalls += 1;
+        return listResponse([makeLead()]);
+      }),
+    );
+
+    render(<Leads />);
+
+    expect(await screen.findByText('1 Board St')).toBeInTheDocument();
+    expect(await screen.findByText('2 Board St')).toBeInTheDocument();
+    expect(listCalls).toBe(0);
+  });
+
+  it('server-paginates the list view via /api/leads with pipeline_only', async () => {
+    const requested: URL[] = [];
+    server.use(
+      http.get('/api/leads', ({ request }) => {
+        requested.push(new URL(request.url));
+        return listResponse([makeLead()]);
+      }),
+    );
+
+    render(<Leads />);
+    fireEvent.click(await screen.findByTestId('view-mode-toggle'));
+    await screen.findByText('123 Main St');
+
+    expect(requested.length).toBeGreaterThan(0);
+    expect(requested[0].searchParams.get('pipeline_only')).toBe('true');
+    expect(requested[0].searchParams.get('per_page')).toBe('50');
+  });
+});
+
 describe('Facebook lead marker (A5 §2.1)', () => {
   it('badges a Facebook lead on its kanban card', async () => {
     render(<Leads />);
@@ -118,15 +183,7 @@ describe('Facebook lead marker (A5 §2.1)', () => {
 
   it('does not badge leads from other sources', async () => {
     server.use(
-      http.get('/api/leads', () =>
-        HttpResponse.json({
-          items: [makeLead({ lead_source: 'Zillow' })],
-          total: 1,
-          page: 1,
-          per_page: 50,
-          pages: 1,
-        }),
-      ),
+      http.get('/api/leads/board', () => boardResponse([makeBoardCard({ lead_source: 'Zillow' })])),
     );
 
     render(<Leads />);
@@ -139,19 +196,13 @@ describe('Facebook lead marker (A5 §2.1)', () => {
 describe('Meta pending-address display', () => {
   it('titles a pending Meta lead by owner name instead of the sentinel address', async () => {
     server.use(
-      http.get('/api/leads', () =>
-        HttpResponse.json({
-          items: [
-            makeLead({
-              address: '[Address Pending - Meta Lead]',
-              owner_name: 'Theresa Clark',
-            }),
-          ],
-          total: 1,
-          page: 1,
-          per_page: 100,
-          pages: 1,
-        }),
+      http.get('/api/leads/board', () =>
+        boardResponse([
+          makeBoardCard({
+            address: '[Address Pending - Meta Lead]',
+            owner_name: 'Theresa Clark',
+          }),
+        ]),
       ),
     );
 
@@ -159,33 +210,5 @@ describe('Meta pending-address display', () => {
 
     expect(await screen.findByText('Theresa Clark')).toBeInTheDocument();
     expect(screen.queryByText('[Address Pending - Meta Lead]')).not.toBeInTheDocument();
-  });
-});
-
-describe('Leads pipeline pagination', () => {
-  it('loads every API page so leads beyond the first page reach the board', async () => {
-    server.use(
-      http.get('/api/leads', ({ request }) => {
-        const page = Number(new URL(request.url).searchParams.get('page') ?? '1');
-        return HttpResponse.json({
-          items: [
-            makeLead({
-              id: `lead-page-${page}`,
-              address: `${page} Main St`,
-              owner_name: null,
-            }),
-          ],
-          total: 2,
-          page,
-          per_page: 100,
-          pages: 2,
-        });
-      }),
-    );
-
-    render(<Leads />);
-
-    expect(await screen.findByText('1 Main St')).toBeInTheDocument();
-    expect(await screen.findByText('2 Main St')).toBeInTheDocument();
   });
 });
