@@ -28,9 +28,18 @@ import {
   TextInput,
 } from '../ui';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
+import { FacebookIcon } from '../common/FacebookIcon';
+import { BuyerDetailsModal } from './BuyerDetailsModal';
 import type { Buyer, BuyerPayload } from '../../lib/types';
-import type { UseBuyersResult } from '../../hooks/useBuyers';
-import { formatDateTime } from '../../lib/format';
+import {
+  BUYER_SOURCES,
+  BUYER_TYPES,
+  buyerSourceLabel,
+  type BuyerSourceFilter,
+  type BuyerTypeFilter,
+  type UseBuyersResult,
+} from '../../hooks/useBuyers';
+import { formatBuyerMarket, formatDateTime } from '../../lib/format';
 
 /** US state display list for the market picker (backend validates 2-letter
  *  uppercase states; the markets API may not cover every state). */
@@ -42,10 +51,16 @@ const US_STATES = [
   'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
 ];
 
-/** "Nashville, TN" or "All TN" for a buyer market. */
-function formatMarket(market: { city: string | null; state: string }): string {
-  return market.city ? `${market.city}, ${market.state}` : `All ${market.state}`;
-}
+// Source badge variants for the (non-Facebook) source cells.
+const SOURCE_BADGE_VARIANT: Record<Buyer['source'], 'success' | 'primary' | 'neutral'> = {
+  manual: 'neutral',
+  public_form: 'success',
+  dialer: 'primary',
+  facebook: 'neutral',
+};
+
+// Defensive XSS guard for the Facebook profile href (only http(s) links).
+const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 
 interface MarketRowState {
   city: string;
@@ -69,6 +84,7 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
     buyer?.buyer_type ?? 'buyer',
   );
   const [isNationwide, setIsNationwide] = useState(buyer?.is_nationwide ?? false);
+  const [facebookUrl, setFacebookUrl] = useState(buyer?.facebook_url ?? '');
   const [markets, setMarkets] = useState<MarketRowState[]>(
     buyer && buyer.markets.length > 0
       ? buyer.markets.map((m) => ({
@@ -118,6 +134,7 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
       buyer_type: buyerType,
       is_nationwide: isNationwide,
       markets: isNationwide ? [] : cleanMarkets,
+      facebook_url: facebookUrl.trim() || null,
     });
   };
 
@@ -144,6 +161,19 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
           <option value="buyer">Buyer</option>
           <option value="developer">Developer</option>
         </SelectInput>
+      </FormField>
+
+      <FormField
+        label="Facebook URL"
+        hint="Optional — a buyer with a profile link is tagged as a Facebook source."
+      >
+        <TextInput
+          type="url"
+          value={facebookUrl}
+          onInput={(e: any) => setFacebookUrl(e.target.value)}
+          placeholder="https://facebook.com/john.buyer"
+          data-testid="buyer-facebook-url-input"
+        />
       </FormField>
 
       <label class="flex items-center gap-2 text-sm cursor-pointer">
@@ -234,6 +264,21 @@ export function BuyersPresenter({
   isLoading,
   error,
   goToPage,
+  search,
+  setSearch,
+  typeFilter,
+  setTypeFilter,
+  sourceFilter,
+  setSourceFilter,
+  marketFilter,
+  setMarketFilter,
+  hasActiveFilters,
+  clearFilters,
+  isDetailsOpen,
+  detailsBuyer,
+  openDetailsModal,
+  closeDetailsModal,
+  editFromDetails,
   isEditorOpen,
   editingBuyer,
   openCreateModal,
@@ -255,6 +300,7 @@ export function BuyersPresenter({
   blastNotice,
   blastActionError,
   marketsError,
+  markets,
   isBatchTextOpen,
   setIsBatchTextOpen,
   batchTextSending,
@@ -287,37 +333,98 @@ export function BuyersPresenter({
             <span class="text-sm text-base-content/50">{total} buyer(s)</span>
           </div>
 
+          {/* Search + filters (server-side; mirrors the agents page) */}
+          <div class="flex flex-wrap items-center gap-2 my-3">
+            <div class="relative w-full max-w-sm">
+              <TextInput
+                type="text"
+                placeholder="🔍 Search by name, phone, or email..."
+                value={search}
+                onInput={(e: any) => setSearch(e.currentTarget.value)}
+                data-testid="buyer-search-input"
+              />
+            </div>
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70">
+              <span class="whitespace-nowrap">Type:</span>
+              <select
+                class="select select-bordered select-sm"
+                value={typeFilter}
+                onChange={(e: any) => setTypeFilter(e.currentTarget.value as BuyerTypeFilter)}
+                data-testid="buyer-type-filter"
+              >
+                <option value="all">All Types</option>
+                {BUYER_TYPES.map((t) => (
+                  <option key={t} value={t}>{t === 'developer' ? 'Developer' : 'Buyer'}</option>
+                ))}
+              </select>
+            </label>
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70">
+              <span class="whitespace-nowrap">Source:</span>
+              <select
+                class="select select-bordered select-sm"
+                value={sourceFilter}
+                onChange={(e: any) => setSourceFilter(e.currentTarget.value as BuyerSourceFilter)}
+                data-testid="buyer-source-filter"
+              >
+                <option value="all">All Sources</option>
+                {BUYER_SOURCES.map((s) => (
+                  <option key={s} value={s}>{buyerSourceLabel(s)}</option>
+                ))}
+              </select>
+            </label>
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70">
+              <span class="whitespace-nowrap">Market:</span>
+              <select
+                class="select select-bordered select-sm min-w-40"
+                value={marketFilter ?? ''}
+                onChange={(e: any) => setMarketFilter(e.currentTarget.value || null)}
+                data-testid="buyer-market-filter"
+              >
+                <option value="">All Markets</option>
+                {[...markets]
+                  .sort((a, b) => a.city.localeCompare(b.city))
+                  .map((m) => (
+                    <option key={m.id} value={`${m.city}, ${m.state}`}>
+                      {m.city}, {m.state}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            {hasActiveFilters && (
+              <Button size="sm" variant="ghost" onClick={clearFilters} data-testid="buyer-clear-filters">
+                Clear
+              </Button>
+            )}
+          </div>
+
           <DataTable
             framed={false}
-            className="min-w-[760px]"
+            className="min-w-[640px]"
             head={
               <>
                 <th>Name</th>
                 <th>Phone</th>
                 <th>Email</th>
-                <th>Type</th>
                 <th>Markets</th>
                 <th>Source</th>
-                <th>Added</th>
                 <th></th>
               </>
             }
           >
             {isLoading ? (
-              <TableLoadingRow colSpan={8} />
+              <TableLoadingRow colSpan={6} />
             ) : buyers.length === 0 ? (
-              <TableEmptyRow colSpan={8} message="No buyers yet — add one or share the signup form on the main website." />
+              <TableEmptyRow colSpan={6} message="No buyers yet — add one or share the signup form on the main website." />
             ) : (
               buyers.map((buyer) => (
                 <tr key={buyer.id}>
                   <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
                   <td class="whitespace-nowrap">{buyer.phone}</td>
                   <td class="whitespace-nowrap">{buyer.email || '—'}</td>
-                  <td class="whitespace-nowrap">
-                    <Badge variant={buyer.buyer_type === 'developer' ? 'secondary' : 'neutral'} size="sm">
-                      {buyer.buyer_type === 'developer' ? 'Developer' : 'Buyer'}
-                    </Badge>
-                  </td>
                   <td>
                     {buyer.is_nationwide ? (
                       <Badge variant="warning" size="sm">Nationwide</Badge>
@@ -325,23 +432,35 @@ export function BuyersPresenter({
                       <div class="flex flex-wrap gap-1">
                         {buyer.markets.map((market) => (
                           <Badge key={market.id} variant="info" size="sm">
-                            {formatMarket(market)}
+                            {formatBuyerMarket(market)}
                           </Badge>
                         ))}
                       </div>
                     )}
                   </td>
                   <td class="whitespace-nowrap">
-                    <Badge variant={buyer.source === 'public_form' ? 'success' : 'neutral'} size="sm">
-                      {buyer.source === 'public_form'
-                        ? 'self-signed'
-                        : buyer.source === 'dialer'
-                          ? 'dialer'
-                          : 'manual'}
-                    </Badge>
+                    {buyer.source === 'facebook' && buyer.facebook_url && isHttpUrl(buyer.facebook_url) ? (
+                      <a
+                        href={buyer.facebook_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open Facebook profile in a new tab"
+                        class="inline-flex items-center gap-1 text-info hover:underline"
+                        data-testid="buyer-facebook-link"
+                      >
+                        <FacebookIcon size={16} />
+                        <span class="text-xs">Facebook ↗</span>
+                      </a>
+                    ) : (
+                      <Badge variant={SOURCE_BADGE_VARIANT[buyer.source] ?? 'neutral'} size="sm">
+                        {buyerSourceLabel(buyer.source)}
+                      </Badge>
+                    )}
                   </td>
-                  <td class="whitespace-nowrap">{formatDateTime(buyer.created_at)}</td>
                   <td class="text-right space-x-2 whitespace-nowrap">
+                    <Button size="xs" variant="ghost" onClick={() => openDetailsModal(buyer)} data-testid="buyer-details-button">
+                      Details
+                    </Button>
                     <Button size="xs" variant="ghost" onClick={() => openEditModal(buyer)}>
                       Edit
                     </Button>
@@ -442,6 +561,14 @@ export function BuyersPresenter({
           </div>
         </CardBody>
       </Card>
+
+      {/* ── Details modal ────────────────────────────────────────────── */}
+      <BuyerDetailsModal
+        isOpen={isDetailsOpen}
+        buyer={detailsBuyer}
+        onClose={closeDetailsModal}
+        onEdit={editFromDetails}
+      />
 
       {/* ── Editor modal ─────────────────────────────────────────────── */}
       <Modal

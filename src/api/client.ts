@@ -1978,10 +1978,17 @@ export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
 }
 
 /**
- * List buyers with pagination (ADMIN only).
- * GET /api/buyers?page=&per_page=
+ * List buyers with pagination and optional filters (ADMIN only).
+ * GET /api/buyers?page=&per_page=&search=&buyer_type=&source=&market=
  */
-export async function apiGetBuyers(params?: { page?: number; per_page?: number }): Promise<BuyerListResponse> {
+export async function apiGetBuyers(params?: {
+  page?: number;
+  per_page?: number;
+  search?: string;
+  buyer_type?: string;
+  source?: string;
+  market?: string;
+}): Promise<BuyerListResponse> {
   return get<BuyerListResponse>(`/api/buyers${toQuery(params ?? {})}`);
 }
 

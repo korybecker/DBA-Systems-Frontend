@@ -23,9 +23,31 @@ import {
 } from '../api/client';
 import type { BlastHistoryItem, Buyer, BuyerPayload, Market, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../lib/types';
 import { useApiData } from './useApiData';
+import { useDebounce } from './useDebounce';
 
 const BUYERS_PER_PAGE = 10;
 const BLASTS_PER_PAGE = 10;
+
+// Buyer vocabulary mirrors backend VALID_BUYER_TYPES / VALID_BUYER_SOURCES
+// (buyers/schemas.py) and the DB CHECK constraints — change all copies together.
+export const BUYER_TYPES = ['buyer', 'developer'] as const;
+export const BUYER_SOURCES = ['manual', 'public_form', 'dialer', 'facebook'] as const;
+export type BuyerTypeFilter = (typeof BUYER_TYPES)[number] | 'all';
+export type BuyerSourceFilter = (typeof BUYER_SOURCES)[number] | 'all';
+
+/** Human label for a buyer source badge (self-signed = public_form). */
+export function buyerSourceLabel(source: Buyer['source']): string {
+  switch (source) {
+    case 'public_form':
+      return 'self-signed';
+    case 'dialer':
+      return 'dialer';
+    case 'facebook':
+      return 'facebook';
+    default:
+      return 'manual';
+  }
+}
 
 export interface UseBuyersResult {
   // Buyer list
@@ -36,6 +58,23 @@ export interface UseBuyersResult {
   isLoading: boolean;
   error: string | null;
   goToPage: (page: number) => void;
+  // Search + filters (server-side, mirroring the agents page)
+  search: string;
+  setSearch: (value: string) => void;
+  typeFilter: BuyerTypeFilter;
+  setTypeFilter: (value: BuyerTypeFilter) => void;
+  sourceFilter: BuyerSourceFilter;
+  setSourceFilter: (value: BuyerSourceFilter) => void;
+  marketFilter: string | null;
+  setMarketFilter: (value: string | null) => void;
+  hasActiveFilters: boolean;
+  clearFilters: () => void;
+  // Details modal (read-only profile with an Edit affordance)
+  isDetailsOpen: boolean;
+  detailsBuyer: Buyer | null;
+  openDetailsModal: (buyer: Buyer) => void;
+  closeDetailsModal: () => void;
+  editFromDetails: () => void;
   // Editor modal (create + edit share one form)
   isEditorOpen: boolean;
   editingBuyer: Buyer | null;
@@ -80,6 +119,38 @@ export function useBuyers(): UseBuyersResult {
   const [page, setPage] = useState(1);
   const [blastPage, setBlastPage] = useState(1);
 
+  // ── Search + filters (server-side) ─────────────────────────────────────
+  const [search, setSearchValue] = useState('');
+  const [typeFilter, setTypeFilterValue] = useState<BuyerTypeFilter>('all');
+  const [sourceFilter, setSourceFilterValue] = useState<BuyerSourceFilter>('all');
+  const [marketFilter, setMarketFilterValue] = useState<string | null>(null);
+  const debouncedSearch = useDebounce(search, 300);
+
+  // Any filter change resets to page 1 so the results stay coherent.
+  const setSearch = useCallback((value: string) => {
+    setSearchValue(value);
+    setPage(1);
+  }, []);
+  const setTypeFilter = useCallback((value: BuyerTypeFilter) => {
+    setTypeFilterValue(value);
+    setPage(1);
+  }, []);
+  const setSourceFilter = useCallback((value: BuyerSourceFilter) => {
+    setSourceFilterValue(value);
+    setPage(1);
+  }, []);
+  const setMarketFilter = useCallback((value: string | null) => {
+    setMarketFilterValue(value);
+    setPage(1);
+  }, []);
+  const clearFilters = useCallback(() => {
+    setSearchValue('');
+    setTypeFilterValue('all');
+    setSourceFilterValue('all');
+    setMarketFilterValue(null);
+    setPage(1);
+  }, []);
+
   // ── Buyers list ────────────────────────────────────────────────────────
   const {
     data: buyersData,
@@ -87,8 +158,16 @@ export function useBuyers(): UseBuyersResult {
     isLoading,
     refetch: refetchBuyers,
   } = useApiData(
-    () => apiGetBuyers({ page, per_page: BUYERS_PER_PAGE }),
-    [page],
+    () =>
+      apiGetBuyers({
+        page,
+        per_page: BUYERS_PER_PAGE,
+        search: debouncedSearch.trim() || undefined,
+        buyer_type: typeFilter === 'all' ? undefined : typeFilter,
+        source: sourceFilter === 'all' ? undefined : sourceFilter,
+        market: marketFilter ?? undefined,
+      }),
+    [page, debouncedSearch, typeFilter, sourceFilter, marketFilter],
   );
 
   // ── Blast history ──────────────────────────────────────────────────────
@@ -180,6 +259,31 @@ export function useBuyers(): UseBuyersResult {
     [editingBuyer, refetchBuyers],
   );
 
+  // ── Details modal (read-only profile) ──────────────────────────────────
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [detailsBuyer, setDetailsBuyer] = useState<Buyer | null>(null);
+
+  const openDetailsModal = useCallback((buyer: Buyer) => {
+    setDetailsBuyer(buyer);
+    setIsDetailsOpen(true);
+  }, []);
+
+  const closeDetailsModal = useCallback(() => {
+    setIsDetailsOpen(false);
+    setDetailsBuyer(null);
+  }, []);
+
+  // Hand the profiles over to the shared editor form, closing the details view.
+  const editFromDetails = useCallback(() => {
+    if (detailsBuyer) {
+      setEditingBuyer(detailsBuyer);
+      setSaveError(null);
+      setIsEditorOpen(true);
+    }
+    setIsDetailsOpen(false);
+    setDetailsBuyer(null);
+  }, [detailsBuyer]);
+
   // ── Soft-delete ────────────────────────────────────────────────────────
   const [busyBuyerId, setBusyBuyerId] = useState<string | null>(null);
 
@@ -243,6 +347,27 @@ export function useBuyers(): UseBuyersResult {
     isLoading,
     error,
     goToPage,
+    // Search + filters
+    search,
+    setSearch,
+    typeFilter,
+    setTypeFilter,
+    sourceFilter,
+    setSourceFilter,
+    marketFilter,
+    setMarketFilter,
+    hasActiveFilters:
+      search.trim() !== '' ||
+      typeFilter !== 'all' ||
+      sourceFilter !== 'all' ||
+      marketFilter !== null,
+    clearFilters,
+    // Details modal
+    isDetailsOpen,
+    detailsBuyer,
+    openDetailsModal,
+    closeDetailsModal,
+    editFromDetails,
     isEditorOpen,
     editingBuyer,
     openCreateModal,

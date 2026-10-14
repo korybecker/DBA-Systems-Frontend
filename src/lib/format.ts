@@ -69,3 +69,12 @@ export function formatDateTimeShort(dateString: string): string {
     hour12: true,
   });
 }
+
+/**
+ * Buyer market label: "Nashville, TN" for a city market, "All TN" for a
+ * whole-state market (city null). Mirrors the buyer market semantics in
+ * backend buyers/service.py.
+ */
+export function formatBuyerMarket(market: { city: string | null; state: string }): string {
+  return market.city ? `${market.city}, ${market.state}` : `All ${market.state}`;
+}
