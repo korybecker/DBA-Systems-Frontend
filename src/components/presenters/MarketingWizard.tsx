@@ -96,7 +96,11 @@ export function MarketingWizard({
 
   const leadSearch = useLeadSearch();
   const agentSearch = useAgentSearch();
-  const agentId = agentSearch.selectedAgent?.id ?? entry?.agent_id ?? null;
+  // Local selection state for the agent picker, mirroring the lead picker:
+  // clearing it on edit and setting it on pick. (The search hooks' own
+  // text/selection state re-searches on select, so the pickers use select().)
+  const [agentId, setAgentId] = useState(entry?.agent_id ?? '');
+  const [agentLabel, setAgentLabel] = useState(entry?.agent_name ?? '');
 
   const groups = paramGroupsFor(kind, offerType);
   const isOffer = kind === 'agent_offer';
@@ -280,14 +284,15 @@ export function MarketingWizard({
               <FormField
                 label="Agent"
                 error={errors._agent}
-                hint={agentSearch.selectedAgent ? `Selected: ${agentSearch.selectedAgent.full_name}` : 'Required.'}
+                hint={agentLabel ? `Selected: ${agentLabel}` : 'Required.'}
               >
                 <div class="relative">
                   <TextInput
                     value={agentSearch.agentSearch}
                     onInput={(e: any) => {
                       agentSearch.setAgentSearch(e.target.value);
-                      agentSearch.selectAgent(null);
+                      setAgentId('');
+                      setAgentLabel('');
                     }}
                     onFocus={() => agentSearch.setShowAgentDropdown(agentSearch.agentResults.length > 0)}
                     placeholder="Search agents by name..."
@@ -302,7 +307,9 @@ export function MarketingWizard({
                             type="button"
                             class="block w-full px-3 py-2 text-left text-sm hover:bg-base-200"
                             onClick={() => {
-                              agentSearch.selectAgent(a);
+                              setAgentId(a.id);
+                              setAgentLabel(a.full_name);
+                              agentSearch.select(a.full_name);
                               setErrors((prev) => {
                                 const next = { ...prev };
                                 delete next._agent;
@@ -365,8 +372,7 @@ export function MarketingWizard({
                         onClick={() => {
                           setLeadId(l.id);
                           setLeadLabel(l.address);
-                          leadSearch.setLeadSearch(l.address);
-                          leadSearch.setShowLeadDropdown(false);
+                          leadSearch.select(l.address);
                         }}
                       >
                         <span class="font-semibold">{l.address}</span>
