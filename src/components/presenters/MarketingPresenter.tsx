@@ -2,16 +2,14 @@
  * frontend/src/components/presenters/MarketingPresenter.tsx
  *
  * Presenter for the ADMIN Marketing page (/marketing). Pure UI — every prop
- * comes from hooks/useMarketing.ts (form-local input state follows the
- * BuyersPresenter pattern).
+ * comes from hooks/useMarketing.ts.
  *
  * Sections:
  *  - "Markets to Source" panel: the active broadcast markets with buyer
  *    coverage, so the operator knows which markets to farm for buyers.
  *  - The marketing-entry worklist (buyer broadcasts + agent offers) with
  *    kind/status/search filters.
- *  - The create/edit editor modal (property/agent pickers, market, offer type,
- *    free-form params, PDF upload).
+ *  - The create/edit modal, which hosts the multi-step MarketingWizard.
  *  - The send modal (bulk/selected buyer flier, or single agent offer).
  */
 
@@ -24,23 +22,14 @@ import {
   CardBody,
   CardTitle,
   DataTable,
-  FormField,
   Modal,
   PageHeader,
   Pagination,
-  SelectInput,
   TableEmptyRow,
   TableLoadingRow,
-  TextArea,
   TextInput,
 } from '../ui';
-import type {
-  MarketingEntry,
-  MarketingEntryKind,
-  MarketingEntryPayload,
-  MarketingOfferType,
-  MarketingRecipient,
-} from '../../lib/types';
+import type { MarketingEntry, MarketingEntryKind, MarketingRecipient } from '../../lib/types';
 import {
   MARKETING_KINDS,
   MARKETING_STATUSES,
@@ -48,17 +37,8 @@ import {
   type MarketingStatusFilter,
   type UseMarketingResult,
 } from '../../hooks/useMarketing';
-import { useAgentSearch } from '../../hooks/useAgentSearch';
-import { useLeadSearch } from '../../hooks/useLeadSearch';
+import { MarketingWizard } from './MarketingWizard';
 import { formatDateTime } from '../../lib/format';
-
-const US_STATES = [
-  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
-  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
-  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
-  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
-  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
-];
 
 const KIND_LABEL: Record<MarketingEntryKind, string> = {
   buyer_broadcast: 'Buyer broadcast',
@@ -75,234 +55,6 @@ function marketLabel(entry: MarketingEntry): string {
   if (entry.market_city && entry.market_state) return `${entry.market_city}, ${entry.market_state}`;
   if (entry.market_state) return `All of ${entry.market_state}`;
   return '—';
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Editor form (local input state; onSave comes from the hook)
-// ─────────────────────────────────────────────────────────────────────────────
-
-interface MarketingFormProps {
-  entry: MarketingEntry | null;
-  defaultKind: MarketingEntryKind;
-  isSaving: boolean;
-  saveError: string | null;
-  onSave: (payload: MarketingEntryPayload, editingId: string | null) => Promise<void>;
-  onClose: () => void;
-}
-
-function MarketingForm({ entry, defaultKind, isSaving, saveError, onSave, onClose }: MarketingFormProps) {
-  const [kind, setKind] = useState<MarketingEntryKind>(entry?.kind ?? defaultKind);
-  const [title, setTitle] = useState(entry?.title ?? '');
-  const [marketCity, setMarketCity] = useState(entry?.market_city ?? '');
-  const [marketState, setMarketState] = useState(entry?.market_state ?? '');
-  const [offerType, setOfferType] = useState<MarketingOfferType | ''>(
-    (entry?.offer_type as MarketingOfferType) ?? '',
-  );
-  const [paramsText, setParamsText] = useState(
-    entry?.params ? JSON.stringify(entry.params, null, 2) : '',
-  );
-  const [status, setStatus] = useState(entry?.status ?? 'active');
-  const [leadId, setLeadId] = useState(entry?.lead_id ?? '');
-  const [leadLabel, setLeadLabel] = useState(entry?.lead_address ?? '');
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const leadSearch = useLeadSearch();
-  const agentSearch = useAgentSearch();
-
-  const agentId = agentSearch.selectedAgent?.id ?? entry?.agent_id ?? null;
-
-  const handleSubmit = async (e: Event) => {
-    e.preventDefault();
-    if (kind === 'agent_offer' && !agentId) {
-      setFormError('An agent offer requires an agent.');
-      return;
-    }
-    let parsedParams: Record<string, unknown> | null = null;
-    if (paramsText.trim()) {
-      try {
-        const parsed = JSON.parse(paramsText);
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          setFormError('Params must be a JSON object.');
-          return;
-        }
-        parsedParams = parsed as Record<string, unknown>;
-      } catch {
-        setFormError('Params is not valid JSON.');
-        return;
-      }
-    }
-    setFormError(null);
-    await onSave(
-      {
-        kind,
-        title: title.trim() || null,
-        lead_id: leadId || null,
-        agent_id: kind === 'agent_offer' ? agentId : null,
-        market_city: marketCity.trim() || null,
-        market_state: marketState || null,
-        offer_type: kind === 'agent_offer' ? (offerType || null) : null,
-        params: parsedParams,
-        status,
-      },
-      entry?.id ?? null,
-    );
-  };
-
-  return (
-    <form onSubmit={handleSubmit} class="space-y-3">
-      {saveError && <Alert variant="error">{saveError}</Alert>}
-      {formError && <Alert variant="error">{formError}</Alert>}
-
-      {!entry && (
-        <FormField label="Type">
-          <SelectInput
-            value={kind}
-            onChange={(e: any) => setKind(e.target.value as MarketingEntryKind)}
-            data-testid="marketing-kind-select"
-          >
-            {MARKETING_KINDS.map((k) => (
-              <option key={k} value={k}>{KIND_LABEL[k]}</option>
-            ))}
-          </SelectInput>
-        </FormField>
-      )}
-
-      <FormField label="Title" hint="Optional — defaults to the property address or agent name.">
-        <TextInput value={title} onInput={(e: any) => setTitle(e.target.value)} placeholder="e.g. 2106 Courtney Ave" />
-      </FormField>
-
-      {/* Lead / property picker */}
-      <FormField label="Property (lead)" hint={leadLabel ? `Selected: ${leadLabel}` : 'Optional — links the flier/offer to a listing.'}>
-        <div class="relative">
-          <TextInput
-            value={leadSearch.leadSearch}
-            onInput={(e: any) => {
-              leadSearch.setLeadSearch(e.target.value);
-              setLeadId('');
-            }}
-            onFocus={() => leadSearch.setShowLeadDropdown(leadSearch.leadResults.length > 0)}
-            placeholder="Search leads by address or owner..."
-            data-testid="marketing-lead-search"
-          />
-          {leadSearch.showLeadDropdown && (
-            <ul class="absolute z-20 mt-1 w-full max-h-56 overflow-auto rounded-box border border-base-300 bg-base-100 shadow-lg">
-              {leadSearch.leadResults.map((l) => (
-                <li key={l.id}>
-                  <button
-                    type="button"
-                    class="block w-full px-3 py-2 text-left text-sm hover:bg-base-200"
-                    onClick={() => {
-                      setLeadId(l.id);
-                      setLeadLabel(l.address);
-                      leadSearch.setLeadSearch(l.address);
-                      leadSearch.setShowLeadDropdown(false);
-                    }}
-                  >
-                    <span class="font-semibold">{l.address}</span>
-                    {l.owner_name && <span class="text-base-content/60"> · {l.owner_name}</span>}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </FormField>
-
-      {kind === 'agent_offer' && (
-        <>
-          <FormField
-            label="Agent"
-            hint={agentSearch.selectedAgent ? `Selected: ${agentSearch.selectedAgent.full_name}` : 'Required for an agent offer.'}
-          >
-            <div class="relative">
-              <TextInput
-                value={agentSearch.agentSearch}
-                onInput={(e: any) => {
-                  agentSearch.setAgentSearch(e.target.value);
-                  agentSearch.selectAgent(null);
-                }}
-                onFocus={() => agentSearch.setShowAgentDropdown(agentSearch.agentResults.length > 0)}
-                placeholder="Search agents by name..."
-                data-testid="marketing-agent-search"
-              />
-              {agentSearch.showAgentDropdown && (
-                <ul class="absolute z-20 mt-1 w-full max-h-56 overflow-auto rounded-box border border-base-300 bg-base-100 shadow-lg">
-                  {agentSearch.agentResults.map((a) => (
-                    <li key={a.id}>
-                      <button
-                        type="button"
-                        class="block w-full px-3 py-2 text-left text-sm hover:bg-base-200"
-                        onClick={() => agentSearch.selectAgent(a)}
-                      >
-                        <span class="font-semibold">{a.full_name}</span>
-                        <span class="text-base-content/60"> · {a.email}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </FormField>
-
-          <FormField label="Offer type">
-            <SelectInput
-              value={offerType}
-              onChange={(e: any) => setOfferType(e.target.value as MarketingOfferType | '')}
-            >
-              <option value="">— select —</option>
-              <option value="Cash">Cash</option>
-              <option value="Subject-To">Subject-To</option>
-              <option value="Seller Finance">Seller Finance</option>
-            </SelectInput>
-          </FormField>
-        </>
-      )}
-
-      <div class="grid grid-cols-2 gap-3">
-        <FormField label="Market city" hint="Free-form — need not be in the catalog.">
-          <TextInput value={marketCity} onInput={(e: any) => setMarketCity(e.target.value)} placeholder="Nashville" />
-        </FormField>
-        <FormField label="Market state" hint="Leave blank for a state-wide market.">
-          <SelectInput value={marketState} onChange={(e: any) => setMarketState(e.target.value)}>
-            <option value="">— none —</option>
-            {US_STATES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </SelectInput>
-        </FormField>
-      </div>
-
-      <FormField label="Status">
-        <SelectInput value={status} onChange={(e: any) => setStatus(e.target.value)}>
-          {MARKETING_STATUSES.map((s) => (
-            <option key={s} value={s}>{s}</option>
-          ))}
-        </SelectInput>
-      </FormField>
-
-      <FormField
-        label="Parameters (JSON)"
-        hint="Optional — forward-compatible offer/flier parameters (price, terms, etc.)."
-      >
-        <TextArea
-          rows={3}
-          value={paramsText}
-          onInput={(e: any) => setParamsText(e.target.value)}
-          placeholder='{ "price": 525000, "emd": 5000 }'
-          data-testid="marketing-params-input"
-        />
-      </FormField>
-
-      <div class="modal-action">
-        <Button variant="ghost" onClick={onClose} disabled={isSaving}>
-          Cancel
-        </Button>
-        <Button type="submit" loading={isSaving}>
-          {entry ? 'Save Changes' : 'Create Entry'}
-        </Button>
-      </div>
-    </form>
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -765,7 +517,7 @@ export function MarketingPresenter({
         }}
       />
 
-      {/* ── Editor modal ─────────────────────────────────────────────── */}
+      {/* ── Editor modal (multi-step wizard) ─────────────────────────── */}
       <Modal
         open={isEditorOpen}
         onClose={closeEditor}
@@ -773,7 +525,7 @@ export function MarketingPresenter({
         maxWidth="2xl"
         lockClose={isSaving}
       >
-        <MarketingForm
+        <MarketingWizard
           key={editingEntry?.id ?? `new-${createKind}`}
           entry={editingEntry}
           defaultKind={createKind}

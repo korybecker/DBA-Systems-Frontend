@@ -76,7 +76,11 @@ export interface UseMarketingResult {
   closeEditor: () => void;
   isSaving: boolean;
   saveError: string | null;
-  saveEntry: (payload: MarketingEntryPayload, editingId: string | null) => Promise<void>;
+  saveEntry: (
+    payload: MarketingEntryPayload,
+    editingId: string | null,
+    file?: File | null,
+  ) => Promise<void>;
   // Soft delete + status toggle
   busyEntryId: string | null;
   deleteEntry: (entry: MarketingEntry) => Promise<void>;
@@ -183,16 +187,26 @@ export function useMarketing(): UseMarketingResult {
   }, []);
 
   const saveEntry = useCallback(
-    async (payload: MarketingEntryPayload, editingId: string | null) => {
+    async (
+      payload: MarketingEntryPayload,
+      editingId: string | null,
+      file?: File | null,
+    ) => {
       setIsSaving(true);
       setSaveError(null);
       try {
+        let targetId = editingId;
         if (editingId) {
           // kind is immutable on update — never send it.
           const { kind: _kind, ...rest } = payload;
           await apiUpdateMarketingEntry(editingId, rest);
         } else {
-          await apiCreateMarketingEntry(payload);
+          const created = await apiCreateMarketingEntry(payload);
+          targetId = created.id;
+        }
+        // The wizard's "attach" step — upload after the entry exists.
+        if (file && targetId) {
+          await apiUploadMarketingDocument(targetId, file);
         }
         setIsEditorOpen(false);
         setEditingEntry(null);
