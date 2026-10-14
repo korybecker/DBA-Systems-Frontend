@@ -22,6 +22,7 @@ import {
   CardBody,
   CardTitle,
   DataTable,
+  FormField,
   Modal,
   PageHeader,
   Pagination,
@@ -270,6 +271,19 @@ export function MarketingPresenter({
   sendError,
   sendNotice,
   confirmSend,
+  testMode,
+  testBuyerEmail,
+  testAgentEmail,
+  isTestOpen,
+  testEntry,
+  testRecipient,
+  setTestRecipient,
+  openTestModal,
+  closeTestModal,
+  isSendingTest,
+  testError,
+  testNotice,
+  confirmTestSend,
 }: UseMarketingResult) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingUploadRef = useRef<MarketingEntry | null>(null);
@@ -297,6 +311,16 @@ export function MarketingPresenter({
       {error && <Alert variant="error">{error}</Alert>}
       {uploadError && <Alert variant="error">{uploadError}</Alert>}
       {sendNotice && <Alert variant="success">{sendNotice}</Alert>}
+      {/* The test modal closes on success, so surface its notice on the page. */}
+      {testNotice && <Alert variant="success" testId="marketing-test-notice">{testNotice}</Alert>}
+
+      {testMode && (
+        <Alert variant="info" testId="marketing-test-mode-banner">
+          <strong>Test mode is ON</strong> — real sends are disabled. Use{' '}
+          <strong>Send test</strong> to email a single address; it never reaches real buyers or
+          agents.
+        </Alert>
+      )}
 
       {/* ── Markets to source ────────────────────────────────────────── */}
       <Card>
@@ -456,8 +480,19 @@ export function MarketingPresenter({
                   <td class="text-right space-x-1 whitespace-nowrap">
                     <Button
                       size="xs"
-                      onClick={() => openSendModal(entry)}
+                      variant="secondary"
+                      outline
+                      onClick={() => openTestModal(entry)}
                       disabled={!entry.has_document}
+                      data-testid="marketing-send-test"
+                    >
+                      Send test
+                    </Button>
+                    <Button
+                      size="xs"
+                      onClick={() => openSendModal(entry)}
+                      disabled={!entry.has_document || testMode}
+                      title={testMode ? 'Test mode is on — use Send test' : undefined}
                     >
                       Send
                     </Button>
@@ -549,6 +584,64 @@ export function MarketingPresenter({
         onConfirm={confirmSend}
         onClose={closeSendModal}
       />
+
+      {/* ── Test send modal (single address; never real recipients) ──── */}
+      <Modal
+        open={isTestOpen}
+        onClose={closeTestModal}
+        title="Send test email"
+        maxWidth="lg"
+        lockClose={isSendingTest}
+        testId="marketing-test-modal"
+      >
+        {testError && <Alert variant="error">{testError}</Alert>}
+        {testNotice && <Alert variant="success">{testNotice}</Alert>}
+        <p class="text-sm text-base-content/70 mb-2">
+          Sends this {testEntry?.kind === 'agent_offer' ? 'offer' : 'flier'} to <strong>one</strong>{' '}
+          address only — the real {testEntry?.kind === 'agent_offer' ? 'agent' : 'buyer list'} is
+          never contacted.
+        </p>
+        <p class="text-xs text-base-content/60 mb-3">
+          Subject:{' '}
+          <code>
+            {testEntry?.kind === 'agent_offer'
+              ? `Offer: ${(testEntry?.title || testEntry?.lead_address || 'Property').split(',')[0]}`
+              : 'Buyer/Developer Opportunity'}
+          </code>
+        </p>
+        <FormField
+          label="Send test to"
+          hint={
+            testEntry?.kind === 'agent_offer'
+              ? testAgentEmail
+                ? `Default test agent: ${testAgentEmail}`
+                : 'Your test agent email.'
+              : testBuyerEmail
+                ? `Default test buyer: ${testBuyerEmail}`
+                : 'Your test buyer email.'
+          }
+        >
+          <TextInput
+            type="email"
+            value={testRecipient}
+            onInput={(e: any) => setTestRecipient(e.currentTarget.value)}
+            placeholder="you@example.com"
+            data-testid="marketing-test-recipient"
+          />
+        </FormField>
+        <div class="modal-action">
+          <Button variant="ghost" onClick={closeTestModal} disabled={isSendingTest}>
+            Cancel
+          </Button>
+          <Button
+            loading={isSendingTest}
+            onClick={confirmTestSend}
+            data-testid="marketing-test-send"
+          >
+            Send test
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

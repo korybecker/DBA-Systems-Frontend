@@ -415,6 +415,7 @@ export interface MarketingSendLogItem {
   recipient_name: string | null;
   status: 'queued' | 'sent' | 'failed' | 'skipped';
   error: string | null;
+  is_test: boolean;
   created_at: string;
   sent_at: string | null;
 }
@@ -439,4 +440,11 @@ export interface SubscriptionStatus {
   is_buyer: boolean;
   name: string | null;
   markets: SubscriptionMarket[];
+}
+
+/** Test-safety configuration for the admin Marketing page. */
+export interface MarketingSettings {
+  test_mode: boolean;
+  test_buyer_email: string | null;
+  test_agent_email: string | null;
 }
