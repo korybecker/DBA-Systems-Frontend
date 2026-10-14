@@ -27,7 +27,7 @@ import {
 } from '../../api/client';
 import type { Agent, Buyer, Lead, Market } from '../../lib/types';
 import { SMS_BODY_MAX } from '../../lib/smsLimits';
-import { SMS_TEMPLATE_SOURCES } from '../../lib/smsTemplates';
+import { allSmsTemplates } from '../../lib/smsTemplates';
 import {
   Alert,
   Badge,
@@ -98,6 +98,10 @@ export function SmsBatchComposer({
 
   // ── Result surface ─────────────────────────────────────────────────────
   const [result, setResult] = useState<SmsBatchResult | null>(null);
+
+  // Live registry (signal read in render → re-renders when an admin edits a
+  // template). Falls back to the static seed until the first fetch settles.
+  const templates = allSmsTemplates();
 
   const fetchListMembers = useCallback(
     async (kind: AudienceKind, listId: string): Promise<Array<{ id: string }>> => {
@@ -239,9 +243,9 @@ export function SmsBatchComposer({
     const kinds = (Object.keys(selectedKinds) as AudienceKind[]).filter(
       (k) => selectedKinds[k],
     );
-    if (kinds.length === 0) return SMS_TEMPLATE_SOURCES;
-    return SMS_TEMPLATE_SOURCES.filter((t) => kinds.includes(t.audience));
-  }, [selectedKinds]);
+    if (kinds.length === 0) return templates;
+    return templates.filter((t) => kinds.includes(t.audience));
+  }, [selectedKinds, templates]);
 
   // Keep the selected template valid for the audience: when the current key is
   // filtered out (audience toggled), fall back to the first visible template.
@@ -252,9 +256,9 @@ export function SmsBatchComposer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleTemplates, useCustomBody]);
 
-  const selectedTemplate = SMS_TEMPLATE_SOURCES.find((t) => t.key === templateKey) ?? null;
+  const selectedTemplate = templates.find((t) => t.key === templateKey) ?? null;
   const templateKeyLabel = templateKey
-    ? SMS_TEMPLATE_SOURCES.find((t) => t.key === templateKey)?.label
+    ? templates.find((t) => t.key === templateKey)?.label
     : null;
 
   const confirmSend = async () => {

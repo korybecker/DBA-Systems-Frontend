@@ -15,7 +15,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
-import { apiSendSms, APIError } from './client';
+import {
+  apiCreateSmsTemplate,
+  apiDeleteSmsTemplate,
+  apiGetSmsTemplates,
+  apiSendSms,
+  apiUpdateSmsTemplate,
+  APIError,
+} from './client';
 import * as auth from '../lib/auth';
 
 let capturedHeaders: Headers | null = null;
@@ -111,5 +118,79 @@ describe('apiSendSms', () => {
     }
     expect(logoutSpy).toHaveBeenCalled();
     expect(window.location.href).toBe('/login');
+  });
+});
+
+describe('SMS template registry endpoints', () => {
+  const sampleTemplate = {
+    id: 'tpl-1',
+    organization_id: null,
+    template_key: 'homeowner_offer',
+    label: 'Homeowner offer inquiry',
+    audience: 'prospect',
+    body: '{Hi} {{homeowner_name}} Reply STOP.',
+    version: 1,
+    is_active: true,
+    created_at: '2026-08-20T14:00:00.000Z',
+    updated_at: '2026-08-20T14:00:00.000Z',
+  };
+
+  it('unwraps the {items} list envelope', async () => {
+    server.use(
+      http.get('/api/sms/templates', () =>
+        HttpResponse.json({ items: [sampleTemplate] }),
+      ),
+    );
+    const templates = await apiGetSmsTemplates();
+    expect(templates).toHaveLength(1);
+    expect(templates[0].template_key).toBe('homeowner_offer');
+  });
+
+  it('creates a template and posts the wire body', async () => {
+    let body: any = null;
+    server.use(
+      http.post('/api/sms/templates', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...sampleTemplate, template_key: 'custom_x' }, { status: 201 });
+      }),
+    );
+    const created = await apiCreateSmsTemplate({
+      template_key: 'custom_x',
+      label: 'Custom X',
+      audience: 'agent',
+      body: '{Hi} {{agent_name}} Reply STOP.',
+    });
+    expect(created.template_key).toBe('custom_x');
+    expect(body).toEqual({
+      template_key: 'custom_x',
+      label: 'Custom X',
+      audience: 'agent',
+      body: '{Hi} {{agent_name}} Reply STOP.',
+    });
+  });
+
+  it('patches a template by key', async () => {
+    let body: any = null;
+    server.use(
+      http.patch('/api/sms/templates/homeowner_offer', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...sampleTemplate, label: 'Renamed' });
+      }),
+    );
+    const updated = await apiUpdateSmsTemplate('homeowner_offer', { label: 'Renamed' });
+    expect(updated.label).toBe('Renamed');
+    expect(body).toEqual({ label: 'Renamed' });
+  });
+
+  it('deletes (retires) a template', async () => {
+    let called = false;
+    server.use(
+      http.delete('/api/sms/templates/homeowner_offer', () => {
+        called = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await apiDeleteSmsTemplate('homeowner_offer');
+    expect(called).toBe(true);
   });
 });

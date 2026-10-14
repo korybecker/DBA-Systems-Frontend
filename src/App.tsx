@@ -45,6 +45,7 @@ import { AccountSettings } from './pages/AccountSettings';
 import { Messages } from './pages/Messages';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
+import { loadSmsTemplates } from './hooks/useSmsTemplates';
 
 import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
 
@@ -69,6 +70,14 @@ export function App() {
   }, []);
 
   const loggedIn = isAuthenticated.value;
+
+  // Hydrate the SMS template registry the pickers read. Best-effort: a failure
+  // leaves the static fallback (lib/smsTemplates.ts) in place.
+  useEffect(() => {
+    if (loggedIn) {
+      void loadSmsTemplates().catch(() => {});
+    }
+  }, [loggedIn]);
 
   if (!loggedIn) {
     return (

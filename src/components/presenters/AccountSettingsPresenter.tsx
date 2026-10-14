@@ -14,6 +14,7 @@ import type { UseContractTemplatesResult } from '../../hooks/useContractTemplate
 import type { UseFacebookLeadSmsResult } from '../../hooks/useFacebookLeadSms';
 import type { UseNotificationSettingsResult } from '../../hooks/useNotificationSettings';
 import type { UseReportSettingsResult } from '../../hooks/useReportSettings';
+import type { UseSmsTemplatesResult } from '../../hooks/useSmsTemplates';
 import { isAdmin } from '../../lib/auth';
 import { Badge, Card, CardBody, CardTitle, PageHeader } from '../ui';
 import { ApiKeysPanel } from './ApiKeysPanel';
@@ -21,6 +22,7 @@ import { ContractDefaultsPanel } from './ContractDefaultsPanel';
 import { FacebookLeadSmsPanel } from './FacebookLeadSmsPanel';
 import { NotificationSettingsPanel } from './NotificationSettingsPanel';
 import { ReportSettingsPanel } from './ReportSettingsPanel';
+import { SmsTemplatesPanel } from './SmsTemplatesPanel';
 
 export type SettingsTab = 'profile' | 'api-keys' | 'notifications' | 'organization';
 
@@ -33,6 +35,7 @@ export interface AccountSettingsPresenterProps {
   facebookLeadSms: UseFacebookLeadSmsResult;
   notificationSettings: UseNotificationSettingsResult;
   reportSettings: UseReportSettingsResult;
+  smsTemplates: UseSmsTemplatesResult;
 }
 
 function ProfileRow({ label, children }: { label: string; children: preact.ComponentChildren }) {
@@ -53,6 +56,7 @@ export function AccountSettingsPresenter({
   facebookLeadSms,
   notificationSettings,
   reportSettings,
+  smsTemplates,
 }: AccountSettingsPresenterProps) {
   const fullName = profile
     ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.username
@@ -105,6 +109,7 @@ export function AccountSettingsPresenter({
           <div class="space-y-6">
             <FacebookLeadSmsPanel {...facebookLeadSms} />
             <ReportSettingsPanel {...reportSettings} />
+            <SmsTemplatesPanel {...smsTemplates} />
             <ContractDefaultsPanel {...contractDefaults} />
           </div>
         ) : (

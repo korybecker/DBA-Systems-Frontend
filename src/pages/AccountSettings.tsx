@@ -17,6 +17,7 @@ import { useApiKeys } from '../hooks/useApiKeys';
 import { useFacebookLeadSms } from '../hooks/useFacebookLeadSms';
 import { useNotificationSettings } from '../hooks/useNotificationSettings';
 import { useReportSettings } from '../hooks/useReportSettings';
+import { useSmsTemplates } from '../hooks/useSmsTemplates';
 import { authState } from '../lib/auth';
 
 import { useContractTemplates } from '../hooks/useContractTemplates';
@@ -43,6 +44,7 @@ export function AccountSettings() {
   const facebookLeadSms = useFacebookLeadSms();
   const notificationSettings = useNotificationSettings();
   const reportSettings = useReportSettings();
+  const smsTemplates = useSmsTemplates();
 
   return (
     <AccountSettingsPresenter
@@ -54,6 +56,7 @@ export function AccountSettings() {
       facebookLeadSms={facebookLeadSms}
       notificationSettings={notificationSettings}
       reportSettings={reportSettings}
+      smsTemplates={smsTemplates}
     />
   );
 }
