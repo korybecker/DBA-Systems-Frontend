@@ -1,10 +1,11 @@
 /**
  * frontend/src/lib/smsTemplates.ts
  *
- * The registered campaign templates (spintax sources). The backend is the
- * source of truth (templates/sms_campaigns.json); these frontend copies drive
- * the template pickers in SmsThread and SmsBatchComposer so operators see the
- * template text without an API call.
+ * The campaign template registry. The backend DB (sms_templates, managed via
+ * /api/sms/templates) is the source of truth at runtime; SMS_TEMPLATE_SOURCES
+ * is the pre-fetch fallback so the pickers in SmsThread and SmsBatchComposer
+ * render instantly, and the global `smsTemplatesState` signal is refreshed from
+ * the API on login (see loadSmsTemplates in hooks/useSmsTemplates.ts).
  *
  * Variables substitute BEFORE spintax on the backend, per recipient. Placeholder
  * tokens use DOUBLE braces ({{homeowner_name}}) — single braces are spintax.
@@ -13,7 +14,8 @@
  * recipient kind (a prospect never sees agent/buyer copy).
  */
 
-import type { SmsTemplateKey } from '../api/client';
+import { signal } from '@preact/signals';
+import type { SmsTemplate, SmsTemplateKey } from '../api/client';
 
 /** Recipient kinds a template is written for (mirrors backend entity kinds). */
 export type SmsTemplateAudience = 'prospect' | 'agent' | 'buyer';
@@ -72,9 +74,31 @@ export const SMS_TEMPLATE_SOURCES: SmsTemplateSource[] = [
   },
 ];
 
+/**
+ * Live registry. Seeded with the static fallback so pickers render before the
+ * GET settles; replaced wholesale by loadSmsTemplates() (hooks/useSmsTemplates)
+ * and after every admin CRUD mutation.
+ */
+export const smsTemplatesState = signal<SmsTemplateSource[]>(SMS_TEMPLATE_SOURCES);
+
+/** Replace the live registry from an API response (SmsTemplate[]). */
+export function setSmsTemplates(templates: SmsTemplate[]): void {
+  smsTemplatesState.value = templates.map((t) => ({
+    key: t.template_key,
+    label: t.label,
+    audience: t.audience,
+    body: t.body,
+  }));
+}
+
+/** The current registry (reads the signal — call in render to subscribe). */
+export function allSmsTemplates(): SmsTemplateSource[] {
+  return smsTemplatesState.value;
+}
+
 export function smsTemplateByKey(key: SmsTemplateKey | string | null): SmsTemplateSource | null {
   if (!key) return null;
-  return SMS_TEMPLATE_SOURCES.find((t) => t.key === key) ?? null;
+  return smsTemplatesState.value.find((t) => t.key === key) ?? null;
 }
 
 /**
@@ -84,6 +108,7 @@ export function smsTemplateByKey(key: SmsTemplateKey | string | null): SmsTempla
 export function smsTemplatesForAudience(
   audience: SmsTemplateAudience | 'unknown' | null | undefined,
 ): SmsTemplateSource[] {
-  if (!audience || audience === 'unknown') return SMS_TEMPLATE_SOURCES;
-  return SMS_TEMPLATE_SOURCES.filter((t) => t.audience === audience);
+  const all = smsTemplatesState.value;
+  if (!audience || audience === 'unknown') return all;
+  return all.filter((t) => t.audience === audience);
 }

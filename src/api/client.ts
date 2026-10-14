@@ -2123,15 +2123,13 @@ export interface SmsUnreadCounts {
   by_kind: Record<SmsEntityKind, number>;
 }
 
-/** Registered campaign template keys (mirror backend/sms/schemas.py). */
-export type SmsTemplateKey =
-  | 'agent_missed_call'
-  | 'homeowner_offer'
-  | 'buyer_deal'
-  | 'meta_lead_no_pickup'
-  | 'agent_missed_appointment'
-  | 'agent_initial_no_answer'
-  | 'buyer_market_deal';
+/**
+ * Campaign template key — a stable slug stored on message_logs. Templates are
+ * managed at runtime via /api/sms/templates (see SmsTemplate below), so this is
+ * a plain string rather than a closed union. The seven canonical keys live in
+ * lib/smsTemplates.ts as the pre-fetch fallback.
+ */
+export type SmsTemplateKey = string;
 
 /**
  * Send a 1:1 SMS to an agent, prospect, or buyer.
@@ -2191,6 +2189,64 @@ export async function apiSendSmsBatch(
     throw new APIError(typeof detail === 'string' ? detail : 'Failed to queue batch', response.status);
   }
   return response.json() as Promise<SmsBatchResult>;
+}
+
+/**
+ * One campaign text template (mirrors backend/sms/schemas.py SmsTemplateItem).
+ * Resolved per org: an org row shadows the global seed of the same key.
+ */
+export interface SmsTemplate {
+  id: string;
+  organization_id: string | null;
+  template_key: SmsTemplateKey;
+  label: string;
+  audience: 'agent' | 'prospect' | 'buyer';
+  body: string;
+  version: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SmsTemplateCreateInput {
+  template_key: SmsTemplateKey;
+  label: string;
+  audience: 'agent' | 'prospect' | 'buyer';
+  body: string;
+}
+
+export interface SmsTemplatePatch {
+  label?: string;
+  audience?: 'agent' | 'prospect' | 'buyer';
+  body?: string;
+  is_active?: boolean;
+}
+
+/**
+ * List campaign text templates resolved for the caller's org.
+ * GET /api/sms/templates — readable by any authenticated operator.
+ */
+export async function apiGetSmsTemplates(): Promise<SmsTemplate[]> {
+  const data = await get<{ items: SmsTemplate[] } | SmsTemplate[]>('/api/sms/templates');
+  return Array.isArray(data) ? data : (data.items ?? []);
+}
+
+/** Create a campaign text template (ADMIN only). POST /api/sms/templates */
+export async function apiCreateSmsTemplate(body: SmsTemplateCreateInput): Promise<SmsTemplate> {
+  return post<SmsTemplate>('/api/sms/templates', body);
+}
+
+/** Update a campaign text template (ADMIN only). PATCH /api/sms/templates/{key} */
+export async function apiUpdateSmsTemplate(
+  templateKey: string,
+  body: SmsTemplatePatch,
+): Promise<SmsTemplate> {
+  return patch<SmsTemplate>(`/api/sms/templates/${encodeURIComponent(templateKey)}`, body);
+}
+
+/** Retire a campaign text template (ADMIN only, soft-delete). DELETE /api/sms/templates/{key} */
+export async function apiDeleteSmsTemplate(templateKey: string): Promise<void> {
+  return del(`/api/sms/templates/${encodeURIComponent(templateKey)}`);
 }
 
 /**

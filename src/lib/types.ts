@@ -286,12 +286,9 @@ export interface SmsBatchResult {
   skipped: { entity_id: string; kind: string; reason: string }[];
 }
 
-/** Registered campaign template keys (mirror backend/sms/schemas.py). */
-export type SmsTemplateKey =
-  | 'agent_missed_call'
-  | 'homeowner_offer'
-  | 'buyer_deal'
-  | 'meta_lead_no_pickup'
-  | 'agent_missed_appointment'
-  | 'agent_initial_no_answer'
-  | 'buyer_market_deal';
+/**
+ * Campaign template key — a stable slug stored on message_logs. Templates are
+ * managed at runtime via /api/sms/templates, so this is a plain string.
+ * Mirrors SmsTemplateKey in api/client.ts.
+ */
+export type SmsTemplateKey = string;
