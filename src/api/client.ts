@@ -18,6 +18,7 @@ import type {
   CalendarResponse,
   EventStatus,
   Lead,
+  LeadBoardResponse,
   LeadListResponse,
   Market,
   MarketPayload,
@@ -259,18 +260,39 @@ export async function apiGetLeads(perPage?: number): Promise<LeadListResponse> {
 }
 
 /**
- * Fetch leads with arbitrary filters (stage, list_id, agent_id, pagination).
- * System no-answer list ids are normalized slug -> UUID (known drift) so the
- * members the dialer/seeds assign actually appear.
+ * Fetch leads with arbitrary filters. Server-side pagination, search, stage /
+ * source filters and whitelisted column sort. System no-answer list ids are
+ * normalized slug -> UUID (known drift) so the members the dialer/seeds assign
+ * actually appear.
+ *
+ * `pipeline_only` scopes to the active pipeline stages (the Leads list view) so
+ * the client never downloads and discards Prospect/Agent Listing rows.
  */
 export async function apiGetLeadsFiltered(params: {
   stage?: string;
   list_id?: string;
   agent_id?: string;
+  search?: string;
+  lead_source?: string;
+  pipeline_only?: boolean;
+  sort_by?: string;
+  sort_dir?: string;
   page?: number;
   per_page?: number;
 }): Promise<LeadListResponse> {
   return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
+}
+
+/**
+ * Fetch the entire kanban board in a single slim request.
+ *
+ * GET /api/leads/board returns every lead in the active pipeline stages
+ * (already stage-scoped server-side, no pagination, no call_logs join). The
+ * board renders all five columns at once, so this replaces the previous
+ * page-by-page walk of /api/leads.
+ */
+export async function apiGetLeadsBoard(): Promise<LeadBoardResponse> {
+  return getNoStore<LeadBoardResponse>('/api/leads/board');
 }
 
 /**

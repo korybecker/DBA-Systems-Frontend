@@ -60,6 +60,27 @@ export interface LeadListResponse {
 }
 
 /**
+ * Slim lead shape returned by GET /api/leads/board (the kanban board).
+ * Only the fields a board card paints — mirrors the backend BoardLeadCard.
+ * Deliberately narrower than Lead so the board never drags the fat row
+ * projection (notes, raw_description, Meta attribution) over the wire.
+ */
+export interface BoardLead {
+  id: string;
+  address: string;
+  owner_name: string | null;
+  listed_price: number | null;
+  lead_source: string | null;
+  kanban_stage: string;
+  created_at: string;
+}
+
+export interface LeadBoardResponse {
+  items: BoardLead[];
+  total: number;
+}
+
+/**
  * Event lifecycle status — mirrors the events.status CHECK constraint in
  * backend/db/connection.py and VALID_EVENT_STATUSES in backend/events/schemas.py.
  * Update every copy together.

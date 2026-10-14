@@ -5,11 +5,22 @@
  * fetching, soft-delete, board/list view toggle, filtering, sorting, and
  * pagination. Lead stages move only through business actions (ingest, offer
  * submission, contract signing) — there is no manual drag-and-drop.
+ *
+ * Two data sources, because the two views need different things:
+ *   - Board: GET /api/leads/board returns every active-pipeline lead in ONE
+ *     slim request (stage-scoped server-side, no pagination, no call_logs
+ *     join). The board paints all five columns at once, so it must hold the
+ *     full set — but not the full table and not the fat row projection.
+ *   - List: GET /api/leads is paginated server-side (page/per_page + search,
+ *     stage, source filters and whitelisted sort). Previously the hook walked
+ *     every page and paginated in-client, which meant 13+ sequential
+ *     round-trips to render a 50-row page.
  */
 
-import { useState, useEffect, useCallback } from 'preact/hooks';
-import { apiGetLeadsFiltered, apiDeleteLead } from '../api/client';
-import type { Lead } from '../lib/types';
+import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import { apiGetLeadsBoard, apiGetLeadsFiltered, apiDeleteLead } from '../api/client';
+import type { Lead, BoardLead } from '../lib/types';
+import { useDebounce } from './useDebounce';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
 // Mirrors backend STAGE_ORDER / VALID_KANBAN_STAGES / the leads.kanban_stage
@@ -52,9 +63,14 @@ export type SortDir = 'asc' | 'desc';
 const PER_PAGE = 50;
 
 export function useLeads() {
-  const [leads, setLeads] = useState<Lead[]>([]);
+  const [boardLeads, setBoardLeads] = useState<BoardLead[]>([]);
+  const [listLeads, setListLeads] = useState<Lead[]>([]);
+  const [listTotal, setListTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  // "Loaded" flags drive the page-level loading state so it only covers the
+  // FIRST load of each view — filter/sort/page changes never blank the page.
+  const [boardLoaded, setBoardLoaded] = useState(false);
+  const [listLoaded, setListLoaded] = useState(false);
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -65,63 +81,94 @@ export function useLeads() {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [listPage, setListPage] = useState(1);
 
-  const fetchLeads = useCallback(async () => {
+  // Search is debounced so server-side pagination isn't hit on every keystroke.
+  const debouncedSearch = useDebounce(filterSearch, 300);
+
+  // Request-sequence guards drop superseded responses (e.g. a page-3 fetch
+  // resolving after a filter change reset the view to page 1).
+  const boardSeq = useRef(0);
+  const listSeq = useRef(0);
+
+  const fetchBoard = useCallback(async () => {
+    const seq = ++boardSeq.current;
     try {
-      // The board renders every stage at once and the list paginates
-      // in-client, so the hook must load the FULL lead set. Walking the API
-      // page by page (it clamps per_page to 100) keeps each request bounded
-      // and fixes leads beyond the newest page silently vanishing from the
-      // pipeline — e.g. inbound Meta leads once the org has >50 leads.
-      const collected: Lead[] = [];
-      let page = 1;
-      for (;;) {
-        const result = await apiGetLeadsFiltered({ page, per_page: 100 });
-        collected.push(...result.items);
-        if (result.items.length === 0 || collected.length >= result.total) break;
-        page += 1;
-      }
-      const filtered = collected.filter(
-        (lead) => lead.kanban_stage !== 'Prospect' && lead.kanban_stage !== 'Agent Listing',
-      );
-      setLeads(filtered);
+      const res = await apiGetLeadsBoard();
+      if (seq !== boardSeq.current) return;
+      setBoardLeads(res.items);
+      setError(null);
     } catch (err) {
+      if (seq !== boardSeq.current) return;
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
-      setIsLoading(false);
+      if (seq === boardSeq.current) setBoardLoaded(true);
     }
   }, []);
 
+  const fetchList = useCallback(async () => {
+    const seq = ++listSeq.current;
+    try {
+      const res = await apiGetLeadsFiltered({
+        pipeline_only: true,
+        page: listPage,
+        per_page: PER_PAGE,
+        stage: filterStage || undefined,
+        search: debouncedSearch || undefined,
+        lead_source: filterSource || undefined,
+        sort_by: sortKey,
+        sort_dir: sortDir,
+      });
+      if (seq !== listSeq.current) return;
+      setListLeads(res.items);
+      setListTotal(res.total);
+      setError(null);
+    } catch (err) {
+      if (seq !== listSeq.current) return;
+      setError(err instanceof Error ? err.message : 'An error occurred');
+    } finally {
+      if (seq === listSeq.current) setListLoaded(true);
+    }
+  }, [listPage, filterStage, debouncedSearch, filterSource, sortKey, sortDir]);
+
+  // Load whichever view is active. Re-runs when the active view's data inputs
+  // change (fetchList's identity changes with page/filter/sort).
   useEffect(() => {
-    fetchLeads();
-  }, [fetchLeads]);
+    if (viewMode === 'board') fetchBoard();
+    else fetchList();
+  }, [viewMode, fetchBoard, fetchList]);
 
-  // Re-sync whenever the user switches back to this browser tab.
-  useWindowFocusSync(fetchLeads);
+  const refreshActive = useCallback(() => {
+    if (viewMode === 'board') return fetchBoard();
+    return fetchList();
+  }, [viewMode, fetchBoard, fetchList]);
 
-  /** Soft-delete a lead (with confirmation) and refresh the board. */
+  // Re-sync the active view whenever the user switches back to this browser tab.
+  useWindowFocusSync(refreshActive);
+
+  /** Soft-delete a lead (with confirmation) and refresh the active view. */
   const deleteLead = useCallback(
     async (leadId: string) => {
       if (!confirm('Move this lead to trash?')) return;
       try {
         await apiDeleteLead(leadId);
-        fetchLeads();
+        refreshActive();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to delete lead');
       }
     },
-    [fetchLeads],
+    [refreshActive],
   );
 
   const handleSort = useCallback(
     (key: SortKey) => {
+      setListPage(1);
       if (sortKey === key) {
-        setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+        setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
       } else {
         setSortKey(key);
         setSortDir('asc');
       }
     },
-    [sortKey, sortDir],
+    [sortKey],
   );
 
   const sortArrow = useCallback(
@@ -132,62 +179,39 @@ export function useLeads() {
     [sortKey, sortDir],
   );
 
-  const filteredLeads = leads
-    .filter((lead) => {
-      if (filterSearch) {
-        const q = filterSearch.toLowerCase();
-        if (!lead.address.toLowerCase().includes(q)) return false;
-      }
-      if (filterStage && lead.kanban_stage !== filterStage) return false;
-      if (filterSource && lead.lead_source !== filterSource) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      const dir = sortDir === 'asc' ? 1 : -1;
-      let cmp = 0;
-      switch (sortKey) {
-        case 'address':
-          cmp = a.address.localeCompare(b.address);
-          break;
-        case 'listed_price':
-          cmp = (a.listed_price ?? 0) - (b.listed_price ?? 0);
-          break;
-        case 'lead_source':
-          cmp = (a.lead_source ?? '').localeCompare(b.lead_source ?? '');
-          break;
-        case 'kanban_stage':
-          cmp = a.kanban_stage.localeCompare(b.kanban_stage);
-          break;
-        case 'created_at':
-          cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-          break;
-      }
-      return cmp * dir;
-    });
-
-  const totalPages = Math.ceil(filteredLeads.length / PER_PAGE) || 1;
-  const paginatedLeads = filteredLeads.slice((listPage - 1) * PER_PAGE, listPage * PER_PAGE);
-
-  // Reset to page 1 whenever filters change
-  useEffect(() => {
+  // Filter setters reset to page 1 in the same commit, so a filter change
+  // issues exactly one paginated request instead of fetching the stale page.
+  const changeSearch = useCallback((v: string) => {
+    setFilterSearch(v);
     setListPage(1);
-  }, [filterSearch, filterStage, filterSource]);
+  }, []);
+  const changeStage = useCallback((v: string) => {
+    setFilterStage(v);
+    setListPage(1);
+  }, []);
+  const changeSource = useCallback((v: string) => {
+    setFilterSource(v);
+    setListPage(1);
+  }, []);
+
+  const totalPages = Math.max(1, Math.ceil(listTotal / PER_PAGE));
 
   const leadsByStage = KANBAN_STAGES.reduce((acc, stage) => {
-    acc[stage] = leads.filter((lead) => lead.kanban_stage === stage);
+    acc[stage] = boardLeads.filter((lead) => lead.kanban_stage === stage);
     return acc;
-  }, {} as Record<string, Lead[]>);
+  }, {} as Record<string, BoardLead[]>);
 
   const toggleViewMode = useCallback(() => {
     setViewMode((prev) => (prev === 'board' ? 'list' : 'board'));
   }, []);
 
+  const isLoading = viewMode === 'board' ? !boardLoaded : !listLoaded;
+
   return {
     // Data
-    leads,
     leadsByStage,
-    filteredLeads,
-    paginatedLeads,
+    listLeads,
+    listTotal,
     totalPages,
     // Status
     error,
@@ -199,18 +223,18 @@ export function useLeads() {
     setShowAddModal,
     // Filters / sort / pagination
     filterSearch,
-    setFilterSearch,
+    setFilterSearch: changeSearch,
     filterStage,
-    setFilterStage,
+    setFilterStage: changeStage,
     filterSource,
-    setFilterSource,
+    setFilterSource: changeSource,
     sortKey,
     listPage,
     setListPage,
     handleSort,
     sortArrow,
     // Actions
-    fetchLeads,
+    fetchLeads: refreshActive,
     deleteLead,
   };
 }

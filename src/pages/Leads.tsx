@@ -9,7 +9,7 @@
 import { useState, useEffect } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import { apiCreateLead } from '../api/client';
-import type { Lead } from '../lib/types';
+import type { BoardLead } from '../lib/types';
 import { formatPrice } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
@@ -30,7 +30,7 @@ import {
 } from '../components/ui';
 
 interface LeadCardProps {
-  lead: Lead;
+  lead: BoardLead;
 }
 
 function LeadCard({ lead }: LeadCardProps) {
@@ -59,7 +59,7 @@ function LeadCard({ lead }: LeadCardProps) {
 
 interface KanbanColumnProps {
   stage: string;
-  leads: Lead[];
+  leads: BoardLead[];
 }
 
 function KanbanColumn({ stage, leads }: KanbanColumnProps) {
@@ -335,8 +335,8 @@ function AddLeadModal({
 export function Leads() {
   const {
     leadsByStage,
-    paginatedLeads,
-    filteredLeads,
+    listLeads,
+    listTotal,
     totalPages,
     error,
     isLoading,
@@ -486,10 +486,10 @@ export function Leads() {
               </>
             }
           >
-            {paginatedLeads.length === 0 ? (
+            {listLeads.length === 0 ? (
               <TableEmptyRow colSpan={6} message="No leads match the current filters." />
             ) : (
-              paginatedLeads.map((lead) => (
+              listLeads.map((lead) => (
                 <tr key={lead.id} class="hover">
                   <td>
                     <Link href={`/leads/${lead.id}`} class="link link-hover">
@@ -525,7 +525,7 @@ export function Leads() {
 
           <div class="flex items-center justify-between mt-2">
             <p class="text-sm text-base-content/50">
-              Showing {paginatedLeads.length} of {filteredLeads.length} leads
+              Showing {listLeads.length} of {listTotal} leads
             </p>
             <Pagination
               page={listPage}
