@@ -21,6 +21,14 @@ import type {
   LeadListResponse,
   Market,
   MarketPayload,
+  MarketingEntry,
+  MarketingEntryListResponse,
+  MarketingEntryPayload,
+  MarketingRecipientsResponse,
+  MarketingSendLogResponse,
+  MarketingSendResult,
+  MarketsToSourceResponse,
+  SubscriptionStatus,
   TrashEvent,
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
@@ -2433,4 +2441,168 @@ export async function apiGetOrgNotificationPreferences(): Promise<NotificationPr
  */
 export async function apiUpdateOrgNotificationPreference(eventType: string, enabled: boolean): Promise<NotificationPreferenceItem> {
   return patch<NotificationPreferenceItem>('/api/notifications/preferences/org', { event_type: eventType, enabled });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKETING (admin-only; broadcast fliers to buyers, offers to agents)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * List marketing entries (admin-only, org-scoped).
+ * GET /api/marketing/entries
+ */
+export async function apiGetMarketingEntries(params: {
+  kind?: string;
+  status?: string;
+  search?: string;
+  page?: number;
+  per_page?: number;
+} = {}): Promise<MarketingEntryListResponse> {
+  return get<MarketingEntryListResponse>(`/api/marketing/entries${toQuery(params)}`);
+}
+
+/**
+ * Create a marketing entry.
+ * POST /api/marketing/entries
+ */
+export async function apiCreateMarketingEntry(payload: MarketingEntryPayload): Promise<MarketingEntry> {
+  return post<MarketingEntry>('/api/marketing/entries', payload);
+}
+
+/**
+ * Partial-update a marketing entry.
+ * PATCH /api/marketing/entries/{id}
+ */
+export async function apiUpdateMarketingEntry(
+  entryId: string,
+  payload: Partial<MarketingEntryPayload>,
+): Promise<MarketingEntry> {
+  return patch<MarketingEntry>(`/api/marketing/entries/${encodeURIComponent(entryId)}`, payload);
+}
+
+/**
+ * Soft-delete a marketing entry.
+ * DELETE /api/marketing/entries/{id}
+ */
+export async function apiDeleteMarketingEntry(entryId: string): Promise<void> {
+  return del(`/api/marketing/entries/${encodeURIComponent(entryId)}`);
+}
+
+/**
+ * Upload the entry's PDF (flier or offer). Multipart POST — the browser sets
+ * the Content-Type boundary, so no manual Content-Type header is sent.
+ * POST /api/marketing/entries/{id}/document
+ */
+export async function apiUploadMarketingDocument(entryId: string, file: File): Promise<MarketingEntry> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: form,
+  });
+  return handleResponse<MarketingEntry>(response);
+}
+
+/**
+ * Fetch an entry's uploaded PDF as a blob: object URL (authenticated).
+ * GET /api/marketing/entries/{id}/document
+ *
+ * The caller MUST revoke the returned URL with URL.revokeObjectURL() once the
+ * viewer has loaded it. Returns null when no document is attached (404).
+ */
+export async function apiGetMarketingDocumentUrl(entryId: string): Promise<string | null> {
+  const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new APIError(`Failed to load document: ${response.status}`, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+/**
+ * Candidate recipients for a buyer broadcast (matched buyers + coverage).
+ * GET /api/marketing/entries/{id}/recipients
+ */
+export async function apiGetMarketingRecipients(entryId: string): Promise<MarketingRecipientsResponse> {
+  return get<MarketingRecipientsResponse>(`/api/marketing/entries/${encodeURIComponent(entryId)}/recipients`);
+}
+
+/**
+ * Active broadcast markets with buyer coverage — the "markets to farm" view.
+ * GET /api/marketing/markets
+ */
+export async function apiGetMarketsToSource(): Promise<MarketsToSourceResponse> {
+  return get<MarketsToSourceResponse>('/api/marketing/markets');
+}
+
+/**
+ * Trigger a send (buyer flier or agent offer). 202 Accepted.
+ * `buyer_ids` selects specific buyers; omit to bulk-send to all matching.
+ * POST /api/marketing/entries/{id}/send
+ */
+export async function apiSendMarketingEntry(
+  entryId: string,
+  audience: 'buyer' | 'agent',
+  buyerIds?: string[] | null,
+): Promise<MarketingSendResult> {
+  return post<MarketingSendResult>(`/api/marketing/entries/${encodeURIComponent(entryId)}/send`, {
+    audience,
+    buyer_ids: buyerIds ?? null,
+  });
+}
+
+/**
+ * Marketing send log (admin-only, org-scoped), optionally scoped to one entry.
+ * GET /api/marketing/sends
+ */
+export async function apiGetMarketingSends(params: {
+  entry_id?: string;
+  page?: number;
+  per_page?: number;
+} = {}): Promise<MarketingSendLogResponse> {
+  return get<MarketingSendLogResponse>(`/api/marketing/sends${toQuery(params)}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKETING SUBSCRIPTION (PUBLIC — token-gated, no session; /unsubscribe page)
+// The email's unsubscribe link lands on the CRM page, which calls these.
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _subscriptionQuery(email: string, token: string): string {
+  return `?e=${encodeURIComponent(email)}&t=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Read-only subscription status for the public /unsubscribe page.
+ * GET /api/marketing/subscription?e=&t=
+ */
+export async function apiGetMarketingSubscription(email: string, token: string): Promise<SubscriptionStatus> {
+  return get<SubscriptionStatus>(`/api/marketing/subscription${_subscriptionQuery(email, token)}`);
+}
+
+/**
+ * Record an unsubscribe (public).
+ * POST /api/marketing/unsubscribe?e=&t=
+ */
+export async function apiUnsubscribeMarketing(email: string, token: string): Promise<SubscriptionStatus> {
+  return post<SubscriptionStatus>(`/api/marketing/unsubscribe${_subscriptionQuery(email, token)}`, {});
+}
+
+/**
+ * Record a resubscribe (public).
+ * POST /api/marketing/resubscribe?e=&t=
+ */
+export async function apiResubscribeMarketing(email: string, token: string): Promise<SubscriptionStatus> {
+  return post<SubscriptionStatus>(`/api/marketing/resubscribe${_subscriptionQuery(email, token)}`, {});
 }

@@ -41,6 +41,8 @@ import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
 import { Buyers } from './pages/Buyers';
+import { Marketing } from './pages/Marketing';
+import { Unsubscribe } from './pages/Unsubscribe';
 import { AccountSettings } from './pages/AccountSettings';
 import { Messages } from './pages/Messages';
 import { NotFound } from './pages/NotFound';
@@ -83,6 +85,8 @@ export function App() {
     return (
       <Switch>
         <Route path="/login"><Login /></Route>
+        {/* Public marketing-email unsubscribe landing page. */}
+        <Route path="/unsubscribe"><Unsubscribe /></Route>
         <Route path="/"><Landing /></Route>
         <Route><NotFound standalone /></Route>
       </Switch>
@@ -158,6 +162,11 @@ export function App() {
           <Route path="/admin/buyers">
             {isAdmin.value ? <Buyers /> : <Redirect to="/dashboard" />}
           </Route>
+          <Route path="/marketing">
+            {isAdmin.value ? <Marketing /> : <Redirect to="/dashboard" />}
+          </Route>
+          {/* Public unsubscribe page — reachable while signed in too. */}
+          <Route path="/unsubscribe"><Unsubscribe /></Route>
           <Route path="/"><Redirect to="/dashboard" /></Route>
           <Route><NotFound /></Route>
         </Switch>

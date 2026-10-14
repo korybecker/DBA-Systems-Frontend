@@ -1,0 +1,398 @@
+/**
+ * frontend/src/hooks/useMarketing.ts
+ *
+ * All state, side effects, and API interaction for the ADMIN Marketing page
+ * (/marketing): the paginated marketing-entry worklist (buyer broadcasts +
+ * agent offers) with kind/status/search filters, the "markets to source"
+ * coverage panel, the create/edit editor modal, the uploaded-PDF flow, soft
+ * delete + the active/paused toggle, the buyer-flier/agent-offer send modal
+ * (single + bulk), and the send-log refresh after a send.
+ *
+ * Two independent useApiData loads (entries / markets-to-source); the send
+ * modal's recipient list is loaded on demand when it opens (it depends on the
+ * selected entry).
+ */
+
+import { useCallback, useState } from 'preact/hooks';
+import {
+  apiCreateMarketingEntry,
+  apiDeleteMarketingEntry,
+  apiGetMarketingDocumentUrl,
+  apiGetMarketingEntries,
+  apiGetMarketingRecipients,
+  apiGetMarketsToSource,
+  apiSendMarketingEntry,
+  apiUpdateMarketingEntry,
+  apiUploadMarketingDocument,
+} from '../api/client';
+import type {
+  MarketingEntry,
+  MarketingEntryKind,
+  MarketingEntryPayload,
+  MarketingRecipient,
+  MarketToSource,
+} from '../lib/types';
+import { useApiData } from './useApiData';
+import { useDebounce } from './useDebounce';
+
+const ENTRIES_PER_PAGE = 10;
+
+// Vocabulary mirrors backend marketing/schemas.py + migration 047 CHECKs.
+export const MARKETING_KINDS: MarketingEntryKind[] = ['buyer_broadcast', 'agent_offer'];
+export const MARKETING_STATUSES = ['active', 'paused', 'closed'] as const;
+export const MARKETING_OFFER_TYPES = ['Cash', 'Subject-To', 'Seller Finance'] as const;
+
+export type MarketingKindFilter = MarketingEntryKind | 'all';
+export type MarketingStatusFilter = (typeof MARKETING_STATUSES)[number] | 'all';
+
+export interface UseMarketingResult {
+  // Entry worklist
+  entries: MarketingEntry[];
+  total: number;
+  page: number;
+  pages: number;
+  isLoading: boolean;
+  error: string | null;
+  goToPage: (page: number) => void;
+  // Filters (server-side)
+  search: string;
+  setSearch: (value: string) => void;
+  kindFilter: MarketingKindFilter;
+  setKindFilter: (value: MarketingKindFilter) => void;
+  statusFilter: MarketingStatusFilter;
+  setStatusFilter: (value: MarketingStatusFilter) => void;
+  hasActiveFilters: boolean;
+  clearFilters: () => void;
+  // Markets to source
+  marketsToSource: MarketToSource[];
+  marketsLoading: boolean;
+  marketsError: string | null;
+  // Editor modal (create + edit share one form)
+  isEditorOpen: boolean;
+  editingEntry: MarketingEntry | null;
+  createKind: MarketingEntryKind;
+  openCreateModal: (kind?: MarketingEntryKind) => void;
+  openEditModal: (entry: MarketingEntry) => void;
+  closeEditor: () => void;
+  isSaving: boolean;
+  saveError: string | null;
+  saveEntry: (payload: MarketingEntryPayload, editingId: string | null) => Promise<void>;
+  // Soft delete + status toggle
+  busyEntryId: string | null;
+  deleteEntry: (entry: MarketingEntry) => Promise<void>;
+  togglingEntryId: string | null;
+  toggleStatus: (entry: MarketingEntry) => Promise<void>;
+  // Document upload + preview
+  uploadingEntryId: string | null;
+  uploadError: string | null;
+  uploadDocument: (entry: MarketingEntry, file: File) => Promise<void>;
+  openDocument: (entry: MarketingEntry) => Promise<void>;
+  // Send modal
+  isSendOpen: boolean;
+  sendEntry: MarketingEntry | null;
+  openSendModal: (entry: MarketingEntry) => void;
+  closeSendModal: () => void;
+  recipients: MarketingRecipient[];
+  recipientsLoading: boolean;
+  recipientsError: string | null;
+  isSending: boolean;
+  sendError: string | null;
+  sendNotice: string | null;
+  confirmSend: (buyerIds: string[] | null) => Promise<void>;
+}
+
+export function useMarketing(): UseMarketingResult {
+  const [page, setPage] = useState(1);
+
+  // ── Filters (server-side) ──────────────────────────────────────────────
+  const [search, setSearchValue] = useState('');
+  const [kindFilter, setKindFilterValue] = useState<MarketingKindFilter>('all');
+  const [statusFilter, setStatusFilterValue] = useState<MarketingStatusFilter>('all');
+  const debouncedSearch = useDebounce(search, 300);
+
+  // Any filter change resets to page 1 so the results stay coherent.
+  const setSearch = useCallback((value: string) => {
+    setSearchValue(value);
+    setPage(1);
+  }, []);
+  const setKindFilter = useCallback((value: MarketingKindFilter) => {
+    setKindFilterValue(value);
+    setPage(1);
+  }, []);
+  const setStatusFilter = useCallback((value: MarketingStatusFilter) => {
+    setStatusFilterValue(value);
+    setPage(1);
+  }, []);
+  const clearFilters = useCallback(() => {
+    setSearchValue('');
+    setKindFilterValue('all');
+    setStatusFilterValue('all');
+    setPage(1);
+  }, []);
+
+  // ── Entry worklist ─────────────────────────────────────────────────────
+  const {
+    data: entriesData,
+    error,
+    isLoading,
+    refetch: refetchEntries,
+  } = useApiData(
+    () =>
+      apiGetMarketingEntries({
+        page,
+        per_page: ENTRIES_PER_PAGE,
+        search: debouncedSearch.trim() || undefined,
+        kind: kindFilter === 'all' ? undefined : kindFilter,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+      }),
+    [page, debouncedSearch, kindFilter, statusFilter],
+  );
+
+  // ── Markets to source (coverage panel) ─────────────────────────────────
+  const {
+    data: marketsData,
+    error: marketsError,
+    isLoading: marketsLoading,
+    refetch: refetchMarkets,
+  } = useApiData(() => apiGetMarketsToSource(), []);
+
+  // ── Editor modal ───────────────────────────────────────────────────────
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<MarketingEntry | null>(null);
+  const [createKind, setCreateKind] = useState<MarketingEntryKind>('buyer_broadcast');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const openCreateModal = useCallback((kind: MarketingEntryKind = 'buyer_broadcast') => {
+    setEditingEntry(null);
+    setCreateKind(kind);
+    setSaveError(null);
+    setIsEditorOpen(true);
+  }, []);
+
+  const openEditModal = useCallback((entry: MarketingEntry) => {
+    setEditingEntry(entry);
+    setSaveError(null);
+    setIsEditorOpen(true);
+  }, []);
+
+  const closeEditor = useCallback(() => {
+    setIsEditorOpen(false);
+    setEditingEntry(null);
+    setSaveError(null);
+  }, []);
+
+  const saveEntry = useCallback(
+    async (payload: MarketingEntryPayload, editingId: string | null) => {
+      setIsSaving(true);
+      setSaveError(null);
+      try {
+        if (editingId) {
+          // kind is immutable on update — never send it.
+          const { kind: _kind, ...rest } = payload;
+          await apiUpdateMarketingEntry(editingId, rest);
+        } else {
+          await apiCreateMarketingEntry(payload);
+        }
+        setIsEditorOpen(false);
+        setEditingEntry(null);
+        await Promise.all([refetchEntries(), refetchMarkets()]);
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : 'Failed to save marketing entry');
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [refetchEntries, refetchMarkets],
+  );
+
+  // ── Soft delete + status toggle ────────────────────────────────────────
+  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
+  const [togglingEntryId, setTogglingEntryId] = useState<string | null>(null);
+
+  const deleteEntry = useCallback(
+    async (entry: MarketingEntry) => {
+      const label = entry.title || entry.lead_address || 'this entry';
+      if (!window.confirm(`Delete the marketing entry "${label}"?`)) return;
+      setBusyEntryId(entry.id);
+      try {
+        await apiDeleteMarketingEntry(entry.id);
+        await Promise.all([refetchEntries(), refetchMarkets()]);
+      } finally {
+        setBusyEntryId(null);
+      }
+    },
+    [refetchEntries, refetchMarkets],
+  );
+
+  const toggleStatus = useCallback(
+    async (entry: MarketingEntry) => {
+      const next = entry.status === 'active' ? 'paused' : 'active';
+      setTogglingEntryId(entry.id);
+      try {
+        await apiUpdateMarketingEntry(entry.id, { status: next });
+        await Promise.all([refetchEntries(), refetchMarkets()]);
+      } finally {
+        setTogglingEntryId(null);
+      }
+    },
+    [refetchEntries, refetchMarkets],
+  );
+
+  // ── Document upload + preview ──────────────────────────────────────────
+  const [uploadingEntryId, setUploadingEntryId] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const uploadDocument = useCallback(
+    async (entry: MarketingEntry, file: File) => {
+      setUploadingEntryId(entry.id);
+      setUploadError(null);
+      try {
+        await apiUploadMarketingDocument(entry.id, file);
+        await refetchEntries();
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Failed to upload the PDF');
+      } finally {
+        setUploadingEntryId(null);
+      }
+    },
+    [refetchEntries],
+  );
+
+  const openDocument = useCallback(async (entry: MarketingEntry) => {
+    setUploadError(null);
+    try {
+      const url = await apiGetMarketingDocumentUrl(entry.id);
+      if (!url) {
+        setUploadError('No PDF is attached to this entry yet.');
+        return;
+      }
+      const win = window.open(url, '_blank');
+      // Revoke once the viewer has had a chance to load the blob.
+      if (win) {
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to open the PDF');
+    }
+  }, []);
+
+  // ── Send modal ─────────────────────────────────────────────────────────
+  const [isSendOpen, setIsSendOpen] = useState(false);
+  const [sendEntry, setSendEntry] = useState<MarketingEntry | null>(null);
+  const [recipients, setRecipients] = useState<MarketingRecipient[]>([]);
+  const [recipientsLoading, setRecipientsLoading] = useState(false);
+  const [recipientsError, setRecipientsError] = useState<string | null>(null);
+  const [isSending, setIsSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendNotice, setSendNotice] = useState<string | null>(null);
+
+  const openSendModal = useCallback((entry: MarketingEntry) => {
+    setSendEntry(entry);
+    setIsSendOpen(true);
+    setSendError(null);
+    setSendNotice(null);
+    setRecipients([]);
+    setRecipientsError(null);
+    // Only buyer broadcasts have a recipient preview; agent offers target one.
+    if (entry.kind === 'buyer_broadcast') {
+      setRecipientsLoading(true);
+      apiGetMarketingRecipients(entry.id)
+        .then((res) => setRecipients(res.items ?? []))
+        .catch((err) =>
+          setRecipientsError(err instanceof Error ? err.message : 'Failed to load recipients'),
+        )
+        .finally(() => setRecipientsLoading(false));
+    }
+  }, []);
+
+  const closeSendModal = useCallback(() => {
+    setIsSendOpen(false);
+    setSendEntry(null);
+    setRecipients([]);
+    setRecipientsError(null);
+    setSendError(null);
+    setSendNotice(null);
+  }, []);
+
+  const confirmSend = useCallback(
+    async (buyerIds: string[] | null) => {
+      if (!sendEntry) return;
+      const audience: 'buyer' | 'agent' =
+        sendEntry.kind === 'agent_offer' ? 'agent' : 'buyer';
+      const target = buyerIds ? `${buyerIds.length} selected buyer(s)` : 'all matching buyers';
+      if (audience === 'buyer' && !window.confirm(`Send this flier to ${target}?`)) return;
+      setIsSending(true);
+      setSendError(null);
+      setSendNotice(null);
+      try {
+        const result = await apiSendMarketingEntry(sendEntry.id, audience, buyerIds);
+        setSendNotice(
+          `Queued ${result.queued_count} email(s)` +
+            (result.skipped_count ? ` — ${result.skipped_count} skipped.` : '.'),
+        );
+        setIsSendOpen(false);
+        setSendEntry(null);
+      } catch (err) {
+        setSendError(err instanceof Error ? err.message : 'Failed to send');
+      } finally {
+        setIsSending(false);
+      }
+    },
+    [sendEntry],
+  );
+
+  const goToPage = useCallback((p: number) => setPage(p), []);
+
+  return {
+    entries: entriesData?.items ?? [],
+    total: entriesData?.total ?? 0,
+    page,
+    pages: entriesData?.pages ?? 0,
+    isLoading,
+    error,
+    goToPage,
+    search,
+    setSearch,
+    kindFilter,
+    setKindFilter,
+    statusFilter,
+    setStatusFilter,
+    hasActiveFilters:
+      search.trim() !== '' || kindFilter !== 'all' || statusFilter !== 'all',
+    clearFilters,
+    marketsToSource: marketsData?.items ?? [],
+    marketsLoading,
+    marketsError,
+    isEditorOpen,
+    editingEntry,
+    createKind,
+    openCreateModal,
+    openEditModal,
+    closeEditor,
+    isSaving,
+    saveError,
+    saveEntry,
+    busyEntryId,
+    deleteEntry,
+    togglingEntryId,
+    toggleStatus,
+    uploadingEntryId,
+    uploadError,
+    uploadDocument,
+    openDocument,
+    isSendOpen,
+    sendEntry,
+    openSendModal,
+    closeSendModal,
+    recipients,
+    recipientsLoading,
+    recipientsError,
+    isSending,
+    sendError,
+    sendNotice,
+    confirmSend,
+  };
+}
