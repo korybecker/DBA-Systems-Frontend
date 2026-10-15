@@ -638,6 +638,12 @@ export interface OrgSettings {
    * the seller completes the website form. Empty disables the alerts.
    */
   facebook_lead_sms_numbers: string[];
+  /**
+   * Phone number that receives inbound calls while no operator is online in
+   * the CRM (e.g. the owner's cell). The forwarded leg shows the Twilio
+   * number the caller dialed as its caller ID. Empty disables the overflow.
+   */
+  offline_forward_number: string;
 }
 
 /** Partial PATCH body — omitted fields are left unchanged server-side. */
@@ -1140,6 +1146,40 @@ export async function apiCreateRecordingAudioUrl(recordingSid: string): Promise<
  */
 export async function apiTagDisposition(callSid: string, disposition: string): Promise<void> {
   return postVoid('/api/twilio/disposition-cleanup', { call_sid: callSid, disposition });
+}
+
+/**
+ * Report this operator's WebRTC device presence (POST /api/twilio/presence).
+ *
+ * Presence drives offline call forwarding: while NO operator in the
+ * organization is online, inbound calls are forwarded to the org's
+ * offline-forward number instead of ringing browser clients that will never
+ * answer. The heartbeat is sent while the SDK device is registered and cleared
+ * on unregister/unload.
+ */
+export async function apiSetPresence(online: boolean): Promise<void> {
+  return postVoid('/api/twilio/presence', { online });
+}
+
+/**
+ * Best-effort presence=offline beacon for pagehide/beforeunload.
+ *
+ * A normal fetch is cancelled when the tab closes, so this uses
+ * `keepalive: true`. It intentionally bypasses handleVoidResponse (there is no
+ * time to react to a 401 during unload); the server-side presence TTL is the
+ * backstop if the beacon never lands.
+ */
+export function apiSetPresenceOnUnload(online: boolean): void {
+  try {
+    void fetch(`${BASE_URL}/api/twilio/presence`, {
+      method: 'POST',
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ online }),
+      keepalive: true,
+    });
+  } catch {
+    /* best-effort during unload */
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

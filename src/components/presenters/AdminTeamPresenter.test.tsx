@@ -32,6 +32,9 @@ const BASE_PROPS = {
   isSavingVoicemail: false,
   setAutoTtsVoicemail: vi.fn(async () => {}),
   saveVoicemailMessage: vi.fn(async () => {}),
+  offlineForwardNumber: '',
+  isSavingOfflineForward: false,
+  saveOfflineForwardNumber: vi.fn(async () => {}),
   isCreateModalOpen: false,
   openCreateModal: vi.fn(),
   closeCreateModal: vi.fn(),
@@ -90,5 +93,37 @@ describe('AdminTeamPresenter voicemail-drop settings', () => {
     fireEvent.click(save);
 
     expect(saveVoicemailMessage).toHaveBeenCalledWith('New script.');
+  });
+});
+
+describe('AdminTeamPresenter offline call forwarding', () => {
+  it('saves an edited forward number', () => {
+    const saveOfflineForwardNumber = vi.fn(async () => {});
+    render(
+      <AdminTeamPresenter
+        {...BASE_PROPS}
+        offlineForwardNumber=""
+        saveOfflineForwardNumber={saveOfflineForwardNumber}
+      />,
+    );
+
+    const input = screen.getByTestId('offline-forward-input') as HTMLInputElement;
+    fireEvent.input(input, { target: { value: '5559990000' } });
+
+    const save = screen.getByTestId('save-offline-forward') as HTMLButtonElement;
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+
+    expect(saveOfflineForwardNumber).toHaveBeenCalledWith('5559990000');
+  });
+
+  it('blocks saving an invalid forward number', () => {
+    render(<AdminTeamPresenter {...BASE_PROPS} offlineForwardNumber="" />);
+
+    const input = screen.getByTestId('offline-forward-input') as HTMLInputElement;
+    fireEvent.input(input, { target: { value: '123' } });
+
+    const save = screen.getByTestId('save-offline-forward') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
   });
 });

@@ -44,6 +44,9 @@ interface AdminTeamPresenterProps {
   isSavingVoicemail: boolean;
   setAutoTtsVoicemail: (enabled: boolean) => Promise<void>;
   saveVoicemailMessage: (message: string) => Promise<void>;
+  offlineForwardNumber: string;
+  isSavingOfflineForward: boolean;
+  saveOfflineForwardNumber: (number: string) => Promise<void>;
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
   closeCreateModal: () => void;
@@ -156,6 +159,9 @@ export function AdminTeamPresenter({
   isSavingVoicemail,
   setAutoTtsVoicemail,
   saveVoicemailMessage,
+  offlineForwardNumber,
+  isSavingOfflineForward,
+  saveOfflineForwardNumber,
   isCreateModalOpen,
   openCreateModal,
   closeCreateModal,
@@ -260,6 +266,18 @@ export function AdminTeamPresenter({
   }, [voicemailTtsMessage]);
   const ttsDirty = ttsDraft.trim() !== voicemailTtsMessage.trim();
 
+  // ── Offline forward number draft ─────────────────────────────────────────
+  // Same draft-then-Save pattern as the voicemail script: typing never PATCHes
+  // per keystroke, and the input re-syncs from server state after each refetch.
+  const [forwardDraft, setForwardDraft] = useState(offlineForwardNumber);
+  useEffect(() => {
+    setForwardDraft(offlineForwardNumber);
+  }, [offlineForwardNumber]);
+  const forwardDirty = forwardDraft.trim() !== offlineForwardNumber.trim();
+  const forwardDigits = forwardDraft.replace(/\D/g, '');
+  const forwardInvalid =
+    forwardDraft.trim() !== '' && (forwardDigits.length < 10 || forwardDigits.length > 15);
+
   return (
     <div data-testid="admin-team-page">
       <PageHeader
@@ -356,6 +374,50 @@ export function AdminTeamPresenter({
             </div>
           </div>
         )}
+      </div>
+
+      {/* Offline call forwarding — while NO operator is online, inbound calls
+          are dialed to this number (e.g. the owner's cell) instead of ringing
+          the browser. The forwarded leg shows the Twilio number the caller
+          dialed as its caller ID, so the receiving cell recognises the
+          business line. */}
+      <div
+        class="mt-4 bg-base-100 rounded-box shadow-sm p-4"
+        data-testid="offline-forward-settings"
+      >
+        <div class="font-semibold">Offline Call Forwarding</div>
+        <p class="text-sm text-base-content/60 mt-1 max-w-2xl">
+          When nobody is online in the CRM, inbound calls are forwarded to this
+          number instead of ringing the browser. The call shows the business
+          number the caller dialed as its caller ID, so it is easy to recognise.
+          Leave empty to disable the overflow.
+        </p>
+
+        <div class="mt-3 flex items-end gap-4 flex-wrap max-w-2xl">
+          <FormField
+            label="Forward calls to"
+            hint="E.g. 5559990000 — the owner's cell while the team is offline."
+            error={forwardInvalid ? 'Enter a valid phone number (10–15 digits).' : undefined}
+            className="flex-1 min-w-[16rem]"
+          >
+            <TextInput
+              value={forwardDraft}
+              placeholder="5559990000"
+              disabled={isSavingOfflineForward}
+              error={forwardInvalid}
+              onInput={(e) => setForwardDraft((e.target as HTMLInputElement).value)}
+              data-testid="offline-forward-input"
+            />
+          </FormField>
+          <Button
+            onClick={() => saveOfflineForwardNumber(forwardDraft.trim())}
+            loading={isSavingOfflineForward}
+            disabled={!forwardDirty || forwardInvalid || isSavingOfflineForward}
+            testId="save-offline-forward"
+          >
+            Save
+          </Button>
+        </div>
       </div>
 
       <div class="mt-6 bg-base-100 rounded-box shadow-sm">
