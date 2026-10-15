@@ -24,6 +24,8 @@ import type {
   MarketPayload,
   MarketingEntry,
   MarketingEntryListResponse,
+  MarketingEntryDocumentListResponse,
+  MarketingContractGeneratePayload,
   MarketingEntryPayload,
   MarketingRecipientsResponse,
   MarketingSendLogResponse,
@@ -2669,6 +2671,76 @@ export async function apiGetMarketingDocumentUrl(entryId: string): Promise<strin
   const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
     headers: authHeaders(),
   });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (response.status === 404) {
+    return null;
+  }
+  if (!response.ok) {
+    throw new APIError(`Failed to load document: ${response.status}`, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+}
+
+/**
+ * Versioned generated-contract documents on a marketing entry (agent offers).
+ * GET /api/marketing/entries/{id}/documents
+ */
+export async function apiGetMarketingEntryDocuments(
+  entryId: string,
+): Promise<MarketingEntryDocumentListResponse> {
+  return get<MarketingEntryDocumentListResponse>(
+    `/api/marketing/entries/${encodeURIComponent(entryId)}/documents`,
+  );
+}
+
+/**
+ * Generate (and version) one draft contract PDF per selected listing.
+ * POST /api/marketing/entries/{id}/documents/generate — 201.
+ */
+export async function apiGenerateMarketingEntryDocuments(
+  entryId: string,
+  payload: MarketingContractGeneratePayload,
+): Promise<MarketingEntryDocumentListResponse> {
+  return post<MarketingEntryDocumentListResponse>(
+    `/api/marketing/entries/${encodeURIComponent(entryId)}/documents/generate`,
+    payload,
+  );
+}
+
+/**
+ * Revert a listing's current version to a previously generated one.
+ * POST /api/marketing/entries/{id}/documents/{documentId}/revert
+ */
+export async function apiRevertMarketingEntryDocument(
+  entryId: string,
+  documentId: string,
+): Promise<MarketingEntryDocumentListResponse> {
+  return post<MarketingEntryDocumentListResponse>(
+    `/api/marketing/entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/revert`,
+    {},
+  );
+}
+
+/**
+ * Fetch one generated contract PDF as a blob: object URL (authenticated).
+ * GET /api/marketing/entries/{id}/documents/{documentId}/pdf
+ *
+ * The caller MUST revoke the returned URL with URL.revokeObjectURL() once the
+ * viewer has loaded it. Returns null when the document does not exist (404).
+ */
+export async function apiGetMarketingEntryDocumentUrl(
+  entryId: string,
+  documentId: string,
+): Promise<string | null> {
+  const response = await fetch(
+    `${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/pdf`,
+    { headers: authHeaders() },
+  );
   if (response.status === 401) {
     logout();
     window.location.href = '/login';

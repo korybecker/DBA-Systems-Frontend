@@ -36,6 +36,7 @@ import type {
 } from '../lib/types';
 import { useApiData } from './useApiData';
 import { useDebounce } from './useDebounce';
+import { useMarketingContracts, type UseMarketingContractsResult } from './useMarketingContracts';
 
 const ENTRIES_PER_PAGE = 10;
 
@@ -119,6 +120,8 @@ export interface UseMarketingResult {
   testError: string | null;
   testNotice: string | null;
   confirmTestSend: () => Promise<void>;
+  // Agent-offer contract generator (versioned drafts: generate/preview/revert)
+  contracts: UseMarketingContractsResult;
 }
 
 export function useMarketing(): UseMarketingResult {
@@ -435,6 +438,9 @@ export function useMarketing(): UseMarketingResult {
 
   const goToPage = useCallback((p: number) => setPage(p), []);
 
+  // Agent-offer contract generator (own hook; own modal/listing/version state).
+  const contracts = useMarketingContracts();
+
   return {
     entries: entriesData?.items ?? [],
     total: entriesData?.total ?? 0,
@@ -496,5 +502,6 @@ export function useMarketing(): UseMarketingResult {
     testError,
     testNotice,
     confirmTestSend,
+    contracts,
   };
 }
