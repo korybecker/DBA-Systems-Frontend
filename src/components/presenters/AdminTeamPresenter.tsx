@@ -44,6 +44,9 @@ interface AdminTeamPresenterProps {
   isSavingVoicemail: boolean;
   setAutoTtsVoicemail: (enabled: boolean) => Promise<void>;
   saveVoicemailMessage: (message: string) => Promise<void>;
+  offlineForwardNumber: string;
+  isSavingOfflineForward: boolean;
+  saveOfflineForwardNumber: (number: string) => Promise<void>;
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
   closeCreateModal: () => void;
@@ -58,6 +61,7 @@ interface AdminTeamPresenterProps {
   updateEmployee: (employeeId: string, payload: EmployeeUpdatePayload) => Promise<void>;
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
+  setReceivesInboundCalls: (employee: TeamEmployee, value: boolean) => Promise<void>;
 }
 
 // Display metadata per role value (mirrors the backend role vocabulary).
@@ -156,6 +160,9 @@ export function AdminTeamPresenter({
   isSavingVoicemail,
   setAutoTtsVoicemail,
   saveVoicemailMessage,
+  offlineForwardNumber,
+  isSavingOfflineForward,
+  saveOfflineForwardNumber,
   isCreateModalOpen,
   openCreateModal,
   closeCreateModal,
@@ -170,6 +177,7 @@ export function AdminTeamPresenter({
   updateEmployee,
   busyEmployeeId,
   toggleActive,
+  setReceivesInboundCalls,
 }: AdminTeamPresenterProps) {
   // ── Create Employee modal form state ─────────────────────────────────────
   const [firstName, setFirstName] = useState('');
@@ -259,6 +267,18 @@ export function AdminTeamPresenter({
     setTtsDraft(voicemailTtsMessage);
   }, [voicemailTtsMessage]);
   const ttsDirty = ttsDraft.trim() !== voicemailTtsMessage.trim();
+
+  // ── Offline forward number draft ─────────────────────────────────────────
+  // Same draft-then-Save pattern as the voicemail script: typing never PATCHes
+  // per keystroke, and the input re-syncs from server state after each refetch.
+  const [forwardDraft, setForwardDraft] = useState(offlineForwardNumber);
+  useEffect(() => {
+    setForwardDraft(offlineForwardNumber);
+  }, [offlineForwardNumber]);
+  const forwardDirty = forwardDraft.trim() !== offlineForwardNumber.trim();
+  const forwardDigits = forwardDraft.replace(/\D/g, '');
+  const forwardInvalid =
+    forwardDraft.trim() !== '' && (forwardDigits.length < 10 || forwardDigits.length > 15);
 
   return (
     <div data-testid="admin-team-page">
@@ -358,6 +378,50 @@ export function AdminTeamPresenter({
         )}
       </div>
 
+      {/* Offline call forwarding — while NO operator is online, inbound calls
+          are dialed to this number (e.g. the owner's cell) instead of ringing
+          the browser. The forwarded leg shows the Twilio number the caller
+          dialed as its caller ID, so the receiving cell recognises the
+          business line. */}
+      <div
+        class="mt-4 bg-base-100 rounded-box shadow-sm p-4"
+        data-testid="offline-forward-settings"
+      >
+        <div class="font-semibold">Offline Call Forwarding</div>
+        <p class="text-sm text-base-content/60 mt-1 max-w-2xl">
+          When nobody is online in the CRM, inbound calls are forwarded to this
+          number instead of ringing the browser. The call shows the business
+          number the caller dialed as its caller ID, so it is easy to recognise.
+          Leave empty to disable the overflow.
+        </p>
+
+        <div class="mt-3 flex items-end gap-4 flex-wrap max-w-2xl">
+          <FormField
+            label="Forward calls to"
+            hint="E.g. 5559990000 — the owner's cell while the team is offline."
+            error={forwardInvalid ? 'Enter a valid phone number (10–15 digits).' : undefined}
+            className="flex-1 min-w-[16rem]"
+          >
+            <TextInput
+              value={forwardDraft}
+              placeholder="5559990000"
+              disabled={isSavingOfflineForward}
+              error={forwardInvalid}
+              onInput={(e) => setForwardDraft((e.target as HTMLInputElement).value)}
+              data-testid="offline-forward-input"
+            />
+          </FormField>
+          <Button
+            onClick={() => saveOfflineForwardNumber(forwardDraft.trim())}
+            loading={isSavingOfflineForward}
+            disabled={!forwardDirty || forwardInvalid || isSavingOfflineForward}
+            testId="save-offline-forward"
+          >
+            Save
+          </Button>
+        </div>
+      </div>
+
       <div class="mt-6 bg-base-100 rounded-box shadow-sm">
         <DataTable
           framed
@@ -369,6 +433,7 @@ export function AdminTeamPresenter({
               <th>Role</th>
               <th>Manager</th>
               <th>Access Scopes</th>
+              <th>Inbound Calls</th>
               <th>Claimed Lists</th>
               <th>Status</th>
               <th>Actions</th>
@@ -376,9 +441,9 @@ export function AdminTeamPresenter({
           }
         >
           {isLoading ? (
-            <TableLoadingRow colSpan={8} />
+            <TableLoadingRow colSpan={9} />
           ) : employees.length === 0 ? (
-            <TableEmptyRow colSpan={8} message="No employees found." />
+            <TableEmptyRow colSpan={9} message="No employees found." />
           ) : (
             employees.map((employee) => (
               <tr key={employee.id} class={!employee.is_active ? 'opacity-50' : ''}>
@@ -396,6 +461,20 @@ export function AdminTeamPresenter({
                 </td>
                 <td>{employee.manager_name || '-'}</td>
                 <td>{scopeBadges(employee)}</td>
+                <td>
+                  {/* Editable for every row (including the current admin's own
+                      account): opting yourself out stops your browser from
+                      being rung and stops your presence blocking the offline
+                      forward to the partner's cell. */}
+                  <Toggle
+                    label={employee.receives_inbound_calls ? 'Yes' : 'No'}
+                    checked={employee.receives_inbound_calls}
+                    onChange={(value) => setReceivesInboundCalls(employee, value)}
+                    disabled={busyEmployeeId === employee.id}
+                    size="sm"
+                    testId={`receives-inbound-${employee.id}`}
+                  />
+                </td>
                 <td>{claimedListsCell(employee)}</td>
                 <td>
                   <Badge variant={employee.is_active ? 'success' : 'error'} size="sm">

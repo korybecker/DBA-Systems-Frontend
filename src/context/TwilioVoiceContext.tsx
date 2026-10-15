@@ -18,11 +18,18 @@ import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
 import { Alert } from '../components/ui';
 import { getOperatorUsername } from '../lib/auth';
-import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall, apiAttachInboundCallOperator } from '../api/client';
+import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall, apiAttachInboundCallOperator, apiSetPresence, apiSetPresenceOnUnload } from '../api/client';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
 const MISSED_TOAST_MS = 4000;
+
+// WebRTC presence heartbeat. While the SDK device is registered the operator
+// is reported "online" (and refreshed this often) so the backend can forward
+// inbound calls to the org's offline-forward number when NO ONE is online.
+// The server-side presence TTL (CallService.PRESENCE_TTL_SECONDS) expires a
+// stale heartbeat, so a missed "offline" beacon only delays the switch by TTL.
+const PRESENCE_HEARTBEAT_MS = 30_000;
 
 // Voice-token refresh margin: the SDK emits `tokenWillExpire` this many ms
 // before the current Access Token's `exp`, at which point we fetch a fresh
@@ -85,6 +92,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const mockModeRef = useRef(false);
   const mockCallSidRef = useRef<string | null>(null);
 
+  // Presence tracking (drives backend offline call forwarding). presenceOnline-
+  // Ref dedupes the transition so a heartbeat interval is only armed once.
+  const presenceTimerRef = useRef<number | null>(null);
+  const presenceOnlineRef = useRef(false);
+
   /**
    * Fetch a fresh Voice token and feed it to the Device via updateToken().
    * The SDK re-arms its own `tokenWillExpire` timer on the signaling stream's
@@ -116,6 +128,46 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       return 'failed';
     } finally {
       refreshInFlightRef.current = false;
+    }
+  }, []);
+
+  /**
+   * Report this operator as online and keep the heartbeat fresh. Called when
+   * the SDK device registers (and once in mock mode) so the backend knows at
+   * least one operator is reachable — otherwise inbound calls are forwarded to
+   * the org's offline-forward number.
+   */
+  const reportOnline = useCallback(() => {
+    presenceOnlineRef.current = true;
+    apiSetPresence(true).catch(() => {
+      /* best-effort — the next heartbeat retries */
+    });
+    if (presenceTimerRef.current != null) {
+      clearInterval(presenceTimerRef.current);
+    }
+    presenceTimerRef.current = window.setInterval(() => {
+      apiSetPresence(true).catch(() => {});
+    }, PRESENCE_HEARTBEAT_MS);
+  }, []);
+
+  /**
+   * Report this operator as offline and stop the heartbeat. `unload` uses the
+   * keepalive beacon (a normal fetch is cancelled as the tab closes); the
+   * server-side presence TTL is the backstop if the beacon never lands.
+   */
+  const reportOffline = useCallback((unload = false) => {
+    if (presenceTimerRef.current != null) {
+      clearInterval(presenceTimerRef.current);
+      presenceTimerRef.current = null;
+    }
+    if (!presenceOnlineRef.current) return;
+    presenceOnlineRef.current = false;
+    if (unload) {
+      apiSetPresenceOnUnload(false);
+    } else {
+      apiSetPresence(false).catch(() => {
+        /* best-effort */
+      });
     }
   }, []);
 
@@ -189,6 +241,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
           mockModeRef.current = true;
           setStatus('ready');
           setErrorMessage(null);
+          reportOnline();
           return;
         }
 
@@ -229,6 +282,16 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
           if (!cancelled) {
             setStatus('ready');
             setErrorMessage(null);
+            reportOnline();
+          }
+        });
+
+        device.on('unregistered', () => {
+          // Device dropped off the signaling network (network loss, page
+          // hidden, token expiry) — stop counting this operator as online so
+          // inbound calls can fall through to the offline-forward number.
+          if (!cancelled) {
+            reportOffline();
           }
         });
 
@@ -254,6 +317,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
               if (result === 'failed') {
                 setErrorMessage(err.message || 'Voice connection expired');
                 setStatus('error');
+                reportOffline();
                 return;
               }
               // 'handled' means a tokenWillExpire refresh is in flight or just
@@ -266,6 +330,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
                   console.warn('Twilio re-register after token refresh failed:', regErr);
                   setErrorMessage(err.message || 'Voice connection expired');
                   setStatus('error');
+                  reportOffline();
                 }
               }
             })();
@@ -275,6 +340,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
           if (!cancelled) {
             setErrorMessage(err.message || 'Voice connection error');
             setStatus('error');
+            reportOffline();
           }
         });
 
@@ -288,6 +354,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         if (!cancelled) {
           setErrorMessage(err.message);
           setStatus('error');
+          reportOffline();
         }
       }
     };
@@ -298,10 +365,23 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       cancelled = true;
       if (timerRef.current) clearInterval(timerRef.current);
       if (missedToastTimerRef.current) clearTimeout(missedToastTimerRef.current);
+      reportOffline();
       deviceRef.current?.destroy();
       deviceRef.current = null;
     };
   }, []);
+
+  // Clear presence when the tab is hidden/closed so inbound calls reach the
+  // offline-forward number without waiting out the server-side TTL.
+  useEffect(() => {
+    const handleUnload = () => reportOffline(true);
+    window.addEventListener('pagehide', handleUnload);
+    window.addEventListener('beforeunload', handleUnload);
+    return () => {
+      window.removeEventListener('pagehide', handleUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+    };
+  }, [reportOffline]);
 
   const startTimer = () => {
     setCallDuration(0);

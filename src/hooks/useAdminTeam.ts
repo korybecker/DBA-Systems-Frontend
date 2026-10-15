@@ -38,6 +38,10 @@ export interface UseAdminTeamResult {
   isSavingVoicemail: boolean;
   setAutoTtsVoicemail: (enabled: boolean) => Promise<void>;
   saveVoicemailMessage: (message: string) => Promise<void>;
+  // Organization offline call-forwarding (no one online -> dial this number)
+  offlineForwardNumber: string;
+  isSavingOfflineForward: boolean;
+  saveOfflineForwardNumber: (number: string) => Promise<void>;
   // Create-employee modal
   isCreateModalOpen: boolean;
   openCreateModal: () => void;
@@ -55,6 +59,8 @@ export interface UseAdminTeamResult {
   // Activation toggle
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
+  // Inbound-call eligibility (who is rung / counted as online for forwarding)
+  setReceivesInboundCalls: (employee: TeamEmployee, value: boolean) => Promise<void>;
 }
 
 export function useAdminTeam(): UseAdminTeamResult {
@@ -76,8 +82,10 @@ export function useAdminTeam(): UseAdminTeamResult {
   const recordingsEnabled = settingsData?.call_recordings_enabled ?? true;
   const autoTtsVoicemailEnabled = settingsData?.auto_tts_voicemail_enabled ?? true;
   const voicemailTtsMessage = settingsData?.voicemail_tts_message ?? '';
+  const offlineForwardNumber = settingsData?.offline_forward_number ?? '';
   const [isSavingRecordings, setIsSavingRecordings] = useState(false);
   const [isSavingVoicemail, setIsSavingVoicemail] = useState(false);
+  const [isSavingOfflineForward, setIsSavingOfflineForward] = useState(false);
 
   const setRecordingsEnabled = useCallback(
     async (enabled: boolean) => {
@@ -119,6 +127,23 @@ export function useAdminTeam(): UseAdminTeamResult {
         alert(err instanceof APIError ? err.message : 'Failed to save voicemail message.');
       } finally {
         setIsSavingVoicemail(false);
+      }
+    },
+    [refetchSettings],
+  );
+
+  const saveOfflineForwardNumber = useCallback(
+    async (number: string) => {
+      setIsSavingOfflineForward(true);
+      try {
+        // Empty string is a deliberate "disable the overflow" — the backend
+        // accepts "" to clear and validates any non-empty value.
+        await apiUpdateOrgSettings({ offline_forward_number: number.trim() });
+        await refetchSettings();
+      } catch (err) {
+        alert(err instanceof APIError ? err.message : 'Failed to save the offline forward number.');
+      } finally {
+        setIsSavingOfflineForward(false);
       }
     },
     [refetchSettings],
@@ -214,6 +239,28 @@ export function useAdminTeam(): UseAdminTeamResult {
     [refetch],
   );
 
+  // Inbound-call eligibility. Deliberately NOT part of the self-hidden Edit
+  // modal: an admin must be able to opt THEIR OWN account out (an app/ops
+  // admin whose presence should never block offline forwarding).
+  const setReceivesInboundCalls = useCallback(
+    async (employee: TeamEmployee, value: boolean) => {
+      setBusyEmployeeId(employee.id);
+      try {
+        await apiUpdateEmployee(employee.id, { receives_inbound_calls: value });
+        await refetch();
+      } catch (err) {
+        alert(
+          err instanceof APIError
+            ? err.message
+            : 'Failed to update inbound-call setting.',
+        );
+      } finally {
+        setBusyEmployeeId(null);
+      }
+    },
+    [refetch],
+  );
+
   return {
     employees,
     managerOptions,
@@ -228,6 +275,9 @@ export function useAdminTeam(): UseAdminTeamResult {
     isSavingVoicemail,
     setAutoTtsVoicemail,
     saveVoicemailMessage,
+    offlineForwardNumber,
+    isSavingOfflineForward,
+    saveOfflineForwardNumber,
     isCreateModalOpen,
     openCreateModal,
     closeCreateModal,
@@ -242,5 +292,6 @@ export function useAdminTeam(): UseAdminTeamResult {
     updateEmployee,
     busyEmployeeId,
     toggleActive,
+    setReceivesInboundCalls,
   };
 }
