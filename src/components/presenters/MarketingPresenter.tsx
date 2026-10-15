@@ -72,6 +72,8 @@ interface SendModalProps {
   isSending: boolean;
   sendError: string | null;
   sendNotice: string | null;
+  /** Subject the backend will use (mirrors the offer/broadcast subject rule). */
+  subject: string;
   onConfirm: (buyerIds: string[] | null) => Promise<void>;
   onClose: () => void;
 }
@@ -85,6 +87,7 @@ function SendModal({
   isSending,
   sendError,
   sendNotice,
+  subject,
   onConfirm,
   onClose,
 }: SendModalProps) {
@@ -115,15 +118,14 @@ function SendModal({
       <p class="text-sm text-base-content/70 mb-3">
         {isAgent ? (
           <>
-            Offer for <strong>{entry.title || entry.lead_address}</strong> will be emailed to{' '}
-            <strong>{entry.agent_name || entry.agent_id}</strong>
+            Will be emailed to <strong>{entry.agent_name || entry.agent_id}</strong>
             {entry.agent_email ? ` <${entry.agent_email}>` : ''} with subject{' '}
-            <code>Offer: {(entry.title || entry.lead_address || 'Property').split(',')[0]}</code>.
+            <code>{subject}</code>.
           </>
         ) : (
           <>
             Flier for <strong>{entry.title || entry.lead_address || 'the property'}</strong> will be
-            emailed with subject <code>Buyer/Developer Opportunity</code>.
+            emailed with subject <code>{subject}</code>.
           </>
         )}
       </p>
@@ -271,6 +273,7 @@ export function MarketingPresenter({
   isSending,
   sendError,
   sendNotice,
+  sendSubject,
   confirmSend,
   testMode,
   testBuyerEmail,
@@ -284,6 +287,7 @@ export function MarketingPresenter({
   isSendingTest,
   testError,
   testNotice,
+  testSubject,
   confirmTestSend,
   contracts,
 }: UseMarketingResult) {
@@ -594,6 +598,7 @@ export function MarketingPresenter({
         isSending={isSending}
         sendError={sendError}
         sendNotice={sendNotice}
+        subject={sendSubject}
         onConfirm={confirmSend}
         onClose={closeSendModal}
       />
@@ -618,12 +623,7 @@ export function MarketingPresenter({
           never contacted.
         </p>
         <p class="text-xs text-base-content/60 mb-3">
-          Subject:{' '}
-          <code>
-            {testEntry?.kind === 'agent_offer'
-              ? `Offer: ${(testEntry?.title || testEntry?.lead_address || 'Property').split(',')[0]}`
-              : 'Buyer/Developer Opportunity'}
-          </code>
+          Subject: <code>{testSubject}</code>
         </p>
         <FormField
           label="Send test to"
