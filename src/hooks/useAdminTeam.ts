@@ -59,6 +59,8 @@ export interface UseAdminTeamResult {
   // Activation toggle
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
+  // Inbound-call eligibility (who is rung / counted as online for forwarding)
+  setReceivesInboundCalls: (employee: TeamEmployee, value: boolean) => Promise<void>;
 }
 
 export function useAdminTeam(): UseAdminTeamResult {
@@ -237,6 +239,28 @@ export function useAdminTeam(): UseAdminTeamResult {
     [refetch],
   );
 
+  // Inbound-call eligibility. Deliberately NOT part of the self-hidden Edit
+  // modal: an admin must be able to opt THEIR OWN account out (an app/ops
+  // admin whose presence should never block offline forwarding).
+  const setReceivesInboundCalls = useCallback(
+    async (employee: TeamEmployee, value: boolean) => {
+      setBusyEmployeeId(employee.id);
+      try {
+        await apiUpdateEmployee(employee.id, { receives_inbound_calls: value });
+        await refetch();
+      } catch (err) {
+        alert(
+          err instanceof APIError
+            ? err.message
+            : 'Failed to update inbound-call setting.',
+        );
+      } finally {
+        setBusyEmployeeId(null);
+      }
+    },
+    [refetch],
+  );
+
   return {
     employees,
     managerOptions,
@@ -268,5 +292,6 @@ export function useAdminTeam(): UseAdminTeamResult {
     updateEmployee,
     busyEmployeeId,
     toggleActive,
+    setReceivesInboundCalls,
   };
 }

@@ -543,6 +543,12 @@ export interface TeamEmployee {
   is_active: boolean;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
+  /**
+   * Whether this operator is rung by inbound calls and counted as "online"
+   * for offline call forwarding. Opt an app/ops admin out so their presence
+   * never blocks a forward to the configured cell.
+   */
+  receives_inbound_calls: boolean;
   manager_id: string | null;
   manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
@@ -565,6 +571,8 @@ export interface EmployeeUpdatePayload {
   role?: TeamRole;
   prospect_dialer_access?: boolean;
   agent_dialer_access?: boolean;
+  /** Whether this operator receives/answers inbound calls. */
+  receives_inbound_calls?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */
   manager_id?: string | null;
 }

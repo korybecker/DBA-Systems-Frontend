@@ -61,6 +61,7 @@ interface AdminTeamPresenterProps {
   updateEmployee: (employeeId: string, payload: EmployeeUpdatePayload) => Promise<void>;
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
+  setReceivesInboundCalls: (employee: TeamEmployee, value: boolean) => Promise<void>;
 }
 
 // Display metadata per role value (mirrors the backend role vocabulary).
@@ -176,6 +177,7 @@ export function AdminTeamPresenter({
   updateEmployee,
   busyEmployeeId,
   toggleActive,
+  setReceivesInboundCalls,
 }: AdminTeamPresenterProps) {
   // ── Create Employee modal form state ─────────────────────────────────────
   const [firstName, setFirstName] = useState('');
@@ -431,6 +433,7 @@ export function AdminTeamPresenter({
               <th>Role</th>
               <th>Manager</th>
               <th>Access Scopes</th>
+              <th>Inbound Calls</th>
               <th>Claimed Lists</th>
               <th>Status</th>
               <th>Actions</th>
@@ -438,9 +441,9 @@ export function AdminTeamPresenter({
           }
         >
           {isLoading ? (
-            <TableLoadingRow colSpan={8} />
+            <TableLoadingRow colSpan={9} />
           ) : employees.length === 0 ? (
-            <TableEmptyRow colSpan={8} message="No employees found." />
+            <TableEmptyRow colSpan={9} message="No employees found." />
           ) : (
             employees.map((employee) => (
               <tr key={employee.id} class={!employee.is_active ? 'opacity-50' : ''}>
@@ -458,6 +461,20 @@ export function AdminTeamPresenter({
                 </td>
                 <td>{employee.manager_name || '-'}</td>
                 <td>{scopeBadges(employee)}</td>
+                <td>
+                  {/* Editable for every row (including the current admin's own
+                      account): opting yourself out stops your browser from
+                      being rung and stops your presence blocking the offline
+                      forward to the partner's cell. */}
+                  <Toggle
+                    label={employee.receives_inbound_calls ? 'Yes' : 'No'}
+                    checked={employee.receives_inbound_calls}
+                    onChange={(value) => setReceivesInboundCalls(employee, value)}
+                    disabled={busyEmployeeId === employee.id}
+                    size="sm"
+                    testId={`receives-inbound-${employee.id}`}
+                  />
+                </td>
                 <td>{claimedListsCell(employee)}</td>
                 <td>
                   <Badge variant={employee.is_active ? 'success' : 'error'} size="sm">

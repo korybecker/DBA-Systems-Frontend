@@ -49,6 +49,7 @@ const BASE_PROPS = {
   updateEmployee: vi.fn(async () => {}),
   busyEmployeeId: null,
   toggleActive: vi.fn(async () => {}),
+  setReceivesInboundCalls: vi.fn(async () => {}),
 };
 
 describe('AdminTeamPresenter voicemail-drop settings', () => {
@@ -125,5 +126,55 @@ describe('AdminTeamPresenter offline call forwarding', () => {
 
     const save = screen.getByTestId('save-offline-forward') as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+  });
+});
+
+describe('AdminTeamPresenter inbound-call eligibility', () => {
+  const EMPLOYEE = {
+    id: 'emp-1',
+    first_name: 'Emp',
+    last_name: 'One',
+    display_name: 'Emp One',
+    email: 'emp@example.com',
+    username: 'emp@example.com',
+    role: 'employee' as const,
+    is_active: true,
+    prospect_dialer_access: true,
+    agent_dialer_access: true,
+    receives_inbound_calls: true,
+    manager_id: null,
+    manager_name: null,
+    claimed_lists: [],
+    created_at: '2026-01-01T00:00:00+00:00',
+  };
+
+  it('renders the toggle on and flips it off for a row', () => {
+    const setReceivesInboundCalls = vi.fn(async () => {});
+    render(
+      <AdminTeamPresenter
+        {...BASE_PROPS}
+        employees={[EMPLOYEE]}
+        setReceivesInboundCalls={setReceivesInboundCalls}
+      />,
+    );
+
+    const toggle = screen.getByTestId('receives-inbound-emp-1') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(setReceivesInboundCalls).toHaveBeenCalledWith(EMPLOYEE, false);
+  });
+
+  it('lets the current admin edit their OWN row (so an app admin can opt out)', () => {
+    // The Actions cell hides Edit for self, but the eligibility toggle must not.
+    render(
+      <AdminTeamPresenter
+        {...BASE_PROPS}
+        employees={[{ ...EMPLOYEE, id: 'me-1' }]}
+        currentUserId="me-1"
+      />,
+    );
+
+    expect(screen.getByTestId('receives-inbound-me-1')).toBeInTheDocument();
   });
 });
