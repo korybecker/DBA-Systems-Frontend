@@ -98,6 +98,8 @@ const msgsFor1: SmsMessage[] = [
     body: 'Hi, still available?',
     status: 'sent',
     created_at: '2026-08-20T14:00:00.000Z',
+    num_media: 0,
+    media: [],
   },
 ];
 
@@ -109,6 +111,8 @@ const msgsForOut: SmsMessage[] = [
     body: 'Hi Sarah, Driven By Assets checking in on your property.',
     status: 'sent',
     created_at: '2026-08-20T09:00:00.000Z',
+    num_media: 0,
+    media: [],
   },
 ];
 

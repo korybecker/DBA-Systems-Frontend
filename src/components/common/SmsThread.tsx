@@ -15,7 +15,7 @@
  * keyword nudges through even to closed threads).
  */
 
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import {
   Alert,
   Badge,
@@ -24,9 +24,16 @@ import {
   TextArea,
 } from '../ui';
 import { formatTime } from '../../lib/format';
-import { SMS_BODY_MAX } from '../../lib/smsLimits';
+import {
+  SMS_BODY_MAX,
+  SMS_MEDIA_ACCEPT,
+  SMS_MEDIA_ALLOWED_TYPES,
+  SMS_MEDIA_MAX_ATTACHMENTS,
+  SMS_MEDIA_MAX_BYTES,
+} from '../../lib/smsLimits';
 import { smsConversationSecondary, smsInitials, smsKindMeta } from '../../lib/smsMeta';
 import { smsTemplatesForAudience, type SmsTemplateSource } from '../../lib/smsTemplates';
+import { SmsMessageMedia } from './SmsMessageMedia';
 import type { SmsConversation, SmsMessage } from '../../lib/types';
 
 export const SMS_COMPOSER_MAX = SMS_BODY_MAX;
@@ -37,7 +44,7 @@ export interface SmsThreadProps {
   isLoading?: boolean;
   sending?: boolean;
   error?: string | null;
-  onSend: (body: string) => Promise<void>;
+  onSend: (body: string, files: File[]) => Promise<void>;
   onReconsent?: () => Promise<void>;
   /** Opens the contact's detail page (prospect/agent); when omitted the
    *  header name renders as plain text. */
@@ -57,17 +64,52 @@ export function SmsThread({
   className = '',
 }: SmsThreadProps) {
   const [draft, setDraft] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isClosed = conversation?.status === 'closed';
   const kindMeta = smsKindMeta(conversation?.entity_kind ?? 'unknown');
   // Filter the picker to copy written for this thread's recipient kind.
   const templates = smsTemplatesForAudience(conversation?.entity_kind ?? null);
   const disabled = isClosed || sending;
+  const hasContent = draft.trim().length > 0 || files.length > 0;
 
   const send = () => {
     const text = draft.trim();
-    if (!text || disabled) return;
+    if (!hasContent || disabled) return;
+    const outgoing = files;
     setDraft('');
-    void onSend(text);
+    setFiles([]);
+    setFileError(null);
+    void onSend(text, outgoing);
+  };
+
+  const pickFiles = (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const next = [...files];
+    let problem: string | null = null;
+    for (const file of Array.from(list)) {
+      if (!(SMS_MEDIA_ALLOWED_TYPES as readonly string[]).includes(file.type)) {
+        problem = `"${file.name}" is not a supported image (JPEG, PNG, or GIF).`;
+        continue;
+      }
+      if (file.size > SMS_MEDIA_MAX_BYTES) {
+        problem = `"${file.name}" is larger than 5 MB.`;
+        continue;
+      }
+      if (next.length >= SMS_MEDIA_MAX_ATTACHMENTS) {
+        problem = `Up to ${SMS_MEDIA_MAX_ATTACHMENTS} images per message.`;
+        break;
+      }
+      next.push(file);
+    }
+    setFiles(next);
+    setFileError(problem);
+  };
+
+  const removeFile = (index: number) => {
+    setFiles((current) => current.filter((_, i) => i !== index));
+    setFileError(null);
   };
 
   const applyTemplate = (source: SmsTemplateSource | null) => {
@@ -143,7 +185,16 @@ export function SmsThread({
                     : 'bg-base-200 border border-base-300'
                 }`}
               >
-                <p class="text-sm whitespace-pre-wrap break-words">{message.body}</p>
+                <SmsMessageMedia message={message} />
+                {message.body && (
+                  <p
+                    class={`text-sm whitespace-pre-wrap break-words ${
+                      message.media.length > 0 || message.num_media > 0 ? 'mt-1' : ''
+                    }`}
+                  >
+                    {message.body}
+                  </p>
+                )}
                 <p
                   class={`text-[11px] mt-0.5 ${
                     message.direction === 'outbound'
@@ -214,7 +265,51 @@ export function SmsThread({
                 {draft.length}/{SMS_COMPOSER_MAX}
               </span>
             </div>
+            {fileError && (
+              <p class="text-xs text-error" role="alert" data-testid="sms-media-error">
+                {fileError}
+              </p>
+            )}
+            {files.length > 0 && (
+              <div class="flex flex-wrap gap-1" data-testid="sms-attachment-chips">
+                {files.map((file, i) => (
+                  <span key={`${file.name}-${i}`} class="badge badge-ghost gap-1 max-w-[12rem]">
+                    <span class="truncate">{file.name}</span>
+                    <button
+                      type="button"
+                      class="cursor-pointer"
+                      aria-label={`Remove ${file.name}`}
+                      onClick={() => removeFile(i)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <div class="flex items-end gap-2">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={SMS_MEDIA_ACCEPT}
+                multiple
+                class="hidden"
+                data-testid="sms-file-input"
+                onChange={(e: any) => {
+                  pickFiles(e.currentTarget.files);
+                  e.currentTarget.value = '';
+                }}
+              />
+              <Button
+                variant="ghost"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={disabled || files.length >= SMS_MEDIA_MAX_ATTACHMENTS}
+                title="Attach image"
+                aria-label="Attach image"
+                data-testid="sms-attach-button"
+              >
+                Attach
+              </Button>
               <TextArea
                 rows={2}
                 placeholder="Type a message…"
@@ -232,7 +327,7 @@ export function SmsThread({
               />
               <Button
                 variant="primary"
-                disabled={!draft.trim() || sending}
+                disabled={!hasContent || sending}
                 loading={sending}
                 onClick={send}
                 data-testid="send-button"

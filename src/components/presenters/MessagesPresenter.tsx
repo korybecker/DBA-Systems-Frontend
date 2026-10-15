@@ -57,7 +57,7 @@ export interface MessagesPresenterProps {
   // details; clicking elsewhere in a rail row selects the thread.
   onOpenContact: (conversation: SmsConversation) => void;
   sending: boolean;
-  sendMessage: (body: string) => Promise<void>;
+  sendMessage: (body: string, files?: File[]) => Promise<void>;
   batchSending: boolean;
   sendBatch: (
     templateKey: SmsTemplateKey | null,

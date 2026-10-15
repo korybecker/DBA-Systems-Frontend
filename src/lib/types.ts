@@ -300,6 +300,13 @@ export interface SmsConversation {
   opted_out_at?: string | null;
 }
 
+export interface SmsMessageMedia {
+  id: string;
+  content_type: string;
+  byte_size: number;
+  filename: string | null;
+}
+
 export interface SmsMessage {
   id: string;
   conversation_id: string;
@@ -307,6 +314,10 @@ export interface SmsMessage {
   body: string;
   status: 'sent' | 'delivered' | 'failed';
   created_at: string;
+  // Attachment count stamped at insert time; media[] fills in as the backend
+  // stores each attachment. num_media > media.length means "still loading".
+  num_media: number;
+  media: SmsMessageMedia[];
 }
 
 export interface SmsBatchRecipient {
