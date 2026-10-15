@@ -4,14 +4,19 @@
  * Shared presentation formatters (previously copy-pasted across pages).
  */
 
-/** Format a cents amount as a whole-dollar USD string. */
-export function formatPrice(cents: number): string {
+/**
+ * Format a WHOLE-DOLLAR amount (the wire format for lead list prices — the
+ * backend already converted cents to dollars) as a USD string rounded to
+ * whole dollars. The value is formatted verbatim and is NOT converted; passing
+ * a cents value here would render it 100x too low.
+ */
+export function formatPrice(dollars: number): string {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  }).format(cents);
+  }).format(dollars);
 }
 
 /**

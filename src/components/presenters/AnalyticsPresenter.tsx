@@ -30,10 +30,16 @@ interface AnalyticsPresenterProps {
 }
 
 function pct(value: number): string {
+  // analytics endpoints are typed `any`; a missing/renamed rate would render
+  // "NaN%" instead of failing loudly.
+  if (!Number.isFinite(value)) return '—';
   return `${(value * 100).toFixed(1)}%`;
 }
 
 function fmtDuration(seconds: number): string {
+  // A missing value (null/undefined) is a data gap, not a zero-second call —
+  // distinguish it from a genuine 0 so absent data is visible.
+  if (seconds === null || seconds === undefined) return '—';
   if (!seconds) return '0:00';
   const m = Math.floor(seconds / 60);
   const s = Math.round(seconds % 60);
@@ -207,7 +213,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
               <StatItem
                 compact
                 title="Pocket Listings / Active Agent"
-                value={funnel.pocket_listings_per_active_agent.toFixed(2)}
+                value={(funnel.pocket_listings_per_active_agent ?? 0).toFixed(2)}
               />
             </Stats>
           </div>

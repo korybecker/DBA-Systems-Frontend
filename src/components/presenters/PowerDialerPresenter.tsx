@@ -361,6 +361,16 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                       ) : currentLead.owner_name ? (
                         <p class="text-sm text-base-content/70 mt-1">{currentLead.owner_name}</p>
                       ) : null}
+                      {/* Touch counter: how many outbound attempts we have made
+                          on this contact and how many they answered, so a
+                          repeat follow-up is visible while re-dialing. */}
+                      {(currentLead.call_count ?? 0) > 0 && (
+                        <p class="text-xs text-base-content/50 mt-1" data-testid="dialer-touch-count">
+                          {currentLead.call_count} call{(currentLead.call_count ?? 0) === 1 ? '' : 's'}
+                          {' · '}
+                          {currentLead.answered_count ?? 0} answered
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>

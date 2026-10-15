@@ -105,8 +105,21 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
     );
   }
 
+  const outboundCount = logs.filter((l) => l.direction === 'outbound').length;
+  const answeredCount = logs.filter(
+    (l) => l.direction === 'outbound' && l.disposition === 'Answered',
+  ).length;
+
   return (
     <div class="space-y-3">
+      {/* Touch counter (follow-up counting): total outbound attempts — repeat
+          dials included — and how many the contact answered, so a repeated
+          follow-up is visible without opening each entry. */}
+      <p class="text-xs text-base-content/60" data-testid="call-history-touch-count">
+        {outboundCount} call{outboundCount === 1 ? '' : 's'}
+        {' · '}
+        {answeredCount} answered
+      </p>
       {logs.map((log) => (
         <div key={log.id} class="bg-base-200 p-3 rounded-lg flex flex-col gap-2">
           <div class="flex items-center justify-between text-xs">

@@ -827,6 +827,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         // Latest listing's Zillow link — rendered as a tag on the
         // "📍 Listed Property" banner in the presenter.
         source_url: rawEntity.property_source_url ?? null,
+        // Agent dial counters (from the agents LATERAL join) so the dialer's
+        // follow-up/touch counter also works in agent mode.
+        call_count: rawEntity.call_count ?? 0,
+        answered_count: rawEntity.answered_count ?? 0,
       } as Lead;
     } else {
       currentLead = rawEntity as Lead;
