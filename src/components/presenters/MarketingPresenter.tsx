@@ -39,6 +39,7 @@ import {
   type UseMarketingResult,
 } from '../../hooks/useMarketing';
 import { MarketingWizard } from './MarketingWizard';
+import { MarketingContractsModal } from './MarketingContractsModal';
 import { formatDateTime } from '../../lib/format';
 
 const KIND_LABEL: Record<MarketingEntryKind, string> = {
@@ -284,6 +285,7 @@ export function MarketingPresenter({
   testError,
   testNotice,
   confirmTestSend,
+  contracts,
 }: UseMarketingResult) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingUploadRef = useRef<MarketingEntry | null>(null);
@@ -478,6 +480,17 @@ export function MarketingPresenter({
                     </Badge>
                   </td>
                   <td class="text-right space-x-1 whitespace-nowrap">
+                    {entry.kind === 'agent_offer' && (
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        outline
+                        onClick={() => contracts.openContractsModal(entry)}
+                        data-testid="marketing-contracts-open"
+                      >
+                        Contracts
+                      </Button>
+                    )}
                     <Button
                       size="xs"
                       variant="secondary"
@@ -584,6 +597,9 @@ export function MarketingPresenter({
         onConfirm={confirmSend}
         onClose={closeSendModal}
       />
+
+      {/* ── Agent-offer contract generator (generate/preview/revert) ─── */}
+      <MarketingContractsModal {...contracts} />
 
       {/* ── Test send modal (single address; never real recipients) ──── */}
       <Modal

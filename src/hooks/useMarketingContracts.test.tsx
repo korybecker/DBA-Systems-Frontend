@@ -1,0 +1,184 @@
+/**
+ * frontend/src/hooks/useMarketingContracts.test.tsx
+ *
+ * Contract-generator tests for the ADMIN Marketing page:
+ *
+ *   1. opening the modal loads the entry's generated documents and the agent's
+ *      listings;
+ *   2. generate normalizes the form (per-listing asking price, offer_type ->
+ *      deal flags) into the backend MarketingContractGenerateRequest shape;
+ *   3. revert posts to the revert endpoint and refreshes the version list.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { act, render, waitFor } from '@testing-library/preact';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+
+import { useMarketingContracts, type UseMarketingContractsResult } from './useMarketingContracts';
+import type { MarketingEntry } from '../lib/types';
+
+let capturedGenerate: any = null;
+let capturedRevert: { url: string } | null = null;
+
+const server = setupServer(
+  http.get('/api/leads', () =>
+    HttpResponse.json({
+      items: [
+        { id: 'l1', address: '1 A St, Dallas, TX 75201' },
+        { id: 'l2', address: '2 B St, Dallas, TX 75201' },
+      ],
+      total: 2,
+      page: 1,
+      per_page: 100,
+      pages: 1,
+    }),
+  ),
+  http.get('/api/marketing/entries/entry-1/documents', () =>
+    HttpResponse.json({ items: [], total: 0 }),
+  ),
+  http.post('/api/marketing/entries/entry-1/documents/generate', async ({ request }) => {
+    capturedGenerate = await request.json();
+    return HttpResponse.json(
+      {
+        items: [
+          {
+            id: 'doc-1',
+            entry_id: 'entry-1',
+            lead_id: 'l1',
+            lead_address: '1 A St, Dallas, TX 75201',
+            version: 1,
+            is_current: true,
+            filename: 'Agent_Purchase_Agreement.pdf',
+            title: null,
+            source: 'generated',
+            created_by: 'admin',
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+        ],
+        total: 1,
+      },
+      { status: 201 },
+    );
+  }),
+  http.post('/api/marketing/entries/entry-1/documents/doc-1/revert', ({ request }) => {
+    capturedRevert = { url: request.url };
+    return HttpResponse.json({ items: [], total: 0 });
+  }),
+);
+
+beforeAll(() => server.listen());
+afterAll(() => server.close());
+afterEach(() => {
+  capturedGenerate = null;
+  capturedRevert = null;
+  server.resetHandlers();
+  vi.restoreAllMocks();
+});
+
+const ENTRY: MarketingEntry = {
+  id: 'entry-1',
+  organization_id: 'org-1',
+  kind: 'agent_offer',
+  title: 'Offer — Ann Agent',
+  lead_id: null,
+  lead_address: null,
+  agent_id: 'a1',
+  agent_name: 'Ann Agent',
+  agent_email: 'ann@x.com',
+  market_city: null,
+  market_state: null,
+  market_id: null,
+  offer_type: 'Cash',
+  params: null,
+  has_document: false,
+  document_filename: null,
+  status: 'active',
+  created_by: 'admin',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+  buyer_count: null,
+};
+
+function renderHook() {
+  const ref: { current: UseMarketingContractsResult | null } = { current: null };
+  function Harness() {
+    ref.current = useMarketingContracts();
+    return null;
+  }
+  render(<Harness />);
+  return ref;
+}
+
+describe('useMarketingContracts', () => {
+  it('loads documents and the agent listings when opened', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+    expect(hook.current!.contractsEntry?.id).toBe('entry-1');
+    expect(hook.current!.isContractsOpen).toBe(true);
+    expect(hook.current!.documents).toEqual([]);
+  });
+
+  it('generates a Cash offer with per-listing price and no deal flags', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.setPrice('l1', '175000');
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+
+    expect(capturedGenerate).toEqual({ items: [{ lead_id: 'l1', purchase_price: 175000 }] });
+    expect(hook.current!.documents).toHaveLength(1);
+    expect(hook.current!.generateNotice).toContain('Generated 1');
+  });
+
+  it('blocks generate until a price is entered', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => hook.current!.agentListings.toggleListing('l1'));
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+
+    expect(capturedGenerate).toBeNull();
+    expect(hook.current!.generateError).toMatch(/valid asking price/i);
+  });
+
+  it('reverts a version through the revert endpoint', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.setPrice('l1', '200000');
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+    const doc = hook.current!.documents[0];
+
+    await act(async () => {
+      await hook.current!.revertDocument(doc);
+    });
+
+    expect(capturedRevert?.url).toContain('/api/marketing/entries/entry-1/documents/doc-1/revert');
+  });
+});

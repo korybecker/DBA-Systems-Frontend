@@ -468,3 +468,62 @@ export interface MarketingSettings {
   test_buyer_email: string | null;
   test_agent_email: string | null;
 }
+
+/**
+ * One generated/attached contract PDF on an agent-offer marketing entry.
+ * Mirrors backend/marketing/schemas.py MarketingEntryDocumentResponse.
+ * Regenerating a listing creates the next `version`; `is_current` marks the
+ * version the send attaches and can be flipped back with a revert.
+ */
+export interface MarketingEntryDocument {
+  id: string;
+  entry_id: string;
+  lead_id: string | null;
+  lead_address: string | null;
+  version: number;
+  is_current: boolean;
+  filename: string;
+  title: string | null;
+  source: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketingEntryDocumentListResponse {
+  items: MarketingEntryDocument[];
+  total: number;
+}
+
+/** One listing to render a contract for. */
+export interface MarketingContractItemPayload {
+  lead_id?: string | null;
+  purchase_price: number;
+  property_address?: string | null;
+  custom_html?: string | null;
+}
+
+/**
+ * Body for POST /api/marketing/entries/{id}/documents/generate. Deal economics
+ * are shared across the batch; each item carries its own listing + price.
+ * Mirrors backend/marketing/schemas.py MarketingContractGenerateRequest.
+ */
+export interface MarketingContractGeneratePayload {
+  items: MarketingContractItemPayload[];
+  creative_deal?: boolean;
+  down_payment?: number | null;
+  amortization_period?: number | null;
+  interest_rate?: number | null;
+  balloon?: number | null;
+  novation_deal?: boolean;
+  seller_net?: number | null;
+  flip_days?: number | null;
+  subto_deal?: boolean;
+  cash_to_seller?: number | null;
+  loan_balance?: number | null;
+  existing_interest_rate?: number | null;
+  monthly_payment?: number | null;
+  arrears_amount?: number | null;
+  loan_servicer?: string | null;
+  loan_number?: string | null;
+}

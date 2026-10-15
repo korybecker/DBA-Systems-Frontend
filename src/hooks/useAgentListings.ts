@@ -12,9 +12,16 @@
  *
  * The agent id is stable per selection, so a simple cancelled-flag effect
  * applies (no debounce).
+ *
+ * Multi-select: alongside the raw `listings`, the hook now exposes selection
+ * helpers (selectedIds / toggleListing / selectAll / clearSelection /
+ * isSelected) so the marketing contract generator can render one contract for
+ * several of an agent's listings at once. OfferModal still uses the single
+ * `listings` list and ignores the selection helpers — the extension is
+ * backward-compatible. Selection resets whenever the agent changes.
  */
 
-import { useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import { apiGetLeadsFiltered } from '../api/client';
 
 export interface AgentListing {
@@ -26,14 +33,23 @@ export interface UseAgentListingsResult {
   listings: AgentListing[];
   isLoading: boolean;
   error: string | null;
+  /** Ids of the currently selected listings (multi-select). */
+  selectedIds: string[];
+  isSelected: (id: string) => boolean;
+  toggleListing: (id: string) => void;
+  selectAll: () => void;
+  clearSelection: () => void;
 }
 
 export function useAgentListings(agentId: string | null | undefined): UseAgentListingsResult {
   const [listings, setListings] = useState<AgentListing[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   useEffect(() => {
+    // A new agent (or none) invalidates any prior multi-selection.
+    setSelectedIds([]);
     if (!agentId) {
       setListings([]);
       setIsLoading(false);
@@ -62,5 +78,32 @@ export function useAgentListings(agentId: string | null | undefined): UseAgentLi
     };
   }, [agentId]);
 
-  return { listings, isLoading, error };
+  const toggleListing = useCallback((id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }, []);
+
+  const selectAll = useCallback(() => {
+    setSelectedIds((prev) => {
+      const all = listings.map((l) => l.id);
+      // Toggle semantics: select-all on, then off, keeps the control predictable.
+      return prev.length === all.length ? [] : all;
+    });
+  }, [listings]);
+
+  const clearSelection = useCallback(() => setSelectedIds([]), []);
+
+  const isSelected = useCallback((id: string) => selectedIds.includes(id), [selectedIds]);
+
+  return {
+    listings,
+    isLoading,
+    error,
+    selectedIds,
+    isSelected,
+    toggleListing,
+    selectAll,
+    clearSelection,
+  };
 }
