@@ -26,6 +26,7 @@ import {
   apiMarkSmsConversationRead,
   apiSendSms,
   apiSendSmsBatch,
+  apiUploadSmsMedia,
   type SmsBatchRecipient,
   type SmsBatchResult,
   type SmsConversation,
@@ -73,7 +74,7 @@ export interface UseSmsThreadsResult {
   onOpenContact: (conversation: SmsConversation) => void;
   // Composer actions
   sending: boolean;
-  sendMessage: (body: string) => Promise<void>;
+  sendMessage: (body: string, files?: File[]) => Promise<void>;
   sendReconsent: () => Promise<void>;
   batchSending: boolean;
   sendBatch: (
@@ -308,9 +309,9 @@ export function useSmsThreads(): UseSmsThreadsResult {
   );
 
   const sendMessage = useCallback(
-    async (body: string) => {
+    async (body: string, files: File[] = []) => {
       const text = body.trim();
-      if (!text || sending) return;
+      if ((!text && files.length === 0) || sending) return;
       if (!selectedConversationId && !pendingContact) return;
 
       const target = selectedConversationId
@@ -325,7 +326,9 @@ export function useSmsThreads(): UseSmsThreadsResult {
       setSending(true);
       setError(null);
 
-      // Optimistic append; rolled back on failure (kanban drag precedent).
+      // Optimistic append; rolled back on failure (kanban drag precedent). The
+      // bubble shows its image placeholders (num_media) until the server
+      // message with resolved media[] replaces it.
       const optimistic: SmsMessage = {
         id: `temp-${Date.now()}`,
         conversation_id: selectedConversationId ?? 'new',
@@ -333,6 +336,8 @@ export function useSmsThreads(): UseSmsThreadsResult {
         body: text,
         status: 'sent',
         created_at: new Date().toISOString(),
+        num_media: files.length,
+        media: [],
       };
       const previous = messagesData;
       setMessagesData((cur) =>
@@ -340,7 +345,14 @@ export function useSmsThreads(): UseSmsThreadsResult {
       );
 
       try {
-        const sent = await apiSendSms(kind, entityId, text);
+        // Stage each image first (upload -> id), then send referencing the ids.
+        // An upload failure aborts the send and rolls the optimistic bubble back.
+        const mediaIds: string[] = [];
+        for (const file of files) {
+          const uploaded = await apiUploadSmsMedia(file);
+          mediaIds.push(uploaded.id);
+        }
+        const sent = await apiSendSms(kind, entityId, text, mediaIds);
         setMessagesData((cur) =>
           cur
             ? {
@@ -364,7 +376,7 @@ export function useSmsThreads(): UseSmsThreadsResult {
             status: 'open',
             unread_count: 0,
             last_message_at: sent.created_at,
-            last_message_body: sent.body,
+            last_message_body: sent.body || (sent.num_media > 0 ? '[Photo]' : ''),
             last_message_direction: 'outbound',
             opted_out_at: null,
           });

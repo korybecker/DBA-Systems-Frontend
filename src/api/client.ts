@@ -2154,6 +2154,13 @@ export interface SmsConversation {
   opted_out_at?: string | null;
 }
 
+export interface SmsMessageMedia {
+  id: string;
+  content_type: string;
+  byte_size: number;
+  filename: string | null;
+}
+
 export interface SmsMessage {
   id: string;
   conversation_id: string;
@@ -2161,6 +2168,18 @@ export interface SmsMessage {
   body: string;
   status: 'sent' | 'delivered' | 'failed';
   created_at: string;
+  // Attachment count; media[] fills in once the backend finishes storing them
+  // (num_media > media.length => render a loading placeholder).
+  num_media: number;
+  media: SmsMessageMedia[];
+}
+
+/** Result of POST /api/sms/media — a staged outbound image upload. */
+export interface SmsMediaUpload {
+  id: string;
+  content_type: string;
+  byte_size: number;
+  filename: string | null;
 }
 
 export interface SmsListResponse {
@@ -2218,15 +2237,28 @@ export interface SmsUnreadCounts {
 export type SmsTemplateKey = string;
 
 /**
- * Send a 1:1 SMS to an agent, prospect, or buyer.
- * POST /api/sms  {entity_kind, entity_id, body}
- * Preserves the backend's RFC 7807 detail (403 opted-out / 409 unavailable).
+ * Send a 1:1 SMS/MMS to an agent, prospect, or buyer.
+ * POST /api/sms  {entity_kind, entity_id, body, media_ids}
+ *
+ * `mediaIds` attach images previously staged via apiUploadSmsMedia; the body
+ * may be empty when at least one image is attached. Preserves the backend's
+ * RFC 7807 detail (403 opted-out / 409 unavailable / 422 bad attachment).
  */
-export async function apiSendSms(kind: SmsEntityKind, entityId: string, body: string): Promise<SmsMessage> {
+export async function apiSendSms(
+  kind: SmsEntityKind,
+  entityId: string,
+  body: string,
+  mediaIds: string[] = [],
+): Promise<SmsMessage> {
   const response = await fetch(`${BASE_URL}/api/sms`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entity_kind: kind, entity_id: entityId, body }),
+    body: JSON.stringify({
+      entity_kind: kind,
+      entity_id: entityId,
+      body,
+      ...(mediaIds.length > 0 ? { media_ids: mediaIds } : {}),
+    }),
   });
   if (response.status === 401) {
     logout();
@@ -2239,6 +2271,57 @@ export async function apiSendSms(kind: SmsEntityKind, entityId: string, body: st
     throw new APIError(typeof detail === 'string' ? detail : 'Failed to send text', response.status);
   }
   return response.json() as Promise<SmsMessage>;
+}
+
+/**
+ * Stage an outbound image attachment (JPEG/PNG/GIF only, <= 5 MB).
+ * POST /api/sms/media (multipart). The browser sets the Content-Type boundary.
+ * Returns an id to pass back in apiSendSms's mediaIds.
+ */
+export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
+  const form = new FormData();
+  form.append('file', file);
+  const response = await fetch(`${BASE_URL}/api/sms/media`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: form,
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    const errData = await response.json().catch(() => null);
+    const detail = errData?.detail?.detail || errData?.detail || `Failed to upload image: ${response.status}`;
+    throw new APIError(typeof detail === 'string' ? detail : 'Failed to upload image', response.status);
+  }
+  return response.json() as Promise<SmsMediaUpload>;
+}
+
+/**
+ * Fetch a stored message attachment as a blob: object URL for <img> rendering.
+ * GET /api/sms/media/{mediaId} with the Bearer token in the Authorization
+ * header — never in the URL query string (P1-6: query-string tokens leak into
+ * proxy/server logs and browser history).
+ *
+ * The caller MUST revoke the returned URL with URL.revokeObjectURL() when the
+ * image unmounts (see useSmsMediaUrl, which owns that lifecycle).
+ */
+export async function apiGetSmsMediaBlobUrl(mediaId: string): Promise<string> {
+  const response = await fetch(`${BASE_URL}/api/sms/media/${encodeURIComponent(mediaId)}`, {
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    logout();
+    window.location.href = '/login';
+    throw new APIError('Unauthorized', 401);
+  }
+  if (!response.ok) {
+    throw new APIError(`Failed to load image: ${response.status}`, response.status);
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
 }
 
 /**
