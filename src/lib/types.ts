@@ -47,6 +47,11 @@ export interface Lead {
   // Most recent inbound call (derived from call_logs in LeadService.get_leads)
   // — powers the "Last Callback" column on the Callbacks list.
   last_inbound_call_at: string | null;
+  // Dial counters derived from call_logs (LeadService): outbound attempts
+  // (repeat dials included) and how many the contact answered. Powers the
+  // dialer follow-up/touch counter. Optional so older fixtures stay valid.
+  call_count?: number;
+  answered_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -144,6 +149,10 @@ export interface Agent {
   // Most recent inbound call (derived from call_logs in AgentService.get_agents)
   // — powers the "Last Callback" column on the Callbacks list.
   last_inbound_call_at?: string | null;
+  // Dial counters derived from call_logs (AgentService): outbound attempts
+  // (repeat dials included) and how many the agent answered.
+  call_count?: number;
+  answered_count?: number;
 }
 
 /**

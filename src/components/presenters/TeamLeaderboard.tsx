@@ -27,7 +27,9 @@ export const TEAM_DAYS_OPTIONS = [
 ];
 
 function formatTalkTime(seconds: number): string {
-  if (seconds <= 0) return '0m';
+  // `!seconds` also catches null/undefined/NaN (a missing metric) so it never
+  // renders "NaNh".
+  if (!seconds || seconds <= 0) return '0m';
   const mins = Math.round(seconds / 60);
   if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);

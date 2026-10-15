@@ -321,7 +321,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
               <div class="flex justify-between">
                 <span class="text-base-content/60">Listed Price:</span>
                 <span class="font-semibold text-primary">
-                  {formatPrice(lead.listed_price ?? 0)}
+                  {lead.listed_price != null ? formatPrice(lead.listed_price) : 'N/A'}
                 </span>
               </div>
               {lead.arv_override !== null && (

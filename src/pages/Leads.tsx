@@ -40,7 +40,7 @@ function LeadCard({ lead }: LeadCardProps) {
         <div class="card-body p-2 md:p-4 cursor-pointer">
           <h3 class="card-title text-sm">{leadDisplayTitle(lead)}</h3>
           <p class="text-primary font-semibold">
-            {formatPrice(lead.listed_price ?? 0)}
+            {lead.listed_price != null ? formatPrice(lead.listed_price) : '—'}
           </p>
           <div class="flex items-center gap-2 text-xs text-base-content/60">
             <span>{new Date(lead.created_at).toLocaleDateString()}</span>

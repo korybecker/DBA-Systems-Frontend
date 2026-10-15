@@ -475,8 +475,14 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
 
   // 2. Outbound Call Trigger
   const makeCall = useCallback(async (phoneNumber: string, options: CallOptions = {}) => {
-    if (!deviceRef.current || status !== 'ready') {
+    // A real device is required EXCEPT in mock mode (no WebRTC device). The
+    // old `!deviceRef.current` guard short-circuited the mock branch entirely,
+    // so mock/simulated dials silently did nothing and never logged a call.
+    if (status !== 'ready' || (!deviceRef.current && !mockModeRef.current)) {
       console.warn('Device not ready to make call');
+      // Surface the block instead of a silent no-op — otherwise the operator
+      // believes the dial happened (and wonders why it was never counted).
+      setErrorMessage('Phone is not ready yet. Please wait a moment and try again.');
       return;
     }
 
@@ -526,7 +532,9 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         ...(operator && { operator }),
       };
 
-      const call = await deviceRef.current.connect({ params });
+      const device = deviceRef.current;
+      if (!device) return;
+      const call = await device.connect({ params });
       currentCallRef.current = call;
 
       const callParams: any = (call as any).parameters || {};

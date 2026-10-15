@@ -28,6 +28,7 @@ import {
   apiEmptyEventsTrash,
 } from '../api/client';
 import type { Lead, Agent, TrashEvent } from '../lib/types';
+import { formatPrice } from '../lib/format';
 import { formatDateTime } from '../lib/format';
 import { useTrashSection, type TrashSectionConfig } from '../hooks/useTrashSection';
 import {
@@ -205,7 +206,7 @@ function TrashSection<T extends { id: string }>({
 
 const leadColumns: ColumnDef<Lead>[] = [
   { header: 'Address', className: 'font-medium', render: (lead) => lead.address },
-  { header: 'Price', render: (lead) => (lead.listed_price ? `$${(lead.listed_price / 100).toLocaleString()}` : '-') },
+  { header: 'Price', render: (lead) => (lead.listed_price ? formatPrice(lead.listed_price) : '-') },
   { header: 'Stage', render: (lead) => <Badge variant="ghost">{lead.kanban_stage}</Badge> },
 ];
 
