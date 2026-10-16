@@ -470,8 +470,25 @@ export function useMarketing(): UseMarketingResult {
 
   const goToPage = useCallback((p: number) => setPage(p), []);
 
+  // Generating/reverting contracts flips the entry's server-side `has_document`
+  // flag, but the cached worklist row (and any open send/test-modal entry) still
+  // holds the stale value. Refresh both so the Send / Send test gates unlock
+  // without the user uploading a throwaway PDF or reloading the page.
+  const handleContractsChanged = useCallback(
+    (entryId: string) => {
+      setSendEntry((prev) =>
+        prev && prev.id === entryId ? { ...prev, has_document: true } : prev,
+      );
+      setTestEntry((prev) =>
+        prev && prev.id === entryId ? { ...prev, has_document: true } : prev,
+      );
+      void refetchEntries();
+    },
+    [refetchEntries],
+  );
+
   // Agent-offer contract generator (own hook; own modal/listing/version state).
-  const contracts = useMarketingContracts();
+  const contracts = useMarketingContracts({ onDocumentsChanged: handleContractsChanged });
 
   return {
     entries: entriesData?.items ?? [],

@@ -131,7 +131,11 @@ function SendModal({
       </p>
 
       {!entry.has_document && (
-        <Alert variant="warning">Upload a PDF for this entry before sending.</Alert>
+        <Alert variant="warning">
+          {isAgent
+            ? 'Generate a contract (or upload a PDF) for this entry before sending.'
+            : 'Upload a PDF for this entry before sending.'}
+        </Alert>
       )}
 
       {!isAgent && (
