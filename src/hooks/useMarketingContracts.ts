@@ -14,12 +14,17 @@
  *  - list every version, preview a specific version's PDF, and revert a listing
  *    to an earlier version before the final send-off.
  *
+ * On a successful generate/revert it fires `onDocumentsChanged(entryId)` so the
+ * owning hook can refresh the worklist row — generation flips the entry's
+ * `has_document` flag server-side, and the send/test gates read it from the
+ * (otherwise stale) row.
+ *
  * Deal economics are derived from the entry's offer_type (Cash / Subject-To /
  * Seller Finance) and collected as strings, then normalized to the backend
  * MarketingContractGenerateRequest shape on generate.
  */
 
-import { useCallback, useState } from 'preact/hooks';
+import { useCallback, useRef, useState } from 'preact/hooks';
 import {
   apiGenerateMarketingEntryDocuments,
   apiGetMarketingEntryDocumentUrl,
@@ -97,7 +102,19 @@ export interface UseMarketingContractsResult {
   revertDocument: (doc: MarketingEntryDocument) => Promise<void>;
 }
 
-export function useMarketingContracts(): UseMarketingContractsResult {
+export interface UseMarketingContractsOptions {
+  /**
+   * Fired after a successful generate/revert with the affected entry id.
+   * Generation flips the entry's server-side `has_document` flag, but the
+   * owner's cached worklist row does not change — the owner uses this to
+   * refresh it so the send/test gates unlock without an upload or reload.
+   */
+  onDocumentsChanged?: (entryId: string) => void;
+}
+
+export function useMarketingContracts(
+  options: UseMarketingContractsOptions = {},
+): UseMarketingContractsResult {
   const [contractsEntry, setContractsEntry] = useState<MarketingEntry | null>(null);
   const [isContractsOpen, setIsContractsOpen] = useState(false);
 
@@ -113,6 +130,11 @@ export function useMarketingContracts(): UseMarketingContractsResult {
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
   const [previewingDocId, setPreviewingDocId] = useState<string | null>(null);
   const [revertingDocId, setRevertingDocId] = useState<string | null>(null);
+
+  // Held in a ref so a fresh callback identity each render does not churn the
+  // generate/revert useCallback dependency lists.
+  const onDocumentsChangedRef = useRef(options.onDocumentsChanged);
+  onDocumentsChangedRef.current = options.onDocumentsChanged;
 
   const loadDocuments = useCallback(async (entryId: string) => {
     setDocumentsLoading(true);
@@ -182,6 +204,7 @@ export function useMarketingContracts(): UseMarketingContractsResult {
       const res = await apiGenerateMarketingEntryDocuments(contractsEntry.id, payload);
       setDocuments(res.items ?? []);
       setGenerateNotice(`Generated ${res.total} contract(s).`);
+      onDocumentsChangedRef.current?.(contractsEntry.id);
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : 'Failed to generate contracts');
     } finally {
@@ -222,6 +245,7 @@ export function useMarketingContracts(): UseMarketingContractsResult {
         const res = await apiRevertMarketingEntryDocument(contractsEntry.id, doc.id);
         setDocuments(res.items ?? []);
         setGenerateNotice(`Reverted to ${doc.filename}.`);
+        onDocumentsChangedRef.current?.(contractsEntry.id);
       } catch (err) {
         setGenerateError(err instanceof Error ? err.message : 'Failed to revert the contract');
       } finally {

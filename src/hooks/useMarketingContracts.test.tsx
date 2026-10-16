@@ -7,14 +7,16 @@
  *      listings;
  *   2. generate normalizes the form (per-listing asking price, offer_type ->
  *      deal flags) into the backend MarketingContractGenerateRequest shape;
- *   3. revert posts to the revert endpoint and refreshes the version list.
+ *   3. revert posts to the revert endpoint and refreshes the version list;
+ *   4. generate notifies the owner (onDocumentsChanged) so the worklist row's
+ *      stale has_document flag is refreshed and the send gates unlock.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, render, waitFor } from '@testing-library/preact';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
-import { useMarketingContracts, type UseMarketingContractsResult } from './useMarketingContracts';
+import { useMarketingContracts, type UseMarketingContractsOptions, type UseMarketingContractsResult } from './useMarketingContracts';
 import type { MarketingEntry } from '../lib/types';
 
 let capturedGenerate: any = null;
@@ -100,10 +102,10 @@ const ENTRY: MarketingEntry = {
   buyer_count: null,
 };
 
-function renderHook() {
+function renderHook(options?: UseMarketingContractsOptions) {
   const ref: { current: UseMarketingContractsResult | null } = { current: null };
   function Harness() {
-    ref.current = useMarketingContracts();
+    ref.current = useMarketingContracts(options);
     return null;
   }
   render(<Harness />);
@@ -141,6 +143,25 @@ describe('useMarketingContracts', () => {
     expect(capturedGenerate).toEqual({ items: [{ lead_id: 'l1', purchase_price: 175000 }] });
     expect(hook.current!.documents).toHaveLength(1);
     expect(hook.current!.generateNotice).toContain('Generated 1');
+  });
+
+  it('notifies the owner after a successful generate', async () => {
+    const onDocumentsChanged = vi.fn();
+    const hook = renderHook({ onDocumentsChanged });
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.setPrice('l1', '175000');
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+
+    expect(onDocumentsChanged).toHaveBeenCalledWith('entry-1');
   });
 
   it('blocks generate until a price is entered', async () => {
