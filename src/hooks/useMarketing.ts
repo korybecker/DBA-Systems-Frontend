@@ -19,6 +19,7 @@ import {
   apiDeleteMarketingEntry,
   apiGetMarketingDocumentUrl,
   apiGetMarketingEntries,
+  apiGetMarketingEntryDocuments,
   apiGetMarketingRecipients,
   apiGetMarketingSettings,
   apiGetMarketsToSource,
@@ -37,6 +38,7 @@ import type {
 import { useApiData } from './useApiData';
 import { useDebounce } from './useDebounce';
 import { useMarketingContracts, type UseMarketingContractsResult } from './useMarketingContracts';
+import { contractStreets, offerSubject, streetFromAddress } from '../lib/marketingEmail';
 
 const ENTRIES_PER_PAGE = 10;
 
@@ -105,6 +107,8 @@ export interface UseMarketingResult {
   isSending: boolean;
   sendError: string | null;
   sendNotice: string | null;
+  /** Preview of the subject line the backend will use for this send. */
+  sendSubject: string;
   confirmSend: (buyerIds: string[] | null) => Promise<void>;
   // Test-safety (test mode blocks real sends; Send test emails one address)
   testMode: boolean;
@@ -119,6 +123,8 @@ export interface UseMarketingResult {
   isSendingTest: boolean;
   testError: string | null;
   testNotice: string | null;
+  /** Preview of the subject line the backend will use for this test send. */
+  testSubject: string;
   confirmTestSend: () => Promise<void>;
   // Agent-offer contract generator (versioned drafts: generate/preview/revert)
   contracts: UseMarketingContractsResult;
@@ -321,25 +327,49 @@ export function useMarketing(): UseMarketingResult {
   const [isSending, setIsSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendNotice, setSendNotice] = useState<string | null>(null);
+  const [sendSubject, setSendSubject] = useState('Buyer/Developer Opportunity');
 
-  const openSendModal = useCallback((entry: MarketingEntry) => {
-    setSendEntry(entry);
-    setIsSendOpen(true);
-    setSendError(null);
-    setSendNotice(null);
-    setRecipients([]);
-    setRecipientsError(null);
-    // Only buyer broadcasts have a recipient preview; agent offers target one.
-    if (entry.kind === 'buyer_broadcast') {
-      setRecipientsLoading(true);
-      apiGetMarketingRecipients(entry.id)
-        .then((res) => setRecipients(res.items ?? []))
-        .catch((err) =>
-          setRecipientsError(err instanceof Error ? err.message : 'Failed to load recipients'),
-        )
-        .finally(() => setRecipientsLoading(false));
-    }
-  }, []);
+  // Subject preview mirrors the backend: agent offers list every generated
+  // contract's street (documents are fetched on open); buyers keep the
+  // constant subject. Falls back to the entry's own address until docs load.
+  const resolveSubject = useCallback(
+    (entry: MarketingEntry, apply: (subject: string) => void) => {
+      if (entry.kind !== 'agent_offer') {
+        apply('Buyer/Developer Opportunity');
+        return;
+      }
+      apply(offerSubject([streetFromAddress(entry.title || entry.lead_address || '')]));
+      apiGetMarketingEntryDocuments(entry.id)
+        .then((res) => apply(offerSubject(contractStreets(res.items ?? []))))
+        .catch(() => {
+          /* keep the title-based fallback */
+        });
+    },
+    [],
+  );
+
+  const openSendModal = useCallback(
+    (entry: MarketingEntry) => {
+      setSendEntry(entry);
+      setIsSendOpen(true);
+      setSendError(null);
+      setSendNotice(null);
+      setRecipients([]);
+      setRecipientsError(null);
+      resolveSubject(entry, setSendSubject);
+      // Only buyer broadcasts have a recipient preview; agent offers target one.
+      if (entry.kind === 'buyer_broadcast') {
+        setRecipientsLoading(true);
+        apiGetMarketingRecipients(entry.id)
+          .then((res) => setRecipients(res.items ?? []))
+          .catch((err) =>
+            setRecipientsError(err instanceof Error ? err.message : 'Failed to load recipients'),
+          )
+          .finally(() => setRecipientsLoading(false));
+      }
+    },
+    [resolveSubject],
+  );
 
   const closeSendModal = useCallback(() => {
     setIsSendOpen(false);
@@ -389,12 +419,14 @@ export function useMarketing(): UseMarketingResult {
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [testError, setTestError] = useState<string | null>(null);
   const [testNotice, setTestNotice] = useState<string | null>(null);
+  const [testSubject, setTestSubject] = useState('Buyer/Developer Opportunity');
 
   const openTestModal = useCallback(
     (entry: MarketingEntry) => {
       setTestEntry(entry);
       setTestError(null);
       setTestNotice(null);
+      resolveSubject(entry, setTestSubject);
       // Default to the audience's configured test address, or the entry's agent.
       setTestRecipient(
         entry.kind === 'agent_offer'
@@ -403,7 +435,7 @@ export function useMarketing(): UseMarketingResult {
       );
       setIsTestOpen(true);
     },
-    [testAgentEmail, testBuyerEmail],
+    [testAgentEmail, testBuyerEmail, resolveSubject],
   );
 
   const closeTestModal = useCallback(() => {
@@ -488,6 +520,7 @@ export function useMarketing(): UseMarketingResult {
     isSending,
     sendError,
     sendNotice,
+    sendSubject,
     confirmSend,
     testMode,
     testBuyerEmail,
@@ -501,6 +534,7 @@ export function useMarketing(): UseMarketingResult {
     isSendingTest,
     testError,
     testNotice,
+    testSubject,
     confirmTestSend,
     contracts,
   };
