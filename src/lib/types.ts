@@ -78,6 +78,14 @@ export interface BoardLead {
   lead_source: string | null;
   kanban_stage: string;
   created_at: string;
+  // Agent attribution drives the board's per-stage agent grouping (one card per
+  // agent, expandable to its properties). Null for off-market leads with no
+  // referring agent, which stay individual cards.
+  agent_id: string | null;
+  agent_name: string | null;
+  // Verbal-offer marker (migration 054 retired its stage): rendered as a badge
+  // so the info survives without a dedicated column.
+  verbal_offer_given_at: string | null;
 }
 
 export interface LeadBoardResponse {

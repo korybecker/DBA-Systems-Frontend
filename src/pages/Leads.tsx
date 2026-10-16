@@ -13,6 +13,7 @@ import type { BoardLead } from '../lib/types';
 import { formatPrice } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
+import type { BoardAgentGroup } from '../hooks/useLeads';
 import { useAgentSearch } from '../hooks/useAgentSearch';
 import {
   Alert,
@@ -31,14 +32,22 @@ import {
 
 interface LeadCardProps {
   lead: BoardLead;
+  /** Suppress the agent caption when the card is nested in an agent group. */
+  hideAgent?: boolean;
 }
 
-function LeadCard({ lead }: LeadCardProps) {
+function LeadCard({ lead, hideAgent = false }: LeadCardProps) {
   return (
     <div class="card bg-base-100 shadow-sm hover:shadow-md transition-shadow">
       <Link href={`/leads/${lead.id}`}>
         <div class="card-body p-2 md:p-4 cursor-pointer">
           <h3 class="card-title text-sm">{leadDisplayTitle(lead)}</h3>
+          {/* Agent attribution — a draft offer email targets the agent, so the
+              card names them (hidden when an enclosing group header already
+              does). */}
+          {!hideAgent && lead.agent_name && (
+            <p class="text-xs text-base-content/60 truncate">{lead.agent_name}</p>
+          )}
           <p class="text-primary font-semibold">
             {lead.listed_price != null ? formatPrice(lead.listed_price) : '—'}
           </p>
@@ -50,6 +59,11 @@ function LeadCard({ lead }: LeadCardProps) {
             {lead.lead_source === 'Facebook' && (
               <Badge variant="info" size="sm" testId="facebook-source-badge">Facebook</Badge>
             )}
+            {/* Verbal-offer marker: migration 054 retired its stage, so the
+                badge preserves the signal without a dedicated column. */}
+            {lead.verbal_offer_given_at && (
+              <Badge variant="success" size="sm" testId="verbal-offer-badge">Verbal</Badge>
+            )}
           </div>
         </div>
       </Link>
@@ -57,28 +71,100 @@ function LeadCard({ lead }: LeadCardProps) {
   );
 }
 
-interface KanbanColumnProps {
-  stage: string;
-  leads: BoardLead[];
+interface AgentGroupCardProps {
+  group: BoardAgentGroup;
 }
 
-function KanbanColumn({ stage, leads }: KanbanColumnProps) {
+/**
+ * One agent's properties collapsed into a single card (an agent's offer email
+ * covers several listings at once). Expanding reveals each property. Only used
+ * when the agent has 2+ leads in the column — a lone lead renders as a normal
+ * card (with the agent caption) so a single-property agent adds no extra click.
+ */
+function AgentGroupCard({ group }: AgentGroupCardProps) {
+  const [expanded, setExpanded] = useState(false);
+  const hasVerbal = group.leads.some((lead) => lead.verbal_offer_given_at);
+  return (
+    <div class="card bg-base-100 shadow-sm" data-testid="agent-group-card">
+      <div class="card-body p-2 md:p-4">
+        <button
+          type="button"
+          class="flex items-start justify-between gap-2 w-full text-left"
+          data-testid="agent-group-toggle"
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <span class="min-w-0">
+            <span class="block text-sm font-semibold truncate">
+              {group.agent_name || 'Agent'}
+            </span>
+            <span class="block text-xs text-base-content/60">
+              {group.leads.length} properties
+            </span>
+          </span>
+          <span class="flex items-center gap-1 shrink-0">
+            {hasVerbal && (
+              <Badge variant="success" size="sm" testId="verbal-offer-badge">Verbal</Badge>
+            )}
+            <span class="text-base-content/50 text-xs">{expanded ? '▲' : '▼'}</span>
+          </span>
+        </button>
+        {expanded && (
+          <div class="mt-2 space-y-1.5 border-t border-base-200 pt-2">
+            {group.leads.map((lead) => (
+              <Link key={lead.id} href={`/leads/${lead.id}`}>
+                <div class="rounded-box bg-base-200/60 px-2 py-1.5 cursor-pointer hover:bg-base-200">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs truncate">{leadDisplayTitle(lead)}</span>
+                    <span class="text-xs text-primary font-semibold shrink-0">
+                      {lead.listed_price != null ? formatPrice(lead.listed_price) : '—'}
+                    </span>
+                  </div>
+                  <div class="flex items-center gap-1.5 mt-0.5 text-[10px] text-base-content/50">
+                    <span>{lead.lead_source || ''}</span>
+                    {lead.verbal_offer_given_at && (
+                      <Badge variant="success" size="xs">Verbal</Badge>
+                    )}
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface KanbanColumnProps {
+  stage: string;
+  groups: BoardAgentGroup[];
+}
+
+function KanbanColumn({ stage, groups }: KanbanColumnProps) {
+  // Header count is total properties, not cards — grouping must not hide leads.
+  const total = groups.reduce((n, group) => n + group.leads.length, 0);
   return (
     <div key={stage} class="flex-shrink-0 w-72 min-w-[320px]">
       <div class="bg-base-300 rounded-t-lg px-4 py-2 font-semibold">
         <div class="flex justify-between items-center">
           <span>{stage}</span>
-          <Badge variant="ghost">{leads.length}</Badge>
+          <Badge variant="ghost">{total}</Badge>
         </div>
       </div>
 
       <div class="bg-base-200 rounded-b-lg p-2 space-y-2 min-h-[200px]">
-        {leads.length === 0 ? (
+        {groups.length === 0 ? (
           <div class="text-center text-base-content/50 py-8">
             No leads
           </div>
         ) : (
-          leads.map((lead) => <LeadCard key={lead.id} lead={lead} />)
+          groups.map((group) =>
+            group.agent_id && group.leads.length > 1 ? (
+              <AgentGroupCard key={group.key} group={group} />
+            ) : (
+              <LeadCard key={group.key} lead={group.leads[0]} />
+            ),
+          )
         )}
       </div>
     </div>
@@ -334,7 +420,7 @@ function AddLeadModal({
 
 export function Leads() {
   const {
-    leadsByStage,
+    groupsByStage,
     listLeads,
     listTotal,
     totalPages,
@@ -403,7 +489,7 @@ export function Leads() {
               <KanbanColumn
                 key={stage}
                 stage={stage}
-                leads={leadsByStage[stage]}
+                groups={groupsByStage[stage]}
               />
             ))}
           </div>
@@ -501,7 +587,12 @@ export function Leads() {
                   </td>
                   <td>{lead.lead_source || '-'}</td>
                   <td>
-                    <Badge variant="ghost">{lead.kanban_stage}</Badge>
+                    <div class="flex items-center gap-1">
+                      <Badge variant="ghost">{lead.kanban_stage}</Badge>
+                      {lead.verbal_offer_given_at && (
+                        <Badge variant="success" size="sm" testId="verbal-offer-badge">Verbal</Badge>
+                      )}
+                    </div>
                   </td>
                   <td class="text-sm text-base-content/60">
                     {new Date(lead.created_at).toLocaleDateString()}
