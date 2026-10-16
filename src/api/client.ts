@@ -341,9 +341,9 @@ export async function apiScheduleFollowUp(leadId: string, followUpAt: string): P
 /**
  * Record a verbal offer for a lead.
  * POST /api/leads/{leadId}/verbal-offer
- * Idempotent: each lead can receive at most one verbal offer. Recording it
- * advances an 'Ingested' lead to 'Verbal Offer Submitted' (migration 044);
- * a lead already further along the pipeline keeps its stage.
+ * Idempotent: each lead can receive at most one verbal offer. The marker never
+ * moves the lead's kanban stage (migration 054 retired the 'Verbal Offer
+ * Submitted' stage); it renders as a card badge instead.
  */
 export async function apiRecordVerbalOffer(leadId: string): Promise<Lead> {
   return post<Lead>(`/api/leads/${leadId}/verbal-offer`, {});

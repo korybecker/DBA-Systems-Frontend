@@ -29,12 +29,14 @@ import { useWindowFocusSync } from './useWindowFocusSync';
 // 'Offer Submitted' when an offer is sent. 'Dead' was removed (migration 018):
 // trash (soft delete) replaces it. 'Sent to Buyers' was added (migration 019):
 // the buyer-blaster automation advances a lead here after its Under Contract
-// deal is emailed to the buyers in the lead's market. 'Verbal Offer Submitted'
-// was added (migration 044): recording a verbal offer advances an 'Ingested'
-// lead here, so the Ingested column shows only fresh, unworked leads.
+// deal is emailed to the buyers in the lead's market. 'Draft Sent' was added
+// (migration 054): the Marketing page emails a draft contract to a listing
+// agent and advances each covered lead here. 'Verbal Offer Submitted'
+// (migration 044) was retired in 054 — a verbal offer is now a timestamp/badge
+// on the lead's existing stage, not a column.
 export const KANBAN_STAGES = [
   'Ingested',
-  'Verbal Offer Submitted',
+  'Draft Sent',
   'Offer Submitted',
   'Under Contract',
   'Sent to Buyers',
@@ -59,6 +61,48 @@ export { FACEBOOK_LIST_ID, FACEBOOK_NO_ANSWER_LIST_ID } from '../api/client';
 
 export type SortKey = 'address' | 'listed_price' | 'lead_source' | 'kanban_stage' | 'created_at';
 export type SortDir = 'asc' | 'desc';
+
+/**
+ * A single kanban column card. Leads belonging to the same agent collapse into
+ * one group (an agent's offer email covers several properties at once), so a
+ * column shows each agent once and expands to its properties; leads with no
+ * agent stay individual groups. This keeps clutter down without losing info.
+ */
+export interface BoardAgentGroup {
+  key: string;
+  agent_id: string | null;
+  agent_name: string | null;
+  leads: BoardLead[];
+}
+
+/**
+ * Collapse a stage's leads into cards: one per agent (its properties grouped),
+ * one per agentless lead. Group order follows the incoming leads order
+ * (newest-first), so grouping never reshuffles recency.
+ */
+function groupStageLeads(stageLeads: BoardLead[]): BoardAgentGroup[] {
+  const groups: BoardAgentGroup[] = [];
+  const byAgent = new Map<string, BoardAgentGroup>();
+  for (const lead of stageLeads) {
+    if (lead.agent_id) {
+      let group = byAgent.get(lead.agent_id);
+      if (!group) {
+        group = {
+          key: `agent:${lead.agent_id}`,
+          agent_id: lead.agent_id,
+          agent_name: lead.agent_name,
+          leads: [],
+        };
+        byAgent.set(lead.agent_id, group);
+        groups.push(group);
+      }
+      group.leads.push(lead);
+    } else {
+      groups.push({ key: `lead:${lead.id}`, agent_id: null, agent_name: null, leads: [lead] });
+    }
+  }
+  return groups;
+}
 
 const PER_PAGE = 50;
 
@@ -196,10 +240,12 @@ export function useLeads() {
 
   const totalPages = Math.max(1, Math.ceil(listTotal / PER_PAGE));
 
-  const leadsByStage = KANBAN_STAGES.reduce((acc, stage) => {
-    acc[stage] = boardLeads.filter((lead) => lead.kanban_stage === stage);
+  // One card per agent per stage (its properties grouped, expandable), so a
+  // second property from an already-shown agent never adds another card.
+  const groupsByStage = KANBAN_STAGES.reduce((acc, stage) => {
+    acc[stage] = groupStageLeads(boardLeads.filter((lead) => lead.kanban_stage === stage));
     return acc;
-  }, {} as Record<string, BoardLead[]>);
+  }, {} as Record<string, BoardAgentGroup[]>);
 
   const toggleViewMode = useCallback(() => {
     setViewMode((prev) => (prev === 'board' ? 'list' : 'board'));
@@ -209,7 +255,7 @@ export function useLeads() {
 
   return {
     // Data
-    leadsByStage,
+    groupsByStage,
     listLeads,
     listTotal,
     totalPages,

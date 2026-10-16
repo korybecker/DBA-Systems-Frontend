@@ -81,6 +81,9 @@ function makeBoardCard(overrides: Partial<BoardLead> = {}): BoardLead {
     lead_source: 'Facebook',
     kanban_stage: 'Ingested',
     created_at: '2026-09-15T00:00:00.000Z',
+    agent_id: null,
+    agent_name: null,
+    verbal_offer_given_at: null,
     ...overrides,
   };
 }
@@ -210,5 +213,87 @@ describe('Meta pending-address display', () => {
 
     expect(await screen.findByText('Theresa Clark')).toBeInTheDocument();
     expect(screen.queryByText('[Address Pending - Meta Lead]')).not.toBeInTheDocument();
+  });
+});
+
+describe('Board agent grouping (one agent per stage)', () => {
+  it('collapses an agent\'s multiple properties into one expandable card', async () => {
+    server.use(
+      http.get('/api/leads/board', () =>
+        boardResponse([
+          makeBoardCard({ id: 'd1', address: '10 Pine St', agent_id: 'agent-1', agent_name: 'Ann Agent', kanban_stage: 'Draft Sent' }),
+          makeBoardCard({ id: 'd2', address: '20 Oak St', agent_id: 'agent-1', agent_name: 'Ann Agent', kanban_stage: 'Draft Sent' }),
+          makeBoardCard({ id: 'd3', address: '30 Elm St', agent_id: 'agent-1', agent_name: 'Ann Agent', kanban_stage: 'Draft Sent' }),
+        ]),
+      ),
+    );
+
+    render(<Leads />);
+
+    // One agent card (not three property cards), showing the property count.
+    const cards = await screen.findAllByTestId('agent-group-card');
+    expect(cards).toHaveLength(1);
+    expect(screen.getByText('Ann Agent')).toBeInTheDocument();
+    expect(screen.getByText('3 properties')).toBeInTheDocument();
+    // Collapsed: the individual property titles are hidden.
+    expect(screen.queryByText('10 Pine St')).not.toBeInTheDocument();
+
+    // Expanding reveals each property, so no info is lost.
+    fireEvent.click(screen.getByTestId('agent-group-toggle'));
+    expect(await screen.findByText('10 Pine St')).toBeInTheDocument();
+    expect(screen.getByText('20 Oak St')).toBeInTheDocument();
+    expect(screen.getByText('30 Elm St')).toBeInTheDocument();
+  });
+
+  it('keeps agentless leads as individual cards', async () => {
+    server.use(
+      http.get('/api/leads/board', () =>
+        boardResponse([
+          makeBoardCard({ id: 'l1', address: '1 Solo St', agent_id: null, kanban_stage: 'Ingested' }),
+          makeBoardCard({ id: 'l2', address: '2 Solo St', agent_id: null, kanban_stage: 'Ingested' }),
+        ]),
+      ),
+    );
+
+    render(<Leads />);
+
+    expect(await screen.findByText('1 Solo St')).toBeInTheDocument();
+    expect(screen.getByText('2 Solo St')).toBeInTheDocument();
+    expect(screen.queryByTestId('agent-group-card')).not.toBeInTheDocument();
+  });
+});
+
+describe('Verbal-offer badge (migration 054 retired its stage)', () => {
+  it('badges a card whose lead has a verbal offer', async () => {
+    server.use(
+      http.get('/api/leads/board', () =>
+        boardResponse([
+          makeBoardCard({
+            id: 'v1',
+            address: '5 Verbal Way',
+            kanban_stage: 'Ingested',
+            verbal_offer_given_at: '2026-09-16T00:00:00.000Z',
+          }),
+        ]),
+      ),
+    );
+
+    render(<Leads />);
+
+    const badge = await screen.findByTestId('verbal-offer-badge');
+    expect(badge).toHaveTextContent('Verbal');
+  });
+
+  it('does not badge a lead without a verbal offer', async () => {
+    server.use(
+      http.get('/api/leads/board', () =>
+        boardResponse([makeBoardCard({ id: 'v2', address: '6 Quiet Rd', verbal_offer_given_at: null })]),
+      ),
+    );
+
+    render(<Leads />);
+    await screen.findByText('6 Quiet Rd');
+
+    expect(screen.queryByTestId('verbal-offer-badge')).not.toBeInTheDocument();
   });
 });
