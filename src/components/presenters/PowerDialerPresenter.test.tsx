@@ -10,7 +10,7 @@
  *      visible below the cap and for prospect lists (no count).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/preact';
+import { render, screen, fireEvent } from '@testing-library/preact';
 
 import { PowerDialerPresenter } from './PowerDialerPresenter';
 import type { Lead } from '../../lib/types';
@@ -147,5 +147,82 @@ describe('PowerDialerPresenter No Answer cap', () => {
   it('keeps No Answer for a prospect list (no count)', () => {
     render(<PowerDialerPresenter {...(baseProps() as any)} />);
     expect(screen.getByRole('button', { name: 'No Answer' })).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerPresenter in-call DTMF keypad', () => {
+  it('renders a 12-key pad and sends the pressed digit', () => {
+    const onSendDTMF = vi.fn();
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          callStatus: 'connected',
+          isMuted: false,
+          onToggleMute: vi.fn(),
+          onHangup: vi.fn(),
+          onSendDTMF,
+          isKeypadOpen: true,
+          onToggleKeypad: vi.fn(),
+        }) as any)}
+      />,
+    );
+
+    // All twelve keys, * and # included (brokerage IVRs need both).
+    for (const id of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'star', 'hash']) {
+      expect(screen.getByTestId(`dialer-keypad-${id}`)).toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByTestId('dialer-keypad-7'));
+    fireEvent.click(screen.getByTestId('dialer-keypad-star'));
+    fireEvent.click(screen.getByTestId('dialer-keypad-hash'));
+
+    expect(onSendDTMF).toHaveBeenNthCalledWith(1, '7');
+    expect(onSendDTMF).toHaveBeenNthCalledWith(2, '*');
+    expect(onSendDTMF).toHaveBeenNthCalledWith(3, '#');
+  });
+
+  it('echoes the sent digits and offers a Clear action', () => {
+    const onClearSentDigits = vi.fn();
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          callStatus: 'connected',
+          onSendDTMF: vi.fn(),
+          isKeypadOpen: true,
+          onToggleKeypad: vi.fn(),
+          sentDigits: ['1', '2', '#'],
+          onClearSentDigits,
+        }) as any)}
+      />,
+    );
+
+    expect(screen.getByTestId('dialer-keypad-echo')).toHaveTextContent('1 2 #');
+    fireEvent.click(screen.getByTestId('dialer-keypad-clear'));
+    expect(onClearSentDigits).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pad hidden until opened, and off when no call is active', () => {
+    const { rerender } = render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          callStatus: 'connected',
+          onSendDTMF: vi.fn(),
+          isKeypadOpen: false,
+          onToggleKeypad: vi.fn(),
+        }) as any)}
+      />,
+    );
+    // Toggle is present during a call; the pad itself is collapsed.
+    expect(screen.getByTestId('dialer-keypad-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('dialer-keypad')).toBeNull();
+
+    // No active call -> no toggle and no pad, even with an open flag.
+    rerender(
+      <PowerDialerPresenter
+        {...(baseProps({ onSendDTMF: vi.fn(), isKeypadOpen: true, onToggleKeypad: vi.fn() }) as any)}
+      />,
+    );
+    expect(screen.queryByTestId('dialer-keypad-toggle')).toBeNull();
+    expect(screen.queryByTestId('dialer-keypad')).toBeNull();
   });
 });

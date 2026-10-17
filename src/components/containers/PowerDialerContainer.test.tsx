@@ -29,11 +29,17 @@ const voice = vi.hoisted(() => ({
   hangup: vi.fn(),
   toggleMute: vi.fn(),
   tagDisposition: vi.fn(),
+  sendDTMF: vi.fn(),
+  clearSentDigits: vi.fn(),
+  sentDigits: [] as string[],
+  // Mutable so tests can simulate an active call: the DTMF keypad and the
+  // physical-keyboard mirror are only live while a call is
+  // dialing/ringing/connected.
+  status: 'ready',
 }));
 
 vi.mock('../../hooks/useVoice', () => ({
   useVoice: () => ({
-    status: 'ready',
     isMuted: false,
     ...voice,
   }),
@@ -160,6 +166,8 @@ afterEach(() => {
   patches = [];
   buyerPosts = [];
   noAnswerPosts = [];
+  voice.status = 'ready';
+  voice.sentDigits = [];
   vi.clearAllMocks();
 });
 
@@ -335,5 +343,60 @@ describe('PowerDialerContainer agent No Answer', () => {
     // The caller is forced to resolve via follow-up or trash.
     expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dead' })).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerContainer in-call DTMF keypad', () => {
+  it('sends DTMF when a keypad key is pressed during a call', async () => {
+    leads = [makeLead({ list_id: 'prospect-callbacks-list' })];
+    voice.status = 'connected';
+    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
+
+    await screen.findByTestId('dialer-address');
+    fireEvent.click(screen.getByTestId('dialer-keypad-toggle'));
+    fireEvent.click(await screen.findByTestId('dialer-keypad-1'));
+    fireEvent.click(screen.getByTestId('dialer-keypad-hash'));
+
+    expect(voice.sendDTMF).toHaveBeenNthCalledWith(1, '1');
+    expect(voice.sendDTMF).toHaveBeenNthCalledWith(2, '#');
+  });
+
+  it('maps physical keyboard digits to DTMF while on a call (Shift allowed)', async () => {
+    leads = [makeLead({ list_id: 'prospect-callbacks-list' })];
+    voice.status = 'connected';
+    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
+    await screen.findByTestId('dialer-address');
+
+    fireEvent.keyDown(window, { key: '5' });
+    fireEvent.keyDown(window, { key: '*', shiftKey: true });
+    fireEvent.keyDown(window, { key: '#' });
+
+    expect(voice.sendDTMF).toHaveBeenNthCalledWith(1, '5');
+    expect(voice.sendDTMF).toHaveBeenNthCalledWith(2, '*');
+    expect(voice.sendDTMF).toHaveBeenNthCalledWith(3, '#');
+  });
+
+  it('does not send DTMF while the operator is typing in a field', async () => {
+    leads = [makeLead({ list_id: 'prospect-callbacks-list' })];
+    voice.status = 'connected';
+    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
+    await screen.findByTestId('dialer-address');
+
+    const notes = screen.getByPlaceholderText('Notes during the call…');
+    (notes as HTMLTextAreaElement).focus();
+    fireEvent.keyDown(notes, { key: '9' });
+
+    expect(voice.sendDTMF).not.toHaveBeenCalled();
+  });
+
+  it('does not send DTMF when no call is active', async () => {
+    leads = [makeLead({ list_id: 'prospect-callbacks-list' })];
+    voice.status = 'ready';
+    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
+    await screen.findByTestId('dialer-address');
+
+    fireEvent.keyDown(window, { key: '1' });
+
+    expect(voice.sendDTMF).not.toHaveBeenCalled();
   });
 });

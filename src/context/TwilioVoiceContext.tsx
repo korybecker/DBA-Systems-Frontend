@@ -47,6 +47,12 @@ const TOKEN_REFRESH_MIN_INTERVAL_MS = 15_000;
 // it. Both trigger the same refresh-and-recover path.
 const ACCESS_TOKEN_EXPIRED_CODES = new Set([20104, 31205]);
 
+// DTMF passthrough (in-call keypad). The Twilio Voice SDK's Call.sendDigits()
+// accepts only 0-9, *, #, and w (500 ms pause) and throws on anything else —
+// validate here, before the mock/real split, so a stray key never reaches
+// sendDigits() and mock mode records exactly what a real call would transmit.
+const DTMF_PATTERN = /^[0-9*#w]+$/;
+
 /** True when the operator can safely accept an inbound WebRTC invite. */
 function isIdleForInbound(status: CallStatus, activeCall: Call | null): boolean {
   return status === 'ready' && activeCall == null;
@@ -69,6 +75,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   const [activeContact, setActiveContact] = useState<{ name?: string; phone: string } | null>(null);
   const [incomingCall, setIncomingCall] = useState<any | null>(null);
   const [missedCallToast, setMissedCallToast] = useState<string | null>(null);
+  // Digits the operator has sent on the current call (in-call DTMF keypad).
+  // Kept in BOTH mock and real mode: an IVR gives no feedback channel, so the
+  // keypad echoes what was pressed, and mock mode (no live Call object) stays
+  // observable for dev/tests instead of being a silent no-op.
+  const [sentDigits, setSentDigits] = useState<string[]>([]);
 
   // Persistent WebRTC refs (prevents re-triggering re-renders or breaking calls)
   const deviceRef = useRef<Device | null>(null);
@@ -489,6 +500,9 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     // Drop any ringing inbound before leaving idle (prevents dual-path UI)
     rejectPendingIncoming(true);
 
+    // Fresh call -> fresh DTMF echo.
+    setSentDigits([]);
+
     // Mock mode: simulated call without WebRTC.
     if (mockModeRef.current) {
       setStatus('dialing');
@@ -603,10 +617,22 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   }, [isMuted]);
 
   const sendDTMF = useCallback((digit: string) => {
-    if (currentCallRef.current) {
-      currentCallRef.current.sendDigits(digit);
+    if (!DTMF_PATTERN.test(digit)) {
+      console.warn('Ignored invalid DTMF input');
+      return;
     }
+    // Mock mode has no live Call to carry the tones (RTCDTMFSender needs a real
+    // WebRTC leg) — record the press so local dev and tests can observe it.
+    if (mockModeRef.current) {
+      console.info('[mock] DTMF digit sent:', digit);
+      setSentDigits((prev) => [...prev, digit]);
+      return;
+    }
+    currentCallRef.current?.sendDigits(digit);
+    setSentDigits((prev) => [...prev, digit]);
   }, []);
+
+  const clearSentDigits = useCallback(() => setSentDigits([]), []);
 
   const tagDisposition = useCallback((disposition: CallDisposition) => {
     const callSid = lastCallSidRef.current;
@@ -628,6 +654,8 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         hangup,
         toggleMute,
         sendDTMF,
+        sentDigits,
+        clearSentDigits,
         tagDisposition,
       }}
     >
