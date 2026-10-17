@@ -6,8 +6,10 @@
  * inline notes, upcoming-meeting alert, action buttons
  * (Call/Text/Schedule/Submit Offer/Trash), call history, and the agent's Agent
  * Listing properties with a Zillow source link (same pattern as the Power
- * Dialer). Agent status changes via a select: moving an agent to Nurture /
- * Active Deals / No Answer is the modal's pipeline action. Submit Offer hands
+ * Dialer). Agent status changes via a select: moving an agent to Cold /
+ * Nurture / Active Deals is the modal's pipeline action. 'No Answer' is NOT
+ * selectable here — only the power dialer may move an agent onto the No-Answer
+ * list (it alone increments the bounded no_answer_count). Submit Offer hands
  * off to the page-level OfferModal (which replaces this modal). "Promote to
  * Lead" listing actions remain the dialer's.
  * Built on the unified ui/ design-system primitives (theme-safe colors only).
@@ -74,7 +76,7 @@ interface AgentDetailsModalProps {
   createRecordingAudioUrl?: (recordingSid: string) => Promise<string>;
 }
 
-const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals', 'No Answer'];
+const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals'];
 
 // Pragmatic email shape check (mirrors the backend's lower/strip
 // normalization — the server remains the source of truth on uniqueness).
@@ -101,10 +103,11 @@ function getErrorMessage(err: unknown): string {
 // defensive XSS guard for a URL that may contain arbitrary scraped text.
 const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 
-// "No Answer" is a pipeline list assignment (agent-no-answer-list), not a
-// connection_status value, so derive the selectable status from list_id first.
+// The selectable status is the agent's connection_status only. 'No Answer' was
+// removed from this control: only the power dialer may move an agent onto the
+// No-Answer list (it alone increments the bounded no_answer_count), so an agent
+// that currently sits there simply shows its connection_status.
 function getAgentStatus(agent: Agent): AgentStatusAction {
-  if (agent.list_id === 'agent-no-answer-list') return 'No Answer';
   return (agent.connection_status as AgentStatusAction) || 'Cold';
 }
 

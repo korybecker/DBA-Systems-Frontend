@@ -42,6 +42,7 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-nurture-list': 'Nurture',
   'agent-active-deals-list': 'Active Deals',
   'agent-no-answer-list': 'No Answer',
+  'agent-texted-back-list': 'Texted Back',
   'agent-callbacks-list': 'Callbacks',
   'agent-facebook-list': 'Facebook',
   'agent-referral-list': 'Referral',
@@ -262,18 +263,18 @@ export function useAgents() {
   );
 
   // Pipeline status change from the details modal. Each status maps to the
-  // matching system agent list (No Answer keeps the current connection_status
-  // — it is a list assignment, not a status value). The change itself is a
-  // contact, so stamp last_contacted_at to keep "Last Contacted" populated.
-  // When the agent leaves the currently-viewed list, drop them from the local
-  // page so the table stays consistent without a full refetch.
+  // matching system agent list. 'No Answer' is deliberately absent — only the
+  // power dialer may move an agent onto the No-Answer list (it alone increments
+  // no_answer_count). The change itself is a contact, so stamp
+  // last_contacted_at to keep "Last Contacted" populated. When the agent leaves
+  // the currently-viewed list, drop them from the local page so the table stays
+  // consistent without a full refetch.
   const handleChangeStatus = useCallback(
     async (agentId: string, status: AgentStatusAction) => {
       const statusUpdates: Record<AgentStatusAction, Record<string, unknown>> = {
         'Cold': { connection_status: 'Cold', list_id: null },
         'Nurture': { connection_status: 'Nurture', list_id: 'agent-nurture-list' },
         'Active Deals': { connection_status: 'Active Deals', list_id: 'agent-active-deals-list' },
-        'No Answer': { list_id: 'agent-no-answer-list' },
       };
       const updates = statusUpdates[status];
       if (!updates) return;

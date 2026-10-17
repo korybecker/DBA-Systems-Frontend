@@ -411,6 +411,15 @@ export function AgentsPresenter({
               <li>
                 <button
                   type="button"
+                  class={activeListId === 'agent-texted-back-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('agent-texted-back-list')}
+                >
+                  💬 Texted Back
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   class={activeListId === 'agent-callbacks-list' ? 'active font-bold' : ''}
                   onClick={() => onSelectList('agent-callbacks-list')}
                 >
@@ -451,6 +460,7 @@ export function AgentsPresenter({
                   list.id !== 'agent-nurture-list' &&
                   list.id !== 'agent-active-deals-list' &&
                   list.id !== 'agent-no-answer-list' &&
+                  list.id !== 'agent-texted-back-list' &&
                   list.id !== 'agent-callbacks-list' &&
                   list.id !== 'agent-facebook-list' &&
                   list.id !== 'agent-referral-list' &&

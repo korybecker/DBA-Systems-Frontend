@@ -22,6 +22,7 @@ import {
   apiGetAgents,
   apiGetLeadsFiltered,
   apiUpdateAgent,
+  apiRecordAgentNoAnswer,
   apiRecordVerbalOffer,
   apiQualifyBuyerFromLead,
   NO_ANSWER_LIST_ID,
@@ -33,6 +34,7 @@ import type { RecurrenceConfig } from '../../lib/recurrence';
 import { useVoice } from '../../hooks/useVoice';
 import { useDisclosure } from '../../hooks/useDisclosure';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
+import { canUseOfferTools } from '../../lib/auth';
 import { LEAD_SOURCES } from '../../hooks/useLeads';
 import { centsToDollars, formatPrice } from '../../lib/format';
 import { Alert } from '../ui';
@@ -681,14 +683,15 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     clearTimer();
     try {
       if (isAgentList) {
-        await apiUpdateAgent(entityId, {
-          list_id: 'agent-no-answer-list',
-          description: notesDraft,
-          last_contacted_at: new Date().toISOString(),
-        });
+        // Dedicated endpoint: increments the monotonic no_answer_count (the
+        // ONLY surface that may), reassigns to the No-Answer list, and stamps
+        // last_contacted_at. The returned count gates the button on the next
+        // pass (hidden at AGENT_NO_ANSWER_COUNT_CAP).
+        const updated = await apiRecordAgentNoAnswer(entityId, { description: notesDraft });
         updateQueueEntity(entityId, {
-          list_id: 'agent-no-answer-list',
+          list_id: updated.list_id ?? 'agent-no-answer-list',
           description: notesDraft,
+          no_answer_count: updated.no_answer_count ?? 0,
         });
 
         pushHistory({ index: queueIndex });
@@ -844,6 +847,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         // follow-up/touch counter also works in agent mode.
         call_count: rawEntity.call_count ?? 0,
         answered_count: rawEntity.answered_count ?? 0,
+        // Gates the No Answer action (hidden at AGENT_NO_ANSWER_COUNT_CAP).
+        no_answer_count: rawEntity.no_answer_count ?? 0,
       } as Lead;
     } else {
       currentLead = rawEntity as Lead;
@@ -910,6 +915,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onVerifyContact={handleVerifyContact}
         onOpenOfferModal={offerModal.open}
         onRecordVerbalOffer={handleRecordVerbalOffer}
+        showOfferTools={canUseOfferTools.value}
         isRecordingVerbalOffer={isRecordingVerbalOffer}
         callStatus={callStatus}
         isMuted={isMuted}
