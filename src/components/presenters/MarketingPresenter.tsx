@@ -23,6 +23,7 @@ import {
   CardTitle,
   DataTable,
   FormField,
+  LoadingBlock,
   Modal,
   PageHeader,
   Pagination,
@@ -153,9 +154,7 @@ function SendModal({
           </div>
           <div class="max-h-64 overflow-auto rounded-box border border-base-300">
             {recipientsLoading ? (
-              <div class="text-center py-6">
-                <span class="loading loading-spinner loading-md"></span>
-              </div>
+              <LoadingBlock height="h-24" size="md" />
             ) : recipients.length === 0 ? (
               <p class="text-center py-6 text-base-content/50">
                 No buyers match this market yet.
@@ -342,9 +341,7 @@ export function MarketingPresenter({
           </p>
           {marketsError && <Alert variant="error">{marketsError}</Alert>}
           {marketsLoading ? (
-            <div class="text-center py-6">
-              <span class="loading loading-spinner loading-md"></span>
-            </div>
+            <LoadingBlock height="h-24" size="md" />
           ) : marketsToSource.length === 0 ? (
             <p class="text-base-content/50 py-4">
               No active buyer broadcasts yet — create one to start sourcing buyers.

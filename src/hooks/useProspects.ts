@@ -4,15 +4,17 @@
  * All state, side effects, and API interactions for the IDE-style
  * Prospects page: campaign lists, tabbed list navigation, and
  * paginated prospect leads.
+ *
+ * S-14: the list/claims/tabs/pagination shell is delegated to the shared
+ * useListPage hook; only the prospect-specific search bar, row navigation,
+ * lead deletion, and No-Answer batch-text flow live here.
  */
 
 import { useCallback, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import {
-  apiGetCampaignLists,
   apiGetLeadsFiltered,
   apiDeleteLead,
-  apiDeleteCampaignList,
   apiSendSmsBatch,
   APIError,
   FACEBOOK_DIAL_LISTS,
@@ -21,13 +23,9 @@ import {
   type SmsTemplateKey,
 } from '../api/client';
 import type { Lead, LeadListResponse } from '../lib/types';
-import { authState, isAdmin } from '../lib/auth';
-import { useApiData } from './useApiData';
-import { useTabbedLists } from './useTabbedLists';
-import { useListClaims } from './useListClaims';
+import { useListPage } from './useListPage';
 import { useLeadSearch } from './useLeadSearch';
-
-const PER_PAGE = 50;
+import { PROSPECT_STAGE } from './useLeads';
 
 const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
   'prospect-facebook-list': 'Facebook Inbound',
@@ -57,29 +55,12 @@ export const PROSPECT_BATCH_TEXT_LISTS = new Set([
 export function useProspects() {
   const [, setLocation] = useLocation();
 
-  // Fetch failures are silent and preserve previously loaded data (errors ignored).
-  const { data: campaignListsData, refetch: refetchCampaignLists } = useApiData(() => apiGetCampaignLists('PROSPECT'), []);
-  const campaignLists = campaignListsData ?? [];
-
-  // List claiming engine (max 2 active claimed lists per caller).
-  const claims = useListClaims(refetchCampaignLists);
-  const canClaimHere = authState.value.profile?.prospect_dialer_access ?? true;
-
-  // List deletion is a destructive org-wide action: admins only.
-  const canDeleteLists = isAdmin.value;
-  const [listDeleteError, setListDeleteError] = useState<string | null>(null);
-  const clearListDeleteError = useCallback(() => setListDeleteError(null), []);
-
-  const { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab } =
-    useTabbedLists(campaignLists, SYSTEM_PROSPECT_LISTS);
-
-  const {
-    data: leadsData,
-    isLoading,
-    setData: setLeadsData,
-    refetch: refetchLeads,
-  } = useApiData<LeadListResponse>(
-    () =>
+  const list = useListPage<Lead, LeadListResponse>({
+    listType: 'PROSPECT',
+    systemLists: SYSTEM_PROSPECT_LISTS,
+    accessFlag: 'prospect_dialer_access',
+    deleteListConfirm: 'Delete this list and move all of its prospects to trash?',
+    fetchPage: ({ activeListId, currentPage, perPage }) =>
       apiGetLeadsFiltered({
         // A-series decision 1 (Option 1): Facebook queues hold raw inbound
         // (kanban_stage = 'Ingested') and requeued no-answers, so the
@@ -87,17 +68,19 @@ export function useProspects() {
         // never carry later-pipeline stages, so omitting the filter is safe.
         ...(activeListId && FACEBOOK_DIAL_LISTS.has(activeListId)
           ? {}
-          : { stage: 'Prospect' }),
+          : { stage: PROSPECT_STAGE }),
         page: currentPage,
-        per_page: PER_PAGE,
+        per_page: perPage,
         ...(activeListId ? { list_id: activeListId } : {}),
       }),
-    [activeListId, currentPage],
-  );
+  });
 
-  const leads = leadsData?.items ?? [];
-  const totalCount = leadsData?.total ?? 0;
-  const totalPages = leadsData?.pages ?? 1;
+  const {
+    items: leads,
+    setPageData: setLeadsData,
+    refetchPage: refetchLeads,
+    refetchCampaignLists,
+  } = list;
 
   const handleRowClick = useCallback(
     (leadId: string) => {
@@ -127,23 +110,9 @@ export function useProspects() {
     [resetLeadSearch, setLocation],
   );
 
-  // Delete a campaign list: every prospect in it moves to the trash page.
-  // The list's tab is closed, and both the sidebar and the data grid
-  // refetch so the trashed rows disappear from the current view.
-  const handleDeleteList = useCallback(
-    async (listId: string) => {
-      if (!confirm('Delete this list and move all of its prospects to trash?')) return;
-      setListDeleteError(null);
-      try {
-        await apiDeleteCampaignList(listId);
-        closeTab(listId);
-        await Promise.all([refetchCampaignLists(), refetchLeads()]);
-      } catch (err) {
-        setListDeleteError(err instanceof APIError ? err.message : 'Failed to delete list.');
-      }
-    },
-    [closeTab, refetchCampaignLists, refetchLeads],
-  );
+  // Action-level failures (a failed delete) surface through the page error
+  // instead of being swallowed (S-15).
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const handleDeleteLead = useCallback(
     async (leadId: string) => {
@@ -159,15 +128,15 @@ export function useProspects() {
               }
             : prev,
         );
-      } catch {
-        // Handle error
+      } catch (err) {
+        setActionError(err instanceof Error ? err.message : 'Failed to delete lead');
       }
     },
     [setLeadsData],
   );
 
   // ── Batch text on the No-Answer lists ──────────────────────────────────
-  const isBatchTextList = !!activeListId && PROSPECT_BATCH_TEXT_LISTS.has(activeListId);
+  const isBatchTextList = !!list.activeListId && PROSPECT_BATCH_TEXT_LISTS.has(list.activeListId);
   const [isBatchTextOpen, setIsBatchTextOpen] = useState(false);
   const [batchTextSending, setBatchTextSending] = useState(false);
   const [batchTextError, setBatchTextError] = useState<string | null>(null);
@@ -199,17 +168,20 @@ export function useProspects() {
   );
 
   return {
-    campaignLists,
-    activeListId,
+    campaignLists: list.campaignLists,
+    activeListId: list.activeListId,
     leads,
-    openTabs,
-    totalCount,
-    currentPage,
-    totalPages,
-    isLoading,
-    onSelectList: selectList,
-    onCloseTab: closeTab,
-    onPageChange: setCurrentPage,
+    openTabs: list.openTabs,
+    totalCount: list.totalCount,
+    currentPage: list.currentPage,
+    totalPages: list.totalPages,
+    isLoading: list.isLoading,
+    // Data-load error surface (S-15). `leadsData` is read for parity with the
+    // previous hook but kept off the public bag.
+    error: list.pageError ?? list.listsError ?? actionError,
+    onSelectList: list.onSelectList,
+    onCloseTab: list.onCloseTab,
+    onPageChange: list.onPageChange,
     onRowClick: handleRowClick,
     onDeleteLead: handleDeleteLead,
     // Prospect search bar
@@ -221,19 +193,19 @@ export function useProspects() {
     onShowLeadDropdown: setShowLeadDropdown,
     onSearchSelectLead: handleSearchSelectLead,
     // List deletion (ADMIN only)
-    canDeleteLists,
-    onDeleteList: handleDeleteList,
-    listDeleteError,
-    onClearListDeleteError: clearListDeleteError,
+    canDeleteLists: list.canDeleteLists,
+    onDeleteList: list.onDeleteList,
+    listDeleteError: list.listDeleteError,
+    onClearListDeleteError: list.onClearListDeleteError,
     // List claiming
-    canClaimHere,
-    claimBusyListId: claims.busyListId,
-    claimError: claims.claimError,
-    onClearClaimError: claims.clearClaimError,
-    onClaimList: claims.claimList,
-    onUnclaimList: claims.unclaimList,
-    isClaimedByMe: claims.isClaimedByMe,
-    canAdminRelease: claims.canAdminRelease,
+    canClaimHere: list.canClaimHere,
+    claimBusyListId: list.claimBusyListId,
+    claimError: list.claimError,
+    onClearClaimError: list.onClearClaimError,
+    onClaimList: list.onClaimList,
+    onUnclaimList: list.onUnclaimList,
+    isClaimedByMe: list.isClaimedByMe,
+    canAdminRelease: list.canAdminRelease,
     // Batch text (No-Answer lists)
     isBatchTextList,
     isBatchTextOpen,

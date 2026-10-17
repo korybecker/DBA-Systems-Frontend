@@ -10,17 +10,22 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import { apiSearchAgents, apiSearchLeads } from '../../api/client';
 import type { Lead, Agent } from '../../lib/types';
 import { useSearchOptions, type UseSearchOptionsResult } from '../../hooks/useSearchOptions';
 import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
-import { Alert, Badge, Button, ButtonGroup, FormField, Modal, TextArea, TextInput, Toggle } from '../ui';
+import { Alert, Badge, Button, ButtonGroup, FormField, Modal, Spinner, TextArea, TextInput, Toggle } from '../ui';
 import { RecurringSchedulePicker } from './RecurringSchedulePicker';
 
 export interface AddEventModalProps {
   isOpen: boolean;
   /** Initial YYYY-MM-DD date the modal was opened for. */
   date: string;
+  /**
+   * Lead/agent search fetchers, injected by the owning container so this
+   * presenter never imports the API client (PR 4 §8.5).
+   */
+  searchLeads: (search: string) => Promise<Lead[]>;
+  searchAgents: (search: string) => Promise<Agent[]>;
   onClose: () => void;
   onSubmit: (
     leadId: string | null,
@@ -68,7 +73,7 @@ function SearchableOwnerField<T extends { id: string }>(props: {
           }}
         />
         {search.searching && (
-          <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+          <Spinner size="sm" className="absolute right-3 top-3" />
         )}
         {search.showDropdown && search.results.length > 0 && (
           <ul
@@ -117,7 +122,7 @@ function SearchableOwnerField<T extends { id: string }>(props: {
 }
 
 export function AddEventModal(props: AddEventModalProps) {
-  const { isOpen, date, onClose, onSubmit } = props;
+  const { isOpen, date, searchLeads, searchAgents, onClose, onSubmit } = props;
 
   const [ownerType, setOwnerType] = useState<EventOwnerType>('lead');
   const [eventDate, setEventDate] = useState(date);
@@ -129,11 +134,11 @@ export function AddEventModal(props: AddEventModalProps) {
   const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
 
   const leadSearch = useSearchOptions<Lead>(
-    (q) => apiSearchLeads(q),
+    (q) => searchLeads(q),
     leadLabel,
   );
   const agentSearch = useSearchOptions<Agent>(
-    (q) => apiSearchAgents(q),
+    (q) => searchAgents(q),
     agentLabel,
   );
 

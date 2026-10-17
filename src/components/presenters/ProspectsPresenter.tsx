@@ -13,13 +13,14 @@ import {
   Button,
   DataTable,
   Pagination,
+  Spinner,
   TableEmptyRow,
   TableLoadingRow,
   TextInput,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
-import { formatDateTimeShort } from '../../lib/format';
+import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import { FACEBOOK_NO_ANSWER_LIST_ID } from '../../api/client';
 import type { Lead, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
 
@@ -60,6 +61,8 @@ interface ProspectsPresenterProps {
   currentPage: number;
   totalPages: number;
   isLoading: boolean;
+  /** Data-load failure surfaced from useProspects (PR 4 §8.3). */
+  error?: string | null;
   onSelectList: (listId: string | null) => void;
   onCloseTab: (listId: string) => void;
   onPageChange: (page: number) => void;
@@ -102,16 +105,6 @@ interface ProspectsPresenterProps {
   ) => Promise<SmsBatchResult>;
 }
 
-function formatPrice(cents: number | null): string {
-  if (cents === null || cents === undefined) return '-';
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(cents);
-}
-
 export function ProspectsPresenter({
   campaignLists,
   activeListId,
@@ -121,6 +114,7 @@ export function ProspectsPresenter({
   currentPage,
   totalPages,
   isLoading,
+  error,
   onSelectList,
   onCloseTab,
   onPageChange,
@@ -255,6 +249,7 @@ export function ProspectsPresenter({
 
         {/* Data Grid */}
         <div class="flex-1 overflow-auto p-4 bg-base-200">
+          {error && <Alert variant="error" className="mb-4">{error}</Alert>}
           {/* Prospect Search Bar with debounced autocomplete — mirrors the
               Agents page search and searches across ALL prospects, not just
               the open list. Selecting a result opens that lead's detail page. */}
@@ -273,7 +268,7 @@ export function ProspectsPresenter({
               data-testid="prospect-search-input"
             />
             {leadSearching && (
-              <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+              <Spinner size="sm" className="absolute right-3 top-3" />
             )}
             {showLeadDropdown && leadResults.length > 0 && (
               <ul
@@ -327,7 +322,7 @@ export function ProspectsPresenter({
                 >
                   <td class="font-medium">{lead.address}</td>
                   <td>{lead.owner_name || 'N/A'}</td>
-                  <td>{formatPrice(lead.listed_price)}</td>
+                  <td>{lead.listed_price != null ? formatPrice(lead.listed_price) : '-'}</td>
                   <td>{lead.lead_source || '-'}</td>
                   <td>
                     <Badge variant="ghost">{lead.kanban_stage}</Badge>

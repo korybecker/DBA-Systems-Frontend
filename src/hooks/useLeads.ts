@@ -54,6 +54,14 @@ export const LEAD_SOURCES = [
   'Other',
 ] as const;
 
+// Pre-pipeline kanban stages. These are valid `leads.kanban_stage` values on
+// the backend (VALID_KANBAN_STAGES = STAGE_ORDER + these) but are NOT board
+// columns, so they stay out of KANBAN_STAGES (which drives the board layout).
+// 'Prospect' is the off-market intake stage; 'Agent Listing' is an agent's
+// pocket listing. Exported so hooks never inline the literals (S-17/C-19).
+export const PROSPECT_STAGE = 'Prospect';
+export const AGENT_LISTING_STAGE = 'Agent Listing';
+
 // System list IDs for the Facebook inbound-lead queues. The strings are
 // defined once in api/client.ts (the documented home for well-known IDs) and
 // re-exported here so hooks/components never inline literals.

@@ -10,6 +10,7 @@
 import { useState } from 'preact/hooks';
 import type { Market } from '../../lib/types';
 import { useLocalStorageState } from '../../hooks/useLocalStorageState';
+import { centsToDollars, formatPrice } from '../../lib/format';
 import { Badge, Button, FormField, Modal, TextInput } from '../ui';
 
 export interface MarketSearchModalProps {
@@ -56,7 +57,7 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
       usersSearchTerm: `${selectedMarket.city}, ${selectedMarket.state}`,
       filterState: {
         sort: { value: "globalrelevanceex" },
-        price: { min: null, max: Math.floor(selectedMarket.median_price / 100) },
+        price: { min: null, max: Math.floor(centsToDollars(selectedMarket.median_price)) },
         fsba: { value: true },
         fsbo: { value: false },
         nc: { value: false },
@@ -178,7 +179,7 @@ export function MarketSearchModal(props: MarketSearchModalProps) {
             Selected Market: {`${selectedMarket.city}, ${selectedMarket.state}`}
           </p>
           <p class="text-xs text-base-content/60">
-            Max Price: ${(selectedMarket.median_price / 100).toLocaleString()}
+            Max Price: {formatPrice(centsToDollars(selectedMarket.median_price))}
           </p>
         </div>
       )}

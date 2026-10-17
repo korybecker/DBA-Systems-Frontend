@@ -14,6 +14,7 @@ import {
   Button,
   DataTable,
   Pagination,
+  Spinner,
   TableEmptyRow,
   TableLoadingRow,
   TextInput,
@@ -42,6 +43,8 @@ interface AgentsPresenterProps {
   currentPage: number;
   totalPages: number;
   isLoading: boolean;
+  /** Data-load failure surfaced from useAgents (PR 4 §8.3). */
+  error?: string | null;
   onSelectList: (listId: string | null) => void;
   onCloseTab: (listId: string) => void;
   onPageChange: (page: number) => void;
@@ -96,6 +99,7 @@ export function AgentsPresenter({
   currentPage,
   totalPages,
   isLoading,
+  error,
   onSelectList,
   onCloseTab,
   onPageChange,
@@ -208,6 +212,7 @@ export function AgentsPresenter({
 
         {/* Data Grid */}
         <div class="flex-1 overflow-auto p-4 bg-base-200">
+          {error && <Alert variant="error" className="mb-4">{error}</Alert>}
           {/* Agent Search Bar with debounced autocomplete + market filter */}
           <div class="flex flex-wrap items-start gap-3 mb-4">
             <div class="relative w-full max-w-md" data-testid="agent-search-bar">
@@ -225,7 +230,7 @@ export function AgentsPresenter({
                 data-testid="agent-search-input"
               />
               {agentSearching && (
-                <span class="loading loading-spinner loading-sm absolute right-3 top-3"></span>
+                <Spinner size="sm" className="absolute right-3 top-3" />
               )}
               {showAgentDropdown && agentResults.length > 0 && (
                 <ul

@@ -2,7 +2,10 @@
  * frontend/src/components/common/CallHistory.tsx
  *
  * Displays call history timeline with native audio players for saved recordings.
- * Data loading is standardized through hooks/useApiData + the API client.
+ *
+ * PR 4 §8.5: this widget no longer calls the API client directly — the owning
+ * hook/page injects the call-log loader and the recording-URL resolver, so all
+ * network access stays in the hook layer.
  *
  * Recording audio is fetched with the Bearer token in the Authorization
  * header and played from a blob: object URL (P1-6) — the JWT never appears
@@ -11,14 +14,18 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import { apiCreateRecordingAudioUrl, apiGetCallLogs, type CallLog } from '../../api/client';
+import type { CallLog } from '../../api/client';
 import { useApiData } from '../../hooks/useApiData';
 import { formatDateTimeShort } from '../../lib/format';
 import { Badge, Spinner } from '../ui';
 
-interface CallHistoryProps {
+export interface CallHistoryProps {
   leadId?: string | null;
   agentId?: string | null;
+  /** Owner-supplied loader; keeps the API client out of this widget. */
+  loadCallLogs: (params: { leadId?: string | null; agentId?: string | null }) => Promise<CallLog[]>;
+  /** Owner-supplied recording resolver → authenticated blob: object URL. */
+  createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
 }
 
 function formatDuration(seconds: number): string {
@@ -34,7 +41,13 @@ function formatDuration(seconds: number): string {
  * unmount. preload="none" parity is preserved: the fetch only happens when
  * the user expands the player via the "Load recording" affordance.
  */
-function RecordingPlayer({ recordingSid }: { recordingSid: string }) {
+function RecordingPlayer({
+  recordingSid,
+  createRecordingAudioUrl,
+}: {
+  recordingSid: string;
+  createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
+}) {
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -48,7 +61,7 @@ function RecordingPlayer({ recordingSid }: { recordingSid: string }) {
   const loadRecording = () => {
     setIsLoading(true);
     setLoadError(false);
-    apiCreateRecordingAudioUrl(recordingSid)
+    createRecordingAudioUrl(recordingSid)
       .then(setAudioUrl)
       .catch((err) => {
         console.error('Failed to load recording:', err);
@@ -73,11 +86,16 @@ function RecordingPlayer({ recordingSid }: { recordingSid: string }) {
   );
 }
 
-export function CallHistory({ leadId, agentId }: CallHistoryProps) {
+export function CallHistory({
+  leadId,
+  agentId,
+  loadCallLogs,
+  createRecordingAudioUrl,
+}: CallHistoryProps) {
   const { data, isLoading } = useApiData<CallLog[]>(
     () => {
       if (!leadId && !agentId) return Promise.resolve([]);
-      return apiGetCallLogs({ leadId, agentId })
+      return loadCallLogs({ leadId, agentId })
         .then((logs) => logs || [])
         .catch((err) => {
           console.error('Failed to load call logs:', err);
@@ -142,7 +160,10 @@ export function CallHistory({ leadId, agentId }: CallHistoryProps) {
 
           {log.recording_sid && (
             <div class="mt-1">
-              <RecordingPlayer recordingSid={log.recording_sid} />
+              <RecordingPlayer
+                recordingSid={log.recording_sid}
+                createRecordingAudioUrl={createRecordingAudioUrl}
+              />
             </div>
           )}
         </div>

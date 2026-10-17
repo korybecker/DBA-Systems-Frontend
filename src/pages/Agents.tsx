@@ -15,7 +15,9 @@ import { AddAgentModal } from '../components/presenters/AddAgentModal';
 import { OfferModal } from '../components/presenters/OfferModal';
 import { Alert } from '../components/ui';
 import { canCustomizeDocuments } from '../lib/auth';
+import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
 import { useAgents } from '../hooks/useAgents';
+import { apiGetCallLogs, apiCreateRecordingAudioUrl } from '../api/client';
 
 export function Agents() {
   const {
@@ -86,7 +88,23 @@ export function Agents() {
     onUnclaimList,
     isClaimedByMe,
     canAdminRelease,
+    error,
   } = useAgents();
+
+  // Shared OfferModal prop-bag (PR 4 §8.4). The Agents flow targets the agent
+  // itself and prefills both seller and agent identity from its record.
+  const offerTarget = useOfferModalTarget(
+    selectedAgent
+      ? {
+          id: selectedAgent.id,
+          source: 'agents',
+          email: selectedAgent.email,
+          sellerName: selectedAgent.full_name,
+          agentName: selectedAgent.full_name,
+          agentEmail: selectedAgent.email,
+        }
+      : null,
+  );
 
   return (
     <>
@@ -99,6 +117,7 @@ export function Agents() {
         currentPage={currentPage}
         totalPages={totalPages}
         isLoading={isLoading}
+        error={error}
         onSelectList={onSelectList}
         onCloseTab={onCloseTab}
         onPageChange={onPageChange}
@@ -142,6 +161,8 @@ export function Agents() {
         onSubmitOffer={handleOpenOffer}
         onSaveAgent={handleSaveAgent}
         onAddPocketListing={handleAddPocketListing}
+        loadCallLogs={apiGetCallLogs}
+        createRecordingAudioUrl={apiCreateRecordingAudioUrl}
       />
 
       <MarketSearchModal
@@ -183,12 +204,7 @@ export function Agents() {
           Agents page (the details modal is closed when this opens). */}
       <OfferModal
         isOpen={isOfferModalOpen}
-        prospectOrLeadId={selectedAgent?.id}
-        dialerSource="agents"
-        defaultEmail={selectedAgent?.email || ''}
-        defaultSellerName={selectedAgent?.full_name || ''}
-        defaultAgentName={selectedAgent?.full_name || ''}
-        defaultAgentEmail={selectedAgent?.email || ''}
+        {...offerTarget}
         canEditDocument={canCustomizeDocuments.value}
         onClose={handleCloseOffer}
         onSuccess={handleOfferSuccess}

@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import type { Market, MarketPayload } from '../../lib/types';
+import { centsToDollars } from '../../lib/format';
 import { Alert, Button, EmptyState, FormField, Modal, SelectInput, TextInput, Toggle } from '../ui';
 
 export interface EditMarketsModalProps {
@@ -29,11 +30,19 @@ const US_STATES = [
   'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
 ];
 
-/** Cents (storage/wire) <-> whole dollars (form display). */
-function centsToDollars(cents: number): string {
-  return String(Math.round(cents / 100));
+/**
+ * Cents (storage/wire) → dollars for the form input. The shared centsToDollars
+ * returns a number; the input needs a string, and prices are whole dollars.
+ */
+function formatPriceInput(cents: number): string {
+  return String(Math.round(centsToDollars(cents)));
 }
 
+/**
+ * Dollars (form input) → cents (storage/wire). This is the inverse parser used
+ * only by this form; it has no shared lib/format.ts counterpart (the lib module
+ * owns display formatting, not input parsing).
+ */
 function dollarsToCents(dollars: string): number {
   const parsed = Number(dollars);
   if (!Number.isFinite(parsed) || parsed < 0) return NaN;
@@ -51,14 +60,14 @@ interface MarketRowEditorProps {
 function MarketRowEditor({ market, busy, onSave, onDelete }: MarketRowEditorProps) {
   const [city, setCity] = useState(market.city);
   const [state, setState] = useState(market.state);
-  const [price, setPrice] = useState(centsToDollars(market.median_price));
+  const [price, setPrice] = useState(formatPriceInput(market.median_price));
   const [isActive, setIsActive] = useState(market.is_active);
 
   // Re-sync the draft when the underlying market changes (refetch after save).
   useEffect(() => {
     setCity(market.city);
     setState(market.state);
-    setPrice(centsToDollars(market.median_price));
+    setPrice(formatPriceInput(market.median_price));
     setIsActive(market.is_active);
   }, [market.id, market.city, market.state, market.median_price, market.is_active]);
 

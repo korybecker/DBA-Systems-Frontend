@@ -11,9 +11,9 @@
  * carries the kind label + icon + badge, never color alone.
  */
 
-import { useState } from 'preact/hooks';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { SmsThread } from '../common/SmsThread';
+import { useDisclosure } from '../../hooks/useDisclosure';
 import {
   Alert,
   Badge,
@@ -106,7 +106,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     pendingContact,
   } = props;
 
-  const [batchOpen, setBatchOpen] = useState(false);
+  const batchComposer = useDisclosure();
 
   // A deep link to a contact with no thread yet (e.g. the agent details
   // modal's Text button on a never-texted agent) has no conversation to
@@ -156,7 +156,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
             {unreadTotal > 0 ? `${unreadTotal} unread` : 'All caught up'}
           </p>
         </div>
-        <Button variant="primary" size="sm" onClick={() => setBatchOpen(true)} data-testid="open-batch-button">
+        <Button variant="primary" size="sm" onClick={batchComposer.open} data-testid="open-batch-button">
           Batch Text
         </Button>
       </div>
@@ -320,8 +320,8 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
       </div>
 
       <SmsBatchComposer
-        open={batchOpen}
-        onClose={() => setBatchOpen(false)}
+        open={batchComposer.isOpen}
+        onClose={batchComposer.close}
         busy={batchSending}
         onSend={sendBatch}
       />

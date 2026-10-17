@@ -6,6 +6,11 @@
  * that maps a query string to a typed result list and manages
  * query/results/selection/dropdown visibility. Re-uses the fetcherRef
  * pattern from useApiData so callers don't need stable fetcher identities.
+ *
+ * Since S-13/S-14 it is also the single implementation behind the thin
+ * useAgentSearch / useLeadSearch wrappers (which re-map the keys and add the
+ * "picked result does not re-fire a search" skip on top). Failures are exposed
+ * via `error` (S-15) rather than swallowed.
  */
 
 import { useCallback, useRef, useState, useEffect } from 'preact/hooks';
@@ -20,6 +25,8 @@ export interface UseSearchOptionsResult<T extends { id: string }> {
   searching: boolean;
   showDropdown: boolean;
   setShowDropdown: (show: boolean) => void;
+  /** Last search failure, surfaced so callers can render an error state (S-15). */
+  error: string | null;
   reset: () => void;
 }
 
@@ -33,6 +40,7 @@ export function useSearchOptions<T extends { id: string }>(
   const [selected, setSelected] = useState<T | null>(null);
   const [searching, setSearching] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const debouncedQuery = useDebounce(query, 300);
 
@@ -45,11 +53,13 @@ export function useSearchOptions<T extends { id: string }>(
     if (!debouncedQuery || debouncedQuery.length < minChars) {
       setResults([]);
       setShowDropdown(false);
+      setError(null);
       return;
     }
 
     let cancelled = false;
     setSearching(true);
+    setError(null);
 
     searchRef
       .current(debouncedQuery)
@@ -58,8 +68,13 @@ export function useSearchOptions<T extends { id: string }>(
         setResults(items);
         setShowDropdown(items.length > 0);
       })
-      .catch(() => {
-        if (!cancelled) setResults([]);
+      .catch((err) => {
+        // Route the failure through the error state instead of swallowing it
+        // (S-15); the dropdown simply stays closed for this query.
+        if (cancelled) return;
+        setResults([]);
+        setShowDropdown(false);
+        setError(err instanceof Error ? err.message : 'Search failed');
       })
       .finally(() => {
         if (!cancelled) setSearching(false);
@@ -93,6 +108,7 @@ export function useSearchOptions<T extends { id: string }>(
     setSelected(null);
     setSearching(false);
     setShowDropdown(false);
+    setError(null);
   }, []);
 
   return {
@@ -104,6 +120,7 @@ export function useSearchOptions<T extends { id: string }>(
     searching,
     showDropdown,
     setShowDropdown,
+    error,
     reset,
   };
 }

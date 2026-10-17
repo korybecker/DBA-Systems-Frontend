@@ -42,9 +42,15 @@ export function useLeadDetail(leadId: string) {
         // Fetch agent details if lead has a referring agent
         if (leadData.agent_id) {
           apiGetAgent(leadData.agent_id)
-            .then((data) => !cancelled && setAgent(data))
-            .catch(() => {
-              // Gracefully degrade — agent stays null
+            .then((data) => {
+              if (!cancelled) setAgent(data);
+            })
+            .catch((err) => {
+              // Surface the failure instead of swallowing it (S-15); the agent
+              // card still degrades to "no referring agent".
+              if (!cancelled) {
+                setError(err instanceof Error ? err.message : 'Failed to load the referring agent');
+              }
             });
         }
       } catch (err) {

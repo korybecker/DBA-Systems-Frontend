@@ -41,6 +41,8 @@ export interface UseTrashSectionResult<T extends { id: string }> {
   pages: number;
   selectedIds: Set<string>;
   loading: boolean;
+  /** Last page-load failure, surfaced for the section's error state (S-15). */
+  error: string | null;
   fetchPage: (page: number) => Promise<void>;
   toggleSelectAll: (checked: boolean) => void;
   toggleSelect: (id: string, checked: boolean) => void;
@@ -63,9 +65,11 @@ export function useTrashSection<T extends { id: string }>(
   const [pages, setPages] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchPage = useCallback(async (p: number) => {
     setLoading(true);
+    setError(null);
     try {
       const data = await configRef.current.fetchPage(p, configRef.current.perPage ?? 50);
       setItems(data.items);
@@ -74,7 +78,9 @@ export function useTrashSection<T extends { id: string }>(
       setPage(data.page);
       setSelectedIds(new Set());
     } catch (err) {
-      console.error(err);
+      // Route the failure through the hook's error state instead of the
+      // console (S-15) so the Trash section can render an Alert.
+      setError(err instanceof Error ? err.message : 'Failed to load trashed items');
     } finally {
       setLoading(false);
     }
@@ -128,6 +134,7 @@ export function useTrashSection<T extends { id: string }>(
     pages,
     selectedIds,
     loading,
+    error,
     fetchPage,
     toggleSelectAll,
     toggleSelect,

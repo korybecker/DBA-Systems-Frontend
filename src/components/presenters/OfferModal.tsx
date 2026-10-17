@@ -1,8 +1,14 @@
 import { useState, useEffect, useRef } from 'preact/hooks';
-import { apiDraftOffer, apiPreviewOffer, apiSendOffer } from '../../api/client';
 import { useEntityPicker, type EntityOption } from '../../hooks/useEntityPicker';
 import { useAgentListings } from '../../hooks/useAgentListings';
 import { useOfferDocumentEditor } from '../../hooks/useOfferDocumentEditor';
+import { useOfferSubmit } from '../../hooks/useOfferSubmit';
+import {
+  creativeBody,
+  novationBody,
+  subtoBody,
+  type OfferDealTerms,
+} from '../../lib/offerTerms';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle } from '../ui';
 
 export interface OfferModalProps {
@@ -33,13 +39,6 @@ export interface OfferModalProps {
   /** Expose the per-generation document content editor (manager/admin only). */
   canEditDocument?: boolean;
 }
-
-type FieldErrors = Partial<
-  Record<
-    'price' | 'sellerName' | 'sellerEmail' | 'agentName' | 'agentEmail' | 'downPayment' | 'amortizationPeriod' | 'sellerNet' | 'entity' | 'propertyAddress' | 'cashToSeller' | 'loanBalance' | 'existingInterestRate' | 'monthlyPayment',
-    string
-  >
->;
 
 export function OfferModal({
   isOpen,
@@ -111,20 +110,9 @@ export function OfferModal({
   const [loanServicer, setLoanServicer] = useState('');
   const [loanNumber, setLoanNumber] = useState('');
 
-  // Independent per-action pending states; the modal stays single-transaction
-  // (all buttons + all inputs disable while any action is in flight).
-  const [isDrafting, setIsDrafting] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [isPreviewing, setIsPreviewing] = useState(false);
-
   // Which render variant the Preview button produces. Official is the default
   // because it is the contract the parties would actually sign.
   const [previewMode, setPreviewMode] = useState<'draft' | 'official'>('official');
-
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [actionError, setActionError] = useState<string | null>(null);
-
-  const isBusy = externalIsGenerating || isDrafting || isSending || isPreviewing;
 
   useEffect(() => {
     if (isOpen) {
@@ -153,8 +141,7 @@ export function OfferModal({
       setLoanServicer('');
       setLoanNumber('');
       setPreviewMode('official');
-      setFieldErrors({});
-      setActionError(null);
+      submit.resetErrors();
       // Documents-page entity state resets on every open.
       setSelectedEntity(null);
       setManualEntry(false);
@@ -197,6 +184,28 @@ export function OfferModal({
     effectiveSource === 'agents' && subjectIsAgent ? agentEntityId : undefined,
   );
 
+  // Raw deal-mode terms (validated + turned into request bodies by
+  // useOfferSubmit via lib/offerTerms; also used to seed the document editor).
+  const dealTerms: OfferDealTerms = {
+    effectiveSource,
+    creativeDeal,
+    downPayment,
+    amortizationPeriod,
+    interestRate,
+    balloon,
+    novationDeal,
+    sellerNet,
+    flipDays,
+    subtoDeal,
+    cashToSeller,
+    loanBalance,
+    existingInterestRate,
+    monthlyPayment,
+    arrearsAmount,
+    loanServicer,
+    loanNumber,
+  };
+
   // Seed the address from the agent's listings once they load (first listing,
   // unless the operator has already typed a manual address).
   useEffect(() => {
@@ -213,7 +222,7 @@ export function OfferModal({
   const handleSelectEntity = (option: EntityOption) => {
     setSelectedEntity(option);
     setManualEntry(false);
-    setFieldErrors((prev) => ({ ...prev, entity: undefined }));
+    submit.clearFieldError('entity');
     if (option.kind === 'agent') {
       setAgentName(option.agentName || '');
       setAgentEmail(option.agentEmail || '');
@@ -240,16 +249,6 @@ export function OfferModal({
     }
   };
 
-  // Shared entity validation for the three action handlers.
-  const validateEntity = (errors: FieldErrors) => {
-    if (!entitySelector) return;
-    if (manualEntry) {
-      if (!propertyAddress.trim()) errors.propertyAddress = 'Enter the property address.';
-    } else if (!selectedEntity) {
-      errors.entity = 'Select a lead or agent, or switch to manual entry.';
-    }
-  };
-
   // The document editor seeds from the base template for the current deal
   // configuration. Not manager/admin-gated here — the caller only exposes the
   // button when allowed, and the backend enforces the role on send.
@@ -259,9 +258,9 @@ export function OfferModal({
     setEditorWrap(true);
     void editor.load({
       dialer_source: effectiveSource,
-      creative_deal: creativeBody().creative_deal,
-      novation_deal: novationBody().novation_deal,
-      subto_deal: subtoBody().subto_deal,
+      creative_deal: creativeBody(dealTerms).creative_deal,
+      novation_deal: novationBody(dealTerms).novation_deal,
+      subto_deal: subtoBody(dealTerms).subto_deal,
     });
   };
 
@@ -304,75 +303,6 @@ export function OfferModal({
     }
   };
 
-  // Entity + per-generation document fields shared by all three actions.
-  const documentFields = () => ({
-    prospect_or_lead_id: effectiveId || undefined,
-    dialer_source: effectiveSource,
-    // Sent whenever an address is resolved — manual entry, a lead's address, or
-    // a listing picked from the selected agent's listings. The backend treats an
-    // explicit property_address as an override of the record-derived address.
-    property_address: propertyAddress.trim() || undefined,
-    custom_html: editor.isCustomized ? editor.customHtml : undefined,
-  });
-
-  const clearFieldError = (field: keyof FieldErrors) => {
-    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
-  };
-
-  // Creative terms ride on the agent agreement only. When the toggle is on,
-  // the core pair (down payment + amortization period) is required; interest
-  // rate and balloon are individually optional.
-  const validateCreativeTerms = (errors: FieldErrors) => {
-    if (!creativeDeal || effectiveSource !== 'agents') return;
-    if (!downPayment || parseFloat(downPayment) <= 0) {
-      errors.downPayment = 'Enter a down payment amount.';
-    }
-    if (!amortizationPeriod || parseInt(amortizationPeriod, 10) <= 0) {
-      errors.amortizationPeriod = 'Enter an amortization period (years).';
-    }
-  };
-
-  const creativeBody = () => ({
-    creative_deal: creativeDeal && effectiveSource === 'agents',
-    down_payment:
-      creativeDeal && effectiveSource === 'agents' && downPayment !== '' && parseFloat(downPayment) > 0
-        ? parseFloat(downPayment)
-        : undefined,
-    amortization_period:
-      creativeDeal && effectiveSource === 'agents' && amortizationPeriod !== '' && parseInt(amortizationPeriod, 10) > 0
-        ? parseInt(amortizationPeriod, 10)
-        : undefined,
-    interest_rate:
-      creativeDeal && effectiveSource === 'agents' && interestRate !== '' && !Number.isNaN(parseFloat(interestRate))
-        ? parseFloat(interestRate)
-        : undefined,
-    balloon:
-      creativeDeal && effectiveSource === 'agents' && balloon !== '' && parseFloat(balloon) > 0
-        ? parseFloat(balloon)
-        : undefined,
-  });
-
-  // Novation (flip) terms ride on the agent agreement. The fixed seller net
-  // payout is required when the toggle is on; flip days is optional.
-  const validateNovationTerms = (errors: FieldErrors) => {
-    if (!novationDeal || effectiveSource !== 'agents') return;
-    if (!sellerNet || parseFloat(sellerNet) <= 0) {
-      errors.sellerNet = 'Enter the seller net payout amount.';
-    }
-  };
-
-  const novationBody = () => ({
-    novation_deal: novationDeal && effectiveSource === 'agents',
-    seller_net:
-      novationDeal && effectiveSource === 'agents' && sellerNet !== '' && parseFloat(sellerNet) > 0
-        ? parseFloat(sellerNet)
-        : undefined,
-    flip_days:
-      novationDeal && effectiveSource === 'agents' && flipDays !== '' && parseInt(flipDays, 10) > 0
-        ? parseInt(flipDays, 10)
-        : undefined,
-  });
-
   // The agent dialer offers two deal-mode toggles (creative vs novation) that
   // are mutually exclusive — flipping one on clears the other so exactly one
   // deal-specific template renders. The subject-to toggle is a third,
@@ -394,47 +324,6 @@ export function OfferModal({
     }
   };
 
-  // Subject-To (existing-financing) terms. The core existing-mortgage
-  // economics are required when the toggle is on; arrears/servicer/loan number
-  // are optional. Unlike novation, the subject-to agreement supports the
-  // optional listing-agent acknowledgement (r3), so it does not force the
-  // agent signature off.
-  const validateSubtoTerms = (errors: FieldErrors) => {
-    if (!subtoDeal) return;
-    if (cashToSeller === '' || parseFloat(cashToSeller) < 0) {
-      errors.cashToSeller = 'Enter the cash paid to the seller (0 is allowed).';
-    }
-    if (!loanBalance || parseFloat(loanBalance) <= 0) {
-      errors.loanBalance = 'Enter the existing mortgage balance.';
-    }
-    if (existingInterestRate === '' || Number.isNaN(parseFloat(existingInterestRate)) || parseFloat(existingInterestRate) < 0) {
-      errors.existingInterestRate = 'Enter the existing interest rate.';
-    }
-    if (!monthlyPayment || parseFloat(monthlyPayment) <= 0) {
-      errors.monthlyPayment = 'Enter the monthly PITI payment.';
-    }
-  };
-
-  const subtoBody = () => ({
-    subto_deal: subtoDeal,
-    cash_to_seller:
-      subtoDeal && cashToSeller !== '' && !Number.isNaN(parseFloat(cashToSeller))
-        ? parseFloat(cashToSeller)
-        : undefined,
-    loan_balance:
-      subtoDeal && loanBalance !== '' && parseFloat(loanBalance) > 0 ? parseFloat(loanBalance) : undefined,
-    existing_interest_rate:
-      subtoDeal && existingInterestRate !== '' && !Number.isNaN(parseFloat(existingInterestRate))
-        ? parseFloat(existingInterestRate)
-        : undefined,
-    monthly_payment:
-      subtoDeal && monthlyPayment !== '' && parseFloat(monthlyPayment) > 0 ? parseFloat(monthlyPayment) : undefined,
-    arrears_amount:
-      subtoDeal && arrearsAmount !== '' && parseFloat(arrearsAmount) >= 0 ? parseFloat(arrearsAmount) : undefined,
-    loan_servicer: subtoDeal && loanServicer.trim() ? loanServicer.trim() : undefined,
-    loan_number: subtoDeal && loanNumber.trim() ? loanNumber.trim() : undefined,
-  });
-
   const handleSubtoToggle = (on: boolean) => {
     setSubtoDeal(on);
     if (on) {
@@ -443,154 +332,30 @@ export function OfferModal({
     }
   };
 
-  // ── Action A: Email Draft PDF to Agent (Resend draft path) ──────────────
-  const handleEmailDraft = async () => {
-    const errors: FieldErrors = {};
-    if (!price || parseFloat(price) <= 0) errors.price = 'Enter a valid purchase price.';
-    if (!agentEmail.trim()) errors.agentEmail = 'Agent email is required — the draft is delivered there.';
-    validateCreativeTerms(errors);
-    validateNovationTerms(errors);
-    validateSubtoTerms(errors);
-    validateEntity(errors);
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0 || !hasResolvableEntity) return;
+  // All three submit actions (email draft PDF / official Documenso envelope /
+  // contract preview) and their inline validation + per-action pending state
+  // live in useOfferSubmit so this presenter never calls the API directly.
+  const submit = useOfferSubmit({
+    price,
+    sellerName,
+    sellerEmail,
+    agentName,
+    agentEmail,
+    requireAgentSignature,
+    previewMode,
+    terms: dealTerms,
+    effectiveId,
+    entitySelector,
+    manualEntry,
+    hasSelectedEntity: !!selectedEntity,
+    hasResolvableEntity,
+    propertyAddress,
+    customHtml: editor.isCustomized ? editor.customHtml : undefined,
+    onClose,
+    onSuccess,
+  });
 
-    setIsDrafting(true);
-    setActionError(null);
-
-    try {
-      const data = await apiDraftOffer({
-        purchase_price: parseFloat(price),
-        seller_name: sellerName.trim() || undefined,
-        seller_email: sellerEmail.trim() || undefined,
-        agent_name: agentName.trim() || undefined,
-        agent_email: agentEmail.trim(),
-        ...documentFields(),
-        ...creativeBody(),
-        ...novationBody(),
-        ...subtoBody(),
-      });
-
-      if (onSuccess) {
-        onSuccess(
-          data.mock
-            ? '⚠️ Mock mode: no Resend API key is configured on the server — the draft was logged but NOT actually emailed.'
-            : `Draft PDF emailed to ${data.draft_sent_to || agentEmail}`
-        );
-      }
-      onClose();
-    } catch (err: any) {
-      setActionError(err?.message || 'Failed to email draft PDF.');
-    } finally {
-      setIsDrafting(false);
-    }
-  };
-
-  // ── Action B: Send Official Documenso Envelope (signature path) ─────────
-  const handleSendEnvelope = async () => {
-    const errors: FieldErrors = {};
-    if (!price || parseFloat(price) <= 0) errors.price = 'Enter a valid purchase price.';
-    if (!sellerName.trim()) errors.sellerName = 'Seller name is required.';
-    if (!sellerEmail.trim()) errors.sellerEmail = 'Seller email is required.';
-    if (requireAgentSignature) {
-      if (!agentName.trim()) errors.agentName = 'Required when the agent signature toggle is on.';
-      if (!agentEmail.trim()) errors.agentEmail = 'Required when the agent signature toggle is on.';
-    }
-    validateCreativeTerms(errors);
-    validateNovationTerms(errors);
-    validateSubtoTerms(errors);
-    validateEntity(errors);
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0 || !hasResolvableEntity) return;
-
-    setIsSending(true);
-    setActionError(null);
-
-    try {
-      const data = await apiSendOffer({
-        purchase_price: parseFloat(price),
-        seller_name: sellerName.trim(),
-        seller_email: sellerEmail.trim(),
-        agent_name: agentName.trim() || undefined,
-        agent_email: agentEmail.trim() || undefined,
-        require_agent_signature: requireAgentSignature,
-        ...documentFields(),
-        ...creativeBody(),
-        ...novationBody(),
-        ...subtoBody(),
-      });
-
-      if (onSuccess) {
-        onSuccess(
-          data.mock
-            ? '⚠️ Mock mode: no real Documenso API key is configured on the server — the envelope was logged but NOT actually sent.'
-            : `Official envelope sent via Documenso (Document ID: ${data.document_id})`
-        );
-      }
-      onClose();
-    } catch (err: any) {
-      setActionError(err?.message || 'Failed to send Documenso envelope.');
-    } finally {
-      setIsSending(false);
-    }
-  };
-
-  // ── Action P: Preview the contract PDF (read-only render, zero side effects) ─
-  const handlePreview = async () => {
-    const errors: FieldErrors = {};
-    if (!price || parseFloat(price) <= 0) errors.price = 'Enter a valid purchase price.';
-    if (previewMode === 'official') {
-      if (!sellerName.trim()) errors.sellerName = 'Seller name is required for the official contract.';
-      if (!sellerEmail.trim()) errors.sellerEmail = 'Seller email is required for the official contract.';
-      if (requireAgentSignature) {
-        if (!agentName.trim()) errors.agentName = 'Required when the agent signature toggle is on.';
-        if (!agentEmail.trim()) errors.agentEmail = 'Required when the agent signature toggle is on.';
-      }
-    }
-    validateCreativeTerms(errors);
-    validateNovationTerms(errors);
-    validateSubtoTerms(errors);
-    validateEntity(errors);
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0 || !hasResolvableEntity) return;
-
-    // Open the tab synchronously (user gesture) so popup blockers cannot
-    // cancel it; the blob URL is assigned once the authenticated fetch settles
-    // (mirrors useDocuments.viewContract).
-    const win = window.open('', '_blank');
-    setIsPreviewing(true);
-    setActionError(null);
-    try {
-      const blob = await apiPreviewOffer({
-        purchase_price: parseFloat(price),
-        seller_name: sellerName.trim() || undefined,
-        seller_email: sellerEmail.trim() || undefined,
-        agent_name: agentName.trim() || undefined,
-        agent_email: agentEmail.trim() || undefined,
-        // The server forces the flag off for draft-mode renders anyway; only
-        // the official preview surfaces the r3 acknowledgement block.
-        require_agent_signature: previewMode === 'official' && requireAgentSignature,
-        preview_mode: previewMode,
-        ...documentFields(),
-        ...creativeBody(),
-        ...novationBody(),
-        ...subtoBody(),
-      });
-      const url = URL.createObjectURL(blob);
-      if (win) {
-        win.location.href = url;
-      } else {
-        window.location.href = url;
-      }
-      // Revoke after a generous window to avoid object-URL leaks.
-      setTimeout(() => URL.revokeObjectURL(url), 120_000);
-    } catch (err: any) {
-      win?.close();
-      setActionError(err?.message || 'Failed to render preview.');
-    } finally {
-      setIsPreviewing(false);
-    }
-  };
+  const isBusy = externalIsGenerating || submit.isDrafting || submit.isSending || submit.isPreviewing;
 
   const dealLabel = effectiveSource === 'agents'
     ? (subtoDeal ? 'Subject-To' : creativeDeal ? 'Creative' : novationDeal ? 'Novation' : 'On-Market Agent')
@@ -613,8 +378,8 @@ export function OfferModal({
             variant="ghost"
             outline
             className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
-            onClick={handlePreview}
-            loading={isPreviewing}
+            onClick={submit.handlePreview}
+            loading={submit.isPreviewing}
             disabled={isBusy || !hasResolvableEntity}
             title="Render the contract as a PDF in a new tab — no email, no envelope, nothing saved"
           >
@@ -624,8 +389,8 @@ export function OfferModal({
             variant="info"
             outline
             className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
-            onClick={handleEmailDraft}
-            loading={isDrafting}
+            onClick={submit.handleEmailDraft}
+            loading={submit.isDrafting}
             disabled={isBusy || !hasResolvableEntity}
             title="Email a flat, token-free draft PDF to the agent for review (Resend)"
           >
@@ -634,8 +399,8 @@ export function OfferModal({
           <Button
             variant="success"
             className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
-            onClick={handleSendEnvelope}
-            loading={isSending}
+            onClick={submit.handleSendEnvelope}
+            loading={submit.isSending}
             disabled={isBusy || !hasResolvableEntity}
             title="Dispatch the official e-signature envelope via Documenso"
           >
@@ -706,9 +471,9 @@ export function OfferModal({
                       value={picker.query}
                       onInput={(e: any) => picker.setQuery(e.target.value)}
                       disabled={isBusy}
-                      error={!!fieldErrors.entity}
+                      error={!!submit.fieldErrors.entity}
                     />
-                    {fieldErrors.entity && <p class="text-error text-xs">{fieldErrors.entity}</p>}
+                    {submit.fieldErrors.entity && <p class="text-error text-xs">{submit.fieldErrors.entity}</p>}
                     {picker.isLoading && <p class="text-xs text-base-content/50">Searching…</p>}
                     {picker.error && <p class="text-error text-xs">{picker.error}</p>}
                     {picker.options.length > 0 && (
@@ -729,13 +494,13 @@ export function OfferModal({
             )}
 
             {manualEntry && (
-              <FormField label="Property Address" error={fieldErrors.propertyAddress} hint="Shown on the contract when no lead record is used.">
+              <FormField label="Property Address" error={submit.fieldErrors.propertyAddress} hint="Shown on the contract when no lead record is used.">
                 <TextInput
                   type="text"
-                  error={!!fieldErrors.propertyAddress}
+                  error={!!submit.fieldErrors.propertyAddress}
                   placeholder="123 Main St, Nashville, TN 37201"
                   value={propertyAddress}
-                  onInput={(e: any) => { setPropertyAddress(e.target.value); clearFieldError('propertyAddress'); }}
+                  onInput={(e: any) => { setPropertyAddress(e.target.value); submit.clearFieldError('propertyAddress'); }}
                   disabled={isBusy}
                 />
               </FormField>
@@ -751,7 +516,7 @@ export function OfferModal({
           <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
             <FormField
               label="Property Address (agent's listings)"
-              error={fieldErrors.propertyAddress}
+              error={submit.fieldErrors.propertyAddress}
               hint={
                 agentListings.isLoading
                   ? 'Loading the agent\u2019s listings…'
@@ -768,7 +533,7 @@ export function OfferModal({
                     setSelectedListingId(id);
                     const chosen = agentListings.listings.find((l) => l.id === id);
                     if (chosen) setPropertyAddress(chosen.address);
-                    clearFieldError('propertyAddress');
+                    submit.clearFieldError('propertyAddress');
                   }}
                   disabled={isBusy}
                 >
@@ -780,10 +545,10 @@ export function OfferModal({
               <TextInput
                 type="text"
                 class={agentListings.listings.length > 0 ? 'mt-2' : ''}
-                error={!!fieldErrors.propertyAddress}
+                error={!!submit.fieldErrors.propertyAddress}
                 placeholder="123 Main St, Nashville, TN 37201"
                 value={propertyAddress}
-                onInput={(e: any) => { setPropertyAddress(e.target.value); clearFieldError('propertyAddress'); }}
+                onInput={(e: any) => { setPropertyAddress(e.target.value); submit.clearFieldError('propertyAddress'); }}
                 disabled={isBusy}
               />
             </FormField>
@@ -791,13 +556,13 @@ export function OfferModal({
           </div>
         )}
 
-        <FormField label="Purchase Price ($)" error={fieldErrors.price}>
+        <FormField label="Purchase Price ($)" error={submit.fieldErrors.price}>
           <TextInput
             type="number"
-            error={!!fieldErrors.price}
+            error={!!submit.fieldErrors.price}
             placeholder="e.g. 150000"
             value={price}
-            onInput={(e: any) => { setPrice(e.target.value); clearFieldError('price'); }}
+            onInput={(e: any) => { setPrice(e.target.value); submit.clearFieldError('price'); }}
             disabled={isBusy}
           />
         </FormField>
@@ -815,48 +580,48 @@ export function OfferModal({
         />
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FormField label="Seller Name" error={fieldErrors.sellerName}>
+          <FormField label="Seller Name" error={submit.fieldErrors.sellerName}>
             <TextInput
               type="text"
-              error={!!fieldErrors.sellerName}
+              error={!!submit.fieldErrors.sellerName}
               placeholder="John & Jane Smith"
               value={sellerName}
-              onInput={(e: any) => { setSellerName(e.target.value); clearFieldError('sellerName'); }}
+              onInput={(e: any) => { setSellerName(e.target.value); submit.clearFieldError('sellerName'); }}
               disabled={isBusy}
             />
           </FormField>
 
-          <FormField label="Seller Email" error={fieldErrors.sellerEmail}>
+          <FormField label="Seller Email" error={submit.fieldErrors.sellerEmail}>
             <TextInput
               type="email"
-              error={!!fieldErrors.sellerEmail}
+              error={!!submit.fieldErrors.sellerEmail}
               placeholder="seller@example.com"
               value={sellerEmail}
-              onInput={(e: any) => { setSellerEmail(e.target.value); clearFieldError('sellerEmail'); }}
+              onInput={(e: any) => { setSellerEmail(e.target.value); submit.clearFieldError('sellerEmail'); }}
               disabled={isBusy}
             />
           </FormField>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <FormField label="Agent Name" error={fieldErrors.agentName}>
+          <FormField label="Agent Name" error={submit.fieldErrors.agentName}>
             <TextInput
               type="text"
-              error={!!fieldErrors.agentName}
+              error={!!submit.fieldErrors.agentName}
               placeholder="Listing agent name"
               value={agentName}
-              onInput={(e: any) => { setAgentName(e.target.value); clearFieldError('agentName'); }}
+              onInput={(e: any) => { setAgentName(e.target.value); submit.clearFieldError('agentName'); }}
               disabled={isBusy}
             />
           </FormField>
 
-          <FormField label="Agent Email" error={fieldErrors.agentEmail}>
+          <FormField label="Agent Email" error={submit.fieldErrors.agentEmail}>
             <TextInput
               type="email"
-              error={!!fieldErrors.agentEmail}
+              error={!!submit.fieldErrors.agentEmail}
               placeholder="agent@brokerage.com"
               value={agentEmail}
-              onInput={(e: any) => { setAgentEmail(e.target.value); clearFieldError('agentEmail'); }}
+              onInput={(e: any) => { setAgentEmail(e.target.value); submit.clearFieldError('agentEmail'); }}
               disabled={isBusy}
             />
           </FormField>
@@ -893,26 +658,26 @@ export function OfferModal({
         {effectiveSource === 'agents' && creativeDeal && (
           <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Down Payment ($)" error={fieldErrors.downPayment}>
+              <FormField label="Down Payment ($)" error={submit.fieldErrors.downPayment}>
                 <TextInput
                   type="number"
-                  error={!!fieldErrors.downPayment}
+                  error={!!submit.fieldErrors.downPayment}
                   min="1"
                   placeholder="e.g. 25000"
                   value={downPayment}
-                  onInput={(e: any) => { setDownPayment(e.target.value); clearFieldError('downPayment'); }}
+                  onInput={(e: any) => { setDownPayment(e.target.value); submit.clearFieldError('downPayment'); }}
                   disabled={isBusy}
                 />
               </FormField>
 
-              <FormField label="Amortization Period (years)" error={fieldErrors.amortizationPeriod}>
+              <FormField label="Amortization Period (years)" error={submit.fieldErrors.amortizationPeriod}>
                 <TextInput
                   type="number"
-                  error={!!fieldErrors.amortizationPeriod}
+                  error={!!submit.fieldErrors.amortizationPeriod}
                   min="1"
                   placeholder="e.g. 30"
                   value={amortizationPeriod}
-                  onInput={(e: any) => { setAmortizationPeriod(e.target.value); clearFieldError('amortizationPeriod'); }}
+                  onInput={(e: any) => { setAmortizationPeriod(e.target.value); submit.clearFieldError('amortizationPeriod'); }}
                   disabled={isBusy}
                 />
               </FormField>
@@ -962,14 +727,14 @@ export function OfferModal({
         {effectiveSource === 'agents' && novationDeal && (
           <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Seller Net Proceeds ($)" error={fieldErrors.sellerNet}>
+              <FormField label="Seller Net Proceeds ($)" error={submit.fieldErrors.sellerNet}>
                 <TextInput
                   type="number"
-                  error={!!fieldErrors.sellerNet}
+                  error={!!submit.fieldErrors.sellerNet}
                   min="1"
                   placeholder="e.g. 155000"
                   value={sellerNet}
-                  onInput={(e: any) => { setSellerNet(e.target.value); clearFieldError('sellerNet'); }}
+                  onInput={(e: any) => { setSellerNet(e.target.value); submit.clearFieldError('sellerNet'); }}
                   disabled={isBusy}
                 />
               </FormField>
@@ -1003,53 +768,53 @@ export function OfferModal({
         {subtoDeal && (
           <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Cash to Seller ($)" error={fieldErrors.cashToSeller} hint="Down payment to the seller at closing; 0 is allowed.">
+              <FormField label="Cash to Seller ($)" error={submit.fieldErrors.cashToSeller} hint="Down payment to the seller at closing; 0 is allowed.">
                 <TextInput
                   type="number"
                   min="0"
-                  error={!!fieldErrors.cashToSeller}
+                  error={!!submit.fieldErrors.cashToSeller}
                   placeholder="e.g. 10000"
                   value={cashToSeller}
-                  onInput={(e: any) => { setCashToSeller(e.target.value); clearFieldError('cashToSeller'); }}
+                  onInput={(e: any) => { setCashToSeller(e.target.value); submit.clearFieldError('cashToSeller'); }}
                   disabled={isBusy}
                 />
               </FormField>
 
-              <FormField label="Existing Loan Balance ($)" error={fieldErrors.loanBalance} hint="Unpaid principal the buyer takes subject to.">
+              <FormField label="Existing Loan Balance ($)" error={submit.fieldErrors.loanBalance} hint="Unpaid principal the buyer takes subject to.">
                 <TextInput
                   type="number"
                   min="1"
-                  error={!!fieldErrors.loanBalance}
+                  error={!!submit.fieldErrors.loanBalance}
                   placeholder="e.g. 180000"
                   value={loanBalance}
-                  onInput={(e: any) => { setLoanBalance(e.target.value); clearFieldError('loanBalance'); }}
+                  onInput={(e: any) => { setLoanBalance(e.target.value); submit.clearFieldError('loanBalance'); }}
                   disabled={isBusy}
                 />
               </FormField>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField label="Existing Interest Rate (%)" error={fieldErrors.existingInterestRate}>
+              <FormField label="Existing Interest Rate (%)" error={submit.fieldErrors.existingInterestRate}>
                 <TextInput
                   type="number"
                   step="0.01"
                   min="0"
-                  error={!!fieldErrors.existingInterestRate}
+                  error={!!submit.fieldErrors.existingInterestRate}
                   placeholder="e.g. 3.5"
                   value={existingInterestRate}
-                  onInput={(e: any) => { setExistingInterestRate(e.target.value); clearFieldError('existingInterestRate'); }}
+                  onInput={(e: any) => { setExistingInterestRate(e.target.value); submit.clearFieldError('existingInterestRate'); }}
                   disabled={isBusy}
                 />
               </FormField>
 
-              <FormField label="Monthly PITI Payment ($)" error={fieldErrors.monthlyPayment}>
+              <FormField label="Monthly PITI Payment ($)" error={submit.fieldErrors.monthlyPayment}>
                 <TextInput
                   type="number"
                   min="1"
-                  error={!!fieldErrors.monthlyPayment}
+                  error={!!submit.fieldErrors.monthlyPayment}
                   placeholder="e.g. 1400"
                   value={monthlyPayment}
-                  onInput={(e: any) => { setMonthlyPayment(e.target.value); clearFieldError('monthlyPayment'); }}
+                  onInput={(e: any) => { setMonthlyPayment(e.target.value); submit.clearFieldError('monthlyPayment'); }}
                   disabled={isBusy}
                 />
               </FormField>
@@ -1218,9 +983,9 @@ export function OfferModal({
           </div>
         )}
 
-        {actionError && (
+        {submit.actionError && (
           <Alert variant="error" className="text-sm py-2">
-            {actionError}
+            {submit.actionError}
           </Alert>
         )}
       </div>

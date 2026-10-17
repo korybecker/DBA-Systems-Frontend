@@ -11,6 +11,8 @@ import { AddEventModal } from '../presenters/AddEventModal';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
+import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
+import { apiSearchAgents, apiSearchLeads } from '../../api/client';
 import { Alert } from '../ui';
 import { useLocation } from 'wouter-preact';
 import { useCallback } from 'preact/hooks';
@@ -63,6 +65,25 @@ export function CalendarContainer() {
     [navigate],
   );
 
+  // Shared OfferModal prop-bag (PR 4 §8.4). A calendar event's owner is either
+  // a lead (prospects flow) or an agent (agents flow); identity prefills from
+  // the joined event data.
+  const offerModalTarget = useOfferModalTarget(
+    offerTarget
+      ? {
+          id:
+            offerTarget.agent_id != null
+              ? offerTarget.agent_id
+              : offerTarget.lead_id || undefined,
+          source: offerTarget.agent_id != null ? 'agents' : 'prospects',
+          email: offerTarget.owner_email,
+          sellerName: offerTarget.owner_name,
+          agentName: offerTarget.agent_name,
+          agentEmail: offerTarget.agent_email,
+        }
+      : null,
+  );
+
   return (
     <div>
       <CalendarPresenter
@@ -93,6 +114,8 @@ export function CalendarContainer() {
       <AddEventModal
         isOpen={addEventDate !== null}
         date={addEventDate ?? ''}
+        searchLeads={apiSearchLeads}
+        searchAgents={apiSearchAgents}
         onClose={handleCloseAddEvent}
         onSubmit={handleAddEvent}
       />
@@ -119,19 +142,8 @@ export function CalendarContainer() {
           remain manually editable in the modal. */}
       <OfferModal
         isOpen={offerTarget !== null}
-        prospectOrLeadId={
-          offerTarget
-            ? (offerTarget.agent_id != null
-                ? offerTarget.agent_id
-                : offerTarget.lead_id || undefined)
-            : undefined
-        }
-        dialerSource={offerTarget?.agent_id != null ? 'agents' : 'prospects'}
+        {...offerModalTarget}
         agentId={offerTarget?.agent_id != null ? String(offerTarget.agent_id) : undefined}
-        defaultEmail={offerTarget?.owner_email || ''}
-        defaultSellerName={offerTarget?.owner_name || ''}
-        defaultAgentName={offerTarget?.agent_name || ''}
-        defaultAgentEmail={offerTarget?.agent_email || ''}
         onClose={() => setOfferTarget(null)}
         onSuccess={handleOfferSuccess}
       />

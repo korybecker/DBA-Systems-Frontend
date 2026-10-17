@@ -14,7 +14,7 @@
  */
 
 import type { AgentStatusAction, Lead } from '../../lib/types';
-import { formatDateTimeShort } from '../../lib/format';
+import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
@@ -65,6 +65,13 @@ interface AgentDetailsModalProps {
    * the read-only listings view. Reject/throw to keep the form open.
    */
   onAddPocketListing?: (address: string) => void | Promise<void>;
+  /**
+   * Call-history handlers injected by the owning page (PR 4 §8.5). The widget
+   * no longer calls the API itself; when both are supplied the call-history
+   * section renders.
+   */
+  loadCallLogs?: (params: { leadId?: string | null; agentId?: string | null }) => Promise<import('../../api/client').CallLog[]>;
+  createRecordingAudioUrl?: (recordingSid: string) => Promise<string>;
 }
 
 const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals', 'No Answer'];
@@ -126,7 +133,7 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -506,7 +513,13 @@ export function AgentDetailsModal({
 
       <div class="mb-6">
         <h3 class="font-bold text-lg mb-2">Call History</h3>
-        <CallHistory agentId={agent.id} />
+        {loadCallLogs && createRecordingAudioUrl && (
+          <CallHistory
+            agentId={agent.id}
+            loadCallLogs={loadCallLogs}
+            createRecordingAudioUrl={createRecordingAudioUrl}
+          />
+        )}
       </div>
 
       {/* ============================================ */}
@@ -580,7 +593,7 @@ export function AgentDetailsModal({
                 <p class="font-semibold">{prop.address}</p>
                 {prop.listed_price != null && (
                   <p class="text-sm text-base-content/60">
-                    ${prop.listed_price.toLocaleString()}
+                    {formatPrice(prop.listed_price)}
                   </p>
                 )}
               </div>

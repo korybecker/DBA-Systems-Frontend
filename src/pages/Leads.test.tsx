@@ -27,6 +27,8 @@ import type { BoardLead, Lead } from '../lib/types';
 function makeLead(overrides: Partial<Lead> = {}): Lead {
   return {
     id: 'lead-fb-1',
+    call_count: 0,
+    answered_count: 0,
     source_url: null,
     address: '123 Main St',
     listed_price: 250000,

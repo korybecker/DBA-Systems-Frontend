@@ -8,6 +8,7 @@
 
 import type { Lead } from '../../lib/types';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
+import { formatPrice } from '../../lib/format';
 import { CallButton } from '../common/CallButton';
 import {
   Alert,
@@ -435,7 +436,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                             AgentDetailsModal. */}
                         <span class="font-semibold">📍 {prop.address}</span>
                         {prop.listed_price != null && prop.listed_price > 0 && (
-                          <span class="text-base-content/70"> (${Math.round(prop.listed_price).toLocaleString()})</span>
+                          <span class="text-base-content/70"> ({formatPrice(prop.listed_price)})</span>
                         )}
                         {prop.source_url && isHttpUrl(prop.source_url) && (
                           <a
