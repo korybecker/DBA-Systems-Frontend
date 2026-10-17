@@ -33,6 +33,28 @@ import {
 // a javascript: href here would be a clickable XSS sink (OWASP A03).
 const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 
+// ── In-call DTMF keypad ──────────────────────────────────────
+// Standard 12-key dialpad in reading order. The values are exactly the
+// characters Call.sendDigits() accepts: brokerage IVRs commonly ask for a 3-4
+// digit extension followed by '#', and '*' returns to the main operator — so
+// neither may be omitted from the pad.
+const KEYPAD_KEYS: ReadonlyArray<{ value: string; label: string; aria: string }> = [
+  { value: '1', label: '1', aria: '1' },
+  { value: '2', label: '2', aria: '2' },
+  { value: '3', label: '3', aria: '3' },
+  { value: '4', label: '4', aria: '4' },
+  { value: '5', label: '5', aria: '5' },
+  { value: '6', label: '6', aria: '6' },
+  { value: '7', label: '7', aria: '7' },
+  { value: '8', label: '8', aria: '8' },
+  { value: '9', label: '9', aria: '9' },
+  { value: '*', label: '*', aria: 'Star' },
+  { value: '0', label: '0', aria: '0' },
+  { value: '#', label: '#', aria: 'Hash' },
+];
+
+const keypadTestId = (value: string) => (value === '*' ? 'star' : value === '#' ? 'hash' : value);
+
 export interface PowerDialerPresenterProps {
   currentLead: Lead | null;
   queueLength: number;
@@ -104,10 +126,25 @@ export interface PowerDialerPresenterProps {
   isSavingEmail?: boolean;
   emailSaveMessage?: string | null;
   emailSaveError?: boolean;
+
+  // ── In-call DTMF keypad (brokerage IVR navigation) ─────────
+  /**
+   * Send a DTMF digit on the active call (RFC 2833 via the SDK's sendDigits).
+   * When omitted, no keypad is rendered.
+   */
+  onSendDTMF?: (digit: string) => void;
+  /** Digits sent on the current call, echoed back (an IVR gives no feedback). */
+  sentDigits?: string[];
+  /** Clear the sent-digits echo after a misdial. */
+  onClearSentDigits?: () => void;
+  /** Whether the collapsible keypad is expanded. */
+  isKeypadOpen?: boolean;
+  /** Toggle the keypad open/closed. */
+  onToggleKeypad?: () => void;
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, showOfferTools = true } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -411,6 +448,21 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                         <span class="leading-none" aria-hidden="true">🛑</span>
                         <span class="leading-none">End ({callStatus === 'connected' ? 'Live' : callStatus})</span>
                       </Button>
+                      {onToggleKeypad && (
+                        <Button
+                          variant={isKeypadOpen ? 'neutral' : 'ghost'}
+                          outline={!isKeypadOpen}
+                          size="md"
+                          className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 leading-none"
+                          onClick={onToggleKeypad}
+                          aria-expanded={!!isKeypadOpen}
+                          aria-controls="dialer-keypad"
+                          testId="dialer-keypad-toggle"
+                        >
+                          <span class="leading-none" aria-hidden="true">⌨️</span>
+                          <span class="leading-none">Keypad</span>
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <Button
@@ -426,6 +478,57 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 </div>
               </div>
             </>
+          )}
+
+          {isCallActive && onSendDTMF && isKeypadOpen && (
+            <section
+              id="dialer-keypad"
+              class="rounded-box border border-base-300 bg-base-200/40 p-3"
+              aria-label="Dial keypad"
+              data-testid="dialer-keypad"
+            >
+              <div class="flex items-center justify-between gap-3 mb-2">
+                <h3 class="text-sm font-semibold text-base-content/70">Keypad</h3>
+                <div class="flex items-center gap-2 min-w-0">
+                  {/* There is no IVR feedback channel, so echo what was sent. */}
+                  <span
+                    class="text-xs font-mono tabular-nums text-base-content/60 truncate max-w-[10rem]"
+                    data-testid="dialer-keypad-echo"
+                    aria-live="polite"
+                  >
+                    {(sentDigits ?? []).length > 0
+                      ? (sentDigits ?? []).join(' ')
+                      : 'Press keys to navigate the menu'}
+                  </span>
+                  {onClearSentDigits && (sentDigits ?? []).length > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={onClearSentDigits}
+                      testId="dialer-keypad-clear"
+                    >
+                      Clear
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div class="grid grid-cols-3 gap-2 w-full max-w-[14rem] mx-auto">
+                {KEYPAD_KEYS.map((key) => (
+                  <Button
+                    key={key.value}
+                    variant="neutral"
+                    outline
+                    size="md"
+                    class="font-semibold"
+                    onClick={() => onSendDTMF(key.value)}
+                    aria-label={key.aria}
+                    testId={`dialer-keypad-${keypadTestId(key.value)}`}
+                  >
+                    {key.label}
+                  </Button>
+                ))}
+              </div>
+            </section>
           )}
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">

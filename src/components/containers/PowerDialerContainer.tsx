@@ -86,6 +86,29 @@ function getPrimaryPhoneDetails(entity: any, isAgent: boolean): { phone: string 
 }
 
 /**
+ * True when a keyboard event is aimed at a text-entry surface where a DTMF
+ * digit must NOT be intercepted (the operator typing notes/agent email, or a
+ * modal form). Shift is deliberately not treated as a modifier — '*' and '#'
+ * are Shift chords on most layouts.
+ */
+function isTextEntryTarget(el: Element | null): boolean {
+  if (!el) return false;
+  return (
+    el.tagName === 'INPUT' ||
+    el.tagName === 'TEXTAREA' ||
+    el.tagName === 'SELECT' ||
+    (el as HTMLElement).isContentEditable === true
+  );
+}
+
+/** Physical keys that map to a DTMF digit (upper 'W' allowed, lowercased). */
+const DTMF_KEY_PATTERN = /^[0-9*#wW]$/;
+
+/** An active outbound leg (dialing/ringing/connected) — the DTMF pad window. */
+const isActiveCallStatus = (status: string | undefined) =>
+  ['dialing', 'ringing', 'connected'].includes(status || '');
+
+/**
  * One recorded forward move in the dialer queue. Going backward pops the last
  * entry and rewinds the index to view the previous entity — history is
  * navigation-only, never an undo of the action that advanced the queue.
@@ -98,7 +121,7 @@ interface DialerHistoryEntry {
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { listId, isAgentList = false, isBuyerList = false } = props;
 
-  const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition } = useVoice();
+  const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits, clearSentDigits } = useVoice();
 
   const [queue, setQueue] = useState<any[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
@@ -133,6 +156,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const qualifyLeadsModal = useDisclosure();
   const [qualifySelectedIds, setQualifySelectedIds] = useState<string[]>([]);
   const [isQualifyingListings, setIsQualifyingListings] = useState(false);
+
+  // ── In-call DTMF keypad ─────────────────────────────────────
+  // Collapsible 12-key pad for navigating brokerage/IVR menus; the physical
+  // keyboard mirror (below) is active whenever a call is live.
+  const [isKeypadOpen, setIsKeypadOpen] = useState(false);
+  const toggleKeypad = useCallback(() => setIsKeypadOpen((prev) => !prev), []);
 
   const timerRef = useRef<number | null>(null);
   const prevCallStatusRef = useRef(callStatus);
@@ -226,6 +255,29 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
     prevCallStatusRef.current = callStatus;
   }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown]);
+
+  // ── Physical-keyboard DTMF (active call only) ───────────────
+  // While a call is live, a digit key sends the tone so the caller can navigate
+  // a brokerage IVR without reaching for the pad. Guarded so typing never fires
+  // a tone: ignore events aimed at a text field or an open modal (Modal renders
+  // role="dialog"), and ignore Ctrl/Alt/Meta — Shift stays allowed because '*'
+  // and '#' are Shift chords. Scoped to this container's mount, so it only runs
+  // on the dialer page.
+  useEffect(() => {
+    if (!isActiveCallStatus(callStatus)) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (isTextEntryTarget(document.activeElement)) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (!DTMF_KEY_PATTERN.test(e.key)) return;
+      e.preventDefault();
+      sendDTMF(e.key.toLowerCase());
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [callStatus, sendDTMF]);
 
   // Trigger a Twilio WebRTC Call (Auto-promotes unverified DealMachine contacts)
   const handleCall = useCallback(async (phoneNumber?: string) => {
@@ -947,6 +999,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isSavingEmail={isSavingEmail}
         emailSaveMessage={emailSaveMessage}
         emailSaveError={emailSaveError}
+        onSendDTMF={sendDTMF}
+        sentDigits={sentDigits}
+        onClearSentDigits={clearSentDigits}
+        isKeypadOpen={isKeypadOpen}
+        onToggleKeypad={toggleKeypad}
       />
       
       <FollowUpModal

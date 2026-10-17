@@ -32,6 +32,16 @@ export interface TwilioVoiceContextType {
   hangup: () => void;
   toggleMute: () => void;
   sendDTMF: (digit: string) => void;
+  /**
+   * Digits sent on the current call via the in-call DTMF keypad, in order.
+   * Recorded in BOTH real and mock mode (an IVR offers no feedback channel, so
+   * the keypad echoes presses); reset when a new outbound call starts. In mock
+   * mode there is no live Call object, so this is also the observable record
+   * dev/tests assert against.
+   */
+  sentDigits: string[];
+  /** Clear the sent-digits echo (e.g. after a misdial). */
+  clearSentDigits: () => void;
   /** Tag the most recent call with a canonical disposition for analytics. */
   tagDisposition: (disposition: CallDisposition) => void;
 }
