@@ -20,6 +20,7 @@ import {
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
+import { SourceProspectsModal, type SourceProspectsModalProps } from './SourceProspectsModal';
 import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import { FACEBOOK_NO_ANSWER_LIST_ID } from '../../api/client';
 import type { Lead, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
@@ -103,6 +104,9 @@ interface ProspectsPresenterProps {
     body?: string,
     listIds?: string[],
   ) => Promise<SmsBatchResult>;
+  /** "Source Prospects" modal prop-bag from useSourceProspects (optional so
+   *  the presenter remains usable in pure-button tests). */
+  sourcing?: SourceProspectsModalProps;
 }
 
 export function ProspectsPresenter({
@@ -145,6 +149,7 @@ export function ProspectsPresenter({
   batchTextSending,
   batchTextError,
   onBatchText,
+  sourcing,
 }: ProspectsPresenterProps) {
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
@@ -237,12 +242,24 @@ export function ProspectsPresenter({
                 Claimed by {activeList?.claimed_by_name || 'another caller'}
               </span>
             )}
-            {/* The import surface lives on the All Prospects view (no list
-                selected), not next to an open campaign list's actions. */}
+            {/* The import + sourcing surfaces live on the All Prospects view
+                (no list selected), not next to an open campaign list. */}
             {!activeListId && (
-              <Link href="/import" class="btn btn-secondary btn-sm">
-                Import CSV
-              </Link>
+              <>
+                <Link href="/import" class="btn btn-secondary btn-sm">
+                  Import CSV
+                </Link>
+                {sourcing && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={sourcing.onOpen}
+                    data-testid="source-prospects-button"
+                  >
+                    ✨ Source Prospects
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -529,6 +546,9 @@ export function ProspectsPresenter({
         }}
         onSend={onBatchText}
       />
+
+      {/* Source Prospects modal — owned state lives in useSourceProspects. */}
+      {sourcing && <SourceProspectsModal {...sourcing} />}
     </div>
   );
 }

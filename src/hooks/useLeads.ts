@@ -51,6 +51,11 @@ export const LEAD_SOURCES = [
   'Facebook',
   'Website',
   'Drive for Dollars',
+  // S-series sourcing adapters — mirrors leads/constants.py VALID_LEAD_SOURCES
+  // (the parity test fails if these drift; 'Other' stays last for UI grouping).
+  'Permit',
+  'GC License',
+  'Contractor License',
   'Other',
 ] as const;
 

@@ -180,6 +180,9 @@ export function useProspects() {
     // previous hook but kept off the public bag.
     error: list.pageError ?? list.listsError ?? actionError,
     onSelectList: list.onSelectList,
+    // Exposed so the sourcing modal can refresh the sidebar after a commit
+    // (the new buyer/campaign list must appear without a page reload).
+    refetchCampaignLists,
     onCloseTab: list.onCloseTab,
     onPageChange: list.onPageChange,
     onRowClick: handleRowClick,

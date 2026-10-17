@@ -2276,6 +2276,216 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// SOURCING (Prospects page "Source Prospects" modal)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Destination vocabulary for a sourcing job. Mirrors the backend
+ * `Destination` Literal and the sourcing_jobs.destination CHECK.
+ */
+export const SOURCING_DESTINATIONS = [
+  { value: 'prospect', label: 'Prospects' },
+  { value: 'buyer', label: 'Buyers' },
+  { value: 'agent', label: 'Agents' },
+] as const;
+
+export type SourcingDestination = (typeof SOURCING_DESTINATIONS)[number]['value'];
+
+/** One registry adapter eligible for the selected market/destination. */
+export interface SourcingAdapterInfo {
+  slug: string;
+  tier: string;
+  includes_phone: boolean;
+  has_zip: boolean;
+}
+
+/** Per-source progress entry from sourcing_jobs.sources_json. */
+export interface SourcingSourceProgress {
+  slug: string;
+  tier: string;
+  /** pending | done | skipped | failed */
+  status: string;
+  found: number;
+  phones: number;
+  error: string | null;
+  note: string | null;
+}
+
+export type SourcingJobStatus =
+  | 'pending'
+  | 'running'
+  | 'enriching'
+  | 'completed'
+  | 'failed'
+  | 'discarded'
+  | 'committed';
+
+/** Polled job payload (GET /api/sourcing/jobs/{id}). */
+export interface SourcingJob {
+  id: string;
+  status: SourcingJobStatus;
+  market_city: string | null;
+  market_state: string;
+  zip_codes: string[];
+  destination: SourcingDestination;
+  include_paid: boolean;
+  max_enrich_limit: number | null;
+  list_name: string | null;
+  found_count: number;
+  phone_count: number;
+  enriched_count: number;
+  sources: SourcingSourceProgress[];
+  error: string | null;
+  committed_list_id: string | null;
+  created_at: string;
+  updated_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+/** 202 response for POST /api/sourcing/jobs. */
+export interface SourcingJobCreated {
+  job_id: string;
+}
+
+/** One normalized candidate row (internal dedupe keys are not exposed). */
+export interface SourcingCandidate {
+  id: string;
+  business_name: string | null;
+  owner_name: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string;
+  city: string | null;
+  state: string | null;
+  zip_code: string | null;
+  source_slug: string;
+  source_url: string | null;
+  lead_source: string;
+  kind: string;
+  has_phone: boolean;
+  created_at: string;
+}
+
+/** Paged candidate preview envelope. */
+export interface SourcingCandidateListResponse {
+  items: SourcingCandidate[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+/** Commit result (idempotent for an already-committed job). */
+export interface SourcingCommitResult {
+  list_id: string;
+  list_name: string;
+  imported_count: number;
+}
+
+/** POST /api/sourcing/jobs body. */
+export interface SourcingJobPayload {
+  market_state: string;
+  market_city?: string;
+  zip_codes?: string[];
+  destination: SourcingDestination;
+  include_paid?: boolean;
+  max_enrich_limit?: number;
+  list_name: string;
+}
+
+/**
+ * Registry-filtered adapter preview for the modal. An empty array is a valid
+ * answer — the modal disables Start Sourcing.
+ * GET /api/sourcing/adapters
+ */
+export async function apiGetSourcingAdapters(params: {
+  market_state: string;
+  market_city?: string;
+  destination: SourcingDestination;
+  include_paid?: boolean;
+}): Promise<SourcingAdapterInfo[]> {
+  return get<SourcingAdapterInfo[]>(
+    `/api/sourcing/adapters${toQuery({
+      market_state: params.market_state,
+      market_city: params.market_city,
+      destination: params.destination,
+      include_paid: params.include_paid ?? false,
+    })}`,
+  );
+}
+
+/**
+ * Start a sourcing job. 202 Accepted; the backend BackgroundTask fills the
+ * candidate table while the modal polls GET /jobs/{id}.
+ * POST /api/sourcing/jobs
+ */
+export async function apiStartSourcingJob(body: SourcingJobPayload): Promise<SourcingJobCreated> {
+  return postWithProblemDetail<SourcingJobCreated>(
+    '/api/sourcing/jobs',
+    body,
+    'Failed to start sourcing.',
+  );
+}
+
+/**
+ * Poll a sourcing job (status, derived counts, per-source progress).
+ * GET /api/sourcing/jobs/{id}
+ */
+export async function apiGetSourcingJob(jobId: string): Promise<SourcingJob> {
+  return get<SourcingJob>(`/api/sourcing/jobs/${encodeURIComponent(jobId)}`);
+}
+
+/**
+ * Paged candidate preview for a job (source / phone / ZIP filters supported).
+ * GET /api/sourcing/jobs/{id}/candidates
+ */
+export async function apiGetSourcingCandidates(
+  jobId: string,
+  params: {
+    source_slug?: string;
+    has_phone?: boolean;
+    zip_code?: string;
+    page?: number;
+    per_page?: number;
+  } = {},
+): Promise<SourcingCandidateListResponse> {
+  return get<SourcingCandidateListResponse>(
+    `/api/sourcing/jobs/${encodeURIComponent(jobId)}/candidates${toQuery({
+      source_slug: params.source_slug,
+      has_phone: params.has_phone,
+      zip_code: params.zip_code,
+      page: params.page,
+      per_page: params.per_page,
+    })}`,
+  );
+}
+
+/**
+ * Commit a completed job into a campaign list (idempotent). The optional
+ * list_name overrides the name stored on the job.
+ * POST /api/sourcing/jobs/{id}/commit
+ */
+export async function apiCommitSourcingJob(
+  jobId: string,
+  body?: { list_name?: string },
+): Promise<SourcingCommitResult> {
+  return postWithProblemDetail<SourcingCommitResult>(
+    `/api/sourcing/jobs/${encodeURIComponent(jobId)}/commit`,
+    body ?? {},
+    'Failed to commit sourced contacts.',
+  );
+}
+
+/**
+ * Discard a job and delete its candidates (committed jobs refuse with 409).
+ * DELETE /api/sourcing/jobs/{id}
+ */
+export async function apiDiscardSourcingJob(jobId: string): Promise<void> {
+  return del(`/api/sourcing/jobs/${encodeURIComponent(jobId)}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // COMMUNICATIONS / SMS (Messages page + batch texting)
 // ─────────────────────────────────────────────────────────────────────────────
 
