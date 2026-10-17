@@ -1,15 +1,12 @@
 /**
- * pages/Prospects.tsx
+ * frontend/src/pages/Prospects.tsx
  *
- * IDE-style Prospects page.
- * Pure wiring — all state, side effects, and API calls live in
- * hooks/useProspects.ts. Renders via ProspectsPresenter.
+ * Route entry for the IDE-style Prospects page. Thin by design: the container
+ * composes useProspects + useSourceProspects and renders the pure presenter.
  */
 
-import { ProspectsPresenter } from '../components/presenters/ProspectsPresenter';
-import { useProspects } from '../hooks/useProspects';
+import { ProspectsContainer } from '../components/containers/ProspectsContainer';
 
 export function Prospects() {
-  const prospects = useProspects();
-  return <ProspectsPresenter {...prospects} />;
+  return <ProspectsContainer />;
 }

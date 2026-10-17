@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/preact';
 
 import { ProspectsPresenter } from './ProspectsPresenter';
+import type { SourceProspectsModalProps } from './SourceProspectsModal';
 import type { Lead, SmsBatchResult } from '../../lib/types';
 
 const BASE_PROPS = {
@@ -62,6 +63,39 @@ const BASE_PROPS = {
   batchTextSending: false,
   batchTextError: null,
   onBatchText: vi.fn(async () => ({ queued_count: 0, skipped_count: 0, skipped: [] }) as SmsBatchResult),
+};
+
+const SOURCING_PROPS: SourceProspectsModalProps = {
+  isOpen: false,
+  onOpen: vi.fn(),
+  onClose: vi.fn(),
+  form: {
+    marketState: 'TN',
+    marketCity: 'Nashville',
+    zipCodes: '',
+    destination: 'buyer',
+    includePaid: false,
+    listName: 'Sourced - Nashville, TN',
+  },
+  onFieldChange: vi.fn(),
+  adapters: [],
+  adaptersLoading: false,
+  adaptersError: null,
+  job: null,
+  jobError: null,
+  candidates: [],
+  candidatesTotal: 0,
+  candidatesLoading: false,
+  candidatesError: null,
+  starting: false,
+  startError: null,
+  committing: false,
+  commitError: null,
+  discarding: false,
+  committed: null,
+  onStart: vi.fn(),
+  onCommit: vi.fn(),
+  onDiscard: vi.fn(),
 };
 
 describe('ProspectsPresenter action buttons', () => {
@@ -147,6 +181,54 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.getByText('Texted')).toBeInTheDocument();
     expect(screen.getByText('Fresh Import')).toBeInTheDocument();
     expect(screen.getAllByText('Texted')).toHaveLength(1);
+  });
+
+  it('offers Source Prospects next to Import CSV on the All Prospects view', () => {
+    const onOpen = vi.fn();
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId={null}
+        sourcing={{ ...SOURCING_PROPS, onOpen }}
+      />,
+    );
+
+    expect(screen.getByText('Import CSV')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('source-prospects-button'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    // The modal is closed until onOpen flips the hook's isOpen flag.
+    expect(screen.queryByTestId('source-prospects-modal')).not.toBeInTheDocument();
+  });
+
+  it('hides Source Prospects when a campaign list is open', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId="prospect-callbacks-list"
+        sourcing={SOURCING_PROPS}
+      />,
+    );
+
+    expect(screen.queryByTestId('source-prospects-button')).not.toBeInTheDocument();
+  });
+
+  it('hides Source Prospects when the sourcing hook is not wired', () => {
+    render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} />);
+
+    expect(screen.queryByTestId('source-prospects-button')).not.toBeInTheDocument();
+  });
+
+  it('renders the sourcing modal when the hook reports it open', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId={null}
+        sourcing={{ ...SOURCING_PROPS, isOpen: true }}
+      />,
+    );
+
+    expect(screen.getByTestId('source-prospects-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('source-start-button')).toBeDisabled();
   });
 });
 
