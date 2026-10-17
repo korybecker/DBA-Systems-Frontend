@@ -26,6 +26,8 @@ import type { Lead } from '../../lib/types';
 function makeLead(overrides: Partial<Lead> = {}): Lead {
   return {
     id: 'lead-1',
+    call_count: 0,
+    answered_count: 0,
     source_url: null,
     address: '[Address Pending - Meta Lead]',
     listed_price: null,

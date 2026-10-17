@@ -20,6 +20,8 @@ import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { OfferModal } from '../components/presenters/OfferModal';
 import { CallHistory } from '../components/common/CallHistory';
+import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
+import { apiCreateRecordingAudioUrl, apiGetCallLogs } from '../api/client';
 import {
   Alert,
   Badge,
@@ -266,6 +268,21 @@ export function LeadDetail({ params }: LeadDetailProps) {
   // Meta ad creative for an attributed Facebook lead (null/no-op otherwise).
   const adCreative = useLeadAdCreative(lead);
 
+  // Shared OfferModal prop-bag (PR 4 §8.4); must precede the early returns so
+  // the hook order stays stable while the lead loads.
+  const offerTarget = useOfferModalTarget(
+    lead
+      ? {
+          id: lead.id,
+          source: lead.agent_id ? 'agents' : 'prospects',
+          email: lead.owner_email,
+          sellerName: lead.owner_name,
+          agentName: agent?.full_name,
+          agentEmail: agent?.email,
+        }
+      : null,
+  );
+
   if (isLoading) {
     return <LoadingBlock />;
   }
@@ -409,7 +426,11 @@ export function LeadDetail({ params }: LeadDetailProps) {
         <Card>
           <CardBody>
             <CardTitle>Call History</CardTitle>
-            <CallHistory leadId={lead.id} />
+            <CallHistory
+              leadId={lead.id}
+              loadCallLogs={apiGetCallLogs}
+              createRecordingAudioUrl={apiCreateRecordingAudioUrl}
+            />
           </CardBody>
         </Card>
       </div>
@@ -427,13 +448,8 @@ export function LeadDetail({ params }: LeadDetailProps) {
           agent; off-market leads default to the Direct Cash flow. */}
       <OfferModal
         isOpen={isOfferModalOpen}
-        prospectOrLeadId={lead.id}
-        dialerSource={lead.agent_id ? 'agents' : 'prospects'}
+        {...offerTarget}
         agentId={lead.agent_id || undefined}
-        defaultEmail={lead.owner_email || ''}
-        defaultSellerName={lead.owner_name || ''}
-        defaultAgentName={agent?.full_name || ''}
-        defaultAgentEmail={agent?.email || ''}
         canEditDocument={canCustomizeDocuments.value}
         onClose={closeOfferModal}
         onSuccess={(message) => {

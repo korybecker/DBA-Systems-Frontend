@@ -31,6 +31,12 @@ export interface Lead {
   price_cuts: number[] | null;
   raw_description: string | null;
   notes: string | null;
+  // Agent-listing context surfaced when this row came from the agents'
+  // LATERAL listing join (power-dialer agent mode): the listing's address and
+  // price. `property_price` is integer cents (like the DB storage). Null or
+  // absent for off-market prospects. (Previously untyped — known drift closed.)
+  property_address?: string | null;
+  property_price?: number | null;
   kanban_stage: string;
   estimated_repairs: number | null;
   hvac_condition: string | null;
@@ -49,9 +55,9 @@ export interface Lead {
   last_inbound_call_at: string | null;
   // Dial counters derived from call_logs (LeadService): outbound attempts
   // (repeat dials included) and how many the contact answered. Powers the
-  // dialer follow-up/touch counter. Optional so older fixtures stay valid.
-  call_count?: number;
-  answered_count?: number;
+  // dialer follow-up/touch counter. Required (server always emits them).
+  call_count: number;
+  answered_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -151,9 +157,12 @@ export interface Agent {
   source: string | null;
   created_at: string;
   updated_at: string;
-  // From the GET /api/agents LATERAL join on the agent's latest lead
-  // (property_address/property_price are also on the wire but untyped here — known drift).
+  // From the GET /api/agents LATERAL join on the agent's latest lead: the
+  // listing's address/price (`property_price` is integer cents). The drift
+  // where these were on the wire but untyped is now closed.
   property_source_url?: string | null;
+  property_address?: string | null;
+  property_price?: number | null;
   // Most recent inbound call (derived from call_logs in AgentService.get_agents)
   // — powers the "Last Callback" column on the Callbacks list.
   last_inbound_call_at?: string | null;

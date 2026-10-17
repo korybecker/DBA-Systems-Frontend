@@ -6,10 +6,10 @@
  */
 
 import { signal, computed } from '@preact/signals';
+import { apiGetMe, apiLogin, APIError } from '../api/client';
 
 // Constants
 const ACCESS_TOKEN_KEY = 'access_token';
-const API_BASE_URL = '/api';
 
 // RFC 7807 Problem Details type
 export interface ProblemDetail {
@@ -160,18 +160,23 @@ export async function fetchMe(): Promise<OperatorProfile | null> {
   const token = getToken();
   if (!token) return null;
   try {
-    const response = await fetch(`${API_BASE_URL}/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!response.ok) return null;
-    const profile: OperatorProfile = await response.json();
+    const profile = await apiGetMe();
     authState.value = {
       ...authState.value,
       username: profile.username,
       profile,
     };
     return profile;
-  } catch {
+  } catch (err) {
+    // Distinguish a dead session from a transient failure instead of
+    // swallowing everything: a 401 means the stored token is invalid, so
+    // clear it (logout()); anything else (network/5xx) is logged so a real
+    // outage is not silently treated as "no profile".
+    if (err instanceof APIError && err.status === 401) {
+      logout();
+    } else {
+      console.error('Failed to load operator profile:', err);
+    }
     return null;
   }
 }
@@ -202,20 +207,9 @@ export function extractAuthError(err: unknown): { message: string; code: string 
  * Returns TokenResponse on success, throws ProblemDetail on failure
  */
 export async function login(username: string, password: string): Promise<TokenResponse> {
-  const response = await fetch(`${API_BASE_URL}/auth/login`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ username, password }),
-  });
-
-  if (!response.ok) {
-    const error: ProblemDetail = await response.json();
-    throw error;
-  }
-
-  const data: TokenResponse = await response.json();
+  // The HTTP call lives in the single fetch gateway (api/client.ts); this
+  // function owns only the signal/token bookkeeping.
+  const data = await apiLogin(username, password);
   saveToken(data.access_token);
   // Hydrate role/scope profile for UI gating (admin nav, claim buttons).
   await fetchMe();

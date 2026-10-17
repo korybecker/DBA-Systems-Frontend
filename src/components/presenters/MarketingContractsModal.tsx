@@ -16,6 +16,7 @@ import {
   Badge,
   Button,
   FormField,
+  LoadingBlock,
   Modal,
   TextInput,
 } from '../ui';
@@ -86,9 +87,7 @@ export function MarketingContractsModal({
       {agentListings.error && <Alert variant="error">{agentListings.error}</Alert>}
       <div class="max-h-64 overflow-auto rounded-box border border-base-300">
         {agentListings.isLoading ? (
-          <div class="text-center py-6">
-            <span class="loading loading-spinner loading-md"></span>
-          </div>
+          <LoadingBlock height="h-24" size="md" />
         ) : listings.length === 0 ? (
           <p class="text-center py-6 text-base-content/50">
             This agent has no listings with an address yet.
@@ -170,9 +169,7 @@ export function MarketingContractsModal({
       <div class="divider">Versions</div>
       {documentsError && <Alert variant="error">{documentsError}</Alert>}
       {documentsLoading ? (
-        <div class="text-center py-6">
-          <span class="loading loading-spinner loading-md"></span>
-        </div>
+        <LoadingBlock height="h-24" size="md" />
       ) : documents.length === 0 ? (
         <p class="text-base-content/50 py-2 text-sm">
           No contracts generated yet. Select listings and generate.

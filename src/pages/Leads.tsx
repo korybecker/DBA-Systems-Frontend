@@ -30,6 +30,10 @@ import {
   TextInput,
 } from '../components/ui';
 
+// Canonical lead-source string (single source of truth in hooks/useLeads):
+// picking the 'Agent Listing' source reveals the agent search field.
+const AGENT_LISTING_SOURCE = LEAD_SOURCES[0];
+
 interface LeadCardProps {
   lead: BoardLead;
   /** Suppress the agent caption when the card is nested in an agent group. */
@@ -221,7 +225,7 @@ function AddLeadModal({
   }, [isOpen]);
 
   useEffect(() => {
-    if (leadSource === 'Agent Listing') {
+    if (leadSource === AGENT_LISTING_SOURCE) {
       setShowAgentSearch(true);
     } else {
       setShowAgentSearch(false);

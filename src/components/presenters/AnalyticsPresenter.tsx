@@ -7,6 +7,7 @@
  */
 
 import type { AnalyticsPeriod } from '../../api/client';
+import { KANBAN_STAGES } from '../../hooks/useLeads';
 import {
   Alert,
   ButtonGroup,
@@ -17,6 +18,10 @@ import {
   Stats,
   TableEmptyRow,
 } from '../ui';
+
+// Canonical stage name (single source of truth in hooks/useLeads) — the funnel
+// highlights the 'Under Contract' row without re-inlining the string.
+const UNDER_CONTRACT_STAGE = KANBAN_STAGES[3];
 
 interface AnalyticsPresenterProps {
   period: AnalyticsPeriod;
@@ -166,7 +171,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             }
           >
             {funnel.lead_funnel.map((s: any) => (
-              <tr key={s.stage} class={s.stage === 'Under Contract' ? 'font-bold' : ''}>
+              <tr key={s.stage} class={s.stage === UNDER_CONTRACT_STAGE ? 'font-bold' : ''}>
                 <td>{s.stage}</td>
                 <td>{s.current_count}</td>
                 <td>{s.entries}</td>

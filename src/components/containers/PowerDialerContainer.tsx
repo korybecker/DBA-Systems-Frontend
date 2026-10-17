@@ -31,6 +31,10 @@ import {
 import type { Lead } from '../../lib/types';
 import type { RecurrenceConfig } from '../../lib/recurrence';
 import { useVoice } from '../../hooks/useVoice';
+import { useDisclosure } from '../../hooks/useDisclosure';
+import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
+import { LEAD_SOURCES } from '../../hooks/useLeads';
+import { centsToDollars, formatPrice } from '../../lib/format';
 import { Alert } from '../ui';
 
 export interface PowerDialerContainerProps {
@@ -39,6 +43,13 @@ export interface PowerDialerContainerProps {
   /** Buyer-list queue: offer "Qualify to Buyer" (adds to the Buyers page). */
   isBuyerList?: boolean;
 }
+
+/**
+ * Pocket listings are leads tagged with the 'Agent Listing' pipeline marker.
+ * The string is shared via the lead-source vocabulary in hooks/useLeads; keep a
+ * single named reference here instead of re-inlining the literal (PR 4 §8.7).
+ */
+const AGENT_LISTING_STAGE = LEAD_SOURCES[0];
 
 /**
  * Resolves the target phone number and contact name from either direct fields
@@ -96,9 +107,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [countdown, setCountdown] = useState<number | null>(null);
 
   // ── Modal state ─────────────────────────────────────────────
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const followUpModal = useDisclosure();
   const [modalEntityId, setModalEntityId] = useState<string | null>(null);
-  const [isOfferModalOpen, setIsOfferModalOpen] = useState(false);
+  const offerModal = useDisclosure();
 
   const [notesDraft, setNotesDraft] = useState('');
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
@@ -113,11 +124,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // ── Property Association State ──────────────────────────────
   const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-  const [isAddPropertyModalOpen, setIsAddPropertyModalOpen] = useState(false);
+  const addPropertyModal = useDisclosure();
   const [newPropertyAddress, setNewPropertyAddress] = useState('');
 
   // ── Qualify-to-Lead listing picker (agent lists) ────────────
-  const [isQualifyLeadsModalOpen, setIsQualifyLeadsModalOpen] = useState(false);
+  const qualifyLeadsModal = useDisclosure();
   const [qualifySelectedIds, setQualifySelectedIds] = useState<string[]>([]);
   const [isQualifyingListings, setIsQualifyingListings] = useState(false);
 
@@ -441,7 +452,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // Deals regardless — the same promotion the plain disposition always did.
   const handleQualifyToLead = useCallback(() => {
     if (!isAgentList) return;
-    const pending = agentProperties.filter((p) => p.kanban_stage === 'Agent Listing');
+    const pending = agentProperties.filter((p) => p.kanban_stage === AGENT_LISTING_STAGE);
     if (pending.length === 0) {
       // No pocket listings — keep the original agent disposition path.
       const agentId = queue[queueIndex]?.id;
@@ -449,7 +460,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       return;
     }
     setQualifySelectedIds(pending.map((p) => p.id));
-    setIsQualifyLeadsModalOpen(true);
+    qualifyLeadsModal.open();
   }, [isAgentList, agentProperties, queue, queueIndex, handleDisposition]);
 
   const handleToggleQualifyListing = useCallback((id: string) => {
@@ -460,7 +471,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   const handleSelectAllQualifyListings = useCallback(() => {
     setQualifySelectedIds(
-      agentProperties.filter((p) => p.kanban_stage === 'Agent Listing').map((p) => p.id),
+      agentProperties.filter((p) => p.kanban_stage === AGENT_LISTING_STAGE).map((p) => p.id),
     );
   }, [agentProperties]);
 
@@ -470,7 +481,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (!isAgentList) return;
     const agentId = queue[queueIndex]?.id;
     const toSend = agentProperties.filter(
-      (p) => p.kanban_stage === 'Agent Listing' && qualifySelectedIds.includes(p.id),
+      (p) => p.kanban_stage === AGENT_LISTING_STAGE && qualifySelectedIds.includes(p.id),
     );
 
     autoHangup();
@@ -502,7 +513,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         prev.map((p) => (sent.has(p.id) ? { ...p, kanban_stage: 'Ingested' } : p)),
       );
 
-      setIsQualifyLeadsModalOpen(false);
+      qualifyLeadsModal.close();
       setActionSuccessMessage(
         toSend.length > 0
           ? `${toSend.length} listing${toSend.length === 1 ? '' : 's'} sent to Leads!`
@@ -522,11 +533,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // ── Follow-up modal handlers ───────────────────────────────
   const handleOpenFollowUpModal = useCallback((entityId: string) => {
     setModalEntityId(entityId);
-    setIsModalOpen(true);
+    followUpModal.open();
   }, []);
 
   const handleCloseModal = useCallback(() => {
-    setIsModalOpen(false);
+    followUpModal.close();
     setModalEntityId(null);
   }, []);
 
@@ -596,7 +607,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
       pushHistory({ index: queueIndex });
 
-      setIsModalOpen(false);
+      followUpModal.close();
       setModalEntityId(null);
       setActionSuccessMessage('Follow-up Scheduled Successfully!');
     } catch (err) {
@@ -613,7 +624,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       const newLead = await apiCreateLead({
         address: newPropertyAddress,
         agent_id: currentEntity.id,
-        kanban_stage: 'Agent Listing',
+        kanban_stage: AGENT_LISTING_STAGE,
         owner_name: currentEntity.full_name,
         owner_phone: currentEntity.phone
       });
@@ -621,7 +632,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       // Immediately push to state and auto-select it
       setAgentProperties(prev => [...prev, newLead]);
       setSelectedPropertyId(newLead.id);
-      setIsAddPropertyModalOpen(false);
+      addPropertyModal.close();
       setNewPropertyAddress('');
     } catch (err) {
       console.error("Failed to add pocket listing:", err);
@@ -809,9 +820,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   
   if (rawEntity) {
     if (isAgentList) {
-      const dollars = Math.round(Number(rawEntity.property_price || 0) / 100);
-      const formattedPrice = dollars > 0
-        ? ` ($${dollars.toLocaleString()})`
+      // property_price is stored in cents (unlike Lead.listed_price, which the
+      // wire already carries in dollars) — route through the shared helpers.
+      const propertyDollars = Math.round(centsToDollars(Number(rawEntity.property_price || 0)));
+      const formattedPrice = propertyDollars > 0
+        ? ` (${formatPrice(propertyDollars)})`
         : '';
 
       const propertyContext = rawEntity.property_address
@@ -845,6 +858,28 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     ? agentProperties.find((p) => p.id === selectedPropertyId) || null
     : null;
 
+  // Shared OfferModal prop-bag (PR 4 §8.4); called before the error early-return
+  // so the hook order stays stable.
+  const offerModalTarget = useOfferModalTarget(
+    isAgentList
+      ? {
+          id: selectedPropertyId || undefined,
+          source: 'agents',
+          email: selectedAgentProperty?.owner_email,
+          sellerName: selectedAgentProperty?.owner_name,
+          agentName: rawEntity?.full_name,
+          agentEmail: rawEntity?.email,
+        }
+      : {
+          id: rawEntity?.id,
+          source: 'prospects',
+          email: rawEntity?.owner_email || rawEntity?.email,
+          sellerName: rawEntity?.owner_name,
+          agentName: '',
+          agentEmail: '',
+        },
+  );
+
   // ── Error state ─────────
   if (error) {
     return (
@@ -873,7 +908,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onNoAnswer={handleNoAnswer}
         onDead={handleDead}
         onVerifyContact={handleVerifyContact}
-        onOpenOfferModal={() => setIsOfferModalOpen(true)} 
+        onOpenOfferModal={offerModal.open}
         onRecordVerbalOffer={handleRecordVerbalOffer}
         isRecordingVerbalOffer={isRecordingVerbalOffer}
         callStatus={callStatus}
@@ -894,8 +929,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         agentProperties={agentProperties}
         selectedPropertyId={selectedPropertyId}
         onSelectProperty={setSelectedPropertyId}
-        isAddPropertyModalOpen={isAddPropertyModalOpen}
-        setAddPropertyModalOpen={setIsAddPropertyModalOpen}
+        isAddPropertyModalOpen={addPropertyModal.isOpen}
+        setAddPropertyModalOpen={addPropertyModal.setOpen}
         newPropertyAddress={newPropertyAddress}
         setNewPropertyAddress={setNewPropertyAddress}
         onAddPocketListing={handleAddPocketListing}
@@ -909,7 +944,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       />
       
       <FollowUpModal
-        isOpen={isModalOpen}
+        isOpen={followUpModal.isOpen}
         leadId={isAgentList ? null : modalEntityId}
         agentId={isAgentList ? modalEntityId : null}
         onClose={handleCloseModal}
@@ -917,38 +952,25 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       />
 
       <OfferModal
-        isOpen={isOfferModalOpen}
-        prospectOrLeadId={isAgentList ? (selectedPropertyId || undefined) : rawEntity?.id}
-        dialerSource={isAgentList ? 'agents' : 'prospects'}
+        isOpen={offerModal.isOpen}
+        {...offerModalTarget}
         agentId={isAgentList ? (rawEntity?.id || undefined) : undefined}
-        defaultEmail={
-          isAgentList
-            ? (selectedAgentProperty?.owner_email || '')
-            : (rawEntity?.owner_email || rawEntity?.email || '')
-        }
-        defaultSellerName={
-          isAgentList
-            ? (selectedAgentProperty?.owner_name || '')
-            : (rawEntity?.owner_name || '')
-        }
-        defaultAgentName={isAgentList ? (rawEntity?.full_name || '') : ''}
-        defaultAgentEmail={isAgentList ? (rawEntity?.email || '') : ''}
-        onClose={() => setIsOfferModalOpen(false)}
+        onClose={offerModal.close}
         onSuccess={(message) => {
-          setIsOfferModalOpen(false);
+          offerModal.close();
           setActionSuccessMessage(message || 'Offer sent!');
         }}
       />
 
       <QualifyLeadsModal
-        isOpen={isQualifyLeadsModalOpen}
-        listings={agentProperties.filter((p) => p.kanban_stage === 'Agent Listing')}
+        isOpen={qualifyLeadsModal.isOpen}
+        listings={agentProperties.filter((p) => p.kanban_stage === AGENT_LISTING_STAGE)}
         selectedIds={qualifySelectedIds}
         onToggle={handleToggleQualifyListing}
         onSelectAll={handleSelectAllQualifyListings}
         onClearAll={handleClearQualifyListings}
         onConfirm={handleConfirmQualifyListings}
-        onClose={() => setIsQualifyLeadsModalOpen(false)}
+        onClose={qualifyLeadsModal.close}
         isSubmitting={isQualifyingListings}
       />
     </div>

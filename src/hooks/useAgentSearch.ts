@@ -5,16 +5,23 @@
  * Replaces the hand-rolled setTimeout + dynamic import previously
  * embedded in the Add Lead modal.
  *
+ * S-13: now a thin wrapper over useSearchOptions (the single debounced
+ * search implementation) that re-maps the generic keys to the agent-picker
+ * contract and preserves the "picked result does not re-fire a search" skip.
+ *
  * `select(value)` fills the input from a picked result WITHOUT re-firing a
  * search for the just-populated text (pickers that set the input to the picked
- * agent name used to trigger a second, redundant debounced request).
+ * agent name used to trigger a second, redundant debounced request). The skip
+ * is implemented in the fetcher passed to useSearchOptions: the debounced
+ * effect still runs, but recognises the picked value and resolves an empty
+ * list (results + dropdown cleared) instead of hitting the API.
  * `setAgentSearch` is the typing path (it clears the skip marker).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useRef, useState } from 'preact/hooks';
 import { apiSearchAgents } from '../api/client';
 import type { Agent } from '../lib/types';
-import { useDebounce } from './useDebounce';
+import { useSearchOptions } from './useSearchOptions';
 
 export interface UseAgentSearchResult {
   agentSearch: string;
@@ -27,95 +34,76 @@ export interface UseAgentSearchResult {
   agentSearching: boolean;
   showAgentDropdown: boolean;
   setShowAgentDropdown: (show: boolean) => void;
+  /** Last search failure, surfaced for the picker's error state (S-15). */
+  error: string | null;
   reset: () => void;
 }
 
 export function useAgentSearch(): UseAgentSearchResult {
-  const [agentSearch, setAgentSearchState] = useState('');
-  const [agentResults, setAgentResults] = useState<Agent[]>([]);
-  const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
-  const [agentSearching, setAgentSearching] = useState(false);
-  const [showAgentDropdown, setShowAgentDropdown] = useState(false);
+  // The picked-result skip: holds the input value a selection just populated,
+  // so the debounced effect skips the redundant request for it.
   const skipSearchRef = useRef<string | null>(null);
+  const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null);
 
-  const debouncedSearch = useDebounce(agentSearch, 300);
-
-  const setAgentSearch = useCallback((value: string) => {
-    skipSearchRef.current = null;
-    setAgentSearchState(value);
+  const search = useCallback((query: string): Promise<Agent[]> => {
+    if (skipSearchRef.current !== null && query === skipSearchRef.current) {
+      skipSearchRef.current = null;
+      return Promise.resolve([]);
+    }
+    // Let failures reject so useSearchOptions routes them into its error state.
+    return apiSearchAgents(query);
   }, []);
 
-  const select = useCallback((value: string) => {
-    skipSearchRef.current = value;
-    setAgentSearchState(value);
-    setShowAgentDropdown(false);
-  }, []);
+  const base = useSearchOptions<Agent>(search, (agent) => agent.full_name, 2);
 
-  useEffect(() => {
-    if (skipSearchRef.current !== null && debouncedSearch === skipSearchRef.current) {
+  const setAgentSearch = useCallback(
+    (value: string) => {
       skipSearchRef.current = null;
-      setAgentResults([]);
-      setShowAgentDropdown(false);
-      return;
-    }
+      base.setQuery(value);
+    },
+    [base.setQuery],
+  );
 
-    if (!debouncedSearch || debouncedSearch.length < 2) {
-      setAgentResults([]);
-      setShowAgentDropdown(false);
-      return;
-    }
+  const select = useCallback(
+    (value: string) => {
+      skipSearchRef.current = value;
+      base.setQuery(value);
+      base.setShowDropdown(false);
+    },
+    [base.setQuery, base.setShowDropdown],
+  );
 
-    let cancelled = false;
-    setAgentSearching(true);
-
-    apiSearchAgents(debouncedSearch)
-      .then((results) => {
-        if (cancelled) return;
-        setAgentResults(results);
-        setShowAgentDropdown(results.length > 0);
-      })
-      .catch(() => {
-        if (!cancelled) setAgentResults([]);
-      })
-      .finally(() => {
-        if (!cancelled) setAgentSearching(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedSearch]);
-
-  const selectAgent = (agent: Agent | null) => {
-    setSelectedAgent(agent);
-    if (agent) {
-      // Fill the input without re-searching the picked name.
-      select(agent.full_name);
-    } else {
-      skipSearchRef.current = null;
-      setAgentSearchState('');
-    }
-  };
+  const selectAgent = useCallback(
+    (agent: Agent | null) => {
+      setSelectedAgent(agent);
+      if (agent) {
+        // Fill the input without re-searching the picked name.
+        select(agent.full_name);
+      } else {
+        skipSearchRef.current = null;
+        base.setQuery('');
+      }
+    },
+    [select, base.setQuery],
+  );
 
   const reset = useCallback(() => {
     skipSearchRef.current = null;
-    setAgentSearchState('');
-    setAgentResults([]);
     setSelectedAgent(null);
-    setAgentSearching(false);
-    setShowAgentDropdown(false);
-  }, []);
+    base.reset();
+  }, [base.reset]);
 
   return {
-    agentSearch,
+    agentSearch: base.query,
     setAgentSearch,
     select,
-    agentResults,
+    agentResults: base.results,
     selectedAgent,
     selectAgent,
-    agentSearching,
-    showAgentDropdown,
-    setShowAgentDropdown,
+    agentSearching: base.searching,
+    showAgentDropdown: base.showDropdown,
+    setShowAgentDropdown: base.setShowDropdown,
+    error: base.error,
     reset,
   };
 }

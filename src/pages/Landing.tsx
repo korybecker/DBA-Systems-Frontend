@@ -11,6 +11,7 @@ import { useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import { Button } from '../components/ui';
 import { OrgSignupModal } from '../components/OrgSignupModal';
+import { useDisclosure } from '../hooks/useDisclosure';
 import { PendingApproval } from './PendingApproval';
 
 const FEATURES = [
@@ -33,7 +34,7 @@ const FEATURES = [
 
 export function Landing() {
   const [, setLocation] = useLocation();
-  const [isSignupOpen, setIsSignupOpen] = useState(false);
+  const signupModal = useDisclosure();
   const [pendingOrgName, setPendingOrgName] = useState<string | null>(null);
 
   // PoC global lock screen after a successful registration.
@@ -61,7 +62,7 @@ export function Landing() {
               campaign lists, power dialing, and offer generation in one workspace.
             </p>
             <div class="flex flex-col sm:flex-row gap-3 justify-center">
-              <Button size="lg" onClick={() => setIsSignupOpen(true)}>
+              <Button size="lg" onClick={signupModal.open}>
                 Create Organization
               </Button>
               <Button size="lg" variant="neutral" outline onClick={() => setLocation('/login')}>
@@ -95,10 +96,10 @@ export function Landing() {
       </footer>
 
       <OrgSignupModal
-        open={isSignupOpen}
-        onClose={() => setIsSignupOpen(false)}
+        open={signupModal.isOpen}
+        onClose={signupModal.close}
         onSuccess={(orgName) => {
-          setIsSignupOpen(false);
+          signupModal.close();
           setPendingOrgName(orgName);
         }}
       />

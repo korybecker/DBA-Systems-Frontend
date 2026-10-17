@@ -36,6 +36,7 @@ import type {
   TrashEvent,
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
+import type { OperatorProfile, TokenResponse } from '../lib/auth';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -76,36 +77,51 @@ export class APIError extends Error {
 }
 
 /**
- * Handle a fetch Response: if 401, logout and redirect immediately.
- * Otherwise throw an APIError on non-ok status.
+ * Centralized RFC 7807 problem-detail extraction + 401 contract (S-11/S-12).
+ *
+ * The 12+ hand-rolled extractors and the 20+ duplicated `logout() + redirect`
+ * blocks used to be copy-pasted across this file (the KNOWN DRIFT tracked in
+ * src/api/AGENTS.md). They now all funnel through this ONE helper.
+ *
+ * - 401 => the JWT is dead: logout(), redirect to /login, then throw
+ *   APIError(401) so the promise never resolves into a success path.
+ * - any other non-ok => throw APIError carrying the most specific
+ *   human-readable message: `detail.detail` (FastAPI's double-wrapped problem
+ *   body) ?? `detail` (a bare string body) ?? `fallback` ??
+ *   `Request failed: <status>`.
+ *
+ * Only call this for a NON-OK response: it always throws (`never`).
  */
-async function handleResponse<T>(res: Response): Promise<T> {
+async function handleProblemDetail(res: Response, fallback?: string): Promise<never> {
   if (res.status === 401) {
     logout();
     window.location.href = '/login';
-    // Never resolves — redirect is imperative
     throw new APIError('Unauthorized', 401);
   }
+  const fallbackMessage = fallback || `Request failed: ${res.status}`;
+  const errData = await res.json().catch(() => null);
+  const detail = errData?.detail?.detail || errData?.detail || fallbackMessage;
+  throw new APIError(typeof detail === 'string' ? detail : fallbackMessage, res.status);
+}
+
+/**
+ * Handle a fetch Response: if 401, logout and redirect immediately.
+ * Otherwise throw an APIError (with the parsed RFC 7807 detail) on non-ok.
+ */
+async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${res.status}`, res.status);
+    await handleProblemDetail(res);
   }
   return res.json() as Promise<T>;
 }
 
 /**
  * Handle a response that returns no JSON body (e.g. 204 No Content).
- * Applies the same 401 redirect and error semantics as handleResponse.
+ * Applies the same 401 redirect and problem-detail semantics as handleResponse.
  */
 async function handleVoidResponse(res: Response): Promise<void> {
-  if (res.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new APIError(body || `Request failed: ${res.status}`, res.status);
+    await handleProblemDetail(res);
   }
 }
 
@@ -172,15 +188,8 @@ async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: 
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || fallback;
-    throw new APIError(typeof detail === 'string' ? detail : fallback, response.status);
+    await handleProblemDetail(response, fallback);
   }
   return response.json() as Promise<T>;
 }
@@ -203,15 +212,8 @@ async function deleteWithProblemDetail<T>(path: string, fallback: string): Promi
     method: 'DELETE',
     headers: authHeaders(),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || fallback;
-    throw new APIError(typeof detail === 'string' ? detail : fallback, response.status);
+    await handleProblemDetail(response, fallback);
   }
   return response.json() as Promise<T>;
 }
@@ -225,6 +227,52 @@ function toQuery(params: Record<string, string | number | boolean | null | undef
   }
   const qs = search.toString();
   return qs ? `?${qs}` : '';
+}
+
+/**
+ * Normalize a list response that may be a bare array OR an `{ items }`
+ * envelope (§10 trap). The backend is migrating the five deviating list
+ * endpoints to the pagination envelope; shipping this tolerance FIRST means
+ * the views keep working with the current bare arrays AND the future
+ * envelope, so this half can land before the backend change. Callers keep
+ * their existing array return types.
+ */
+export function unwrapItems<T>(d: unknown): T[] {
+  if (Array.isArray(d)) return d as T[];
+  const items = (d as { items?: unknown } | null | undefined)?.items;
+  return Array.isArray(items) ? (items as T[]) : [];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUTH — login + profile hydration (delegated from lib/auth.ts)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Exchange credentials for a JWT. POST /api/auth/login.
+ *
+ * On failure the parsed RFC 7807 body is thrown verbatim (not wrapped) so
+ * Login.tsx can feed it to extractAuthError for the ORG_PENDING branch.
+ */
+export async function apiLogin(username: string, password: string): Promise<TokenResponse> {
+  const response = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!response.ok) {
+    const error: unknown = await response.json();
+    throw error;
+  }
+  return response.json() as Promise<TokenResponse>;
+}
+
+/**
+ * Fetch the current operator's profile (role, scopes, org) for the caller's
+ * Bearer token. GET /api/auth/me. Throws APIError on failure; a 401 is turned
+ * into logout() + redirect by handleResponse (the session is dead).
+ */
+export async function apiGetMe(): Promise<OperatorProfile> {
+  return get<OperatorProfile>('/api/auth/me');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -250,9 +298,7 @@ export async function apiCreateLeadAdCreativeUrl(leadId: string): Promise<string
     headers: authHeaders(),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     throw new APIError(`Failed to load ad creative: ${response.status}`, response.status);
@@ -412,7 +458,7 @@ export interface CampaignList {
  * GET /api/prospects/lists?list_type=PROSPECT|AGENT
  */
 export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promise<CampaignList[]> {
-  return get<CampaignList[]>(`/api/prospects/lists?list_type=${listType}`);
+  return unwrapItems<CampaignList>(await get(`/api/prospects/lists?list_type=${listType}`));
 }
 
 /**
@@ -459,16 +505,8 @@ async function postWithProblemDetail<T>(path: string, body?: unknown, fallback?:
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail =
-      errData?.detail?.detail || errData?.detail || fallback || `Request failed: ${response.status}`;
-    throw new APIError(typeof detail === 'string' ? detail : (fallback || 'Request failed'), response.status);
+    await handleProblemDetail(response, fallback);
   }
   return response.json() as Promise<T>;
 }
@@ -519,9 +557,7 @@ export async function apiSignupOrganization(body: OrgSignupRequest): Promise<Org
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || 'Registration failed';
-    throw new APIError(typeof detail === 'string' ? detail : 'Registration failed', response.status);
+    await handleProblemDetail(response, 'Registration failed');
   }
   return response.json() as Promise<OrgSignupResponse>;
 }
@@ -584,7 +620,7 @@ export interface EmployeeUpdatePayload {
  * GET /api/admin/team
  */
 export async function apiGetTeam(): Promise<TeamEmployee[]> {
-  return get<TeamEmployee[]>('/api/admin/team');
+  return unwrapItems<TeamEmployee>(await get('/api/admin/team'));
 }
 
 /**
@@ -597,15 +633,8 @@ export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || 'Failed to create employee';
-    throw new APIError(typeof detail === 'string' ? detail : 'Failed to create employee', response.status);
+    await handleProblemDetail(response, 'Failed to create employee');
   }
   return response.json() as Promise<TeamEmployee>;
 }
@@ -621,15 +650,8 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || 'Failed to update employee';
-    throw new APIError(typeof detail === 'string' ? detail : 'Failed to update employee', response.status);
+    await handleProblemDetail(response, 'Failed to update employee');
   }
   return response.json() as Promise<TeamEmployee>;
 }
@@ -710,9 +732,8 @@ export interface ApiKeyCreateResponse extends ApiKeySummary {
  * GET /api/api-keys
  */
 export async function apiListApiKeys(): Promise<ApiKeySummary[]> {
-  // Defensive normalization: bare array or {items} wrapper (root AGENTS.md).
-  const data = await get<ApiKeySummary[] | { items?: ApiKeySummary[] }>('/api/api-keys');
-  return Array.isArray(data) ? data : (data.items ?? []);
+  // Bare array or {items} wrapper are both tolerated (§10 envelope tolerance).
+  return unwrapItems<ApiKeySummary>(await get('/api/api-keys'));
 }
 
 /**
@@ -803,15 +824,8 @@ export async function apiCreateAgent(data: {
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || 'Failed to create agent';
-    throw new APIError(typeof detail === 'string' ? detail : 'Failed to create agent', response.status);
+    await handleProblemDetail(response, 'Failed to create agent');
   }
   return response.json() as Promise<Agent>;
 }
@@ -901,16 +915,16 @@ export async function apiStopRecurringEvents(
  * GET /api/events?date=YYYY-MM-DD
  */
 export async function apiGetEventsByDate(date: string): Promise<{ items: EventRecord[] }> {
-  return get<{ items: EventRecord[] }>(`/api/events?date=${encodeURIComponent(date)}`);
+  return { items: unwrapItems<EventRecord>(await get(`/api/events?date=${encodeURIComponent(date)}`)) };
 }
 
 /**
  * Fetch events for an agent. The backend may return a bare array or an
- * { items } wrapper — callers normalize via the `items ?? data ?? []` pattern.
+ * { items } wrapper; both shapes are normalized to an array here (§10).
  * GET /api/events?agent_id=...
  */
 export async function apiGetAgentEvents(agentId: string): Promise<{ items?: EventRecord[] } | EventRecord[]> {
-  return get(`/api/events?agent_id=${encodeURIComponent(agentId)}`);
+  return unwrapItems<EventRecord>(await get(`/api/events?agent_id=${encodeURIComponent(agentId)}`));
 }
 
 /**
@@ -918,8 +932,8 @@ export async function apiGetAgentEvents(agentId: string): Promise<{ items?: Even
  * lifecycle status ('Completed' for finished meetings/calls, 'Canceled' for
  * called-off ones, 'Pending' to reopen). Status changes never trash the event.
  */
-export async function apiUpdateEvent(eventId: string, updates: { notes?: string; event_time?: string; status?: EventStatus }): Promise<any> {
-  return patch(`/api/events/${eventId}`, updates);
+export async function apiUpdateEvent(eventId: string, updates: { notes?: string; event_time?: string; status?: EventStatus }): Promise<EventRecord> {
+  return patch<EventRecord>(`/api/events/${eventId}`, updates);
 }
 
 /**
@@ -1139,9 +1153,7 @@ export async function apiCreateRecordingAudioUrl(recordingSid: string): Promise<
     headers: authHeaders(),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     throw new APIError(`Failed to load recording: ${response.status}`, response.status);
@@ -1211,7 +1223,7 @@ export interface ActiveCall {
 }
 
 export async function apiGetActiveCalls(): Promise<ActiveCall[]> {
-  return get<ActiveCall[]>('/api/dialer/active-calls');
+  return unwrapItems<ActiveCall>(await get('/api/dialer/active-calls'));
 }
 
 /** Response of POST /api/dialer/coaching/join. */
@@ -1318,9 +1330,7 @@ async function postOffer<T>(path: string, body: OfferRequest, fallback: string):
     body: JSON.stringify(body),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     throw new APIError(await extractOfferError(response, fallback), response.status);
@@ -1368,9 +1378,7 @@ export async function apiPreviewOffer(body: PreviewOfferRequest): Promise<Blob> 
     body: JSON.stringify(body),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     throw new APIError(await extractOfferError(response, 'Failed to render preview'), response.status);
@@ -1405,9 +1413,7 @@ export async function apiGetOfferTemplateSource(
     body: JSON.stringify(body),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     throw new APIError(await extractOfferError(response, 'Failed to load the base template'), response.status);
@@ -1486,8 +1492,18 @@ export async function apiPermanentDeleteEvent(eventId: string): Promise<void> {
 // BULK TRASH ACTIONS
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function _bulkAction(url: string, payload: any) {
-  return post<any>(url, payload);
+/**
+ * Shared response for the bulk trash actions (bulk restore / permanent-delete
+ * / empty). Mirrors the backend trash routers, which return exactly one of
+ * these two counters.
+ */
+export interface BulkActionResult {
+  restored_count?: number;
+  deleted_count?: number;
+}
+
+async function _bulkAction(url: string, payload: Record<string, unknown>): Promise<BulkActionResult> {
+  return post<BulkActionResult>(url, payload);
 }
 
 export const apiBulkRestoreLeads = (ids: string[]) => _bulkAction('/api/leads/trash/bulk-restore', { ids });
@@ -1508,20 +1524,132 @@ export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', 
 
 export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly';
 
-export async function apiGetAnalyticsActivity(period: AnalyticsPeriod): Promise<any> {
-  return get<any>(`/api/analytics/activity?period=${period}`);
+/** GET /api/analytics/activity — call/offer/sourcing/scheduling counters. */
+export interface AnalyticsActivityResponse {
+  calls: {
+    total_dials: number;
+    prospect_dials: number;
+    agent_dials: number;
+    conversations: number;
+    contact_rate: number;
+    avg_conversation_seconds: number;
+    inbound_calls: number;
+    missed_inbound: number;
+    vm_drops: number;
+  };
+  offers: {
+    offers_submitted: number;
+    drafts_sent: number;
+    offers_sent: number;
+    verbal_offers_given?: number;
+    contracts_signed: number;
+  };
+  sourcing: {
+    agents_scraped: number;
+    prospects_imported: number;
+    sms_sent: number;
+    sms_failed: number;
+  };
+  scheduling: {
+    followups_scheduled: number;
+    followups_completed: number;
+    followups_overdue: number;
+  };
 }
 
-export async function apiGetAnalyticsFunnel(days: number = 30): Promise<any> {
-  return get<any>(`/api/analytics/funnel?days=${days}`);
+export interface AnalyticsFunnelStage {
+  stage: string;
+  current_count: number;
+  entries: number;
+  unique_leads: number;
 }
 
-export async function apiGetAnalyticsSources(days: number = 90): Promise<any> {
-  return get<any>(`/api/analytics/sources?days=${days}`);
+export interface AnalyticsLeadConversion {
+  from_stage: string;
+  to_stage: string;
+  converted: number;
+  rate: number;
 }
 
-export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise<any> {
-  return get<any>(`/api/analytics/operators?period=${period}`);
+export interface AnalyticsAgentFunnelStage {
+  status: string;
+  current_count: number;
+  transitions_in: number;
+}
+
+/** GET /api/analytics/funnel — lead + agent pipeline stage flow and speed. */
+export interface AnalyticsFunnelResponse {
+  days: number;
+  lead_funnel: AnalyticsFunnelStage[];
+  lead_conversions: AnalyticsLeadConversion[];
+  agent_funnel: AnalyticsAgentFunnelStage[];
+  pocket_listings_per_active_agent?: number;
+  speed: {
+    median_hours_to_first_call: number;
+    median_days_to_offer: number;
+    median_days_offer_to_contract: number;
+  };
+}
+
+export interface AnalyticsSourceRow {
+  lead_source: string;
+  leads: number;
+  dials: number;
+  contact_rate: number;
+  offers: number;
+  offer_rate: number;
+  contracts: number;
+  contract_rate: number;
+  avg_days_to_offer: number;
+}
+
+export interface AnalyticsAgentSourceRow {
+  source: string;
+  agents: number;
+  dials: number;
+  contact_rate: number;
+  nurtured: number;
+  active_deals: number;
+  conversion_rate: number;
+}
+
+/** GET /api/analytics/sources — lead and agent source ROI. */
+export interface AnalyticsSourcesResponse {
+  days: number;
+  sources: AnalyticsSourceRow[];
+  agent_sources?: AnalyticsAgentSourceRow[];
+}
+
+export interface AnalyticsOperatorRow {
+  operator_id: string;
+  dials: number;
+  conversations: number;
+  contact_rate: number;
+  avg_conversation_seconds: number;
+  followups_scheduled: number;
+  offers_submitted: number;
+  contracts_signed: number;
+}
+
+/** GET /api/analytics/operators — per-operator leaderboard rows. */
+export interface AnalyticsOperatorsResponse {
+  operators: AnalyticsOperatorRow[];
+}
+
+export async function apiGetAnalyticsActivity(period: AnalyticsPeriod): Promise<AnalyticsActivityResponse> {
+  return get<AnalyticsActivityResponse>(`/api/analytics/activity?period=${period}`);
+}
+
+export async function apiGetAnalyticsFunnel(days: number = 30): Promise<AnalyticsFunnelResponse> {
+  return get<AnalyticsFunnelResponse>(`/api/analytics/funnel?days=${days}`);
+}
+
+export async function apiGetAnalyticsSources(days: number = 90): Promise<AnalyticsSourcesResponse> {
+  return get<AnalyticsSourcesResponse>(`/api/analytics/sources?days=${days}`);
+}
+
+export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise<AnalyticsOperatorsResponse> {
+  return get<AnalyticsOperatorsResponse>(`/api/analytics/operators?period=${period}`);
 }
 
 /**
@@ -1799,9 +1927,7 @@ export async function apiDownloadExpenseReport(): Promise<void> {
     headers: authHeaders(),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     const body = await response.text().catch(() => '');
@@ -1946,9 +2072,7 @@ export async function apiGetDocumentPdfUrl(documentId: string): Promise<string |
     headers: authHeaders(),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (response.status === 404 || response.status === 409) {
     return null;
@@ -1965,8 +2089,7 @@ export async function apiGetDocumentPdfUrl(documentId: string): Promise<string |
  * GET /api/contract-templates
  */
 export async function apiGetContractTemplates(): Promise<ContractTemplate[]> {
-  const data = await get<{ items: ContractTemplate[] }>('/api/contract-templates');
-  return Array.isArray((data as unknown as ContractTemplate[])) ? (data as unknown as ContractTemplate[]) : (data.items ?? []);
+  return unwrapItems<ContractTemplate>(await get('/api/contract-templates'));
 }
 
 /**
@@ -2015,10 +2138,7 @@ export interface ReportSettingsResponse {
  * GET /api/admin/report-settings (ADMIN only)
  */
 export async function apiGetReportSettings(): Promise<ReportSubscription[]> {
-  const data = await get<ReportSettingsResponse>('/api/admin/report-settings');
-  return Array.isArray((data as unknown as ReportSubscription[]))
-    ? (data as unknown as ReportSubscription[])
-    : (data.items ?? []);
+  return unwrapItems<ReportSubscription>(await get('/api/admin/report-settings'));
 }
 
 /**
@@ -2051,9 +2171,7 @@ export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || 'Registration failed';
-    throw new APIError(typeof detail === 'string' ? detail : 'Registration failed', response.status);
+    await handleProblemDetail(response, 'Registration failed');
   }
   return response.json() as Promise<Buyer>;
 }
@@ -2123,15 +2241,8 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ force }),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || `Request failed: ${response.status}`;
-    throw new APIError(typeof detail === 'string' ? detail : 'Request failed', response.status);
+    await handleProblemDetail(response);
   }
   return response.json() as Promise<BlastResponse>;
 }
@@ -2262,15 +2373,8 @@ export async function apiSendSms(
       ...(mediaIds.length > 0 ? { media_ids: mediaIds } : {}),
     }),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || `Failed to send text: ${response.status}`;
-    throw new APIError(typeof detail === 'string' ? detail : 'Failed to send text', response.status);
+    await handleProblemDetail(response, 'Failed to send text');
   }
   return response.json() as Promise<SmsMessage>;
 }
@@ -2288,15 +2392,8 @@ export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
     headers: authHeaders(),
     body: form,
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || `Failed to upload image: ${response.status}`;
-    throw new APIError(typeof detail === 'string' ? detail : 'Failed to upload image', response.status);
+    await handleProblemDetail(response, 'Failed to upload image');
   }
   return response.json() as Promise<SmsMediaUpload>;
 }
@@ -2315,9 +2412,7 @@ export async function apiGetSmsMediaBlobUrl(mediaId: string): Promise<string> {
     headers: authHeaders(),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (!response.ok) {
     throw new APIError(`Failed to load image: ${response.status}`, response.status);
@@ -2349,15 +2444,8 @@ export async function apiSendSmsBatch(
       ...(listIds && listIds.length > 0 ? { list_ids: listIds } : {}),
     }),
   });
-  if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
-  }
   if (!response.ok) {
-    const errData = await response.json().catch(() => null);
-    const detail = errData?.detail?.detail || errData?.detail || `Failed to queue batch: ${response.status}`;
-    throw new APIError(typeof detail === 'string' ? detail : 'Failed to queue batch', response.status);
+    await handleProblemDetail(response, 'Failed to queue batch');
   }
   return response.json() as Promise<SmsBatchResult>;
 }
@@ -2398,8 +2486,7 @@ export interface SmsTemplatePatch {
  * GET /api/sms/templates — readable by any authenticated operator.
  */
 export async function apiGetSmsTemplates(): Promise<SmsTemplate[]> {
-  const data = await get<{ items: SmsTemplate[] } | SmsTemplate[]>('/api/sms/templates');
-  return Array.isArray(data) ? data : (data.items ?? []);
+  return unwrapItems<SmsTemplate>(await get('/api/sms/templates'));
 }
 
 /** Create a campaign text template (ADMIN only). POST /api/sms/templates */
@@ -2672,9 +2759,7 @@ export async function apiGetMarketingDocumentUrl(entryId: string): Promise<strin
     headers: authHeaders(),
   });
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (response.status === 404) {
     return null;
@@ -2742,9 +2827,7 @@ export async function apiGetMarketingEntryDocumentUrl(
     { headers: authHeaders() },
   );
   if (response.status === 401) {
-    logout();
-    window.location.href = '/login';
-    throw new APIError('Unauthorized', 401);
+    await handleProblemDetail(response);
   }
   if (response.status === 404) {
     return null;

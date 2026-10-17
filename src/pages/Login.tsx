@@ -8,6 +8,7 @@
 import { useState } from 'preact/hooks';
 import { login, extractAuthError } from '../lib/auth';
 import { Alert, Button, Card, CardBody, FormField, TextInput, ThemeSelector } from '../components/ui';
+import { useDisclosure } from '../hooks/useDisclosure';
 import { PendingApproval } from './PendingApproval';
 
 /**
@@ -21,7 +22,7 @@ export function Login() {
   // PoC global lock: set when the backend rejects the login with
   // 403 "Organization pending activation".
   const [pendingOrgName, setPendingOrgName] = useState<string | null>(null);
-  const [showPending, setShowPending] = useState(false);
+  const pendingApproval = useDisclosure();
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
@@ -36,7 +37,7 @@ export function Login() {
       const { message, code, organizationName } = extractAuthError(err);
       if (code === 'ORG_PENDING') {
         setPendingOrgName(organizationName);
-        setShowPending(true);
+        pendingApproval.open();
       } else {
         setError(message || 'Authentication failed. Please try again.');
       }
@@ -45,11 +46,11 @@ export function Login() {
     }
   };
 
-  if (showPending) {
+  if (pendingApproval.isOpen) {
     return (
       <PendingApproval
         organizationName={pendingOrgName}
-        onBack={() => setShowPending(false)}
+        onBack={pendingApproval.close}
       />
     );
   }

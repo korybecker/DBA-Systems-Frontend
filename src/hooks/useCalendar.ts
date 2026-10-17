@@ -40,6 +40,10 @@ export function useCalendar() {
   // nothing; surfacing it tells the operator to retry instead.
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Page-level error surface (S-15): the calendar fetch and the create/
+  // reschedule/delete/status mutations previously swallowed their failures.
+  const [error, setError] = useState<string | null>(null);
+
   // Auto-dismiss the offer success toast
   useEffect(() => {
     if (!offerSuccessMessage) return;
@@ -60,10 +64,13 @@ export function useCalendar() {
       .then((res) => {
         if (!cancelled) {
           setData(res);
+          setError(null);
         }
       })
-      .catch(() => {
-        // Silently handle fetch errors
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Failed to load the calendar');
+        }
       });
     return () => {
       cancelled = true;
@@ -71,7 +78,14 @@ export function useCalendar() {
   }, [year, month]);
 
   const refresh = useCallback(() => {
-    apiGetCalendar(year, month).then(setData).catch(() => {});
+    apiGetCalendar(year, month)
+      .then((res) => {
+        setData(res);
+        setError(null);
+      })
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : 'Failed to refresh the calendar'),
+      );
   }, [year, month]);
 
   const onPrevMonth = useCallback(() => {
@@ -150,7 +164,8 @@ export function useCalendar() {
         setAddEventDate(null);
         apiGetCalendar(year, month).then(setData);
         return true;
-      } catch {
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to add the event.');
         return false;
       }
     },
@@ -208,8 +223,8 @@ export function useCalendar() {
           // Send PATCH request to update the event time AND notes
           await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
         }
-      } catch {
-        // Handle error silently
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
       }
       setFollowUpEventId(null);
       apiGetCalendar(year, month).then(setData);
@@ -228,8 +243,8 @@ export function useCalendar() {
         await apiDeleteEvent(eventId);
         // Refresh calendar data
         apiGetCalendar(year, month).then(setData);
-      } catch {
-        // Handle silent
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to delete the event.');
       }
     },
     [year, month],
@@ -243,8 +258,8 @@ export function useCalendar() {
       try {
         await apiUpdateEvent(eventId, { status });
         apiGetCalendar(year, month).then(setData);
-      } catch {
-        // Handle silent
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to update the event status.');
       }
     },
     [year, month],
@@ -276,6 +291,7 @@ export function useCalendar() {
     setOfferTarget,
     offerSuccessMessage,
     actionError,
+    error,
     onPrevMonth,
     onNextMonth,
     onDayClick,

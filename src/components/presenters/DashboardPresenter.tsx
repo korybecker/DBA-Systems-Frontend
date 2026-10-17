@@ -10,6 +10,7 @@ import type { ComponentChildren } from 'preact';
 import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, Lead } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
+import { KANBAN_STAGES } from '../../hooks/useLeads';
 import {
   Alert,
   Badge,
@@ -22,6 +23,10 @@ import {
   StatItem,
   Stats,
 } from '../ui';
+
+// Canonical stage name (single source of truth in hooks/useLeads) — the Recent
+// Activity badge labels an offer-submitted lead without re-inlining the string.
+const OFFER_SUBMITTED_STAGE = KANBAN_STAGES[2];
 
 interface TimeBucket {
   count: number;
@@ -239,7 +244,7 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                         <span class="text-sm truncate min-w-0 flex-1">{lead.address}</span>
                         {lead.offer_submitted_at ? (
                           <Badge variant="success" size="sm">
-                            Offer Submitted
+                            {OFFER_SUBMITTED_STAGE}
                           </Badge>
                         ) : (
                           <span class="text-xs text-base-content/70">{lead.kanban_stage}</span>

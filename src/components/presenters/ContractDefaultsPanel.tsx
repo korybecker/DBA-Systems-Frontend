@@ -11,6 +11,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ContractTemplate } from '../../api/client';
 import type { UseContractTemplatesResult } from '../../hooks/useContractTemplates';
+import { useDisclosure } from '../../hooks/useDisclosure';
+import { formatPrice } from '../../lib/format';
 import { Alert, Badge, Button, Card, CardBody, CardTitle, DataTable, FormField, Modal, TableEmptyRow, TableLoadingRow, TextInput } from '../ui';
 
 function parseDefaults(t: ContractTemplate): Record<string, unknown> {
@@ -25,7 +27,7 @@ function parseDefaults(t: ContractTemplate): Record<string, unknown> {
 function displayDefaults(t: ContractTemplate): string {
   const d = parseDefaults(t);
   const parts: string[] = [];
-  if (d.earnest_money != null) parts.push(`Earnest $${Number(d.earnest_money).toLocaleString()}`);
+  if (d.earnest_money != null) parts.push(`Earnest ${formatPrice(Number(d.earnest_money))}`);
   if (d.closing_days != null) parts.push(`Close ${d.closing_days}d`);
   if (d.due_diligence_days != null) parts.push(`DD ${d.due_diligence_days}d`);
   if (d.flip_days != null) parts.push(`Flip ${d.flip_days}d`);
@@ -115,7 +117,7 @@ function EditorModal({
 export function ContractDefaultsPanel(props: UseContractTemplatesResult) {
   const { templates, isLoading, error, isSaving, saveError, savingKey, saveTemplate } = props;
   const [editor, setEditor] = useState<EditorState | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const editorModal = useDisclosure();
 
   const openEditor = (tpl: ContractTemplate) => {
     const d = parseDefaults(tpl);
@@ -126,7 +128,7 @@ export function ContractDefaultsPanel(props: UseContractTemplatesResult) {
       due_diligence_days: d.due_diligence_days != null ? String(d.due_diligence_days) : '',
       flip_days: d.flip_days != null ? String(d.flip_days) : '',
     });
-    setModalOpen(true);
+    editorModal.open();
   };
 
   const handleSave = async () => {
@@ -141,12 +143,13 @@ export function ContractDefaultsPanel(props: UseContractTemplatesResult) {
     if (dd !== '') patch.due_diligence_days = Number(dd);
     if (fd !== '') patch.flip_days = Number(fd);
     await saveTemplate(editor.template.template_key, patch);
-    if (!saveError) setModalOpen(false);
+    if (!saveError) editorModal.close();
   };
 
   useEffect(() => {
-    if (!modalOpen) setEditor(null);
-  }, [modalOpen]);
+    if (!editorModal.isOpen) setEditor(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorModal.isOpen]);
 
   return (
     <Card>
@@ -163,7 +166,7 @@ export function ContractDefaultsPanel(props: UseContractTemplatesResult) {
         </div>
 
         {error && <div class="mt-3"><Alert variant="error">{error}</Alert></div>}
-        {saveError && !modalOpen && <div class="mt-3"><Alert variant="error">{saveError}</Alert></div>}
+        {saveError && !editorModal.isOpen && <div class="mt-3"><Alert variant="error">{saveError}</Alert></div>}
 
         <div class="mt-4">
           <DataTable
@@ -203,11 +206,11 @@ export function ContractDefaultsPanel(props: UseContractTemplatesResult) {
       </CardBody>
 
       <EditorModal
-        open={modalOpen}
+        open={editorModal.isOpen}
         state={editor}
         setState={setEditor}
         onSave={handleSave}
-        onClose={() => setModalOpen(false)}
+        onClose={editorModal.close}
         isSaving={isSaving}
         saveError={saveError}
       />

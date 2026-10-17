@@ -19,6 +19,7 @@ import {
   CardTitle,
   DataTable,
   FormField,
+  LoadingBlock,
   Modal,
   PageHeader,
   SelectInput,
@@ -427,9 +428,7 @@ export function BillingPresenter({
           <CardTitle>Twilio Usage (last {usage?.days ?? 30} days)</CardTitle>
 
           {isLoading ? (
-            <div class="flex justify-center py-8">
-              <span class="loading loading-spinner loading-md"></span>
-            </div>
+            <LoadingBlock height="h-32" size="md" />
           ) : !usage || usage.totals_by_category.length === 0 ? (
             <p class="text-base-content/50 py-4">
               {twilioConfigured
@@ -491,9 +490,7 @@ export function BillingPresenter({
           <CardTitle>Meta Ads (last {metaUsage?.days ?? 30} days)</CardTitle>
 
           {isLoading ? (
-            <div class="flex justify-center py-8">
-              <span class="loading loading-spinner loading-md"></span>
-            </div>
+            <LoadingBlock height="h-32" size="md" />
           ) : !metaUsage || metaUsage.daily.length === 0 ? (
             <p class="text-base-content/50 py-4">
               {metaConfigured

@@ -20,6 +20,16 @@ export function formatPrice(dollars: number): string {
 }
 
 /**
+ * Convert an integer-cents amount (the DB storage convention) to a dollar
+ * float for display. `null`/`undefined` collapse to 0 so an absent optional
+ * field renders as $0.00 rather than NaN. Use this when a source holds cents
+ * rather than the dollar wire format.
+ */
+export function centsToDollars(cents: number | null | undefined): number {
+  return (cents ?? 0) / 100;
+}
+
+/**
  * Format a dollar amount (wire format) with cents precision: $10.46.
  * Unlike formatPrice, which rounds to whole dollars for list prices,
  * billing amounts ($8.40/mo, $10.46/yr) lose real information when rounded.

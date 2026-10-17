@@ -12,7 +12,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ReportSubscription } from '../../api/client';
 import type { UseReportSettingsResult } from '../../hooks/useReportSettings';
-import { Alert, Badge, Button, Card, CardBody, CardTitle, FormField, SelectInput, TextArea, Toggle } from '../ui';
+import { Alert, Badge, Button, Card, CardBody, CardTitle, FormField, LoadingBlock, SelectInput, TextArea, Toggle } from '../ui';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -217,9 +217,7 @@ export function ReportSettingsPanel(props: UseReportSettingsResult) {
         {saveError && <div class="mt-3"><Alert variant="error">{saveError}</Alert></div>}
 
         {isLoading ? (
-          <div class="mt-6 flex justify-center py-8">
-            <span class="loading loading-spinner loading-lg" aria-hidden="true" />
-          </div>
+          <LoadingBlock height="h-32" size="lg" />
         ) : subscriptions.length === 0 ? (
           <Alert variant="error" className="mt-4">No report types are registered on this server.</Alert>
         ) : (

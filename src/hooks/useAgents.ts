@@ -4,11 +4,14 @@
  * All state, side effects, and API interactions for the IDE-style
  * Agents page: campaign lists, tabbed navigation, paginated agents,
  * agent details modal data, market search, and meeting scheduling.
+ *
+ * S-14: the list/claims/tabs/pagination shell is delegated to the shared
+ * useListPage hook; only the agent-specific handlers, the market filter/CRUD,
+ * the details modal, and the search bar live here.
  */
 
 import { useState, useCallback, useEffect } from 'preact/hooks';
 import {
-  apiGetCampaignLists,
   apiGetAgents,
   apiGetAgent,
   apiGetLeadsFiltered,
@@ -23,21 +26,17 @@ import {
   apiDeleteAgent,
   apiCreateAgent,
   apiCreateLead,
-  apiDeleteCampaignList,
-  APIError,
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
 import type { Agent, AgentStatusAction, Lead, Market, MarketPayload } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
-import { authState, isAdmin } from '../lib/auth';
+import { isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
-import { useTabbedLists } from './useTabbedLists';
-import { useListClaims } from './useListClaims';
+import { useListPage } from './useListPage';
 import { useAgentSearch } from './useAgentSearch';
+import { AGENT_LISTING_STAGE } from './useLeads';
 import type { NewAgentData } from '../components/presenters/AddAgentModal';
-
-const PER_PAGE = 50;
 
 const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-nurture-list': 'Nurture',
@@ -50,58 +49,32 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
 };
 
 export function useAgents() {
-  // Fetch failures log to the console and preserve previously loaded data.
-  const { data: campaignListsData, refetch: refetchCampaignLists } = useApiData(
-    () =>
-      apiGetCampaignLists('AGENT').catch((e) => {
-        console.error('Failed to fetch lists', e);
-        throw e;
-      }),
-    [],
-  );
-  const campaignLists = campaignListsData ?? [];
-
-  // List claiming engine (max 2 active claimed lists per caller).
-  const claims = useListClaims(refetchCampaignLists);
-  const canClaimHere = authState.value.profile?.agent_dialer_access ?? true;
-
-  // List deletion is a destructive org-wide action: admins only.
-  const canDeleteLists = isAdmin.value;
-  const [listDeleteError, setListDeleteError] = useState<string | null>(null);
-  const clearListDeleteError = useCallback(() => setListDeleteError(null), []);
-
-  const { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab } =
-    useTabbedLists(campaignLists, SYSTEM_AGENT_LISTS, 'AGENT');
-
   // Market filter. Scoped to the system views (All Agents / Nurture / Active
   // Deals / No Answer / Callbacks): campaign lists are market-shaped already,
   // so their membership stays the sole filter (product decision — filtering a
-  // campaign list by market must not change its rows).
-  const isSystemView = !activeListId || SYSTEM_AGENT_LISTS[activeListId] !== undefined;
+  // campaign list by market must not change its rows). Declared before
+  // useListPage so the page fetch and its deps can close over it.
   const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
 
-  const {
-    data: agentsData,
-    isLoading,
-    setData: setAgentsData,
-    refetch: refetchAgents,
-  } = useApiData<AgentListResponse>(
-    () =>
+  const list = useListPage<Agent, AgentListResponse>({
+    listType: 'AGENT',
+    systemLists: SYSTEM_AGENT_LISTS,
+    systemListType: 'AGENT',
+    accessFlag: 'agent_dialer_access',
+    deleteListConfirm: 'Delete this list and move all of its agents to trash?',
+    fetchPage: ({ activeListId, currentPage, perPage, isSystemView }) =>
       apiGetAgents({
         page: currentPage,
-        per_page: PER_PAGE,
+        per_page: perPage,
         ...(activeListId ? { list_id: activeListId } : {}),
         ...(isSystemView && selectedMarket ? { market: selectedMarket } : {}),
-      }).catch((e) => {
-        console.error(e);
-        throw e;
       }),
-    [activeListId, currentPage, isSystemView, selectedMarket],
-  );
+    // Re-run the page fetch when the market filter changes on a system view.
+    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket],
+  });
 
-  const agents = agentsData?.items ?? [];
-  const totalCount = agentsData?.total ?? 0;
-  const totalPages = agentsData?.pages ?? 1;
+  const { items: agents, setPageData: setAgentsData, refetchPage: refetchAgents } = list;
+  const isSystemView = list.isSystemView;
 
   // ── Modal state ─────────────────────────────────────────────
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -115,12 +88,9 @@ export function useAgents() {
   // Registered markets (markets table, seeded from the Market Execution CSV)
   // power both the Market Search modal and the market filter dropdown.
   // Loaded eagerly so the filter options are ready when the page renders.
-  const { data: marketsData, refetch: refetchMarkets } = useApiData<Market[]>(
-    () =>
-      apiGetMarkets().catch((e) => {
-        console.error('Failed to fetch markets', e);
-        throw e;
-      }),
+  // Fetch failures surface via `marketsError` (S-15) — no console wrapper.
+  const { data: marketsData, refetch: refetchMarkets, error: marketsError } = useApiData<Market[]>(
+    () => apiGetMarkets(),
     [],
   );
   const markets = marketsData ?? [];
@@ -218,9 +188,9 @@ export function useAgents() {
   const handleMarketChange = useCallback(
     (market: string | null) => {
       setSelectedMarket(market);
-      setCurrentPage(1);
+      list.onPageChange(1);
     },
-    [setCurrentPage],
+    [list.onPageChange],
   );
 
   const handleScheduleEvent = useCallback(
@@ -313,7 +283,7 @@ export function useAgents() {
           last_contacted_at: new Date().toISOString(),
         });
         const newListId = (updated.list_id ?? null) as string | null;
-        const leftCurrentList = Boolean(activeListId) && newListId !== activeListId;
+        const leftCurrentList = Boolean(list.activeListId) && newListId !== list.activeListId;
 
         setAgentsData((prev) => {
           if (!prev) return prev;
@@ -338,7 +308,7 @@ export function useAgents() {
         throw err instanceof Error ? err : new Error('Failed to change agent status');
       }
     },
-    [setAgentsData, activeListId],
+    [setAgentsData, list.activeListId],
   );
 
   // Trash (soft-delete) the agent from the details modal. Confirm first, then
@@ -408,24 +378,6 @@ export function useAgents() {
     setOfferSuccessMessage(message || 'Offer sent!');
   }, []);
 
-  // Delete a campaign list: every agent in it moves to the trash page.
-  // The list's tab is closed, and both the sidebar and the data grid
-  // refetch so the trashed rows disappear from the current view.
-  const handleDeleteList = useCallback(
-    async (listId: string) => {
-      if (!confirm('Delete this list and move all of its agents to trash?')) return;
-      setListDeleteError(null);
-      try {
-        await apiDeleteCampaignList(listId);
-        closeTab(listId);
-        await Promise.all([refetchCampaignLists(), refetchAgents()]);
-      } catch (err) {
-        setListDeleteError(err instanceof APIError ? err.message : 'Failed to delete list.');
-      }
-    },
-    [closeTab, refetchCampaignLists, refetchAgents],
-  );
-
   // ── Add Pocket Listing ────────────────────────────────────
   // Manual entry from the details modal; mirrors the Power Dialer's
   // handleAddPocketListing contract (address-only 'Agent Listing' lead
@@ -437,7 +389,7 @@ export function useAgents() {
       const newLead = await apiCreateLead({
         address,
         agent_id: selectedAgent.id,
-        kanban_stage: 'Agent Listing',
+        kanban_stage: AGENT_LISTING_STAGE,
         owner_name: selectedAgent.full_name,
         owner_phone: selectedAgent.phone,
       });
@@ -478,18 +430,20 @@ export function useAgents() {
 
   return {
     // List data
-    campaignLists,
-    activeListId,
+    campaignLists: list.campaignLists,
+    activeListId: list.activeListId,
     agents,
-    openTabs,
-    totalCount,
-    currentPage,
-    totalPages,
-    isLoading,
+    openTabs: list.openTabs,
+    totalCount: list.totalCount,
+    currentPage: list.currentPage,
+    totalPages: list.totalPages,
+    isLoading: list.isLoading,
+    // Data-load error surface (S-15).
+    error: list.pageError ?? marketsError ?? list.listsError,
     // Tab/page handlers
-    onSelectList: selectList,
-    onCloseTab: closeTab,
-    onPageChange: setCurrentPage,
+    onSelectList: list.onSelectList,
+    onCloseTab: list.onCloseTab,
+    onPageChange: list.onPageChange,
     // Modals
     isAddModalOpen,
     setIsAddModalOpen,
@@ -533,10 +487,10 @@ export function useAgents() {
     offerSuccessMessage,
     handleOfferSuccess,
     // List deletion (ADMIN only)
-    canDeleteLists,
-    onDeleteList: handleDeleteList,
-    listDeleteError,
-    onClearListDeleteError: clearListDeleteError,
+    canDeleteLists: list.canDeleteLists,
+    onDeleteList: list.onDeleteList,
+    listDeleteError: list.listDeleteError,
+    onClearListDeleteError: list.onClearListDeleteError,
     // Agent search bar
     agentSearch,
     setAgentSearch,
@@ -548,13 +502,13 @@ export function useAgents() {
     // Add Agent
     handleCreateAgent,
     // List claiming
-    canClaimHere,
-    claimBusyListId: claims.busyListId,
-    claimError: claims.claimError,
-    onClearClaimError: claims.clearClaimError,
-    onClaimList: claims.claimList,
-    onUnclaimList: claims.unclaimList,
-    isClaimedByMe: claims.isClaimedByMe,
-    canAdminRelease: claims.canAdminRelease,
+    canClaimHere: list.canClaimHere,
+    claimBusyListId: list.claimBusyListId,
+    claimError: list.claimError,
+    onClearClaimError: list.onClearClaimError,
+    onClaimList: list.onClaimList,
+    onUnclaimList: list.onUnclaimList,
+    isClaimedByMe: list.isClaimedByMe,
+    canAdminRelease: list.canAdminRelease,
   };
 }

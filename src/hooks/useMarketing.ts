@@ -109,6 +109,8 @@ export interface UseMarketingResult {
   sendNotice: string | null;
   /** Preview of the subject line the backend will use for this send. */
   sendSubject: string;
+  /** Failure resolving the agent-offer subject preview (S-15). */
+  subjectError: string | null;
   confirmSend: (buyerIds: string[] | null) => Promise<void>;
   // Test-safety (test mode blocks real sends; Send test emails one address)
   testMode: boolean;
@@ -328,6 +330,9 @@ export function useMarketing(): UseMarketingResult {
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendNotice, setSendNotice] = useState<string | null>(null);
   const [sendSubject, setSendSubject] = useState('Buyer/Developer Opportunity');
+  // Surfaced failure while resolving an agent-offer subject preview (S-15); the
+  // preview keeps its title-based fallback rather than swallowing the error.
+  const [subjectError, setSubjectError] = useState<string | null>(null);
 
   // Subject preview mirrors the backend: agent offers list every generated
   // contract's street (documents are fetched on open); buyers keep the
@@ -340,9 +345,16 @@ export function useMarketing(): UseMarketingResult {
       }
       apply(offerSubject([streetFromAddress(entry.title || entry.lead_address || '')]));
       apiGetMarketingEntryDocuments(entry.id)
-        .then((res) => apply(offerSubject(contractStreets(res.items ?? []))))
-        .catch(() => {
-          /* keep the title-based fallback */
+        .then((res) => {
+          setSubjectError(null);
+          apply(offerSubject(contractStreets(res.items ?? [])));
+        })
+        .catch((err) => {
+          // Surface the failure instead of swallowing it (S-15); the subject
+          // preview keeps its title-based fallback.
+          setSubjectError(
+            err instanceof Error ? err.message : 'Failed to load contract streets for the subject.',
+          );
         });
     },
     [],
@@ -356,6 +368,7 @@ export function useMarketing(): UseMarketingResult {
       setSendNotice(null);
       setRecipients([]);
       setRecipientsError(null);
+      setSubjectError(null);
       resolveSubject(entry, setSendSubject);
       // Only buyer broadcasts have a recipient preview; agent offers target one.
       if (entry.kind === 'buyer_broadcast') {
@@ -426,6 +439,7 @@ export function useMarketing(): UseMarketingResult {
       setTestEntry(entry);
       setTestError(null);
       setTestNotice(null);
+      setSubjectError(null);
       resolveSubject(entry, setTestSubject);
       // Default to the audience's configured test address, or the entry's agent.
       setTestRecipient(
@@ -538,6 +552,7 @@ export function useMarketing(): UseMarketingResult {
     sendError,
     sendNotice,
     sendSubject,
+    subjectError,
     confirmSend,
     testMode,
     testBuyerEmail,
