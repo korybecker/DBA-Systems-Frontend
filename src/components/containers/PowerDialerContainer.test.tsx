@@ -93,6 +93,7 @@ let agents: any[] = [];
 let leadRequestUrls: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
+let noAnswerPosts: Array<{ path: string; body: any }> = [];
 
 function makeAgent(overrides: Record<string, any> = {}) {
   return {
@@ -136,6 +137,17 @@ const server = setupServer(
     buyerPosts.push(`/api/buyers/from-lead/${params.id}`);
     return HttpResponse.json({ id: 'buyer-1', full_name: 'John Smith' }, { status: 201 });
   }),
+  http.post('/api/agents/:id/no-answer', async ({ request, params }) => {
+    const body: any = await request.json();
+    noAnswerPosts.push({ path: `/api/agents/${params.id}/no-answer`, body });
+    const a = agents.find((x) => x.id === params.id) ?? {};
+    return HttpResponse.json({
+      ...a,
+      list_id: 'agent-no-answer-list',
+      no_answer_count: (a.no_answer_count ?? 0) + 1,
+      description: body.description,
+    });
+  }),
 );
 
 beforeAll(() => server.listen());
@@ -147,6 +159,7 @@ afterEach(() => {
   leadRequestUrls = [];
   patches = [];
   buyerPosts = [];
+  noAnswerPosts = [];
   vi.clearAllMocks();
 });
 
@@ -297,5 +310,30 @@ describe('PowerDialerContainer agent qualify to Lead', () => {
         ),
       ).toBe(true),
     );
+  });
+});
+
+describe('PowerDialerContainer agent No Answer', () => {
+  it('records No Answer through the dedicated endpoint (never a list PATCH)', async () => {
+    agents = [makeAgent({ list_id: 'agent-active-deals-list', no_answer_count: 0 })];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
+
+    await waitFor(() => expect(noAnswerPosts.length).toBe(1));
+    expect(noAnswerPosts[0].path).toBe('/api/agents/agent-1/no-answer');
+    // The counter increment is server-side; the dialer must not PATCH the list.
+    expect(patches.filter((p) => p.path === '/api/agents/agent-1')).toHaveLength(0);
+  });
+
+  it('hides the No Answer action at the monotonic attempt cap', async () => {
+    agents = [makeAgent({ list_id: 'agent-no-answer-list', no_answer_count: 2 })];
+    render(<PowerDialerContainer listId="agent-no-answer-list" isAgentList={true} />);
+
+    await screen.findByTestId('dialer-address');
+    expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
+    // The caller is forced to resolve via follow-up or trash.
+    expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dead' })).toBeInTheDocument();
   });
 });

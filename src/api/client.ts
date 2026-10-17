@@ -58,6 +58,20 @@ export const FACEBOOK_NO_ANSWER_LIST_ID = 'prospect-facebook-no-answer-list';
  */
 export const FACEBOOK_DIAL_LISTS = new Set([FACEBOOK_LIST_ID, FACEBOOK_NO_ANSWER_LIST_ID]);
 
+/** Agent No-Answer redial queue (min-count rotation; power dialer only). */
+export const AGENT_NO_ANSWER_LIST_ID = 'agent-no-answer-list';
+
+/** Engaged cohort: agents who reply by text leave the No-Answer queue here. */
+export const AGENT_TEXTED_BACK_LIST_ID = 'agent-texted-back-list';
+
+/**
+ * Monotonic No-Answer attempt cap. The agent dialer hides the No Answer action
+ * once no_answer_count reaches this — forcing a follow-up (Nurture) or a trash
+ * so the redial queue always terminates. Mirrors backend
+ * agents/service.py AGENT_NO_ANSWER_COUNT_CAP.
+ */
+export const AGENT_NO_ANSWER_COUNT_CAP = 2;
+
 function authHeaders(): HeadersInit {
   const token = getToken();
   if (!token) return {};
@@ -835,6 +849,20 @@ export async function apiCreateAgent(data: {
  */
 export async function apiUpdateAgent(agentId: string, updates: Record<string, unknown>): Promise<Agent> {
   return patch<Agent>(`/api/agents/${agentId}`, updates);
+}
+
+/**
+ * Record a power-dialer No Answer disposition for an agent: increments
+ * no_answer_count, reassigns to the No-Answer redial list, and stamps
+ * last_contacted_at. This is the ONLY surface that may increment the counter
+ * (the details-modal status change no longer offers No Answer), so the redial
+ * queue is guaranteed to terminate.
+ */
+export async function apiRecordAgentNoAnswer(
+  agentId: string,
+  payload: { description?: string | null } = {},
+): Promise<Agent> {
+  return post<Agent>(`/api/agents/${agentId}/no-answer`, payload);
 }
 
 /**

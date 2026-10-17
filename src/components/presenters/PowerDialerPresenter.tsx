@@ -9,6 +9,7 @@
 import type { Lead } from '../../lib/types';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
+import { AGENT_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import {
   Alert,
@@ -70,6 +71,13 @@ export interface PowerDialerPresenterProps {
   onOpenOfferModal?: () => void;
   onRecordVerbalOffer?: (leadId: string) => void;
   isRecordingVerbalOffer?: boolean;
+  /**
+   * Whether to render the offer/qualify actions (Send Cash Offer, Verbal Offer
+   * Given, Qualify to Lead/Buyer). Scoped out of the employee role so the cold
+   * caller only sees Follow-up, No Answer, and Dead. Defaults to true for
+   * direct presenter usage; the container passes the real role gate.
+   */
+  showOfferTools?: boolean;
   actionSuccessMessage?: string | null;
   onNextLead?: () => void;
 
@@ -99,9 +107,15 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, showOfferTools = true } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
+
+  // The No Answer action is hidden once an agent reaches the monotonic attempt
+  // cap: the caller must schedule a follow-up (Nurture) or trash instead, so
+  // the redial queue terminates. Prospect lists never carry the count.
+  const noAnswerAtCap =
+    !!isAgentList && (currentLead?.no_answer_count ?? 0) >= AGENT_NO_ANSWER_COUNT_CAP;
 
   // ── Loading State ──────────────────────────────────────────
   if (loading) {
@@ -534,7 +548,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               >
                 Follow-up
               </Button>
-              {onOpenOfferModal && (
+              {showOfferTools && onOpenOfferModal && (
                 <Button
                   variant="success"
                   size="sm"
@@ -548,7 +562,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   selected property lead — the same target as the cash-offer
                   modal. The backend enforces one per lead regardless of
                   entry point (dialer or lead-details page). */}
-              {onRecordVerbalOffer && (
+              {showOfferTools && onRecordVerbalOffer && (
                 <Button
                   variant="success"
                   outline
@@ -563,7 +577,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                     : 'Verbal Offer Given'}
                 </Button>
               )}
-              {isBuyerList ? (
+              {showOfferTools && (isBuyerList ? (
                 <Button
                   size="sm"
                   onClick={() => onQualifyBuyer?.(currentLead.id)}
@@ -584,15 +598,17 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 >
                   Qualify to Lead
                 </Button>
+              ))}
+              {!noAnswerAtCap && (
+                <Button
+                  variant="neutral"
+                  outline
+                  size="sm"
+                  onClick={() => onNoAnswer(currentLead.id)}
+                >
+                  No Answer
+                </Button>
               )}
-              <Button
-                variant="neutral"
-                outline
-                size="sm"
-                onClick={() => onNoAnswer(currentLead.id)}
-              >
-                No Answer
-              </Button>
               {/* Trash the entity (soft-delete) — the trash page is where
                   dead leads/agents land, and the container's confirm() gate
                   guards against accidental taps mid-dialing. */}

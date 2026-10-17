@@ -58,6 +58,9 @@ export interface Lead {
   // dialer follow-up/touch counter. Required (server always emits them).
   call_count: number;
   answered_count: number;
+  // Agent-only (present when the dialer runs in agent mode): the monotonic
+  // No-Answer attempt count that gates the No Answer action.
+  no_answer_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -170,14 +173,19 @@ export interface Agent {
   // (repeat dials included) and how many the agent answered.
   call_count?: number;
   answered_count?: number;
+  // Monotonic count of power-dialer No Answer dispositions (migration 058).
+  // The No-Answer list dials only the min-count tier and the dialer hides the
+  // No Answer action once this reaches AGENT_NO_ANSWER_COUNT_CAP.
+  no_answer_count?: number;
 }
 
 /**
- * Selectable pipeline statuses for an agent. 'No Answer' is a system-list
- * assignment (agent-no-answer-list), not a connection_status value — kept in
- * this union so the details modal and hooks share one vocabulary.
+ * Selectable pipeline statuses for an agent, surfaced in the details modal.
+ * 'No Answer' is deliberately NOT selectable: only the power dialer may move
+ * an agent onto the No-Answer list (it alone increments no_answer_count, which
+ * bounds the redial loop).
  */
-export type AgentStatusAction = 'Cold' | 'Nurture' | 'Active Deals' | 'No Answer';
+export type AgentStatusAction = 'Cold' | 'Nurture' | 'Active Deals';
 
 export interface Market {
   id: string;

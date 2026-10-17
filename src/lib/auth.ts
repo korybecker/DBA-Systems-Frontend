@@ -97,6 +97,17 @@ export const canViewTeamMetrics = computed(
 export const canCustomizeDocuments = computed(
   () => isAdmin.value || authState.value.profile?.role === 'manager',
 );
+
+// Power-dialer offer/qualify actions (Send Cash Offer, Verbal Offer Given,
+// Qualify to Lead/Buyer). Scoped OUT of the employee role: the cold caller
+// only ever sees Follow-up, No Answer, and Dead, so the dialer stays simple
+// and they can't fire offer-pipeline moves by mistake. Every other role
+// (admin, manager) keeps them, as does an unhydrated session — the dialer
+// route is gated on profile hydration, so this only ever resolves to a real
+// role in the app. This is a UI convenience, not a security boundary.
+export const canUseOfferTools = computed(
+  () => authState.value.profile?.role !== 'employee',
+);
 export const operatorDisplayName = computed(() => {
   const profile = authState.value.profile;
   if (!profile) return authState.value.username ?? '';
