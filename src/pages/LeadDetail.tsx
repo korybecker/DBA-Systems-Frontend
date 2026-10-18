@@ -257,6 +257,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
     isOfferModalOpen,
+    offerMode,
     openOfferModal,
     closeOfferModal,
     offerMessage,
@@ -302,6 +303,10 @@ export function LeadDetail({ params }: LeadDetailProps) {
   // in the edit modal.
   const showsOwnerContact =
     lead.lead_source === 'Facebook' || lead.kanban_stage === 'Prospect';
+
+  // A draft is an email: the listing agent receives it when the lead has one,
+  // and the seller receives it on an off-market lead with no agent.
+  const hasOfferRecipient = !!(agent?.email || lead.owner_email);
 
   return (
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -385,15 +390,31 @@ export function LeadDetail({ params }: LeadDetailProps) {
                   ? `✓ Verbal Offer Given · ${formatDateTime(lead.verbal_offer_given_at)}`
                   : 'Verbal Offer Given'}
               </Button>
-              {/* Opens the shared OfferModal with this lead already selected —
-                  the same document creator used on the Documents page. */}
+              {/* Draft first for on-market listings, but the official envelope is a
+                  separate action and stays available — a motivated agent may
+                  accept an offer without ever receiving a draft. */}
+              <Button
+                variant="info"
+                outline
+                size="sm"
+                data-testid="submit-draft-offer-btn"
+                disabled={!hasOfferRecipient}
+                title={
+                  hasOfferRecipient
+                    ? 'Email a draft purchase agreement for review'
+                    : 'Add an agent or seller email to send a draft'
+                }
+                onClick={() => openOfferModal('draft')}
+              >
+                ⚡ Submit Draft Offer
+              </Button>
               <Button
                 variant="primary"
                 size="sm"
                 data-testid="submit-offer-btn"
-                onClick={openOfferModal}
+                onClick={() => openOfferModal('official')}
               >
-                ⚡ Submit Offer
+                ✍️ Send Official Offer
               </Button>
             </CardActions>
           </CardBody>
@@ -443,12 +464,14 @@ export function LeadDetail({ params }: LeadDetailProps) {
         isSaving={isSavingEdit}
       />
 
-      {/* Submit Offer — the shared OfferModal, opened with this lead already
-          selected (no entity picker). An on-market lead preloads its listing
-          agent; off-market leads default to the Direct Cash flow. */}
+      {/* Draft / Official offer — the shared OfferModal, opened with this lead
+          already selected (no entity picker) and only the requested action
+          rendered. An on-market lead preloads its listing agent; off-market
+          leads draft to the seller. */}
       <OfferModal
         isOpen={isOfferModalOpen}
         {...offerTarget}
+        mode={offerMode ?? 'both'}
         agentId={lead.agent_id || undefined}
         canEditDocument={canCustomizeDocuments.value}
         onClose={closeOfferModal}

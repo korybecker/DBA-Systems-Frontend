@@ -17,6 +17,11 @@ export interface CsvColumn {
 export function useLeadImport() {
   const [listName, setListName] = useState('');
   const [isBuyerList, setIsBuyerList] = useState(false);
+  // Required default source: a CSV without a `lead_source` column used to
+  // import NULL rows that later surfaced as "Unknown" in Source ROI. The
+  // operator now attributes the list once and every unattributed row inherits
+  // it.
+  const [defaultSource, setDefaultSource] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsedColumns, setParsedColumns] = useState<CsvColumn[]>([]);
   const [parsedRowCount, setParsedRowCount] = useState(0);
@@ -46,7 +51,7 @@ export function useLeadImport() {
   }, []);
 
   const handleImport = useCallback(async () => {
-    if (!listName || parsedRows.length === 0) return;
+    if (!listName || !defaultSource || parsedRows.length === 0) return;
 
     setIsImporting(true);
     setError(null);
@@ -60,7 +65,7 @@ export function useLeadImport() {
         owner_phone: row['owner_phone'] || null,
         source_url: row['source_url'] || null,
         listed_price: row['listed_price'] ? parseFloat(row['listed_price']) : null,
-        lead_source: row['lead_source'] || null,
+        lead_source: row['lead_source'] || defaultSource,
         beds: row['beds'] ? parseInt(row['beds'], 10) : null,
         baths: row['baths'] ? parseFloat(row['baths']) : null,
         sqft: row['sqft'] ? parseInt(row['sqft'], 10) : null,
@@ -76,11 +81,12 @@ export function useLeadImport() {
     } finally {
       setIsImporting(false);
     }
-  }, [listName, parsedRows, isBuyerList]);
+  }, [listName, parsedRows, isBuyerList, defaultSource]);
 
   return {
     listName,
     isBuyerList,
+    defaultSource,
     fileName,
     parsedColumns,
     parsedRowCount,
@@ -89,6 +95,7 @@ export function useLeadImport() {
     error,
     onListNameChange: setListName,
     onBuyerListChange: setIsBuyerList,
+    onDefaultSourceChange: setDefaultSource,
     onFileSelect: handleFileSelect,
     onImport: handleImport,
   };

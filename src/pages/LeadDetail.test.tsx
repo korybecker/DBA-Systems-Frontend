@@ -202,7 +202,7 @@ describe('LeadDetail owner vs agent card', () => {
     expect(screen.queryByTestId('ad-creative-card')).not.toBeInTheDocument();
   });
 
-  it('opens the shared Offer modal from Submit Offer with the lead prefilled', async () => {
+  it('opens the shared Offer modal from Send Official Offer with the lead prefilled', async () => {
     renderDetail(makeLead({ lead_source: 'Facebook', agent_id: null }));
 
     fireEvent.click(await screen.findByTestId('submit-offer-btn'));
@@ -212,5 +212,20 @@ describe('LeadDetail owner vs agent card', () => {
     // Off-market lead → the Direct Cash flow, seller identity prefilled.
     expect(screen.getByText(/Send Direct Cash Offer/)).toBeInTheDocument();
     expect((screen.getByPlaceholderText('John & Jane Smith') as HTMLInputElement).value).toBe('John Smith');
+    // Official-only mode: the draft action is a separate lead-detail button.
+    expect(screen.queryByRole('button', { name: /Email Draft Offer/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Send Official Envelope/i })).toBeInTheDocument();
+  });
+
+  it('opens the draft-only Offer modal from Submit Draft Offer', async () => {
+    renderDetail(makeLead({ lead_source: 'Facebook', agent_id: null, owner_email: 'seller@example.com' }));
+
+    fireEvent.click(await screen.findByTestId('submit-draft-offer-btn'));
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toBeInTheDocument();
+    // Draft-only mode: the official envelope is its own lead-detail button.
+    expect(screen.getByRole('button', { name: /Email Draft Offer/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send Official Envelope/i })).not.toBeInTheDocument();
   });
 });

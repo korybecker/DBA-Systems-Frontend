@@ -102,11 +102,18 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
     }
   };
 
-  // ── Action A: Email Draft PDF to Agent (Resend draft path) ──────────────
+  // ── Action A: Email Draft Offer (Resend draft path) ────────────────────
   const handleEmailDraft = async () => {
     const errors: OfferFieldErrors = {};
     if (!params.price || parseFloat(params.price) <= 0) errors.price = 'Enter a valid purchase price.';
-    if (!params.agentEmail.trim()) errors.agentEmail = 'Agent email is required — the draft is delivered there.';
+    // A draft goes to the listing agent when there is one, and to the seller on
+    // an off-market lead (no agent). Require only that SOME recipient exists.
+    const hasRecipient =
+      !!params.agentEmail.trim() || !!params.sellerEmail.trim();
+    if (!hasRecipient) {
+      errors.agentEmail =
+        'Enter the agent email, or the seller email for an off-market lead.';
+    }
     validateCreativeTerms(errors, params.terms);
     validateNovationTerms(errors, params.terms);
     validateSubtoTerms(errors, params.terms);
@@ -123,7 +130,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
         seller_name: params.sellerName.trim() || undefined,
         seller_email: params.sellerEmail.trim() || undefined,
         agent_name: params.agentName.trim() || undefined,
-        agent_email: params.agentEmail.trim(),
+        agent_email: params.agentEmail.trim() || undefined,
         ...documentFields(),
         ...creativeBody(params.terms),
         ...novationBody(params.terms),
@@ -131,10 +138,11 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
       });
 
       if (params.onSuccess) {
+        const fallbackRecipient = params.agentEmail.trim() || params.sellerEmail.trim();
         params.onSuccess(
           data.mock
             ? '⚠️ Mock mode: no Resend API key is configured on the server — the draft was logged but NOT actually emailed.'
-            : `Draft PDF emailed to ${data.draft_sent_to || params.agentEmail}`,
+            : `Draft PDF emailed to ${data.draft_sent_to || fallbackRecipient}`,
         );
       }
       params.onClose();

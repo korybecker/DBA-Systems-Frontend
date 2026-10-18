@@ -13,6 +13,7 @@ function renderPresenter(overrides: Partial<Parameters<typeof LeadImportPresente
   const props = {
     listName: 'Propwire Buyers',
     isBuyerList: false,
+    defaultSource: 'Propwire Buyer',
     fileName: 'buyers.csv',
     parsedColumns: [{ name: 'Buyer First Name', sample: 'MOHAMMED' }],
     parsedRowCount: 1,
@@ -21,6 +22,7 @@ function renderPresenter(overrides: Partial<Parameters<typeof LeadImportPresente
     error: null,
     onListNameChange: vi.fn(),
     onBuyerListChange: vi.fn(),
+    onDefaultSourceChange: vi.fn(),
     onFileSelect: vi.fn(),
     onImport: vi.fn(),
     ...overrides,

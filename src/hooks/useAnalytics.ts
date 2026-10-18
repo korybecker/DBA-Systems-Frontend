@@ -2,7 +2,9 @@
  * frontend/src/hooks/useAnalytics.ts
  *
  * Analytics data loading: fetches all four analytics endpoints in parallel
- * whenever the selected period changes.
+ * whenever the selected period changes. Every section uses the SAME period —
+ * before this, the funnel was fixed at 30 days and sources at 90 days while
+ * the header said "Last 90 Days", so the numbers never lined up.
  */
 
 import { useState, useEffect } from 'preact/hooks';
@@ -15,7 +17,7 @@ import {
 } from '../api/client';
 
 export function useAnalytics() {
-  const [period, setPeriod] = useState<AnalyticsPeriod>('daily');
+  const [period, setPeriod] = useState<AnalyticsPeriod>('monthly');
   const [activity, setActivity] = useState<any | null>(null);
   const [funnel, setFunnel] = useState<any | null>(null);
   const [sources, setSources] = useState<any | null>(null);
@@ -32,8 +34,8 @@ export function useAnalytics() {
       try {
         const [activityRes, funnelRes, sourcesRes, operatorsRes] = await Promise.all([
           apiGetAnalyticsActivity(period),
-          apiGetAnalyticsFunnel(30),
-          apiGetAnalyticsSources(90),
+          apiGetAnalyticsFunnel(period),
+          apiGetAnalyticsSources(period),
           apiGetAnalyticsOperators(period),
         ]);
         if (!cancelled) {

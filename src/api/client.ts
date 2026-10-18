@@ -1550,7 +1550,7 @@ export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', 
 // ANALYTICS
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
+export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all';
 
 /** GET /api/analytics/activity — call/offer/sourcing/scheduling counters. */
 export interface AnalyticsActivityResponse {
@@ -1595,11 +1595,14 @@ export interface AnalyticsFunnelStage {
   unique_leads: number;
 }
 
-export interface AnalyticsLeadConversion {
+export interface AnalyticsLeadTransition {
+  lane: string;
   from_stage: string;
   to_stage: string;
+  base: number;
   converted: number;
   rate: number;
+  skips_stage: boolean;
 }
 
 export interface AnalyticsAgentFunnelStage {
@@ -1610,28 +1613,62 @@ export interface AnalyticsAgentFunnelStage {
 
 /** GET /api/analytics/funnel — lead + agent pipeline stage flow and speed. */
 export interface AnalyticsFunnelResponse {
-  days: number;
+  period: AnalyticsPeriod;
+  period_start: string;
+  period_end: string;
   lead_funnel: AnalyticsFunnelStage[];
-  lead_conversions: AnalyticsLeadConversion[];
+  lead_transitions: AnalyticsLeadTransition[];
   agent_funnel: AnalyticsAgentFunnelStage[];
   pocket_listings_per_active_agent?: number;
   speed: {
-    median_hours_to_first_call: number;
-    median_days_to_offer: number;
-    median_days_offer_to_contract: number;
+    median_hours_to_first_call: number | null;
+    median_days_to_draft: number | null;
+    median_days_draft_to_offer: number | null;
+    median_days_to_offer: number | null;
+    median_days_offer_to_contract: number | null;
   };
 }
 
-export interface AnalyticsSourceRow {
+/** Off-market / inbound seller sources — the only population sent offers
+ *  without a listing agent. */
+export interface AnalyticsSellerSourceRow {
   lead_source: string;
   leads: number;
   dials: number;
+  conversations: number;
   contact_rate: number;
+  drafts: number;
   offers: number;
   offer_rate: number;
   contracts: number;
   contract_rate: number;
-  avg_days_to_offer: number;
+  avg_days_to_offer: number | null;
+}
+
+/** Agent pocket-listing sources. No dials column: those calls are logged
+ *  against the agent dialer, not the lead. */
+export interface AnalyticsListingSourceRow {
+  lead_source: string;
+  listings: number;
+  drafts: number;
+  draft_rate: number;
+  offers: number;
+  draft_to_offer_rate: number;
+  contracts: number;
+  contract_rate: number;
+  avg_days_listing_to_draft: number | null;
+  avg_days_draft_to_offer: number | null;
+}
+
+/** Buyer-list sources — never sent seller offers. */
+export interface AnalyticsBuyerSourceRow {
+  lead_source: string;
+  buyer_contacts: number;
+  dials: number;
+  conversations: number;
+  contact_rate: number;
+  qualified_buyers: number;
+  qualification_rate: number;
 }
 
 export interface AnalyticsAgentSourceRow {
@@ -1644,10 +1681,14 @@ export interface AnalyticsAgentSourceRow {
   conversion_rate: number;
 }
 
-/** GET /api/analytics/sources — lead and agent source ROI. */
+/** GET /api/analytics/sources — source ROI split by population. */
 export interface AnalyticsSourcesResponse {
-  days: number;
-  sources: AnalyticsSourceRow[];
+  period: AnalyticsPeriod;
+  period_start: string;
+  period_end: string;
+  seller_sources: AnalyticsSellerSourceRow[];
+  listing_sources: AnalyticsListingSourceRow[];
+  buyer_sources: AnalyticsBuyerSourceRow[];
   agent_sources?: AnalyticsAgentSourceRow[];
 }
 
@@ -1671,12 +1712,12 @@ export async function apiGetAnalyticsActivity(period: AnalyticsPeriod): Promise<
   return get<AnalyticsActivityResponse>(`/api/analytics/activity?period=${period}`);
 }
 
-export async function apiGetAnalyticsFunnel(days: number = 30): Promise<AnalyticsFunnelResponse> {
-  return get<AnalyticsFunnelResponse>(`/api/analytics/funnel?days=${days}`);
+export async function apiGetAnalyticsFunnel(period: AnalyticsPeriod = 'monthly'): Promise<AnalyticsFunnelResponse> {
+  return get<AnalyticsFunnelResponse>(`/api/analytics/funnel?period=${period}`);
 }
 
-export async function apiGetAnalyticsSources(days: number = 90): Promise<AnalyticsSourcesResponse> {
-  return get<AnalyticsSourcesResponse>(`/api/analytics/sources?days=${days}`);
+export async function apiGetAnalyticsSources(period: AnalyticsPeriod = 'monthly'): Promise<AnalyticsSourcesResponse> {
+  return get<AnalyticsSourcesResponse>(`/api/analytics/sources?period=${period}`);
 }
 
 export async function apiGetAnalyticsOperators(period: AnalyticsPeriod): Promise<AnalyticsOperatorsResponse> {
