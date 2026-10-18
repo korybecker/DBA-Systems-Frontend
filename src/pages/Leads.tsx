@@ -235,7 +235,7 @@ function AddLeadModal({
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
-    if (!address) return;
+    if (!address || !leadSource) return;
     setSubmitting(true);
     setError(null);
 
@@ -243,7 +243,10 @@ function AddLeadModal({
       await apiCreateLead({
         address,
         listed_price: listedPrice ? parseFloat(listedPrice) : null,
-        lead_source: leadSource || null,
+        // Required: every manual lead must be attributed, so Source ROI never
+        // has an 'Unknown' bucket. Pocket listings pick 'Agent Listing', which
+        // also reveals the agent search below.
+        lead_source: leadSource,
         owner_name: ownerName || null,
         owner_phone: ownerPhone || null,
         beds: beds ? parseInt(beds, 10) : null,
@@ -275,7 +278,7 @@ function AddLeadModal({
             type="submit"
             form="add-lead-form"
             loading={submitting}
-            disabled={!address}
+            disabled={!address || !leadSource}
           >
             Create Lead
           </Button>
@@ -310,9 +313,10 @@ function AddLeadModal({
           />
         </FormField>
 
-        <FormField label="Lead Source" className="mb-3">
+        <FormField label="Lead Source *" className="mb-3">
           <SelectInput
             value={leadSource}
+            required
             onChange={(e: any) => setLeadSource(e.currentTarget.value)}
           >
             <option value="">Select source...</option>

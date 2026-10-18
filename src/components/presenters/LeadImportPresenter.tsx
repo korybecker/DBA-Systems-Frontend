@@ -6,6 +6,7 @@
  * Built on the unified ui/ design-system primitives.
  */
 
+import { LEAD_SOURCES } from '../../hooks/useLeads';
 import {
   Alert,
   Button,
@@ -15,6 +16,7 @@ import {
   DataTable,
   FormField,
   PageHeader,
+  SelectInput,
   TextInput,
   Toggle,
 } from '../ui';
@@ -27,6 +29,7 @@ interface CsvColumn {
 interface LeadImportPresenterProps {
   listName: string;
   isBuyerList: boolean;
+  defaultSource: string;
   fileName: string | null;
   parsedColumns: CsvColumn[];
   parsedRowCount: number;
@@ -35,6 +38,7 @@ interface LeadImportPresenterProps {
   error: string | null;
   onListNameChange: (value: string) => void;
   onBuyerListChange: (value: boolean) => void;
+  onDefaultSourceChange: (value: string) => void;
   onFileSelect: (file: File) => void;
   onImport: () => void;
 }
@@ -42,6 +46,7 @@ interface LeadImportPresenterProps {
 export function LeadImportPresenter({
   listName,
   isBuyerList,
+  defaultSource,
   fileName,
   parsedColumns,
   parsedRowCount,
@@ -50,6 +55,7 @@ export function LeadImportPresenter({
   error,
   onListNameChange,
   onBuyerListChange,
+  onDefaultSourceChange,
   onFileSelect,
   onImport,
 }: LeadImportPresenterProps) {
@@ -85,6 +91,26 @@ export function LeadImportPresenter({
         testId="buyer-list-toggle"
         hint="Shows 'Qualify to Buyer' in the power dialer, adding serious buyers to the Buyers page."
       />
+
+      {/* Default source — required attribution for rows that don't carry their own
+          `lead_source` column. */}
+      <FormField
+        label="Default Lead Source *"
+        hint="Applied to every row without its own lead_source value. Required so imports never land in an unattributed bucket."
+      >
+        <SelectInput
+          name="default_source"
+          data-testid="default-source"
+          value={defaultSource}
+          required
+          onChange={(e: Event) => onDefaultSourceChange((e.target as HTMLSelectElement).value)}
+        >
+          <option value="">Select source...</option>
+          {LEAD_SOURCES.map((src) => (
+            <option key={src} value={src}>{src}</option>
+          ))}
+        </SelectInput>
+      </FormField>
 
       {/* CSV File Dropzone */}
       <FormField label="CSV File">
@@ -150,7 +176,7 @@ export function LeadImportPresenter({
         data-testid="import-submit-btn"
         block
         loading={isImporting}
-        disabled={!listName || parsedColumns.length === 0}
+        disabled={!listName || !defaultSource || parsedColumns.length === 0}
       >
         {isImporting ? 'Submitting...' : 'Submit'}
       </Button>

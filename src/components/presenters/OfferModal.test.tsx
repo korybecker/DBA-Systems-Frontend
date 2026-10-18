@@ -127,7 +127,7 @@ describe('OfferModal preview', () => {
 
     // single-transaction modal: send actions are locked while rendering
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Email Draft to Agent/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Email Draft Offer/i })).toBeDisabled();
       expect(screen.getByRole('button', { name: /Send Official Envelope/i })).toBeDisabled();
     });
 
@@ -150,7 +150,7 @@ describe('OfferModal preview', () => {
 
     // preview resolves -> the modal unlocks again
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Email Draft to Agent/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /Email Draft Offer/i })).toBeEnabled();
     });
   });
 

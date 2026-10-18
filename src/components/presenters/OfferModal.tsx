@@ -38,6 +38,16 @@ export interface OfferModalProps {
   entitySelector?: boolean;
   /** Expose the per-generation document content editor (manager/admin only). */
   canEditDocument?: boolean;
+  /**
+   * Which send actions to render.
+   *  - 'both' (default): the Documents/Calendar/dialer surface, where the
+   *    operator chooses between a draft email and an official envelope.
+   *  - 'draft': the Lead detail "Submit Draft Offer" button.
+   *  - 'official': the Lead detail "Send Official Offer" button.
+   * Both remain available to the operator on lead detail via separate buttons —
+   * an agent can accept an offer without ever receiving a draft.
+   */
+  mode?: 'draft' | 'official' | 'both';
 }
 
 export function OfferModal({
@@ -54,6 +64,7 @@ export function OfferModal({
   isGenerating: externalIsGenerating = false,
   entitySelector = false,
   canEditDocument = false,
+  mode = 'both',
 }: OfferModalProps) {
   const [price, setPrice] = useState('');
   const [sellerName, setSellerName] = useState('');
@@ -385,27 +396,31 @@ export function OfferModal({
           >
             👁 Preview
           </Button>
-          <Button
-            variant="info"
-            outline
-            className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
-            onClick={submit.handleEmailDraft}
-            loading={submit.isDrafting}
-            disabled={isBusy || !hasResolvableEntity}
-            title="Email a flat, token-free draft PDF to the agent for review (Resend)"
-          >
-            📧 Email Draft to Agent
-          </Button>
-          <Button
-            variant="success"
-            className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
-            onClick={submit.handleSendEnvelope}
-            loading={submit.isSending}
-            disabled={isBusy || !hasResolvableEntity}
-            title="Dispatch the official e-signature envelope via Documenso"
-          >
-            ✍️ Send Official Envelope
-          </Button>
+          {mode !== 'official' && (
+            <Button
+              variant="info"
+              outline
+              className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
+              onClick={submit.handleEmailDraft}
+              loading={submit.isDrafting}
+              disabled={isBusy || !hasResolvableEntity}
+              title="Email a flat, token-free draft PDF for review (Resend). Goes to the listing agent, or to the seller on an off-market lead."
+            >
+              📧 Email Draft Offer
+            </Button>
+          )}
+          {mode !== 'draft' && (
+            <Button
+              variant="success"
+              className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
+              onClick={submit.handleSendEnvelope}
+              loading={submit.isSending}
+              disabled={isBusy || !hasResolvableEntity}
+              title="Dispatch the official e-signature envelope via Documenso"
+            >
+              ✍️ Send Official Envelope
+            </Button>
+          )}
         </>
       }
     >

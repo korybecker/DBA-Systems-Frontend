@@ -25,8 +25,11 @@ export function useLeadDetail(leadId: string) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isRecordingVerbalOffer, setIsRecordingVerbalOffer] = useState(false);
 
-  // ── Submit Offer modal (shared OfferModal) ─────────────────
-  const [isOfferModalOpen, setIsOfferModalOpen] = useState(false);
+  // ── Draft / Official offer modal (shared OfferModal) ─────────
+  // Lead detail exposes two separate actions: "Submit Draft Offer" (Resend)
+  // and "Send Official Offer" (Documenso). Both stay available — an agent who
+  // accepts on the first call never has to receive a draft first.
+  const [offerMode, setOfferMode] = useState<'draft' | 'official' | null>(null);
   const [offerMessage, setOfferMessage] = useState<string | null>(null);
   const [, setLocation] = useLocation();
 
@@ -117,19 +120,20 @@ export function useLeadDetail(leadId: string) {
     }
   }, [lead, leadId]);
 
-  // ── Submit Offer modal ─────────────────────────────────────
-  // Opens the shared OfferModal with this lead already selected. Success
-  // closes the modal and surfaces the delivery message; the page also
-  // refreshes its document history so the new record appears immediately.
-  const openOfferModal = useCallback(() => {
+  // ── Draft / Official offer modal ───────────────────────────
+  // Opens the shared OfferModal with this lead already selected and only the
+  // requested action rendered. Success closes the modal and surfaces the
+  // delivery message; the page also refreshes its document history so the new
+  // record appears immediately.
+  const openOfferModal = useCallback((mode: 'draft' | 'official') => {
     setOfferMessage(null);
-    setIsOfferModalOpen(true);
+    setOfferMode(mode);
   }, []);
 
-  const closeOfferModal = useCallback(() => setIsOfferModalOpen(false), []);
+  const closeOfferModal = useCallback(() => setOfferMode(null), []);
 
   const handleOfferSuccess = useCallback((message?: string) => {
-    setIsOfferModalOpen(false);
+    setOfferMode(null);
     setOfferMessage(message || 'Offer sent!');
   }, []);
 
@@ -152,7 +156,8 @@ export function useLeadDetail(leadId: string) {
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
     // Submit Offer modal
-    isOfferModalOpen,
+    isOfferModalOpen: offerMode !== null,
+    offerMode,
     openOfferModal,
     closeOfferModal,
     offerMessage,

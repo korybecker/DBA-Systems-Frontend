@@ -2,18 +2,29 @@
  * frontend/src/components/presenters/AnalyticsPresenter.tsx
  *
  * Pure UI for the Analytics page.
- * Sections: Activity, Lead Funnel, Agent Funnel, Speed, Sources (prospects
- * and agents), Operators. Built on the unified ui/ design-system primitives.
+ * Sections: Activity, Lead Funnel, Stage-to-Stage (two lanes), Agent Funnel,
+ * Speed, Sources (sellers / listings / buyers / agents), Operators.
+ *
+ * Every section is scoped by the single period dropdown (Today, This Week,
+ * This Month, This Year, All Time): the funnel and source windows used to be
+ * hard-coded to 30/90 days while the page header claimed otherwise.
  */
 
-import type { AnalyticsPeriod } from '../../api/client';
+import type {
+  AnalyticsBuyerSourceRow,
+  AnalyticsLeadTransition,
+  AnalyticsListingSourceRow,
+  AnalyticsPeriod,
+  AnalyticsSellerSourceRow,
+} from '../../api/client';
 import { KANBAN_STAGES } from '../../hooks/useLeads';
 import {
   Alert,
-  ButtonGroup,
+  Badge,
   DataTable,
   LoadingBlock,
   PageHeader,
+  SelectInput,
   StatItem,
   Stats,
   TableEmptyRow,
@@ -22,6 +33,18 @@ import {
 // Canonical stage name (single source of truth in hooks/useLeads) — the funnel
 // highlights the 'Under Contract' row without re-inlining the string.
 const UNDER_CONTRACT_STAGE = KANBAN_STAGES[3];
+
+const PERIOD_OPTIONS: { value: AnalyticsPeriod; label: string }[] = [
+  { value: 'daily', label: 'Today' },
+  { value: 'weekly', label: 'This Week' },
+  { value: 'monthly', label: 'This Month' },
+  { value: 'yearly', label: 'This Year' },
+  { value: 'all', label: 'All Time' },
+];
+
+function periodLabel(period: AnalyticsPeriod): string {
+  return PERIOD_OPTIONS.find((o) => o.value === period)?.label ?? 'This Month';
+}
 
 interface AnalyticsPresenterProps {
   period: AnalyticsPeriod;
@@ -62,6 +85,21 @@ function fmtDays(days: number | null): string {
   return `${days.toFixed(1)}d`;
 }
 
+function groupTransitions(
+  transitions: AnalyticsLeadTransition[],
+): { lane: string; edges: AnalyticsLeadTransition[] }[] {
+  const order: string[] = [];
+  const buckets = new Map<string, AnalyticsLeadTransition[]>();
+  for (const t of transitions) {
+    if (!buckets.has(t.lane)) {
+      buckets.set(t.lane, []);
+      order.push(t.lane);
+    }
+    buckets.get(t.lane)!.push(t);
+  }
+  return order.map((lane) => ({ lane, edges: buckets.get(lane) ?? [] }));
+}
+
 export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
   const { period, setPeriod, activity, funnel, sources, operators, error, isLoading } = props;
 
@@ -73,29 +111,38 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
     return <Alert variant="error">{error}</Alert>;
   }
 
-  const periodLabel = period === 'daily' ? 'Today' : period === 'weekly' ? 'This Week' : 'This Month';
+  const label = periodLabel(period);
+  const transitions = groupTransitions(funnel?.lead_transitions ?? []);
+  const sellerSources: AnalyticsSellerSourceRow[] = sources?.seller_sources ?? [];
+  const listingSources: AnalyticsListingSourceRow[] = sources?.listing_sources ?? [];
+  const buyerSources: AnalyticsBuyerSourceRow[] = sources?.buyer_sources ?? [];
 
   return (
     <div class="space-y-10">
-      {/* ── Header + Period Toggle ─────────────────────────────── */}
+      {/* ── Header + Period Dropdown ───────────────────────────── */}
       <PageHeader
         title="Analytics"
         actions={
-          <ButtonGroup<AnalyticsPeriod>
-            options={(['daily', 'weekly', 'monthly'] as AnalyticsPeriod[]).map((p) => ({
-              value: p,
-              label: p.charAt(0).toUpperCase() + p.slice(1),
-            }))}
+          <SelectInput
+            aria-label="Analytics period"
+            data-testid="analytics-period"
+            class="select-sm w-40"
             value={period}
-            onChange={setPeriod}
-          />
+            onChange={(e) => setPeriod((e.target as HTMLSelectElement).value as AnalyticsPeriod)}
+          >
+            {PERIOD_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </SelectInput>
         }
       />
 
       {/* ── Activity Section ───────────────────────────────────── */}
       {activity && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Activity — {periodLabel}</h2>
+          <h2 class="text-2xl font-bold">Activity — {label}</h2>
 
           <Stats>
             <StatItem
@@ -117,15 +164,21 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
               variant="accent"
             />
             <StatItem
+              title="Drafts Sent"
+              value={activity.offers.drafts_sent}
+              desc={label.toLowerCase()}
+              variant="accent"
+            />
+            <StatItem
               title="Verbal Offers"
               value={activity.offers.verbal_offers_given ?? 0}
-              desc={periodLabel.toLowerCase()}
+              desc={label.toLowerCase()}
               variant="accent"
             />
             <StatItem
               title="Contracts Signed"
               value={activity.offers.contracts_signed}
-              desc={periodLabel.toLowerCase()}
+              desc={label.toLowerCase()}
               variant="success"
             />
           </Stats>
@@ -158,14 +211,18 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {/* ── Lead Funnel ────────────────────────────────────────── */}
       {funnel && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Lead Funnel — Last {funnel.days} Days</h2>
+          <h2 class="text-2xl font-bold">Lead Funnel — {label}</h2>
+          <p class="text-sm text-base-content/60">
+            Leads acquired in this period. "Entries" counts those that reached the
+            stage; "Currently In Stage" is a live snapshot of all leads.
+          </p>
 
           <DataTable
             head={
               <>
                 <th>Stage</th>
                 <th>Currently In Stage</th>
-                <th>Entries (window)</th>
+                <th>Entries (period)</th>
                 <th>Unique Leads</th>
               </>
             }
@@ -181,22 +238,37 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
           </DataTable>
 
           <h3 class="text-lg font-bold mt-4">Stage-to-Stage Conversion</h3>
-          <div class="space-y-3">
-            {funnel.lead_conversions.map((c: any) => (
-              <div key={`${c.from_stage}-${c.to_stage}`}>
-                <div class="flex justify-between text-sm mb-1">
-                  <span>{c.from_stage} → {c.to_stage}</span>
-                  <span class="font-semibold">{c.converted} leads · {pct(c.rate)}</span>
+          {transitions.length === 0 && (
+            <Alert>No leads acquired in this period, so there are no transitions yet.</Alert>
+          )}
+          {transitions.map((group) => (
+            <div key={group.lane} class="space-y-3">
+              <h4 class="text-sm font-semibold uppercase tracking-wide text-base-content/60">
+                {group.lane}
+              </h4>
+              {group.edges.map((c) => (
+                <div key={`${c.from_stage}-${c.to_stage}`}>
+                  <div class="flex justify-between text-sm mb-1">
+                    <span class="flex items-center gap-2">
+                      {c.from_stage} → {c.to_stage}
+                      {c.skips_stage && (
+                        <Badge variant="warning" size="sm">skips a stage</Badge>
+                      )}
+                    </span>
+                    <span class="font-semibold">
+                      {c.converted} of {c.base} leads · {pct(c.rate)}
+                    </span>
+                  </div>
+                  <progress
+                    class="progress progress-primary w-full"
+                    value={c.rate * 100}
+                    max="100"
+                    role="progressbar"
+                  ></progress>
                 </div>
-                <progress
-                  class="progress progress-primary w-full"
-                  value={c.rate * 100}
-                  max="100"
-                  role="progressbar"
-                ></progress>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ))}
         </section>
       )}
 
@@ -212,7 +284,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
                   compact
                   title={s.status}
                   value={s.current_count}
-                  desc={`${s.transitions_in} transitions in (window)`}
+                  desc={`${s.transitions_in} transitions in (period)`}
                 />
               ))}
               <StatItem
@@ -233,7 +305,17 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
               />
               <StatItem
                 compact
-                title="Median Time to Offer"
+                title="Median Time to Draft"
+                value={fmtDays(funnel.speed.median_days_to_draft)}
+              />
+              <StatItem
+                compact
+                title="Median Draft → Offer"
+                value={fmtDays(funnel.speed.median_days_draft_to_offer)}
+              />
+              <StatItem
+                compact
+                title="Median Time to Offer (total)"
                 value={fmtDays(funnel.speed.median_days_to_offer)}
               />
               <StatItem
@@ -246,10 +328,14 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
         </section>
       )}
 
-      {/* ── Sources ────────────────────────────────────────────── */}
+      {/* ── Seller Sources ─────────────────────────────────────── */}
       {sources && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Source ROI — Last {sources.days} Days</h2>
+          <h2 class="text-2xl font-bold">Seller Source ROI — {label}</h2>
+          <p class="text-sm text-base-content/60">
+            Off-market and inbound sellers. This is the only population sent
+            offers without a listing agent.
+          </p>
           <DataTable
             head={
               <>
@@ -257,6 +343,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
                 <th>Leads</th>
                 <th>Dials</th>
                 <th>Contact Rate</th>
+                <th>Drafts</th>
                 <th>Offers</th>
                 <th>Offer Rate</th>
                 <th>Contracts</th>
@@ -265,15 +352,16 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
               </>
             }
           >
-            {sources.sources.length === 0 && (
-              <TableEmptyRow colSpan={9} message="No leads in window." />
+            {sellerSources.length === 0 && (
+              <TableEmptyRow colSpan={10} message="No seller leads in this period." />
             )}
-            {sources.sources.map((s: any) => (
+            {sellerSources.map((s) => (
               <tr key={s.lead_source}>
                 <td class="font-semibold">{s.lead_source}</td>
                 <td>{s.leads}</td>
                 <td>{s.dials}</td>
                 <td>{pct(s.contact_rate)}</td>
+                <td>{s.drafts}</td>
                 <td>{s.offers}</td>
                 <td>{pct(s.offer_rate)}</td>
                 <td class="font-bold">{s.contracts}</td>
@@ -285,10 +373,92 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
         </section>
       )}
 
+      {/* ── Listing Sources ────────────────────────────────────── */}
+      {sources && (
+        <section class="space-y-4">
+          <h2 class="text-2xl font-bold">Listing Source ROI — {label}</h2>
+          <p class="text-sm text-base-content/60">
+            Agent pocket / on-market listings. Calls are made through the agent
+            dialer and logged against the agent, so this table has no dial count.
+          </p>
+          <DataTable
+            head={
+              <>
+                <th>Source</th>
+                <th>Listings</th>
+                <th>Drafts</th>
+                <th>Draft Rate</th>
+                <th>Offers</th>
+                <th>Draft → Offer</th>
+                <th>Contracts</th>
+                <th>Contract Rate</th>
+                <th>Avg Listing → Draft</th>
+                <th>Avg Draft → Offer</th>
+              </>
+            }
+          >
+            {listingSources.length === 0 && (
+              <TableEmptyRow colSpan={10} message="No listings in this period." />
+            )}
+            {listingSources.map((s) => (
+              <tr key={s.lead_source}>
+                <td class="font-semibold">{s.lead_source}</td>
+                <td>{s.listings}</td>
+                <td>{s.drafts}</td>
+                <td>{pct(s.draft_rate)}</td>
+                <td>{s.offers}</td>
+                <td>{pct(s.draft_to_offer_rate)}</td>
+                <td class="font-bold">{s.contracts}</td>
+                <td>{pct(s.contract_rate)}</td>
+                <td>{fmtDays(s.avg_days_listing_to_draft)}</td>
+                <td>{fmtDays(s.avg_days_draft_to_offer)}</td>
+              </tr>
+            ))}
+          </DataTable>
+        </section>
+      )}
+
+      {/* ── Buyer Sources ──────────────────────────────────────── */}
+      {sources && (
+        <section class="space-y-4">
+          <h2 class="text-2xl font-bold">Buyer Source ROI — {label}</h2>
+          <p class="text-sm text-base-content/60">
+            Buyer-list contacts. These leads are never sent seller offers; the
+            goal is qualifying them into the buyers table.
+          </p>
+          <DataTable
+            head={
+              <>
+                <th>Source</th>
+                <th>Buyer Contacts</th>
+                <th>Dials</th>
+                <th>Contact Rate</th>
+                <th>Qualified Buyers</th>
+                <th>Qualification Rate</th>
+              </>
+            }
+          >
+            {buyerSources.length === 0 && (
+              <TableEmptyRow colSpan={6} message="No buyer contacts in this period." />
+            )}
+            {buyerSources.map((s) => (
+              <tr key={s.lead_source}>
+                <td class="font-semibold">{s.lead_source}</td>
+                <td>{s.buyer_contacts}</td>
+                <td>{s.dials}</td>
+                <td>{pct(s.contact_rate)}</td>
+                <td class="font-bold">{s.qualified_buyers}</td>
+                <td>{pct(s.qualification_rate)}</td>
+              </tr>
+            ))}
+          </DataTable>
+        </section>
+      )}
+
       {/* ── Agent Sources ──────────────────────────────────────── */}
       {sources && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Agent Source ROI — Last {sources.days} Days</h2>
+          <h2 class="text-2xl font-bold">Agent Source ROI — {label}</h2>
           <DataTable
             head={
               <>
@@ -303,7 +473,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             }
           >
             {(sources.agent_sources ?? []).length === 0 && (
-              <TableEmptyRow colSpan={7} message="No agents in window." />
+              <TableEmptyRow colSpan={7} message="No agents in this period." />
             )}
             {(sources.agent_sources ?? []).map((s: any) => (
               <tr key={s.source}>
@@ -323,7 +493,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {/* ── Operators Leaderboard ──────────────────────────────── */}
       {operators && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Operator Leaderboard — {periodLabel}</h2>
+          <h2 class="text-2xl font-bold">Operator Leaderboard — {label}</h2>
           <DataTable
             head={
               <>
@@ -339,7 +509,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             }
           >
             {operators.operators.length === 0 && (
-              <TableEmptyRow colSpan={8} message="No operator activity in window." />
+              <TableEmptyRow colSpan={8} message="No operator activity in this period." />
             )}
             {operators.operators.map((o: any) => (
               <tr key={o.operator_id}>

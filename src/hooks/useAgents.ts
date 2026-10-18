@@ -391,6 +391,9 @@ export function useAgents() {
         address,
         agent_id: selectedAgent.id,
         kanban_stage: AGENT_LISTING_STAGE,
+        // Pocket listings are attributed so they land in the Listing source
+        // table instead of an unattributed bucket.
+        lead_source: AGENT_LISTING_STAGE,
         owner_name: selectedAgent.full_name,
         owner_phone: selectedAgent.phone,
       });
