@@ -4,7 +4,7 @@
  * Multi-step create/edit form for a marketing entry, shared by both kinds:
  *
  *   Buyer broadcast: Property & Market → Flier Details → Attach Flier
- *   Agent offer:     Agent & Property → Offer Terms → Attach Offer
+ *   Agent offer:     Agent & Property → Attach Offer
  *
  * Replaces the old free-form JSON params textarea with typed, anticipated
  * inputs (lib/marketingParams.ts). Local form state lives here (the
@@ -105,7 +105,7 @@ export function MarketingWizard({
   const groups = paramGroupsFor(kind, offerType);
   const isOffer = kind === 'agent_offer';
   const steps = isOffer
-    ? ['Agent & Property', 'Offer Terms', 'Attach Offer']
+    ? ['Agent & Property', 'Attach Offer']
     : ['Property & Market', 'Flier Details', 'Attach Flier'];
 
   // Re-seed params for the newly chosen offer type, keeping any values whose
@@ -145,12 +145,8 @@ export function MarketingWizard({
     let stepErrors: Record<string, string> = {};
     if (step === 0) {
       stepErrors = validateStepOne();
-    } else if (step === 1) {
-      if (isOffer && !offerType) {
-        stepErrors = { _offerType: 'Choose an offer type on the previous step first.' };
-      } else {
-        stepErrors = validateParams(groups, paramValues);
-      }
+    } else if (!isOffer && step === 1) {
+      stepErrors = validateParams(groups, paramValues);
     }
     setErrors(stepErrors);
     if (Object.keys(stepErrors).length > 0) {
@@ -185,7 +181,12 @@ export function MarketingWizard({
         return;
       }
     }
-    const params = groups.length > 0 ? serializeParams(groups, paramValues) : {};
+    // Agent offers no longer collect terms in the wizard: preserve whatever an
+    // older entry stored and never fabricate a default EMD/closing/DD bag.
+    const broadcastParams = groups.length > 0 ? serializeParams(groups, paramValues) : {};
+    const params = isOffer
+      ? (entry?.params ?? null)
+      : (Object.keys(broadcastParams).length > 0 ? broadcastParams : null);
     await onSave(
       {
         kind,
@@ -195,7 +196,7 @@ export function MarketingWizard({
         market_city: marketCity.trim() || null,
         market_state: marketState || null,
         offer_type: isOffer ? (offerType || null) : null,
-        params: Object.keys(params).length > 0 ? params : null,
+        params,
         status,
       },
       entry?.id ?? null,
@@ -417,33 +418,30 @@ export function MarketingWizard({
         </div>
       )}
 
-      {/* ── Step 2: parameters ─────────────────────────────────────── */}
-      {step === 1 &&
-        (isOffer && !offerType ? (
-          <Alert variant="warning">Pick an offer type on the previous step to enter its terms.</Alert>
-        ) : (
-          <div class="space-y-4">
-            {groups.map((group) => (
-              <div key={group.title} class="rounded-box border border-base-300 p-3">
-                <h4 class="font-semibold mb-1">{group.title}</h4>
-                {group.description && (
-                  <p class="text-xs text-base-content/60 mb-2">{group.description}</p>
-                )}
-                <div class="grid gap-3 sm:grid-cols-2">
-                  {group.fields.map(renderField)}
-                </div>
+      {/* ── Step 2: parameters (buyer broadcast only) ─────────────── */}
+      {!isOffer && step === 1 && (
+        <div class="space-y-4">
+          {groups.map((group) => (
+            <div key={group.title} class="rounded-box border border-base-300 p-3">
+              <h4 class="font-semibold mb-1">{group.title}</h4>
+              {group.description && (
+                <p class="text-xs text-base-content/60 mb-2">{group.description}</p>
+              )}
+              <div class="grid gap-3 sm:grid-cols-2">
+                {group.fields.map(renderField)}
               </div>
-            ))}
-          </div>
-        ))}
+            </div>
+          ))}
+        </div>
+      )}
 
-      {/* ── Step 3: attach document ────────────────────────────────── */}
-      {step === 2 && (
+      {/* ── Attach document (final step for both flows) ───────────── */}
+      {step === (isOffer ? 1 : 2) && (
         <div class="space-y-3">
           <p class="text-sm text-base-content/70">
-            Attach the {isOffer ? 'offer / contract' : 'flier'} PDF. {entry
-              ? 'Uploading replaces the current document.'
-              : 'You can also attach it later from the Marketing table.'}
+            {isOffer
+              ? 'Attach the offer / contract PDF (optional). You can also generate contracts from the Contracts button after saving.'
+              : `Attach the flier PDF. ${entry ? 'Uploading replaces the current document.' : 'You can also attach it later from the Marketing table.'}`}
           </p>
           <input
             type="file"
