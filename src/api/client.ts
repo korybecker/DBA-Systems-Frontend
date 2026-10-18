@@ -1550,10 +1550,13 @@ export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', 
 // ANALYTICS
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly';
+export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 /** GET /api/analytics/activity — call/offer/sourcing/scheduling counters. */
 export interface AnalyticsActivityResponse {
+  period: AnalyticsPeriod;
+  period_start: string;
+  period_end: string;
   calls: {
     total_dials: number;
     prospect_dials: number;
