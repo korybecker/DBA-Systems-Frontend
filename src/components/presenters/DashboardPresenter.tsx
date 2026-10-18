@@ -9,6 +9,7 @@
 import type { ComponentChildren } from 'preact';
 import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, Lead } from '../../lib/types';
+import type { AnalyticsActivityResponse } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import { KANBAN_STAGES } from '../../hooks/useLeads';
 import {
@@ -58,12 +59,12 @@ interface DashboardPresenterProps {
   setTimeframe: (t: Timeframe) => void;
   todaysFollowUps: CalendarDayItem[] | null;
   recentActivity: Lead[] | null;
-  dailyActivity?: any | null;
+  activity?: AnalyticsActivityResponse | null;
   rightColumnChildren?: ComponentChildren;
 }
 
 export function DashboardPresenter(props: DashboardPresenterProps) {
-  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, dailyActivity, rightColumnChildren } = props;
+  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, activity, rightColumnChildren } = props;
 
   if (isLoading) {
     return <LoadingBlock />;
@@ -141,31 +142,31 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
         </p>
       )}
 
-      {/* ── Today's Activity Strip ───────────────────────────── */}
-      {dailyActivity && (
+      {/* ── Activity Strip (timeframe-scoped) ────────────────── */}
+      {activity && (
         <Stats responsive="sm">
           <StatItem
             compact
-            title="Dials Today"
-            value={dailyActivity.calls.total_dials}
-            desc={`${dailyActivity.calls.prospect_dials} prospects · ${dailyActivity.calls.agent_dials} agents`}
+            title="Dials"
+            value={activity.calls.total_dials}
+            desc={`${activity.calls.prospect_dials} prospects · ${activity.calls.agent_dials} agents`}
           />
           <StatItem
             compact
             title="Conversations"
-            value={dailyActivity.calls.conversations}
-            desc={`${(dailyActivity.calls.contact_rate * 100).toFixed(1)}% contact rate`}
+            value={activity.calls.conversations}
+            desc={`${(activity.calls.contact_rate * 100).toFixed(1)}% contact rate`}
           />
           <StatItem
             compact
             title="Drafts Sent"
-            value={dailyActivity.offers.drafts_sent}
+            value={activity.offers.drafts_sent}
           />
           <StatItem
             compact
             title="Follow-ups Scheduled"
-            value={dailyActivity.scheduling.followups_scheduled}
-            desc={`${dailyActivity.scheduling.followups_overdue} overdue`}
+            value={activity.scheduling.followups_scheduled}
+            desc={`${activity.scheduling.followups_overdue} overdue`}
           />
         </Stats>
       )}
