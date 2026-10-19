@@ -13,22 +13,29 @@
 
 import { Link } from 'wouter-preact';
 import { useNotifications } from '../../hooks/useNotifications';
+import { useDropdownMenu } from '../../hooks/useDropdownMenu';
 import { formatDateTimeShort } from '../../lib/format';
 import { Button, EmptyState } from '../ui';
 
 export function NotificationBell() {
   const { items, unreadCount, isLoading, error, markRead, markAllRead } = useNotifications();
+  const menu = useDropdownMenu();
 
   const badge = unreadCount > 99 ? '99+' : String(unreadCount);
 
   return (
-    <div class="dropdown dropdown-end">
-      <div
-        tabIndex={0}
-        role="button"
+    <div
+      ref={menu.containerRef}
+      class={`dropdown dropdown-end dropdown-controlled ${menu.isOpen ? 'dropdown-open' : ''}`}
+    >
+      <button
+        type="button"
         class="btn btn-ghost btn-circle"
         aria-label="Notifications"
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpen}
         data-testid="notifications-bell"
+        onClick={menu.toggle}
       >
         <div class="indicator">
           <svg
@@ -52,10 +59,9 @@ export function NotificationBell() {
             </span>
           )}
         </div>
-      </div>
+      </button>
 
       <div
-        tabIndex={0}
         class="card card-compact dropdown-content notification-panel mt-3 z-[60] w-96 max-w-[92vw] rounded-box border border-base-300 bg-base-100 shadow-lg"
       >
         {/* Panel header */}
@@ -108,6 +114,7 @@ export function NotificationBell() {
                     href={notification.link}
                     onClick={() => {
                       if (notification.read_at === null) markRead(notification);
+                      menu.close();
                     }}
                   >
                     {body}
@@ -131,7 +138,11 @@ export function NotificationBell() {
 
         {/* Panel footer — full preferences live in Settings */}
         <div class="border-t border-base-300 p-2">
-          <Link href="/settings?tab=notifications" class="btn btn-ghost btn-sm w-full">
+          <Link
+            href="/settings?tab=notifications"
+            class="btn btn-ghost btn-sm w-full"
+            onClick={menu.close}
+          >
             Notification settings
           </Link>
         </div>

@@ -23,7 +23,7 @@ export function PageHeader({ title, subtitle, actions, className = '', class: cl
         <h1 class="text-3xl font-bold">{title}</h1>
         {subtitle && <p class="text-sm text-base-content/60 mt-1">{subtitle}</p>}
       </div>
-      {actions && <div class="flex items-center gap-2 shrink-0">{actions}</div>}
+      {actions && <div class="flex flex-wrap items-center justify-end gap-2 min-w-0">{actions}</div>}
     </div>
   );
 }

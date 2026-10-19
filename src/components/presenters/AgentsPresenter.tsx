@@ -146,51 +146,52 @@ export function AgentsPresenter({
       <input id="agents-drawer-toggle" type="checkbox" class="drawer-toggle" />
 
       {/* Main Content Area */}
-      <div class="drawer-content flex flex-col h-screen">
-        {/* Mobile drawer toggle button */}
-        <label
-          htmlFor="agents-drawer-toggle"
-          class="btn btn-primary drawer-button lg:hidden m-4 w-12"
-          data-testid="drawer-toggle-btn"
-        >
-          ☰
-        </label>
-
+      <div class="drawer-content flex flex-col h-[calc(100dvh-6rem)] lg:h-screen">
         {/* Top Tab Bar */}
-        <div class="bg-base-100 border-b border-base-300 px-4 py-2 flex flex-wrap items-center justify-between gap-y-2 min-h-[4rem]">
-          <div role="tablist" class="tabs tabs-bordered flex-1 overflow-x-auto">
-            {openTabs.length === 0 && (
-              <span class="hidden sm:inline px-4 py-2 text-sm text-base-content/40">Select a market list to begin</span>
-            )}
-            {openTabs.map((tab) => (
-              <button
-                key={tab.id}
-                role="tab"
-                type="button"
-                class={`tab ${activeListId === tab.id ? 'tab-active font-bold' : ''}`}
-                onClick={() => onSelectList(tab.id)}
-              >
-                {tab.name}
-                {tab.last_texted_at && (
-                  <Badge variant="success" size="xs" className="ml-1 flex-shrink-0">
-                    Texted
-                  </Badge>
-                )}
-                <span
-                  class="ml-2 cursor-pointer text-base-content/50 hover:text-error"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTab(tab.id);
-                  }}
+        <div class="bg-base-100 border-b border-base-300 px-2 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 min-h-[4rem]">
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <label
+              htmlFor="agents-drawer-toggle"
+              class="btn btn-primary btn-sm btn-square drawer-button shrink-0 lg:hidden"
+              aria-label="Open agent markets"
+              data-testid="drawer-toggle-btn"
+            >
+              ☰
+            </label>
+            <div role="tablist" class="tabs tabs-bordered flex-1 min-w-0 overflow-x-auto">
+              {openTabs.length === 0 && (
+                <span class="hidden sm:inline px-4 py-2 text-sm text-base-content/40">Select a market list to begin</span>
+              )}
+              {openTabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  type="button"
+                  class={`tab ${activeListId === tab.id ? 'tab-active font-bold' : ''}`}
+                  onClick={() => onSelectList(tab.id)}
                 >
-                  ✕
-                </span>
-              </button>
-            ))}
+                  {tab.name}
+                  {tab.last_texted_at && (
+                    <Badge variant="success" size="xs" className="ml-1 flex-shrink-0">
+                      Texted
+                    </Badge>
+                  )}
+                  <span
+                    class="ml-2 cursor-pointer text-base-content/50 hover:text-error"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onCloseTab(tab.id);
+                    }}
+                  >
+                    ✕
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Action Buttons */}
-          <div class="flex items-center gap-2 flex-wrap">
+          <div class="flex flex-wrap items-center gap-2">
             {activeListId && agents.length > 0 && !activeListClaimedByOther && (
               <Link href={`/dialer/${activeListId}?type=agent`} class="btn btn-success btn-sm">
                 📞 Start Dialing
@@ -334,7 +335,7 @@ export function AgentsPresenter({
       </div>
 
       {/* Left Sidebar — Agent Lists */}
-      <div class="drawer-side z-40">
+      <div class="drawer-side z-40 top-16 h-[calc(100dvh-4rem)] lg:top-0 lg:h-full">
         <label htmlFor="agents-drawer-toggle" aria-label="close sidebar" class="drawer-overlay"></label>
         <aside class="w-80 bg-base-100 border-r border-base-300 min-h-full flex flex-col">
           <div class="p-4 border-b border-base-300">

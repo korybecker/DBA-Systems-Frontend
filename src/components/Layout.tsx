@@ -12,6 +12,7 @@ import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, operat
 import { NotificationBell } from './common/NotificationBell';
 import { Badge, ThemeMenuList } from './ui';
 import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
+import { useDropdownMenu } from '../hooks/useDropdownMenu';
 
 type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
 type NavGroup = { id: string; label: string; items: NavItem[]; show?: () => boolean };
@@ -87,6 +88,8 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
   // Unread SMS dot on the Messages nav item (20s poll + focus sync).
   const smsUnread = useSmsNavBadge();
+  const mobileMenu = useDropdownMenu();
+  const accountMenu = useDropdownMenu();
 
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
@@ -126,13 +129,24 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
       <div class="navbar bg-base-100 shadow-sm sticky top-0 z-50">
         <div class="navbar-start">
           {/* Mobile Hamburger Menu */}
-          <div class="dropdown">
-            <div tabIndex={0} role="button" class="btn btn-ghost lg:hidden">
+          <div
+            ref={mobileMenu.containerRef}
+            class={`dropdown dropdown-controlled ${mobileMenu.isOpen ? 'dropdown-open' : ''}`}
+          >
+            <button
+              type="button"
+              class="btn btn-ghost lg:hidden"
+              aria-label="Toggle navigation menu"
+              aria-haspopup="menu"
+              aria-expanded={mobileMenu.isOpen}
+              data-testid="mobile-nav-trigger"
+              onClick={mobileMenu.toggle}
+            >
               <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
               </svg>
-            </div>
-            <ul tabIndex={0} class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-64">
+            </button>
+            <ul class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-64">
               {groups.map((group) => (
                 <li key={group.id}>
                   <details open>
@@ -140,7 +154,11 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
                     <ul>
                       {group.items.map((item) => (
                         <li key={item.href}>
-                          <Link href={item.href} class={item.isActive(location) ? 'active' : ''}>
+                          <Link
+                            href={item.href}
+                            class={item.isActive(location) ? 'active' : ''}
+                            onClick={mobileMenu.close}
+                          >
                             <NavLabel item={item} smsUnread={smsUnread} />
                           </Link>
                         </li>
@@ -190,20 +208,24 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
         {/* Notification bell + Account dropdown — avatar with identity, Themes, Settings, Log out */}
         <div class="navbar-end">
           <NotificationBell />
-          <div class="dropdown dropdown-end">
-            <div
-              tabIndex={0}
-              role="button"
+          <div
+            ref={accountMenu.containerRef}
+            class={`dropdown dropdown-end dropdown-controlled ${accountMenu.isOpen ? 'dropdown-open' : ''}`}
+          >
+            <button
+              type="button"
               class="btn btn-ghost btn-circle avatar placeholder"
               aria-label="Account menu"
+              aria-haspopup="menu"
+              aria-expanded={accountMenu.isOpen}
               data-testid="account-menu-trigger"
+              onClick={accountMenu.toggle}
             >
               <div class="w-10 rounded-full bg-primary text-primary-content">
                 <span class="text-sm font-semibold">{initials}</span>
               </div>
-            </div>
+            </button>
             <ul
-              tabIndex={0}
               class="menu menu-sm dropdown-content mt-3 z-[60] w-64 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
             >
               <li class="menu-title">
@@ -221,7 +243,11 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
                 </details>
               </li>
               <li>
-                <Link href="/settings" class={location.startsWith('/settings') ? 'active' : ''}>
+                <Link
+                  href="/settings"
+                  class={location.startsWith('/settings') ? 'active' : ''}
+                  onClick={accountMenu.close}
+                >
                   Settings
                 </Link>
               </li>

@@ -256,7 +256,7 @@ export function BillingPresenter({
       <PageHeader
         title="Billing & Infrastructure"
         actions={
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               onClick={downloadReport}

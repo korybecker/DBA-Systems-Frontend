@@ -148,7 +148,10 @@ function KanbanColumn({ stage, groups }: KanbanColumnProps) {
   // Header count is total properties, not cards — grouping must not hide leads.
   const total = groups.reduce((n, group) => n + group.leads.length, 0);
   return (
-    <div key={stage} class="flex-shrink-0 w-72 min-w-[320px]">
+    <div
+      key={stage}
+      class="flex-shrink-0 w-[85vw] min-w-0 snap-start sm:w-72 sm:min-w-[320px]"
+    >
       <div class="bg-base-300 rounded-t-lg px-4 py-2 font-semibold">
         <div class="flex justify-between items-center">
           <span>{stage}</span>
@@ -486,7 +489,7 @@ export function Leads() {
         // overflow-x-auto so wide boards scroll instead of shrinking.
         <div class="flex justify-center pb-4">
           <div
-            class="overflow-x-auto flex space-x-4"
+            class="overflow-x-auto flex space-x-4 snap-x snap-mandatory sm:snap-none"
             data-testid="kanban-scroll-container"
           >
             {KANBAN_STAGES.map((stage) => (
