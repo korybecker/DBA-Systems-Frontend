@@ -57,6 +57,15 @@
     }
   }
 
+  /* Controlled dropdowns (useDropdownMenu): JS owns the open state. DaisyUI's
+     `:focus-within` rule otherwise keeps the panel visible after the trigger
+     is clicked a second time (focus never leaves the trigger), which made the
+     navbar hamburger, notification bell, and account menu impossible to close
+     without clicking elsewhere. */
+  .dropdown-controlled:not(.dropdown-open) .dropdown-content {
+    visibility: hidden;
+  }
+
   /* Mobile-only: anchor the notifications dropdown to the viewport instead of
      the bell. DaisyUI's `.dropdown .dropdown-content` sets `position:absolute`
      with higher specificity than Tailwind utilities, so the panel follows the

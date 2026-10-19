@@ -13,6 +13,7 @@
  */
 
 import { useTheme } from '../../hooks/useTheme';
+import { useDropdownMenu } from '../../hooks/useDropdownMenu';
 import type { ThemeGroup } from '../../lib/theme';
 
 const GROUP_LABELS: Array<[ThemeGroup, string]> = [
@@ -79,14 +80,22 @@ export function ThemeMenuList({ className = '', class: classAttr = '' }: ThemeMe
 }
 
 export function ThemeSelector() {
+  const menu = useDropdownMenu();
+
   return (
-    <div class="dropdown dropdown-end" data-testid="theme-selector">
-      <div
-        tabIndex={0}
-        role="button"
+    <div
+      ref={menu.containerRef}
+      class={`dropdown dropdown-end dropdown-controlled ${menu.isOpen ? 'dropdown-open' : ''}`}
+      data-testid="theme-selector"
+    >
+      <button
+        type="button"
         class="btn btn-ghost btn-sm gap-2"
         aria-label="Change theme"
+        aria-haspopup="menu"
+        aria-expanded={menu.isOpen}
         data-testid="theme-selector-trigger"
+        onClick={menu.toggle}
       >
         <svg
           xmlns="http://www.w3.org/2000/svg"
@@ -103,12 +112,9 @@ export function ThemeSelector() {
           />
         </svg>
         <span class="hidden sm:inline">Theme</span>
-      </div>
+      </button>
 
-      <div
-        tabIndex={0}
-        class="dropdown-content z-[60] mt-3 w-64 max-h-[70vh] overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
-      >
+      <div class="dropdown-content z-[60] mt-3 w-64 max-h-[70vh] overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">
         <ThemeMenuList />
       </div>
     </div>

@@ -49,6 +49,8 @@ export interface SmsThreadProps {
   /** Opens the contact's detail page (prospect/agent); when omitted the
    *  header name renders as plain text. */
   onOpenContact?: (conversation: SmsConversation) => void;
+  /** Mobile-only back affordance (the rail and thread are separate panes). */
+  onBack?: () => void;
   className?: string;
 }
 
@@ -61,6 +63,7 @@ export function SmsThread({
   onSend,
   onReconsent,
   onOpenContact,
+  onBack,
   className = '',
 }: SmsThreadProps) {
   const [draft, setDraft] = useState('');
@@ -122,7 +125,20 @@ export function SmsThread({
     <div class={`flex flex-col h-full min-h-0 ${className}`} data-testid="sms-thread">
       {/* ── Header ─────────────────────────────────────────────────────── */}
       {conversation && (
-        <div class="px-4 py-3 border-b border-base-300 flex items-center gap-3 flex-shrink-0">
+        <div class="px-2 py-3 sm:px-4 border-b border-base-300 flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          {onBack && (
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm btn-square -ml-1 shrink-0 lg:hidden"
+              aria-label="Back to conversations"
+              data-testid="sms-thread-back"
+              onClick={onBack}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+          )}
           <div class="avatar placeholder">
             <div class="bg-neutral text-neutral-content rounded-full w-10">
               <span class="text-sm font-semibold">{smsInitials(conversation)}</span>

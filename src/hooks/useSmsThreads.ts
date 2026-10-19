@@ -69,6 +69,8 @@ export interface UseSmsThreadsResult {
   messagesLoading: boolean;
   messagesError: string | null;
   selectConversation: (id: string | null) => void;
+  /** Mobile pane navigation: clear the thread selection + any deep-link draft. */
+  closeThread: () => void;
   // Open the contact's detail page (prospect → /leads/:id, agent →
   // /agents?agent=:id; buyers/unknown have no detail page — no-op).
   onOpenContact: (conversation: SmsConversation) => void;
@@ -288,6 +290,14 @@ export function useSmsThreads(): UseSmsThreadsResult {
     setResolvedThread((cur) => (cur && id !== cur.id ? null : cur));
   }, []);
 
+  // Mobile back button. The deep-link effect is mount-only, so clearing
+  // pendingContact here will not immediately re-resolve the URL target.
+  const closeThread = useCallback(() => {
+    setSelectedConversationId(null);
+    setResolvedThread(null);
+    setPendingContact(null);
+  }, []);
+
   const clearError = useCallback(() => setError(null), []);
 
   // Click-through from the chat to the contact's detail surface. Agents open
@@ -459,6 +469,7 @@ export function useSmsThreads(): UseSmsThreadsResult {
     messagesLoading,
     messagesError,
     selectConversation,
+    closeThread,
     onOpenContact: handleOpenContact,
     sending,
     sendMessage,

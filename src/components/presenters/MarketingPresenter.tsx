@@ -22,6 +22,7 @@ import {
   CardBody,
   CardTitle,
   DataTable,
+  EmptyState,
   FormField,
   LoadingBlock,
   Modal,
@@ -302,6 +303,71 @@ export function MarketingPresenter({
     fileInputRef.current?.click();
   };
 
+  // Shared by the desktop table row and the mobile entry card so both
+  // surfaces stay in lockstep (Contracts/Send test/Send/Upload/Edit/
+  // Pause-Activate/Delete).
+  const renderEntryActions = (entry: MarketingEntry) => (
+    <div class="inline-flex flex-wrap items-center justify-end gap-1">
+      {entry.kind === 'agent_offer' && (
+        <Button
+          size="xs"
+          variant="primary"
+          outline
+          onClick={() => contracts.openContractsModal(entry)}
+          data-testid="marketing-contracts-open"
+        >
+          Contracts
+        </Button>
+      )}
+      <Button
+        size="xs"
+        variant="secondary"
+        outline
+        onClick={() => openTestModal(entry)}
+        disabled={!entry.has_document}
+        data-testid="marketing-send-test"
+      >
+        Send test
+      </Button>
+      <Button
+        size="xs"
+        onClick={() => openSendModal(entry)}
+        disabled={!entry.has_document || testMode}
+        title={testMode ? 'Test mode is on — use Send test' : undefined}
+      >
+        Send
+      </Button>
+      <Button
+        size="xs"
+        variant="ghost"
+        loading={uploadingEntryId === entry.id}
+        onClick={() => triggerUpload(entry)}
+      >
+        Upload
+      </Button>
+      <Button size="xs" variant="ghost" onClick={() => openEditModal(entry)}>
+        Edit
+      </Button>
+      <Button
+        size="xs"
+        variant="ghost"
+        loading={togglingEntryId === entry.id}
+        onClick={() => toggleStatus(entry)}
+      >
+        {entry.status === 'active' ? 'Pause' : 'Activate'}
+      </Button>
+      <Button
+        size="xs"
+        variant="error"
+        outline
+        loading={busyEntryId === entry.id}
+        onClick={() => deleteEntry(entry)}
+      >
+        Delete
+      </Button>
+    </div>
+  );
+
   return (
     <div class="space-y-6">
       <PageHeader
@@ -332,7 +398,9 @@ export function MarketingPresenter({
       )}
 
       {/* ── Markets to source ────────────────────────────────────────── */}
-      <Card>
+      {/* Mobile drops this panel entirely: the stacked coverage cards made
+          Marketing Entries take several screens of scrolling to reach. */}
+      <Card class="hidden lg:block">
         <CardBody>
           <CardTitle>Markets to Source</CardTitle>
           <p class="text-sm text-base-content/50 mb-3">
@@ -423,7 +491,7 @@ export function MarketingPresenter({
 
           <DataTable
             framed={false}
-            className="min-w-[860px]"
+            className="hidden lg:table min-w-[860px]"
             head={
               <>
                 <th>Type</th>
@@ -484,69 +552,76 @@ export function MarketingPresenter({
                       {entry.status}
                     </Badge>
                   </td>
-                  <td class="text-right space-x-1 whitespace-nowrap">
-                    {entry.kind === 'agent_offer' && (
-                      <Button
-                        size="xs"
-                        variant="primary"
-                        outline
-                        onClick={() => contracts.openContractsModal(entry)}
-                        data-testid="marketing-contracts-open"
-                      >
-                        Contracts
-                      </Button>
-                    )}
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      outline
-                      onClick={() => openTestModal(entry)}
-                      disabled={!entry.has_document}
-                      data-testid="marketing-send-test"
-                    >
-                      Send test
-                    </Button>
-                    <Button
-                      size="xs"
-                      onClick={() => openSendModal(entry)}
-                      disabled={!entry.has_document || testMode}
-                      title={testMode ? 'Test mode is on — use Send test' : undefined}
-                    >
-                      Send
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      loading={uploadingEntryId === entry.id}
-                      onClick={() => triggerUpload(entry)}
-                    >
-                      Upload
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => openEditModal(entry)}>
-                      Edit
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="ghost"
-                      loading={togglingEntryId === entry.id}
-                      onClick={() => toggleStatus(entry)}
-                    >
-                      {entry.status === 'active' ? 'Pause' : 'Activate'}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="error"
-                      outline
-                      loading={busyEntryId === entry.id}
-                      onClick={() => deleteEntry(entry)}
-                    >
-                      Delete
-                    </Button>
-                  </td>
+                  <td class="text-right whitespace-nowrap">{renderEntryActions(entry)}</td>
                 </tr>
               ))
             )}
           </DataTable>
+
+          {/* Mobile worklist: an 8-column, 860px-min table is unusable on a
+              phone, so entries become stacked cards with the same actions. */}
+          <div class="lg:hidden space-y-3" data-testid="marketing-entry-cards">
+            {isLoading ? (
+              <LoadingBlock height="h-24" size="md" />
+            ) : entries.length === 0 ? (
+              <EmptyState>No marketing entries yet — create a buyer broadcast or agent offer.</EmptyState>
+            ) : (
+              entries.map((entry) => (
+                <div
+                  key={entry.id}
+                  class="rounded-box border border-base-300 p-3 space-y-3"
+                  data-testid={`marketing-entry-card-${entry.id}`}
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={entry.kind === 'buyer_broadcast' ? 'info' : 'secondary'} size="sm">
+                          {KIND_LABEL[entry.kind]}
+                        </Badge>
+                        <Badge variant={STATUS_BADGE[entry.status] ?? 'neutral'} size="sm">
+                          {entry.status}
+                        </Badge>
+                      </div>
+                      <div class="font-semibold mt-1 break-words">{entry.title || '—'}</div>
+                      {entry.kind === 'agent_offer' && (
+                        <div class="text-xs text-base-content/60 break-words">
+                          {entry.agent_name || 'No agent'}{entry.agent_email ? ` · ${entry.agent_email}` : ''}
+                        </div>
+                      )}
+                    </div>
+                    {entry.has_document && (
+                      <Button size="xs" variant="ghost" onClick={() => openDocument(entry)}>
+                        View PDF
+                      </Button>
+                    )}
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2 text-sm">
+                    <div>
+                      <div class="text-xs text-base-content/50">Market</div>
+                      <div class="break-words">{marketLabel(entry)}</div>
+                    </div>
+                    <div>
+                      <div class="text-xs text-base-content/50">Offer</div>
+                      <div class="break-words">{entry.offer_type || '—'}</div>
+                    </div>
+                    <div>
+                      <div class="text-xs text-base-content/50">Coverage</div>
+                      {entry.kind === 'buyer_broadcast' ? (
+                        <Badge variant={entry.buyer_count ? 'info' : 'warning'} size="sm">
+                          {entry.buyer_count ?? 0} buyer(s)
+                        </Badge>
+                      ) : (
+                        <span class="text-base-content/50">—</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {renderEntryActions(entry)}
+                </div>
+              ))
+            )}
+          </div>
 
           <div class="mt-4 flex justify-end">
             <Pagination page={page} totalPages={pages} onPageChange={goToPage} />

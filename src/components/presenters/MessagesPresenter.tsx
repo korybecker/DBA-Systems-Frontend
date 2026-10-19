@@ -52,6 +52,8 @@ export interface MessagesPresenterProps {
   messagesLoading: boolean;
   messagesError: string | null;
   selectConversation: (id: string | null) => void;
+  /** Mobile pane navigation: return from a thread to the contacts rail. */
+  closeThread: () => void;
   // Open the contact's detail page from the chat (prospect → lead details,
   // agent → agent details modal). Clicking a person in the chat opens their
   // details; clicking elsewhere in a rail row selects the thread.
@@ -92,6 +94,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     messagesLoading,
     messagesError,
     selectConversation,
+    closeThread,
     onOpenContact,
     sending,
     sendMessage,
@@ -130,6 +133,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
         }
       : null;
   const threadConversation = selectedConversation ?? draftConversation;
+  const showThread = !!threadConversation || !!selectedConversationId;
 
   const handleSelect = (id: string) => {
     selectConversation(id);
@@ -147,7 +151,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
   ];
 
   return (
-    <div class="flex flex-col h-[calc(100vh-9rem)] min-h-[28rem] gap-2" data-testid="messages-page">
+    <div class="flex flex-col h-[calc(100dvh-9rem)] lg:h-[calc(100vh-9rem)] min-h-[28rem] gap-2" data-testid="messages-page">
       {/* ── Page header ─────────────────────────────────────────────────── */}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -172,7 +176,12 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
 
       <div class="flex flex-1 min-h-0 gap-2">
         {/* ── Contacts rail ─────────────────────────────────────────────── */}
-        <aside class="w-72 flex-shrink-0 bg-base-100 border border-base-300 rounded-box flex flex-col min-h-0" data-testid="sms-rail">
+        <aside
+          class={`w-full lg:w-72 lg:flex-shrink-0 bg-base-100 border border-base-300 rounded-box flex-col min-h-0 ${
+            showThread ? 'hidden lg:flex' : 'flex'
+          }`}
+          data-testid="sms-rail"
+        >
           <div class="px-3 py-2 border-b border-base-300 flex items-center justify-between gap-2">
             <Toggle
               label="Unread only"
@@ -299,7 +308,12 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
         </aside>
 
         {/* ── Thread panel ──────────────────────────────────────────────── */}
-        <section class="flex-1 bg-base-100 border border-base-300 rounded-box min-h-0" data-testid="sms-thread-panel">
+        <section
+          class={`flex-1 min-w-0 bg-base-100 border border-base-300 rounded-box min-h-0 ${
+            showThread ? 'block' : 'hidden lg:block'
+          }`}
+          data-testid="sms-thread-panel"
+        >
           {!threadConversation && !selectedConversationId ? (
             <EmptyState testId="sms-empty-thread">
               Select a conversation from the rail, or use Batch Text to start a new one.
@@ -314,6 +328,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               onSend={sendMessage}
               onReconsent={onReconsent}
               onOpenContact={onOpenContact}
+              onBack={closeThread}
             />
           )}
         </section>
