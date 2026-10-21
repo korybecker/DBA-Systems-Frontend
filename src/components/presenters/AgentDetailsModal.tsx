@@ -4,14 +4,16 @@
  * Pure UI DaisyUI modal component that acts as the primary agent profile view.
  * Displays full agent metadata (name, phone, editable email, licensing),
  * inline notes, upcoming-meeting alert, action buttons
- * (Call/Text/Schedule/Submit Offer/Trash), call history, and the agent's Agent
- * Listing properties with a Zillow source link (same pattern as the Power
- * Dialer). Agent status changes via a select: moving an agent to Cold /
- * Nurture / Active Deals is the modal's pipeline action. 'No Answer' is NOT
- * selectable here — only the power dialer may move an agent onto the No-Answer
- * list (it alone increments the bounded no_answer_count). Submit Offer hands
- * off to the page-level OfferModal (which replaces this modal). "Promote to
- * Lead" listing actions remain the dialer's.
+ * (Call/Text/Schedule/Nurture/Call Again/Submit Offer/Trash), call history, and
+ * the agent's Agent Listing properties with a Zillow source link (same pattern
+ * as the Power Dialer). Agent status changes via a select: moving an agent to
+ * Cold / Nurture / Active Deals is the modal's pipeline action. The explicit
+ * Nurture button is disabled when a follow-up is already scheduled, and Call
+ * Again is the cold caller's list-only re-dial queue (no calendar event).
+ * 'No Answer' is NOT selectable here — only the power dialer may move an agent
+ * onto the No-Answer list (it alone increments the bounded no_answer_count).
+ * Submit Offer hands off to the page-level OfferModal (which replaces this
+ * modal). "Promote to Lead" listing actions remain the dialer's.
  * Built on the unified ui/ design-system primitives (theme-safe colors only).
  */
 
@@ -20,6 +22,7 @@ import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
+import { AGENT_CALL_AGAIN_LIST_ID } from '../../api/client';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, type BadgeVariant } from '../ui';
 
 import { useState, useEffect } from 'preact/hooks';
@@ -50,6 +53,12 @@ interface AgentDetailsModalProps {
   onDelete: (agentId: string) => void;
   onChangeStatus: (agentId: string, status: AgentStatusAction) => void | Promise<void>;
   onScheduleMeeting: (agentId: string) => void;
+  /**
+   * Cold-caller re-dial queue (Agent: Call Again). Kept separate from the
+   * calendar follow-up: no event is created. Optional so read-only consumers
+   * can omit the action.
+   */
+  onSendToCallAgain?: (agentId: string) => void | Promise<void>;
   /**
    * Hand off to the page-level Offer modal. The parent closes this details
    * modal first so the offer replaces it rather than stacking on top.
@@ -136,7 +145,7 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSubmitOffer, onSendToCallAgain, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -153,6 +162,10 @@ export function AgentDetailsModal({
   // ── Status-change state ───────────────────────────────────
   const [isChangingStatus, setIsChangingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
+
+  // ── Call Again state ──────────────────────────────────────
+  const [isSendingCallAgain, setIsSendingCallAgain] = useState(false);
+  const [callAgainError, setCallAgainError] = useState<string | null>(null);
 
   // ── Manual pocket-listing entry state ─────────────────────
   const [isAddingListing, setIsAddingListing] = useState(false);
@@ -178,6 +191,9 @@ export function AgentDetailsModal({
     setAddListingError(null);
     setIsChangingStatus(false);
     setStatusError(null);
+    // Reset the Call Again action whenever a different agent is opened.
+    setIsSendingCallAgain(false);
+    setCallAgainError(null);
   }, [agent]);
 
   if (!isOpen || !agent) return null;
@@ -251,7 +267,25 @@ export function AgentDetailsModal({
       await onChangeStatus(agent.id, status);
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to change agent status');
+    } finally {
+      // The parent closes this modal when the agent leaves the current list;
+      // when it stays (e.g. All Agents) the control must become usable again.
       setIsChangingStatus(false);
+    }
+  };
+
+  // Call Again is list-only: the agent keeps its connection_status and no
+  // calendar event is created. Distinct from Schedule Meeting (which does).
+  const handleCallAgain = async () => {
+    if (!onSendToCallAgain || isSendingCallAgain) return;
+    setIsSendingCallAgain(true);
+    setCallAgainError(null);
+    try {
+      await onSendToCallAgain(agent.id);
+    } catch (err) {
+      setCallAgainError(getErrorMessage(err));
+    } finally {
+      setIsSendingCallAgain(false);
     }
   };
 
@@ -504,6 +538,47 @@ export function AgentDetailsModal({
           </Button>
         )}
 
+        {/* Cold-caller follow-up split:
+            - Nurture (no follow-up) parks the agent long-term. Disabled when a
+              calendar follow-up already exists, because the agent is already
+              being handled by the partner's scheduled follow-up.
+            - Call Again moves the agent to the employee's re-dial queue without
+              creating a calendar event. */}
+        <Button
+          variant="warning"
+          outline
+          size="sm"
+          data-testid="agent-nurture-btn"
+          disabled={!!event || isChangingStatus || currentStatus === 'Nurture'}
+          title={
+            event
+              ? 'A follow-up is already scheduled. Reschedule or complete it first.'
+              : currentStatus === 'Nurture'
+                ? 'Agent is already in Nurture.'
+                : 'Move to Nurture without scheduling a follow-up.'
+          }
+          onClick={() => handleChangeStatus('Nurture')}
+        >
+          Nurture (no follow-up)
+        </Button>
+        {onSendToCallAgain && (
+          <Button
+            variant="neutral"
+            outline
+            size="sm"
+            data-testid="agent-call-again-btn"
+            disabled={isSendingCallAgain || agent.list_id === AGENT_CALL_AGAIN_LIST_ID}
+            title={
+              agent.list_id === AGENT_CALL_AGAIN_LIST_ID
+                ? 'Agent is already in the Call Again list.'
+                : 'Move to the Call Again list for an employee re-dial.'
+            }
+            onClick={handleCallAgain}
+          >
+            Call Again
+          </Button>
+        )}
+
         <Button
           variant="error"
           size="sm"
@@ -513,6 +588,10 @@ export function AgentDetailsModal({
           Trash Agent
         </Button>
       </div>
+
+      {callAgainError && (
+        <Alert variant="error" className="mb-4">{callAgainError}</Alert>
+      )}
 
       <div class="mb-6">
         <h3 class="font-bold text-lg mb-2">Call History</h3>

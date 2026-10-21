@@ -20,11 +20,13 @@ import {
   apiUpdateLeadStage,
   apiCreateLead,
   apiGetAgents,
+  apiGetAgentEvents,
   apiGetLeadsFiltered,
   apiUpdateAgent,
   apiRecordAgentNoAnswer,
   apiRecordVerbalOffer,
   apiQualifyBuyerFromLead,
+  AGENT_CALL_AGAIN_LIST_ID,
   NO_ANSWER_LIST_ID,
   FACEBOOK_DIAL_LISTS,
   FACEBOOK_NO_ANSWER_LIST_ID,
@@ -149,6 +151,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // ── Property Association State ──────────────────────────────
   const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
+  // True when the current agent already has a Pending calendar event. The
+  // Nurture (no follow-up) action is disabled in that case — the partner
+  // already owns the scheduled follow-up.
+  const [agentHasUpcomingEvent, setAgentHasUpcomingEvent] = useState(false);
   const addPropertyModal = useDisclosure();
   const [newPropertyAddress, setNewPropertyAddress] = useState('');
 
@@ -447,6 +453,30 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     fetchProperties();
   }, [queueIndex, queue, isAgentList]);
 
+  // ── Upcoming-event gate for the Nurture action ─────────────
+  // Load the current agent's Pending event so "Nurture (no follow-up)" can be
+  // disabled when a partner follow-up is already scheduled. Completed/Canceled
+  // events are history (DIAGRAMS.md 6c); missing status means Pending.
+  useEffect(() => {
+    setAgentHasUpcomingEvent(false);
+    if (!isAgentList) return;
+    const currentEntity = queue[queueIndex];
+    if (!currentEntity) return;
+
+    let cancelled = false;
+    apiGetAgentEvents(currentEntity.id)
+      .then((data) => {
+        if (cancelled) return;
+        const events = Array.isArray(data) ? data : data.items || [];
+        setAgentHasUpcomingEvent(events.some((e) => (e.status ?? 'Pending') === 'Pending'));
+      })
+      .catch((err) => console.error('Failed to fetch agent events:', err));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [queueIndex, queue, isAgentList]);
+
   // ── Disposition handler ────────────────────────────────────
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
     autoHangup();
@@ -480,6 +510,58 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to disposition');
     }
   }, [isAgentList, notesDraft, tagDisposition, autoHangup, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
+
+  // ── Nurture without a follow-up (agents only) ──────────────
+  // Parks the agent long-term. Guarded when a Pending event exists: the
+  // presenter disables the button, and this guard keeps a stale click safe.
+  const handleNurture = useCallback(async (entityId: string) => {
+    if (!isAgentList || agentHasUpcomingEvent) return;
+    tagDisposition('Answered');
+    clearTimer();
+    try {
+      const updated = await apiUpdateAgent(entityId, {
+        connection_status: 'Nurture',
+        list_id: 'agent-nurture-list',
+        description: notesDraft,
+        last_contacted_at: new Date().toISOString(),
+      });
+      updateQueueEntity(entityId, {
+        connection_status: 'Nurture',
+        list_id: updated.list_id ?? 'agent-nurture-list',
+        description: notesDraft,
+      });
+      pushHistory({ index: queueIndex });
+      setQueueIndex((prev) => prev + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to move the agent to Nurture');
+    }
+  }, [
+    isAgentList, agentHasUpcomingEvent, tagDisposition, clearTimer, notesDraft,
+    updateQueueEntity, pushHistory, queueIndex,
+  ]);
+
+  // ── Call Again (agents only) ───────────────────────────────
+  // List-only employee follow-up: no event, connection_status unchanged.
+  const handleCallAgain = useCallback(async (entityId: string) => {
+    if (!isAgentList) return;
+    tagDisposition('Follow-up');
+    clearTimer();
+    try {
+      const updated = await apiUpdateAgent(entityId, {
+        list_id: AGENT_CALL_AGAIN_LIST_ID,
+        description: notesDraft,
+        last_contacted_at: new Date().toISOString(),
+      });
+      updateQueueEntity(entityId, {
+        list_id: updated.list_id ?? AGENT_CALL_AGAIN_LIST_ID,
+        description: notesDraft,
+      });
+      pushHistory({ index: queueIndex });
+      setQueueIndex((prev) => prev + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to move the agent to Call Again');
+    }
+  }, [isAgentList, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
 
   // ── Qualify to Buyer (buyer lists) ─────────────────────────
   // Upgrades the prospect into a buyer on the Buyers page and soft-deletes the
@@ -628,6 +710,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           list_id: 'agent-nurture-list',
           description: notesDraft,
         });
+        // The new Pending event is the partner's follow-up; the Nurture
+        // (no follow-up) action must stay disabled for this agent.
+        setAgentHasUpcomingEvent(true);
       } else {
         await apiUpdateLead(targetId, { notes: notesDraft });
         updateQueueEntity(targetId, { notes: notesDraft });
@@ -966,6 +1051,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onOpenFollowUpModal={handleOpenFollowUpModal}
         onNoAnswer={handleNoAnswer}
         onDead={handleDead}
+        onNurture={handleNurture}
+        onCallAgain={handleCallAgain}
+        hasUpcomingEvent={agentHasUpcomingEvent}
         onVerifyContact={handleVerifyContact}
         onOpenOfferModal={offerModal.open}
         onRecordVerbalOffer={handleRecordVerbalOffer}

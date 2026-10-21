@@ -26,6 +26,7 @@ import {
   apiDeleteAgent,
   apiCreateAgent,
   apiCreateLead,
+  AGENT_CALL_AGAIN_LIST_ID,
   type AgentListResponse,
   type EventRecord,
 } from '../api/client';
@@ -44,6 +45,7 @@ const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-no-answer-list': 'No Answer',
   'agent-texted-back-list': 'Texted Back',
   'agent-callbacks-list': 'Callbacks',
+  'agent-call-again-list': 'Call Again',
   'agent-facebook-list': 'Facebook',
   'agent-referral-list': 'Referral',
   'agent-website-list': 'Website',
@@ -194,6 +196,37 @@ export function useAgents() {
     [list.onPageChange],
   );
 
+  // Apply a server-returned agent update to the page and the open details
+  // modal. When the update moves the agent out of the list being viewed (a
+  // status change, Nurture on follow-up, or Call Again), drop it from the local
+  // page and close the modal so the table stays consistent without a refetch.
+  const applyAgentUpdate = useCallback(
+    (agentId: string, updated: AgentListResponse['items'][number]) => {
+      const newListId = (updated.list_id ?? null) as string | null;
+      const leftCurrentList = Boolean(list.activeListId) && newListId !== list.activeListId;
+
+      setAgentsData((prev) => {
+        if (!prev) return prev;
+        if (leftCurrentList) {
+          return {
+            ...prev,
+            items: prev.items.filter((a) => a.id !== agentId),
+            total: Math.max(0, prev.total - 1),
+          };
+        }
+        return {
+          ...prev,
+          items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updated } : a)),
+        };
+      });
+      setSelectedAgent((prev) => (prev && prev.id === agentId ? { ...updated } : prev));
+      if (leftCurrentList) {
+        setIsDetailsModalOpen(false);
+      }
+    },
+    [setAgentsData, list.activeListId],
+  );
+
   const handleScheduleEvent = useCallback(
     async (
       _leadId: string | null,
@@ -224,13 +257,32 @@ export function useAgents() {
           await apiCreateEvent({ lead_id: null, agent_id: agentId, event_time: datetime, notes });
         }
 
+        // Scheduling a follow-up always parks the agent in Nurture — the
+        // partner owns scheduled follow-ups from the Calendar. Without this,
+        // the Agents page left the agent in its old list while the dialer
+        // already moved it, so the two surfaces disagreed. Keep the move
+        // best-effort: the event already exists, and surfacing its failure as
+        // a schedule failure would invite a duplicate resubmit.
+        if (agentId) {
+          try {
+            const updated = await apiUpdateAgent(agentId, {
+              connection_status: 'Nurture',
+              list_id: 'agent-nurture-list',
+              last_contacted_at: new Date().toISOString(),
+            });
+            applyAgentUpdate(agentId, updated);
+          } catch (agentErr) {
+            console.error('Failed to move agent to Nurture after scheduling:', agentErr);
+          }
+        }
+
         setIsScheduleModalOpen(false);
-        setIsDetailsModalOpen(false); // Close details so they can see Nurture tab update
+        setIsDetailsModalOpen(false);
       } catch (err) {
         console.error('Failed to schedule/reschedule meeting', err);
       }
     },
-    [agentEvent],
+    [agentEvent, applyAgentUpdate],
   );
 
   const handleSaveAgent = useCallback(
@@ -283,33 +335,32 @@ export function useAgents() {
           ...updates,
           last_contacted_at: new Date().toISOString(),
         });
-        const newListId = (updated.list_id ?? null) as string | null;
-        const leftCurrentList = Boolean(list.activeListId) && newListId !== list.activeListId;
-
-        setAgentsData((prev) => {
-          if (!prev) return prev;
-          if (leftCurrentList) {
-            return {
-              ...prev,
-              items: prev.items.filter((a) => a.id !== agentId),
-              total: Math.max(0, prev.total - 1),
-            };
-          }
-          return {
-            ...prev,
-            items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updated } : a)),
-          };
-        });
-        setSelectedAgent((prev) => (prev && prev.id === agentId ? { ...updated } : prev));
-        if (leftCurrentList) {
-          setIsDetailsModalOpen(false);
-        }
+        applyAgentUpdate(agentId, updated);
       } catch (err) {
         console.error('Failed to change agent status:', err);
         throw err instanceof Error ? err : new Error('Failed to change agent status');
       }
     },
-    [setAgentsData, list.activeListId],
+    [applyAgentUpdate],
+  );
+
+  // Cold-caller re-dial queue. This is intentionally list-only: the agent's
+  // connection_status is untouched and no calendar event is created (the
+  // employee's follow-up is the Call Again list; the partner's is the Calendar).
+  const handleSendToCallAgain = useCallback(
+    async (agentId: string) => {
+      try {
+        const updated = await apiUpdateAgent(agentId, {
+          list_id: AGENT_CALL_AGAIN_LIST_ID,
+          last_contacted_at: new Date().toISOString(),
+        });
+        applyAgentUpdate(agentId, updated);
+      } catch (err) {
+        console.error('Failed to move agent to Call Again:', err);
+        throw err instanceof Error ? err : new Error('Failed to move agent to Call Again');
+      }
+    },
+    [applyAgentUpdate],
   );
 
   // Trash (soft-delete) the agent from the details modal. Confirm first, then
@@ -481,6 +532,7 @@ export function useAgents() {
     handleScheduleEvent,
     handleSaveAgent,
     handleChangeStatus,
+    handleSendToCallAgain,
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,

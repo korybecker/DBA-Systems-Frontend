@@ -65,9 +65,16 @@ export const AGENT_NO_ANSWER_LIST_ID = 'agent-no-answer-list';
 export const AGENT_TEXTED_BACK_LIST_ID = 'agent-texted-back-list';
 
 /**
+ * Cold-caller re-dial queue. Kept distinct from Agent: Callbacks (missed
+ * inbound calls) and Agent: Nurture (long-term parking); moving an agent here
+ * creates no calendar event.
+ */
+export const AGENT_CALL_AGAIN_LIST_ID = 'agent-call-again-list';
+
+/**
  * Monotonic No-Answer attempt cap. The agent dialer hides the No Answer action
- * once no_answer_count reaches this — forcing a follow-up (Nurture) or a trash
- * so the redial queue always terminates. Mirrors backend
+ * once no_answer_count reaches this — forcing a follow-up (Nurture), Call
+ * Again, or a trash so the redial queue always terminates. Mirrors backend
  * agents/service.py AGENT_NO_ANSWER_COUNT_CAP.
  */
 export const AGENT_NO_ANSWER_COUNT_CAP = 2;
