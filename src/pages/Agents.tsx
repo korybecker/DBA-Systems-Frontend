@@ -55,6 +55,7 @@ export function Agents() {
     handleScheduleEvent,
     handleSaveAgent,
     handleChangeStatus,
+    handleSendToCallAgain,
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
@@ -159,6 +160,7 @@ export function Agents() {
         onChangeStatus={handleChangeStatus}
         onScheduleMeeting={handleScheduleMeeting}
         onSubmitOffer={handleOpenOffer}
+        onSendToCallAgain={handleSendToCallAgain}
         onSaveAgent={handleSaveAgent}
         onAddPocketListing={handleAddPocketListing}
         loadCallLogs={apiGetCallLogs}

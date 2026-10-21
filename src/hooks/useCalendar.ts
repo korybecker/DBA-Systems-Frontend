@@ -13,6 +13,7 @@ import {
   apiDeleteEvent,
   apiCreateEvent,
   apiStopRecurringEvents,
+  apiUpdateAgent,
 } from '../api/client';
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
@@ -27,6 +28,10 @@ export function useCalendar() {
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
 
   const [followUpEventId, setFollowUpEventId] = useState<string | null>(null);
+  // Agent owner of the event being rescheduled. Scheduling/rescheduling an
+  // agent follow-up parks the agent in Nurture, matching the Agents page and
+  // the power dialer.
+  const [followUpAgentId, setFollowUpAgentId] = useState<string | null>(null);
   const [followUpInitialDate, setFollowUpInitialDate] = useState('');
   const [followUpInitialTime, setFollowUpInitialTime] = useState('');
   const [followUpInitialNotes, setFollowUpInitialNotes] = useState('');
@@ -134,6 +139,21 @@ export function useCalendar() {
     setAddEventDate(null);
   }, []);
 
+  // Scheduling an agent follow-up means the partner owns the next touch, so
+  // the agent belongs in Nurture. Best-effort: the event itself is the primary
+  // action and a status-move failure must not report the event as unscheduled.
+  const parkAgentInNurture = useCallback(async (agentId: string) => {
+    try {
+      await apiUpdateAgent(agentId, {
+        connection_status: 'Nurture',
+        list_id: 'agent-nurture-list',
+        last_contacted_at: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('Failed to move agent to Nurture after scheduling a follow-up:', err);
+    }
+  }, []);
+
   // Create a polymorphic event (lead follow-up or agent meeting) via the
   // backend, then refresh the calendar so the new day badge/event appears.
   // With a recurrence config the backend materializes a weekly series and
@@ -161,6 +181,7 @@ export function useCalendar() {
               }
             : {}),
         });
+        if (agentId) await parkAgentInNurture(agentId);
         setAddEventDate(null);
         apiGetCalendar(year, month).then(setData);
         return true;
@@ -169,7 +190,7 @@ export function useCalendar() {
         return false;
       }
     },
-    [year, month],
+    [year, month, parkAgentInNurture],
   );
 
   // Stop a whole recurring follow-up series from a day-modal instance.
@@ -208,6 +229,7 @@ export function useCalendar() {
     setFollowUpInitialTime(timeStr);
     setFollowUpInitialNotes(eventItem.lead_notes || ''); // Extract notes from the event!
     setFollowUpEventId(eventItem.id);
+    setFollowUpAgentId(eventItem.agent_id ? String(eventItem.agent_id) : null);
   }, []);
 
   const handleFollowUpSchedule = useCallback(
@@ -222,18 +244,23 @@ export function useCalendar() {
         if (followUpEventId) {
           // Send PATCH request to update the event time AND notes
           await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
+          // Rescheduling is still a partner-owned follow-up; make sure the
+          // agent is in Nurture even if the original event predates the move.
+          if (followUpAgentId) await parkAgentInNurture(followUpAgentId);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
       }
       setFollowUpEventId(null);
+      setFollowUpAgentId(null);
       apiGetCalendar(year, month).then(setData);
     },
-    [year, month, followUpEventId],
+    [year, month, followUpEventId, followUpAgentId, parkAgentInNurture],
   );
 
   const handleFollowUpClose = useCallback(() => {
     setFollowUpEventId(null);
+    setFollowUpAgentId(null);
   }, []);
 
   const handleDeleteEvent = useCallback(

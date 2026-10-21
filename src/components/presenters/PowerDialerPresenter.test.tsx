@@ -4,7 +4,7 @@
  * Presenter contracts for the Agent No-Answer cleanup plan:
  *   1. showOfferTools=false (the employee scope) hides Send Cash Offer,
  *      Verbal Offer Given, and Qualify to Lead/Buyer — leaving only Follow-up,
- *      No Answer, and Dead.
+ *      No Answer, and Dead (plus Nurture/Call Again on agent lists).
  *   2. The No Answer action is hidden once an agent reaches the monotonic
  *      attempt cap (no_answer_count >= AGENT_NO_ANSWER_COUNT_CAP); it stays
  *      visible below the cap and for prospect lists (no count).
@@ -112,6 +112,58 @@ describe('PowerDialerPresenter offer-tool scoping', () => {
     expect(screen.getByRole('button', { name: /Send Cash Offer/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Verbal Offer Given/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Qualify to Lead' })).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerPresenter agent follow-up split', () => {
+  it('renders Nurture and Call Again for agent lists and wires the handlers', () => {
+    const onNurture = vi.fn();
+    const onCallAgain = vi.fn();
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isAgentList: true,
+          onNurture,
+          onCallAgain,
+        }) as any)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nurture (no follow-up)' }));
+    expect(onNurture).toHaveBeenCalledWith('lead-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Call Again' }));
+    expect(onCallAgain).toHaveBeenCalledWith('lead-1');
+  });
+
+  it('disables Nurture when a follow-up is already scheduled', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isAgentList: true,
+          onNurture: vi.fn(),
+          onCallAgain: vi.fn(),
+          hasUpcomingEvent: true,
+        }) as any)}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Nurture (no follow-up)' })).toBeDisabled();
+  });
+
+  it('omits both actions on prospect lists', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isAgentList: false,
+          onNurture: vi.fn(),
+          onCallAgain: vi.fn(),
+        }) as any)}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Nurture (no follow-up)' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call Again' })).toBeNull();
   });
 });
 

@@ -89,6 +89,16 @@ export interface PowerDialerPresenterProps {
   onOpenFollowUpModal: (leadId: string) => void;
   onNoAnswer: (leadId: string) => void;
   onDead: (leadId: string) => void;
+  /**
+   * Agent-only follow-up split:
+   * - onNurture parks the agent in Nurture with no calendar event. Disabled
+   *   when a follow-up is already scheduled (hasUpcomingEvent).
+   * - onCallAgain moves the agent to the employee's Call Again re-dial queue
+   *   without creating an event.
+   */
+  onNurture?: (agentId: string) => void;
+  onCallAgain?: (agentId: string) => void;
+  hasUpcomingEvent?: boolean;
   onVerifyContact?: (leadId: string, name: string, phone: string) => void;
   onOpenOfferModal?: () => void;
   onRecordVerbalOffer?: (leadId: string) => void;
@@ -144,13 +154,14 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
   // The No Answer action is hidden once an agent reaches the monotonic attempt
-  // cap: the caller must schedule a follow-up (Nurture) or trash instead, so
-  // the redial queue terminates. Prospect lists never carry the count.
+  // cap: the caller must schedule a follow-up (Nurture), send the agent to the
+  // Call Again queue, or trash instead, so the redial queue terminates.
+  // Prospect lists never carry the count.
   const noAnswerAtCap =
     !!isAgentList && (currentLead?.no_answer_count ?? 0) >= AGENT_NO_ANSWER_COUNT_CAP;
 
@@ -651,6 +662,33 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               >
                 Follow-up
               </Button>
+              {isAgentList && onNurture && (
+                <Button
+                  variant="warning"
+                  outline
+                  size="sm"
+                  onClick={() => onNurture(currentLead.id)}
+                  disabled={hasUpcomingEvent}
+                  title={
+                    hasUpcomingEvent
+                      ? 'A follow-up is already scheduled for this agent.'
+                      : 'Move to Nurture without scheduling a follow-up.'
+                  }
+                >
+                  Nurture (no follow-up)
+                </Button>
+              )}
+              {isAgentList && onCallAgain && (
+                <Button
+                  variant="neutral"
+                  outline
+                  size="sm"
+                  onClick={() => onCallAgain(currentLead.id)}
+                  title="Move to the Call Again list for an employee re-dial."
+                >
+                  Call Again
+                </Button>
+              )}
               {showOfferTools && onOpenOfferModal && (
                 <Button
                   variant="success"

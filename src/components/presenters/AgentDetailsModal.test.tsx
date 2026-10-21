@@ -52,6 +52,32 @@ function renderModal(overrides: Record<string, unknown> = {}) {
   );
 }
 
+describe('AgentDetailsModal follow-up split', () => {
+  it('disables Nurture when a follow-up event is already scheduled', () => {
+    renderModal({ event: { id: 'event-1', status: 'Pending' } });
+    expect(screen.getByTestId('agent-nurture-btn')).toBeDisabled();
+  });
+
+  it('leaves Nurture enabled without a follow-up', () => {
+    renderModal();
+    expect(screen.getByTestId('agent-nurture-btn')).not.toBeDisabled();
+  });
+
+  it('calls onSendToCallAgain with the agent id', () => {
+    const onSendToCallAgain = vi.fn();
+    renderModal({ onSendToCallAgain });
+
+    fireEvent.click(screen.getByTestId('agent-call-again-btn'));
+
+    expect(onSendToCallAgain).toHaveBeenCalledWith('agent-1');
+  });
+
+  it('omits Call Again when no handler is supplied', () => {
+    renderModal();
+    expect(screen.queryByTestId('agent-call-again-btn')).toBeNull();
+  });
+});
+
 describe('AgentDetailsModal Submit Offer', () => {
   it('renders the button to the right of Schedule Meeting', () => {
     renderModal({ onSubmitOffer: vi.fn() });

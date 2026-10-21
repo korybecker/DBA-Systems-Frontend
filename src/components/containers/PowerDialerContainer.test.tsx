@@ -96,10 +96,12 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
 
 let leads: Lead[] = [];
 let agents: any[] = [];
+let agentEvents: any[] = [];
 let leadRequestUrls: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
 let noAnswerPosts: Array<{ path: string; body: any }> = [];
+let eventPosts: any[] = [];
 
 function makeAgent(overrides: Record<string, any> = {}) {
   return {
@@ -128,8 +130,15 @@ const server = setupServer(
     HttpResponse.json({ items: agents, total: agents.length, page: 1, per_page: 50, pages: 1 }),
   ),
   http.patch('/api/agents/:id', async ({ request, params }) => {
-    patches.push({ path: `/api/agents/${params.id}`, body: await request.json() });
-    return HttpResponse.json(agents.find((a) => a.id === params.id) ?? {});
+    const body: any = await request.json();
+    patches.push({ path: `/api/agents/${params.id}`, body });
+    const agent = agents.find((a) => a.id === params.id) ?? {};
+    return HttpResponse.json({ ...agent, ...body });
+  }),
+  http.get('/api/events', () => HttpResponse.json({ items: agentEvents })),
+  http.post('/api/events', async ({ request }) => {
+    eventPosts.push(await request.json());
+    return HttpResponse.json({ id: 'event-1' }, { status: 201 });
   }),
   http.patch('/api/leads/:id/stage', async ({ request, params }) => {
     patches.push({ path: `/api/leads/${params.id}/stage`, body: await request.json() });
@@ -162,10 +171,12 @@ afterEach(() => {
   server.resetHandlers();
   leads = [];
   agents = [];
+  agentEvents = [];
   leadRequestUrls = [];
   patches = [];
   buyerPosts = [];
   noAnswerPosts = [];
+  eventPosts = [];
   voice.status = 'ready';
   voice.sentDigits = [];
   vi.clearAllMocks();
@@ -318,6 +329,64 @@ describe('PowerDialerContainer agent qualify to Lead', () => {
         ),
       ).toBe(true),
     );
+  });
+});
+
+describe('PowerDialerContainer agent follow-up split', () => {
+  it('moves the agent to Nurture without creating a calendar event', async () => {
+    agents = [makeAgent()];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) =>
+            p.path === '/api/agents/agent-1' &&
+            p.body.connection_status === 'Nurture' &&
+            p.body.list_id === 'agent-nurture-list',
+        ),
+      ).toBe(true),
+    );
+    expect(eventPosts).toHaveLength(0);
+  });
+
+  it('moves the agent to Call Again without changing its status or creating an event', async () => {
+    agents = [makeAgent()];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Call Again' }));
+
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) =>
+            p.path === '/api/agents/agent-1' &&
+            p.body.list_id === 'agent-call-again-list' &&
+            p.body.connection_status === undefined,
+        ),
+      ).toBe(true),
+    );
+    expect(eventPosts).toHaveLength(0);
+  });
+
+  it('disables Nurture when the agent already has a Pending follow-up', async () => {
+    agents = [makeAgent()];
+    agentEvents = [{ id: 'event-1', status: 'Pending' }];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    const nurture = await screen.findByRole('button', { name: 'Nurture (no follow-up)' });
+    await waitFor(() => expect(nurture).toBeDisabled());
+  });
+
+  it('leaves Nurture enabled when the only event is completed', async () => {
+    agents = [makeAgent()];
+    agentEvents = [{ id: 'event-1', status: 'Completed' }];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    const nurture = await screen.findByRole('button', { name: 'Nurture (no follow-up)' });
+    await waitFor(() => expect(nurture).not.toBeDisabled());
   });
 });
 
