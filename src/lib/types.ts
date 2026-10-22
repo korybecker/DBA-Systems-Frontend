@@ -504,6 +504,9 @@ export interface MarketingEntryDocument {
   id: string;
   entry_id: string;
   lead_id: string | null;
+  lead_ids: string[];
+  property_addresses: string[];
+  contract_key: string;
   lead_address: string | null;
   version: number;
   is_current: boolean;
@@ -520,9 +523,9 @@ export interface MarketingEntryDocumentListResponse {
   total: number;
 }
 
-/** One listing to render a contract for. */
+/** One contract to render (one or more listings for a joint purchase). */
 export interface MarketingContractItemPayload {
-  lead_id?: string | null;
+  lead_ids: string[];
   purchase_price: number;
   property_address?: string | null;
   custom_html?: string | null;
@@ -530,7 +533,8 @@ export interface MarketingContractItemPayload {
 
 /**
  * Body for POST /api/marketing/entries/{id}/documents/generate. Deal economics
- * are shared across the batch; each item carries its own listing + price.
+ * are shared across the batch; each item is one contract (one or more
+ * listings) with its combined asking price.
  * Mirrors backend/marketing/schemas.py MarketingContractGenerateRequest.
  */
 export interface MarketingContractGeneratePayload {

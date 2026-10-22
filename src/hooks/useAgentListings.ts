@@ -37,6 +37,8 @@ export interface UseAgentListingsResult {
   selectedIds: string[];
   isSelected: (id: string) => boolean;
   toggleListing: (id: string) => void;
+  /** Replace the selection (used by grouped contract building). */
+  setSelection: (ids: string[]) => void;
   selectAll: () => void;
   clearSelection: () => void;
 }
@@ -94,6 +96,8 @@ export function useAgentListings(agentId: string | null | undefined): UseAgentLi
 
   const clearSelection = useCallback(() => setSelectedIds([]), []);
 
+  const setSelection = useCallback((ids: string[]) => setSelectedIds([...ids]), []);
+
   const isSelected = useCallback((id: string) => selectedIds.includes(id), [selectedIds]);
 
   return {
@@ -103,6 +107,7 @@ export function useAgentListings(agentId: string | null | undefined): UseAgentLi
     selectedIds,
     isSelected,
     toggleListing,
+    setSelection,
     selectAll,
     clearSelection,
   };

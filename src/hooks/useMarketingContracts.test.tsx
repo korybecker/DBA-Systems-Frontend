@@ -47,6 +47,9 @@ const server = setupServer(
             id: 'doc-1',
             entry_id: 'entry-1',
             lead_id: 'l1',
+            lead_ids: ['l1'],
+            property_addresses: ['1 A St, Dallas, TX 75201'],
+            contract_key: 'l1',
             lead_address: '1 A St, Dallas, TX 75201',
             version: 1,
             is_current: true,
@@ -140,8 +143,40 @@ describe('useMarketingContracts', () => {
       await hook.current!.generateContracts();
     });
 
-    expect(capturedGenerate).toEqual({ items: [{ lead_id: 'l1', purchase_price: 175000 }] });
+    expect(capturedGenerate).toEqual({ items: [{ lead_ids: ['l1'], purchase_price: 175000 }] });
     expect(hook.current!.documents).toHaveLength(1);
+    expect(hook.current!.generateNotice).toContain('Generated 1');
+  });
+
+  it('combines selected listings into one joint contract', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.agentListings.toggleListing('l2');
+    });
+    act(() => {
+      hook.current!.groupSelected();
+    });
+
+    expect(hook.current!.groups).toHaveLength(1);
+    expect(hook.current!.groups[0].leadIds).toEqual(['l1', 'l2']);
+    expect(hook.current!.agentListings.selectedIds).toEqual([]);
+
+    act(() => {
+      hook.current!.setGroupPrice(hook.current!.groups[0].id, '450000');
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+
+    expect(capturedGenerate).toEqual({
+      items: [{ lead_ids: ['l1', 'l2'], purchase_price: 450000 }],
+    });
     expect(hook.current!.generateNotice).toContain('Generated 1');
   });
 
