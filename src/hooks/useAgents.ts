@@ -25,31 +25,22 @@ import {
   apiUpdateAgent,
   apiDeleteAgent,
   apiCreateAgent,
+  apiCreateCampaignList,
   apiCreateLead,
   AGENT_CALL_AGAIN_LIST_ID,
   type AgentListResponse,
+  type CampaignList,
   type EventRecord,
 } from '../api/client';
 import type { Agent, AgentStatusAction, Lead, Market, MarketPayload } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
 import { isAdmin } from '../lib/auth';
+import { SYSTEM_AGENT_LISTS } from '../lib/campaignLists';
 import { useApiData } from './useApiData';
 import { useListPage } from './useListPage';
 import { useAgentSearch } from './useAgentSearch';
 import { AGENT_LISTING_STAGE } from './useLeads';
 import type { NewAgentData } from '../components/presenters/AddAgentModal';
-
-const SYSTEM_AGENT_LISTS: Record<string, string> = {
-  'agent-nurture-list': 'Nurture',
-  'agent-active-deals-list': 'Active Deals',
-  'agent-no-answer-list': 'No Answer',
-  'agent-texted-back-list': 'Texted Back',
-  'agent-callbacks-list': 'Callbacks',
-  'agent-call-again-list': 'Call Again',
-  'agent-facebook-list': 'Facebook',
-  'agent-referral-list': 'Referral',
-  'agent-website-list': 'Website',
-};
 
 export function useAgents() {
   // Market filter. Scoped to the system views (All Agents / Nurture / Active
@@ -363,6 +354,33 @@ export function useAgents() {
     [applyAgentUpdate],
   );
 
+  // Move a single agent into a custom campaign list (details modal picker).
+  // The list_id column doubles as pipeline placement, so this intentionally
+  // replaces Nurture/Active Deals/No Answer — list membership is single-valued.
+  const handleAssignCampaignList = useCallback(
+    async (agentId: string, listId: string) => {
+      try {
+        const updated = await apiUpdateAgent(agentId, { list_id: listId });
+        applyAgentUpdate(agentId, updated);
+      } catch (err) {
+        console.error('Failed to move agent to campaign list:', err);
+        throw err instanceof Error ? err : new Error('Failed to move agent to campaign list');
+      }
+    },
+    [applyAgentUpdate],
+  );
+
+  // Create an agent campaign list from the details modal, then refresh the
+  // sidebar so the new list is immediately selectable everywhere.
+  const handleCreateCampaignList = useCallback(
+    async (name: string): Promise<CampaignList> => {
+      const created = await apiCreateCampaignList(name, 'AGENT');
+      await list.refetchCampaignLists();
+      return created;
+    },
+    [list.refetchCampaignLists],
+  );
+
   // Trash (soft-delete) the agent from the details modal. Confirm first, then
   // remove it from the active list optimistically (Trash page can restore).
   const handleDeleteAgent = useCallback(
@@ -533,6 +551,9 @@ export function useAgents() {
     handleSaveAgent,
     handleChangeStatus,
     handleSendToCallAgain,
+    handleAssignCampaignList,
+    handleCreateCampaignList,
+    onCreateList: list.onCreateList,
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,

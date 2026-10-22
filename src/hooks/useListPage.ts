@@ -19,7 +19,13 @@
  */
 
 import { useCallback, useRef, useState } from 'preact/hooks';
-import { apiDeleteCampaignList, apiGetCampaignLists, APIError, type CampaignList } from '../api/client';
+import {
+  apiCreateCampaignList,
+  apiDeleteCampaignList,
+  apiGetCampaignLists,
+  APIError,
+  type CampaignList,
+} from '../api/client';
 import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useListClaims } from './useListClaims';
@@ -75,6 +81,12 @@ export interface UseListPageResult<
   setPageData: (value: P | null | ((prev: P | null) => P | null)) => void;
   refetchPage: () => Promise<P | null>;
   refetchCampaignLists: () => Promise<CampaignList[] | null>;
+  /**
+   * Create a custom list for this page's entity family, refresh the sidebar,
+   * and open the new list's tab. Rejects with the server's message so the
+   * picker can show duplicate-name errors inline.
+   */
+  onCreateList: (name: string) => Promise<CampaignList>;
   /** True when no campaign list is selected or the active tab is a system list. */
   isSystemView: boolean;
   // Error surfacing (S-15).
@@ -175,6 +187,19 @@ export function useListPage<
     [closeTab, deleteListConfirm, refetchCampaignLists, refetchPage],
   );
 
+  // Create a custom list, refresh the sidebar, then open its tab. The created
+  // object is handed to selectList explicitly: the campaignLists snapshot in
+  // this closure is stale until the refetch re-renders the page.
+  const handleCreateList = useCallback(
+    async (name: string) => {
+      const created = await apiCreateCampaignList(name, listType);
+      await refetchCampaignLists();
+      selectList(created.id, created);
+      return created;
+    },
+    [listType, refetchCampaignLists, selectList],
+  );
+
   return {
     campaignLists,
     openTabs,
@@ -188,6 +213,7 @@ export function useListPage<
     setPageData,
     refetchPage,
     refetchCampaignLists,
+    onCreateList: handleCreateList,
     isSystemView,
     pageError,
     listsError,

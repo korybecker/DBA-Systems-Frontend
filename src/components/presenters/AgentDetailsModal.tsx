@@ -18,11 +18,14 @@
  */
 
 import type { AgentStatusAction, Lead } from '../../lib/types';
+import type { CampaignList } from '../../api/client';
 import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
 import { AGENT_CALL_AGAIN_LIST_ID } from '../../api/client';
+import { CampaignListPicker } from '../common/CampaignListPicker';
+import { customAgentLists } from '../../lib/campaignLists';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, type BadgeVariant } from '../ui';
 
 import { useState, useEffect } from 'preact/hooks';
@@ -52,6 +55,13 @@ interface AgentDetailsModalProps {
   onClose: () => void;
   onDelete: (agentId: string) => void;
   onChangeStatus: (agentId: string, status: AgentStatusAction) => void | Promise<void>;
+  /**
+   * Campaign-list picker (custom lists only). Optional so the modal keeps
+   * working on surfaces that do not supply the list data.
+   */
+  campaignLists?: CampaignList[];
+  onAssignCampaignList?: (agentId: string, listId: string) => void | Promise<void>;
+  onCreateCampaignList?: (name: string) => Promise<CampaignList>;
   onScheduleMeeting: (agentId: string) => void;
   /**
    * Cold-caller re-dial queue (Agent: Call Again). Kept separate from the
@@ -145,7 +155,7 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onScheduleMeeting, onSubmitOffer, onSendToCallAgain, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -166,6 +176,10 @@ export function AgentDetailsModal({
   // ── Call Again state ──────────────────────────────────────
   const [isSendingCallAgain, setIsSendingCallAgain] = useState(false);
   const [callAgainError, setCallAgainError] = useState<string | null>(null);
+
+  // ── Custom campaign-list state ────────────────────────────
+  const [isChangingList, setIsChangingList] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
 
   // ── Manual pocket-listing entry state ─────────────────────
   const [isAddingListing, setIsAddingListing] = useState(false);
@@ -194,6 +208,8 @@ export function AgentDetailsModal({
     // Reset the Call Again action whenever a different agent is opened.
     setIsSendingCallAgain(false);
     setCallAgainError(null);
+    setIsChangingList(false);
+    setListError(null);
   }, [agent]);
 
   if (!isOpen || !agent) return null;
@@ -286,6 +302,23 @@ export function AgentDetailsModal({
       setCallAgainError(getErrorMessage(err));
     } finally {
       setIsSendingCallAgain(false);
+    }
+  };
+
+  // Move the agent into a custom campaign list. The parent closes this modal
+  // when the agent leaves the currently-viewed list; otherwise it stays open
+  // with the picker re-enabled.
+  const handleChangeCampaignList = async (listId: string) => {
+    if (!onAssignCampaignList || isChangingList) return;
+    if (listId === agent.list_id) return;
+    setIsChangingList(true);
+    setListError(null);
+    try {
+      await onAssignCampaignList(agent.id, listId);
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Failed to move agent to campaign list');
+    } finally {
+      setIsChangingList(false);
     }
   };
 
@@ -428,6 +461,25 @@ export function AgentDetailsModal({
           </div>
           {statusError && (
             <Alert variant="error" className="flex-1">{statusError}</Alert>
+          )}
+          {onAssignCampaignList && onCreateCampaignList && (
+            <div class="w-full sm:w-80">
+              <FormField
+                label="Campaign List"
+                hint="Moves this agent into the selected custom list."
+              >
+                <CampaignListPicker
+                  lists={customAgentLists(campaignLists ?? [])}
+                  value={agent.list_id ?? null}
+                  onSelect={handleChangeCampaignList}
+                  onCreate={onCreateCampaignList}
+                  placeholder={agent.list_id ? 'System list' : 'No list'}
+                  disabled={isChangingList}
+                  testId="agent-details-custom-list"
+                />
+              </FormField>
+              {listError && <Alert variant="error" className="mt-2">{listError}</Alert>}
+            </div>
           )}
         </div>
       </div>

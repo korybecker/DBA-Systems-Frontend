@@ -483,6 +483,23 @@ export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promi
 }
 
 /**
+ * Create a custom campaign list. Any caller with the matching dialer scope may
+ * create one; the backend rejects duplicate names per organization + type with
+ * a 409 duplicate-resource problem detail (surfaced by the picker).
+ * POST /api/lists
+ */
+export async function apiCreateCampaignList(
+  name: string,
+  listType: 'AGENT' | 'PROSPECT' = 'AGENT',
+): Promise<CampaignList> {
+  return postWithProblemDetail<CampaignList>(
+    '/api/lists',
+    { name, list_type: listType },
+    'Failed to create list.',
+  );
+}
+
+/**
  * Delete a campaign list (ADMIN only), moving every member prospect/agent
  * to its Trash page section. System lists are rejected by the backend.
  * DELETE /api/lists/{listId}

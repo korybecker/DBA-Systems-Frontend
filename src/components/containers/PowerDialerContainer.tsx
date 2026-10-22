@@ -14,8 +14,10 @@ import {
   apiCreateEvent,
   apiScheduleFollowUp,
   apiAssignToNoAnswerList,
+  apiCreateCampaignList,
   apiDeleteAgent,
   apiDeleteLead,
+  apiGetCampaignLists,
   apiUpdateLead,
   apiUpdateLeadStage,
   apiCreateLead,
@@ -30,6 +32,7 @@ import {
   NO_ANSWER_LIST_ID,
   FACEBOOK_DIAL_LISTS,
   FACEBOOK_NO_ANSWER_LIST_ID,
+  type CampaignList,
 } from '../../api/client';
 import type { Lead } from '../../lib/types';
 import type { RecurrenceConfig } from '../../lib/recurrence';
@@ -129,6 +132,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [queueIndex, setQueueIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Custom agent campaign lists for the dialer's pick/create control. Loaded
+  // only in agent mode; the dialer itself is scoped to the URL's list.
+  const [campaignLists, setCampaignLists] = useState<CampaignList[]>([]);
+  const campaignListsRef = useRef<CampaignList[]>([]);
+  campaignListsRef.current = campaignLists;
 
   const [autoDialEnabled, setAutoDialEnabled] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -430,6 +439,26 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     };
   }, [listId, isAgentList]);
 
+  // ── Fetch custom campaign lists (agent mode picker) ────────
+  useEffect(() => {
+    if (!isAgentList) {
+      setCampaignLists([]);
+      return;
+    }
+    let cancelled = false;
+    apiGetCampaignLists('AGENT')
+      .then((lists) => {
+        if (!cancelled) setCampaignLists(lists);
+      })
+      .catch((err) => {
+        // The picker is supplementary: a failed load must not block dialing.
+        console.error('Failed to load campaign lists:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAgentList]);
+
   // ── Fetch Agent Properties ──────────────────────────────────
   useEffect(() => {
     if (!isAgentList) return;
@@ -562,6 +591,37 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to move the agent to Call Again');
     }
   }, [isAgentList, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
+
+  // ── Custom campaign-list move (agent mode) ─────────────────
+  // Assigning a custom list replaces the agent's current pipeline list (the
+  // backend stores one list per agent). The entity stays on screen with a
+  // success message so the operator can confirm, then advance with Next Lead.
+  const handleAssignCampaignList = useCallback(
+    async (targetListId: string, list?: CampaignList) => {
+      const entity = queue[queueIndex];
+      if (!entity) return;
+      const listName =
+        list?.name ??
+        campaignListsRef.current.find((entry) => entry.id === targetListId)?.name ??
+        'the selected list';
+      try {
+        const updated = await apiUpdateAgent(entity.id, { list_id: targetListId });
+        updateQueueEntity(entity.id, { list_id: updated.list_id ?? targetListId });
+        setActionSuccessMessage(`Moved to ${listName}.`);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to move agent to campaign list');
+      }
+    },
+    [queue, queueIndex, updateQueueEntity],
+  );
+
+  // Create the list, add it to the local picker options, and return it so the
+  // picker can immediately assign the current agent to it.
+  const handleCreateCampaignList = useCallback(async (name: string) => {
+    const created = await apiCreateCampaignList(name, 'AGENT');
+    setCampaignLists((prev) => [...prev, created]);
+    return created;
+  }, []);
 
   // ── Qualify to Buyer (buyer lists) ─────────────────────────
   // Upgrades the prospect into a buyer on the Buyers page and soft-deletes the
@@ -1083,6 +1143,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         setNewPropertyAddress={setNewPropertyAddress}
         onAddPocketListing={handleAddPocketListing}
         isAgentList={isAgentList}
+        campaignLists={campaignLists}
+        currentAgentListId={isAgentList ? (queue[queueIndex]?.list_id ?? null) : null}
+        onAssignCampaignList={handleAssignCampaignList}
+        onCreateCampaignList={handleCreateCampaignList}
         agentEmail={emailDraft}
         onAgentEmailChange={setEmailDraft}
         onSaveAgentEmail={handleSaveEmail}
