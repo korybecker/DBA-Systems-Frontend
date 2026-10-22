@@ -28,6 +28,12 @@ export function MarketingContractsModal({
   isContractsOpen,
   closeContractsModal,
   agentListings,
+  groups,
+  groupSelected,
+  removeGroup,
+  setGroupPrice,
+  selectAllUnassigned,
+  isAssigned,
   prices,
   setPrice,
   terms,
@@ -48,7 +54,12 @@ export function MarketingContractsModal({
   if (!contractsEntry) return null;
 
   const entry = contractsEntry;
-  const { listings, selectedIds, isSelected, toggleListing, selectAll, clearSelection } = agentListings;
+  const { listings, selectedIds, isSelected, toggleListing, clearSelection } = agentListings;
+  const assignedIds = new Set(groups.flatMap((group) => group.leadIds));
+  const singleSelected = selectedIds.filter((id) => !assignedIds.has(id));
+  const contractCount = groups.length + singleSelected.length;
+  const addressOf = (listingId: string) =>
+    listings.find((listing) => listing.id === listingId)?.address || listingId;
 
   return (
     <Modal
@@ -63,8 +74,11 @@ export function MarketingContractsModal({
       {generateNotice && <Alert variant="success">{generateNotice}</Alert>}
 
       <p class="text-sm text-base-content/70 mb-3">
-        Generate one draft contract per selected listing, preview each version, and revert to an
-        earlier version before the send-off. The send attaches every listing's current version.
+        Select the listings you want to offer. Check two or more and choose
+        <strong> Group selected</strong> to put them on one joint contract (for
+        example, two homes on one lot); ungrouped listings get one contract each.
+        Generate, preview, and revert versions before the send-off. The send
+        attaches every contract's current version.
       </p>
       <p class="text-xs text-base-content/60 mb-3">
         Offer type: <strong>{entry.offer_type || 'Cash'}</strong>
@@ -74,15 +88,27 @@ export function MarketingContractsModal({
       {/* ── Listings + per-listing price ─────────────────────────────── */}
       <div class="flex items-center justify-between my-2">
         <span class="text-sm font-semibold">Listings</span>
-        <Button
-          size="xs"
-          variant="ghost"
-          onClick={selectAll}
-          disabled={listings.length === 0}
-          data-testid="marketing-contracts-select-all"
-        >
-          {selectedIds.length === listings.length && listings.length > 0 ? 'Clear all' : 'Select all'}
-        </Button>
+        <div class="flex items-center gap-2">
+          <Button
+            size="xs"
+            variant="secondary"
+            outline
+            onClick={groupSelected}
+            disabled={selectedIds.length < 2}
+            data-testid="marketing-contracts-group-selected"
+          >
+            Group selected ({selectedIds.length})
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={selectAllUnassigned}
+            disabled={listings.length === groups.reduce((n, g) => n + g.leadIds.length, 0)}
+            data-testid="marketing-contracts-select-all"
+          >
+            Select all
+          </Button>
+        </div>
       </div>
       {agentListings.error && <Alert variant="error">{agentListings.error}</Alert>}
       <div class="max-h-64 overflow-auto rounded-box border border-base-300">
@@ -103,19 +129,25 @@ export function MarketingContractsModal({
                   type="checkbox"
                   class="checkbox checkbox-sm"
                   checked={isSelected(l.id)}
+                  disabled={isAssigned(l.id)}
                   onChange={() => toggleListing(l.id)}
                   data-testid={`marketing-contracts-listing-${l.id}`}
                 />
                 <span class="text-sm flex-1 min-w-0 truncate" title={l.address}>
                   {l.address}
                 </span>
+                {isAssigned(l.id) && (
+                  <Badge variant="info" size="sm">
+                    Combined
+                  </Badge>
+                )}
                 <div class="w-36 shrink-0">
                   <TextInput
                     type="number"
                     min={0}
                     placeholder="Asking price"
                     value={prices[l.id] ?? ''}
-                    disabled={!isSelected(l.id)}
+                    disabled={!isSelected(l.id) || isAssigned(l.id)}
                     onInput={(e: any) => setPrice(l.id, e.currentTarget.value)}
                   />
                 </div>
@@ -132,6 +164,49 @@ export function MarketingContractsModal({
         >
           Clear selection
         </button>
+      )}
+
+      {/* ── Joint contracts (several addresses on one PDF) ───────────── */}
+      {groups.length > 0 && (
+        <div class="mt-4">
+          <span class="text-sm font-semibold">Combined contracts</span>
+          <ul class="mt-2 space-y-2">
+            {groups.map((group) => (
+              <li
+                key={group.id}
+                class="rounded-box border border-base-300 px-3 py-2"
+                data-testid={`marketing-contracts-group-${group.id}`}
+              >
+                <div class="flex items-center gap-2">
+                  <Badge variant="info" size="sm">
+                    Joint
+                  </Badge>
+                  <span class="text-sm flex-1 min-w-0 truncate">
+                    {group.leadIds.map(addressOf).join(' & ')}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => removeGroup(group.id)}
+                    data-testid={`marketing-contracts-group-remove-${group.id}`}
+                  >
+                    Remove
+                  </Button>
+                </div>
+                <div class="mt-2 w-48">
+                  <TextInput
+                    type="number"
+                    min={0}
+                    placeholder="Combined asking price"
+                    value={group.price}
+                    onInput={(e: any) => setGroupPrice(group.id, e.currentTarget.value)}
+                    data-testid={`marketing-contracts-group-price-${group.id}`}
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {/* ── Deal-mode terms ──────────────────────────────────────────── */}
@@ -157,11 +232,11 @@ export function MarketingContractsModal({
         </Button>
         <Button
           loading={isGenerating}
-          disabled={selectedIds.length === 0}
+          disabled={contractCount === 0}
           onClick={generateContracts}
           data-testid="marketing-contracts-generate"
         >
-          Generate {selectedIds.length > 1 ? `${selectedIds.length} contracts` : 'contract'}
+          Generate {contractCount > 1 ? `${contractCount} contracts` : 'contract'}
         </Button>
       </div>
 
@@ -188,7 +263,9 @@ export function MarketingContractsModal({
                   </Badge>
                   {doc.is_current && <span class="text-xs text-success">current</span>}
                   <span class="text-sm truncate" title={doc.filename}>
-                    {doc.lead_address || doc.filename}
+                    {(doc.property_addresses?.length ?? 0) > 0
+                      ? doc.property_addresses.join(' & ')
+                      : doc.lead_address || doc.filename}
                   </span>
                 </div>
                 <div class="text-xs text-base-content/50 truncate">

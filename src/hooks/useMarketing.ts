@@ -38,7 +38,7 @@ import type {
 import { useApiData } from './useApiData';
 import { useDebounce } from './useDebounce';
 import { useMarketingContracts, type UseMarketingContractsResult } from './useMarketingContracts';
-import { contractStreets, offerSubject, streetFromAddress } from '../lib/marketingEmail';
+import { offerSubject, offerSubjectForDocuments, streetFromAddress } from '../lib/marketingEmail';
 
 const ENTRIES_PER_PAGE = 10;
 
@@ -334,9 +334,10 @@ export function useMarketing(): UseMarketingResult {
   // preview keeps its title-based fallback rather than swallowing the error.
   const [subjectError, setSubjectError] = useState<string | null>(null);
 
-  // Subject preview mirrors the backend: agent offers list every generated
-  // contract's street (documents are fetched on open); buyers keep the
-  // constant subject. Falls back to the entry's own address until docs load.
+  // Subject preview mirrors the backend: agent offers list up to three
+  // covered properties, then collapse to "Offers: n contracts" (a joint
+  // contract counts once). Buyers keep the constant subject. Falls back to the
+  // entry's own address until docs load.
   const resolveSubject = useCallback(
     (entry: MarketingEntry, apply: (subject: string) => void) => {
       if (entry.kind !== 'agent_offer') {
@@ -347,7 +348,7 @@ export function useMarketing(): UseMarketingResult {
       apiGetMarketingEntryDocuments(entry.id)
         .then((res) => {
           setSubjectError(null);
-          apply(offerSubject(contractStreets(res.items ?? [])));
+          apply(offerSubjectForDocuments(res.items ?? []));
         })
         .catch((err) => {
           // Surface the failure instead of swallowing it (S-15); the subject

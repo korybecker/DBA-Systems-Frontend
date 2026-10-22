@@ -9,7 +9,9 @@
  *  - open the contracts modal for one agent_offer entry,
  *  - multi-select that agent's listings (useAgentListings) with a per-listing
  *    asking price,
- *  - generate a versioned draft contract per selected listing
+ *  - combine two or more selected listings into one joint contract (one PDF
+ *    covering every address) with a single combined price,
+ *  - generate a versioned draft contract per single listing or joint group
  *    (POST .../documents/generate),
  *  - list every version, preview a specific version's PDF, and revert a listing
  *    to an earlier version before the final send-off.
@@ -45,6 +47,14 @@ export interface ContractTermField {
   hint?: string;
 }
 
+/** One contract being built: a single listing or a joint group of listings. */
+export interface MarketingContractGroup {
+  id: string;
+  leadIds: string[];
+  /** Combined asking price for the whole contract (form value). */
+  price: string;
+}
+
 // Deal-mode term inputs, keyed by the entry's offer_type. Mirrors the
 // backend documenso CreativeTermsMixin / SubjectToTermsMixin field names.
 export const SUBTO_TERM_FIELDS: ContractTermField[] = [
@@ -78,6 +88,18 @@ export interface UseMarketingContractsResult {
 
   /** The entry agent's listings + multi-select helpers. */
   agentListings: UseAgentListingsResult;
+  /** Joint contracts built from several selected listings. */
+  groups: MarketingContractGroup[];
+  /** Combine the currently checked listings into one joint contract. */
+  groupSelected: () => void;
+  /** Remove a joint group; its listings become selectable singles again. */
+  removeGroup: (groupId: string) => void;
+  setGroupPrice: (groupId: string, value: string) => void;
+  /** Select every listing not already part of a joint group. */
+  selectAllUnassigned: () => void;
+  /** True when the listing is covered by a joint group. */
+  isAssigned: (listingId: string) => boolean;
+
   /** Per-listing asking-price inputs, keyed by listing id. */
   prices: Record<string, string>;
   setPrice: (listingId: string, value: string) => void;
@@ -122,6 +144,8 @@ export function useMarketingContracts(
 
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [terms, setTerms] = useState<Record<string, string>>({});
+  const [groups, setGroups] = useState<MarketingContractGroup[]>([]);
+  const groupSeq = useRef(0);
   const [documents, setDocuments] = useState<MarketingEntryDocument[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [documentsError, setDocumentsError] = useState<string | null>(null);
@@ -155,6 +179,8 @@ export function useMarketingContracts(
       setIsContractsOpen(true);
       setPrices({});
       setTerms({});
+      setGroups([]);
+      groupSeq.current = 0;
       setGenerateError(null);
       setGenerateNotice(null);
       setDocuments([]);
@@ -168,6 +194,7 @@ export function useMarketingContracts(
     setContractsEntry(null);
     setGenerateError(null);
     setGenerateNotice(null);
+    setGroups([]);
     agentListings.clearSelection();
   }, [agentListings]);
 
@@ -179,23 +206,80 @@ export function useMarketingContracts(
     setTerms((prev) => ({ ...prev, [key]: value }));
   }, []);
 
+  const isAssigned = useCallback(
+    (listingId: string) => groups.some((group) => group.leadIds.includes(listingId)),
+    [groups],
+  );
+
+  const groupSelected = useCallback(() => {
+    const selected = agentListings.selectedIds;
+    if (selected.length < 2) {
+      setGenerateError('Select at least two listings to combine into one contract.');
+      return;
+    }
+    const assigned = new Set(groups.flatMap((group) => group.leadIds));
+    const leadIds = selected.filter((id) => !assigned.has(id));
+    if (leadIds.length < 2) {
+      setGenerateError('Select at least two ungrouped listings to combine.');
+      return;
+    }
+    groupSeq.current += 1;
+    setGroups((prev) => [...prev, { id: `group-${groupSeq.current}`, leadIds, price: '' }]);
+    agentListings.clearSelection();
+    setGenerateError(null);
+    setGenerateNotice(null);
+  }, [agentListings, groups]);
+
+  const removeGroup = useCallback((groupId: string) => {
+    setGroups((prev) => prev.filter((group) => group.id !== groupId));
+    setGenerateError(null);
+    setGenerateNotice(null);
+  }, []);
+
+  const setGroupPrice = useCallback((groupId: string, value: string) => {
+    setGroups((prev) =>
+      prev.map((group) => (group.id === groupId ? { ...group, price: value } : group)),
+    );
+  }, []);
+
+  const selectAllUnassigned = useCallback(() => {
+    const assigned = new Set(groups.flatMap((group) => group.leadIds));
+    const unassigned = agentListings.listings
+      .map((listing) => listing.id)
+      .filter((id) => !assigned.has(id));
+    const current = agentListings.selectedIds.filter((id) => !assigned.has(id));
+    agentListings.setSelection(current.length === unassigned.length ? [] : unassigned);
+  }, [agentListings, groups]);
+
   const generateContracts = useCallback(async () => {
     if (!contractsEntry) return;
-    const selected = agentListings.selectedIds;
-    if (selected.length === 0) {
+    const assigned = new Set(groups.flatMap((group) => group.leadIds));
+    const singleIds = agentListings.selectedIds.filter((id) => !assigned.has(id));
+    if (groups.length === 0 && singleIds.length === 0) {
       setGenerateError('Select at least one listing to generate.');
       return;
     }
-    const items = [];
-    for (const id of selected) {
+
+    const items: { lead_ids: string[]; purchase_price: number }[] = [];
+    for (const group of groups) {
+      const raw = group.price.trim();
+      const price = Number(raw);
+      if (!raw || Number.isNaN(price) || price <= 0) {
+        setGenerateError('Enter a valid asking price for every combined contract.');
+        return;
+      }
+      items.push({ lead_ids: group.leadIds, purchase_price: price });
+    }
+    for (const id of singleIds) {
       const raw = (prices[id] ?? '').trim();
       const price = Number(raw);
       if (!raw || Number.isNaN(price) || price <= 0) {
         setGenerateError('Enter a valid asking price for every selected listing.');
         return;
       }
-      items.push({ lead_id: id, purchase_price: price });
+      items.push({ lead_ids: [id], purchase_price: price });
     }
+
     setGenerateError(null);
     setGenerateNotice(null);
     setIsGenerating(true);
@@ -203,14 +287,14 @@ export function useMarketingContracts(
       const payload = buildGeneratePayload(contractsEntry, items, terms);
       const res = await apiGenerateMarketingEntryDocuments(contractsEntry.id, payload);
       setDocuments(res.items ?? []);
-      setGenerateNotice(`Generated ${res.total} contract(s).`);
+      setGenerateNotice(`Generated ${items.length} contract(s).`);
       onDocumentsChangedRef.current?.(contractsEntry.id);
     } catch (err) {
       setGenerateError(err instanceof Error ? err.message : 'Failed to generate contracts');
     } finally {
       setIsGenerating(false);
     }
-  }, [contractsEntry, agentListings.selectedIds, prices, terms]);
+  }, [contractsEntry, agentListings.selectedIds, groups, prices, terms]);
 
   const previewDocument = useCallback(
     async (doc: MarketingEntryDocument) => {
@@ -261,6 +345,12 @@ export function useMarketingContracts(
     openContractsModal,
     closeContractsModal,
     agentListings,
+    groups,
+    groupSelected,
+    removeGroup,
+    setGroupPrice,
+    selectAllUnassigned,
+    isAssigned,
     prices,
     setPrice,
     terms,
@@ -293,7 +383,7 @@ function _price(value: string): number | null {
 
 export function buildGeneratePayload(
   entry: MarketingEntry,
-  items: { lead_id: string; purchase_price: number }[],
+  items: { lead_ids: string[]; purchase_price: number }[],
   terms: Record<string, string>,
 ): MarketingContractGeneratePayload {
   const payload: MarketingContractGeneratePayload = { items };
