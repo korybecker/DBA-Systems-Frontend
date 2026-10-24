@@ -13,7 +13,7 @@
  *  - The send modal (bulk/selected buyer flier, or single agent offer).
  */
 
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   Alert,
   Badge,
@@ -32,7 +32,12 @@ import {
   TableLoadingRow,
   TextInput,
 } from '../ui';
-import type { MarketingEntry, MarketingEntryKind, MarketingRecipient } from '../../lib/types';
+import type {
+  MarketingEntry,
+  MarketingEntryDocument,
+  MarketingEntryKind,
+  MarketingRecipient,
+} from '../../lib/types';
 import {
   MARKETING_KINDS,
   MARKETING_STATUSES,
@@ -43,6 +48,7 @@ import {
 import { MarketingWizard } from './MarketingWizard';
 import { MarketingContractsModal } from './MarketingContractsModal';
 import { formatDateTime } from '../../lib/format';
+import { offerSubjectForDocuments } from '../../lib/marketingEmail';
 
 const KIND_LABEL: Record<MarketingEntryKind, string> = {
   buyer_broadcast: 'Buyer broadcast',
@@ -76,11 +82,15 @@ interface SendModalProps {
   sendNotice: string | null;
   /** Subject the backend will use (mirrors the offer/broadcast subject rule). */
   subject: string;
-  onConfirm: (buyerIds: string[] | null) => Promise<void>;
+  /** Current contract versions available for an agent send (subset selectable). */
+  documents: MarketingEntryDocument[];
+  documentsLoading: boolean;
+  documentsError: string | null;
+  onConfirm: (buyerIds: string[] | null, documentIds?: string[] | null) => Promise<void>;
   onClose: () => void;
 }
 
-function SendModal({
+export function SendModal({
   entry,
   isOpen,
   recipients,
@@ -90,10 +100,19 @@ function SendModal({
   sendError,
   sendNotice,
   subject,
+  documents,
+  documentsLoading,
+  documentsError,
   onConfirm,
   onClose,
 }: SendModalProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectedDocs, setSelectedDocs] = useState<Set<string>>(new Set());
+  // Default the contract selection to every current version each time the
+  // modal receives a fresh document list (modal open or refetch).
+  useEffect(() => {
+    setSelectedDocs(new Set(documents.map((doc) => doc.id)));
+  }, [documents]);
   if (!entry) return null;
 
   const isAgent = entry.kind === 'agent_offer';
@@ -104,6 +123,25 @@ function SendModal({
       else next.add(id);
       return next;
     });
+  const toggleDoc = (id: string) =>
+    setSelectedDocs((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const selectedDocObjects = documents.filter((doc) => selectedDocs.has(doc.id));
+  const agentSubject =
+    isAgent && documents.length > 0 ? offerSubjectForDocuments(selectedDocObjects) : subject;
+  const displaySubject = isAgent ? agentSubject : subject;
+  const subjectText =
+    isAgent && documents.length > 0 && selectedDocObjects.length === 0
+      ? 'No contracts selected'
+      : displaySubject;
+  const docAddress = (doc: MarketingEntryDocument) =>
+    doc.property_addresses?.length
+      ? doc.property_addresses.join(' + ')
+      : doc.lead_address || doc.title || 'Manual contract';
 
   return (
     <Modal
@@ -122,12 +160,12 @@ function SendModal({
           <>
             Will be emailed to <strong>{entry.agent_name || entry.agent_id}</strong>
             {entry.agent_email ? ` <${entry.agent_email}>` : ''} with subject{' '}
-            <code>{subject}</code>.
+            <code>{subjectText}</code>.
           </>
         ) : (
           <>
             Flier for <strong>{entry.title || entry.lead_address || 'the property'}</strong> will be
-            emailed with subject <code>{subject}</code>.
+            emailed with subject <code>{displaySubject}</code>.
           </>
         )}
       </p>
@@ -138,6 +176,63 @@ function SendModal({
             ? 'Generate a contract (or upload a PDF) for this entry before sending.'
             : 'Upload a PDF for this entry before sending.'}
         </Alert>
+      )}
+
+      {isAgent && documentsError && <Alert variant="error">{documentsError}</Alert>}
+
+      {isAgent && (documentsLoading || documents.length > 0) && (
+        <div class="mb-4">
+          <div class="flex items-center justify-between my-2">
+            <span class="text-sm text-base-content/60">
+              {documentsLoading
+                ? 'Loading current contracts…'
+                : `${selectedDocs.size} of ${documents.length} current contract(s) selected`}
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={documentsLoading || selectedDocs.size === documents.length}
+              onClick={() => setSelectedDocs(new Set(documents.map((doc) => doc.id)))}
+            >
+              Select all
+            </Button>
+          </div>
+          <div class="max-h-64 overflow-auto rounded-box border border-base-300">
+            {documentsLoading ? (
+              <LoadingBlock height="h-24" size="md" />
+            ) : (
+              <ul>
+                {documents.map((doc) => (
+                  <li
+                    key={doc.id}
+                    class="flex items-start gap-2 px-3 py-2 border-b border-base-200 last:border-0"
+                  >
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-sm mt-0.5"
+                      checked={selectedDocs.has(doc.id)}
+                      onChange={() => toggleDoc(doc.id)}
+                      data-testid={`marketing-send-contract-${doc.id}`}
+                    />
+                    <span class="text-sm min-w-0">
+                      <span class="font-semibold break-words">{docAddress(doc)}</span>
+                      <span class="ml-2 whitespace-nowrap">
+                        <Badge variant="info" size="xs">
+                          Version {doc.version}
+                        </Badge>
+                      </span>
+                      <span class="block text-xs text-base-content/50">
+                        {doc.property_addresses?.length > 1
+                          ? `${doc.property_addresses.length} properties · joint contract`
+                          : 'Single property'}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       )}
 
       {!isAgent && (
@@ -195,11 +290,22 @@ function SendModal({
         {isAgent ? (
           <Button
             loading={isSending}
-            disabled={!entry.has_document}
-            onClick={() => onConfirm(null)}
+            disabled={
+              !entry.has_document ||
+              documentsLoading ||
+              (documents.length > 0 && selectedDocs.size === 0)
+            }
+            onClick={() =>
+              onConfirm(
+                null,
+                documents.length > 0 ? [...selectedDocs] : null,
+              )
+            }
             data-testid="marketing-send-agent"
           >
-            Send Offer
+            {documents.length > 0
+              ? `Send ${selectedDocs.size} contract${selectedDocs.size === 1 ? '' : 's'}`
+              : 'Send Offer'}
           </Button>
         ) : (
           <>
@@ -278,6 +384,9 @@ export function MarketingPresenter({
   sendError,
   sendNotice,
   sendSubject,
+  sendDocuments,
+  sendDocumentsLoading,
+  sendDocumentsError,
   confirmSend,
   testMode,
   testBuyerEmail,
@@ -675,6 +784,9 @@ export function MarketingPresenter({
         sendError={sendError}
         sendNotice={sendNotice}
         subject={sendSubject}
+        documents={sendDocuments}
+        documentsLoading={sendDocumentsLoading}
+        documentsError={sendDocumentsError}
         onConfirm={confirmSend}
         onClose={closeSendModal}
       />
