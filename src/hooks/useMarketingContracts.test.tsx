@@ -147,6 +147,8 @@ describe('useMarketingContracts', () => {
       items: [{ lead_ids: ['l1'], purchase_price: 175000 }],
       include_emd: true,
       buyer_pays_agent_fees: true,
+      include_included_items: true,
+      seller_belongings_days: 30,
     });
     expect(hook.current!.documents).toHaveLength(1);
     expect(hook.current!.generateNotice).toContain('Generated 1');
@@ -182,11 +184,13 @@ describe('useMarketingContracts', () => {
       items: [{ lead_ids: ['l1', 'l2'], purchase_price: 450000 }],
       include_emd: true,
       buyer_pays_agent_fees: true,
+      include_included_items: true,
+      seller_belongings_days: 30,
     });
     expect(hook.current!.generateNotice).toContain('Generated 1');
   });
 
-  it('passes the EMD and agent-fee toggles through on regenerate', async () => {
+  it('passes the contract-language toggles through on regenerate', async () => {
     const hook = renderHook();
     await act(async () => {
       hook.current!.openContractsModal(ENTRY);
@@ -198,6 +202,8 @@ describe('useMarketingContracts', () => {
       hook.current!.setPrice('l1', '175000');
       hook.current!.setIncludeEmd(false);
       hook.current!.setBuyerPaysAgentFees(false);
+      hook.current!.setIncludeIncludedItems(false);
+      hook.current!.setSellerBelongingsDays('45');
     });
     await act(async () => {
       await hook.current!.generateContracts();
@@ -207,6 +213,8 @@ describe('useMarketingContracts', () => {
       items: [{ lead_ids: ['l1'], purchase_price: 175000 }],
       include_emd: false,
       buyer_pays_agent_fees: false,
+      include_included_items: false,
+      seller_belongings_days: 45,
     });
   });
 

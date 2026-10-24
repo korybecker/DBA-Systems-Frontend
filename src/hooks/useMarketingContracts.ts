@@ -25,7 +25,8 @@
  * Seller Finance) and collected as strings, then normalized to the backend
  * MarketingContractGenerateRequest shape on generate.
  *
- * Contract-language toggles (EMD on/off, Buyer pays agent fees on/off) default
+ * Contract-language toggles (EMD on/off, Buyer pays agent fees on/off, and the
+ * Cash-offer Included Items & Seller Belongings section + day count) default
  * to the historical wording and ride on every generate so a V2/V3 regeneration
  * can change those clauses without touching the rest of the terms.
  */
@@ -117,6 +118,12 @@ export interface UseMarketingContractsResult {
   /** Buyer pays realtor/agent fees (default on; off = Seller pays its own). */
   buyerPaysAgentFees: boolean;
   setBuyerPaysAgentFees: (value: boolean) => void;
+  /** Include the Included Items & Seller Belongings section (Cash offers). */
+  includeIncludedItems: boolean;
+  setIncludeIncludedItems: (value: boolean) => void;
+  /** Days Seller has after closing to remove belongings (form value). */
+  sellerBelongingsDays: string;
+  setSellerBelongingsDays: (value: string) => void;
 
   documents: MarketingEntryDocument[];
   documentsLoading: boolean;
@@ -158,6 +165,8 @@ export function useMarketingContracts(
   // untouched generate/regen produces the same document as before.
   const [includeEmd, setIncludeEmd] = useState(true);
   const [buyerPaysAgentFees, setBuyerPaysAgentFees] = useState(true);
+  const [includeIncludedItems, setIncludeIncludedItems] = useState(true);
+  const [sellerBelongingsDays, setSellerBelongingsDays] = useState('30');
   const [groups, setGroups] = useState<MarketingContractGroup[]>([]);
   const groupSeq = useRef(0);
   const [documents, setDocuments] = useState<MarketingEntryDocument[]>([]);
@@ -195,6 +204,8 @@ export function useMarketingContracts(
       setTerms({});
       setIncludeEmd(true);
       setBuyerPaysAgentFees(true);
+      setIncludeIncludedItems(true);
+      setSellerBelongingsDays('30');
       setGroups([]);
       groupSeq.current = 0;
       setGenerateError(null);
@@ -303,6 +314,8 @@ export function useMarketingContracts(
       const payload = buildGeneratePayload(contractsEntry, items, terms, {
         includeEmd,
         buyerPaysAgentFees,
+        includeIncludedItems,
+        sellerBelongingsDays,
       });
       const res = await apiGenerateMarketingEntryDocuments(contractsEntry.id, payload);
       setDocuments(res.items ?? []);
@@ -313,7 +326,7 @@ export function useMarketingContracts(
     } finally {
       setIsGenerating(false);
     }
-  }, [contractsEntry, agentListings.selectedIds, groups, prices, terms, includeEmd, buyerPaysAgentFees]);
+  }, [contractsEntry, agentListings.selectedIds, groups, prices, terms, includeEmd, buyerPaysAgentFees, includeIncludedItems, sellerBelongingsDays]);
 
   const previewDocument = useCallback(
     async (doc: MarketingEntryDocument) => {
@@ -379,6 +392,10 @@ export function useMarketingContracts(
     setIncludeEmd,
     buyerPaysAgentFees,
     setBuyerPaysAgentFees,
+    includeIncludedItems,
+    setIncludeIncludedItems,
+    sellerBelongingsDays,
+    setSellerBelongingsDays,
     documents,
     documentsLoading,
     documentsError,
@@ -407,18 +424,34 @@ function _price(value: string): number | null {
 export interface ContractLanguageToggles {
   includeEmd: boolean;
   buyerPaysAgentFees: boolean;
+  includeIncludedItems: boolean;
+  sellerBelongingsDays: string;
+}
+
+function _days(value: string): number | null {
+  const token = value.trim();
+  if (token === '') return null;
+  const num = Number(token);
+  return Number.isInteger(num) && num >= 1 && num <= 365 ? num : null;
 }
 
 export function buildGeneratePayload(
   entry: MarketingEntry,
   items: { lead_ids: string[]; purchase_price: number }[],
   terms: Record<string, string>,
-  toggles: ContractLanguageToggles = { includeEmd: true, buyerPaysAgentFees: true },
+  toggles: ContractLanguageToggles = {
+    includeEmd: true,
+    buyerPaysAgentFees: true,
+    includeIncludedItems: true,
+    sellerBelongingsDays: '30',
+  },
 ): MarketingContractGeneratePayload {
   const payload: MarketingContractGeneratePayload = {
     items,
     include_emd: toggles.includeEmd,
     buyer_pays_agent_fees: toggles.buyerPaysAgentFees,
+    include_included_items: toggles.includeIncludedItems,
+    seller_belongings_days: _days(toggles.sellerBelongingsDays),
   };
 
   if (entry.offer_type === 'Subject-To') {
