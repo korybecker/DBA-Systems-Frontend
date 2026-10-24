@@ -24,6 +24,10 @@
  * Deal economics are derived from the entry's offer_type (Cash / Subject-To /
  * Seller Finance) and collected as strings, then normalized to the backend
  * MarketingContractGenerateRequest shape on generate.
+ *
+ * Contract-language toggles (EMD on/off, Buyer pays agent fees on/off) default
+ * to the historical wording and ride on every generate so a V2/V3 regeneration
+ * can change those clauses without touching the rest of the terms.
  */
 
 import { useCallback, useRef, useState } from 'preact/hooks';
@@ -107,6 +111,12 @@ export interface UseMarketingContractsResult {
   terms: Record<string, string>;
   setTerm: (key: string, value: string) => void;
   termFields: ContractTermField[];
+  /** Include the current Earnest Money Deposit language (default on). */
+  includeEmd: boolean;
+  setIncludeEmd: (value: boolean) => void;
+  /** Buyer pays realtor/agent fees (default on; off = Seller pays its own). */
+  buyerPaysAgentFees: boolean;
+  setBuyerPaysAgentFees: (value: boolean) => void;
 
   documents: MarketingEntryDocument[];
   documentsLoading: boolean;
@@ -144,6 +154,10 @@ export function useMarketingContracts(
 
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [terms, setTerms] = useState<Record<string, string>>({});
+  // Contract-language toggles. Both default to the historical wording so an
+  // untouched generate/regen produces the same document as before.
+  const [includeEmd, setIncludeEmd] = useState(true);
+  const [buyerPaysAgentFees, setBuyerPaysAgentFees] = useState(true);
   const [groups, setGroups] = useState<MarketingContractGroup[]>([]);
   const groupSeq = useRef(0);
   const [documents, setDocuments] = useState<MarketingEntryDocument[]>([]);
@@ -179,6 +193,8 @@ export function useMarketingContracts(
       setIsContractsOpen(true);
       setPrices({});
       setTerms({});
+      setIncludeEmd(true);
+      setBuyerPaysAgentFees(true);
       setGroups([]);
       groupSeq.current = 0;
       setGenerateError(null);
@@ -284,7 +300,10 @@ export function useMarketingContracts(
     setGenerateNotice(null);
     setIsGenerating(true);
     try {
-      const payload = buildGeneratePayload(contractsEntry, items, terms);
+      const payload = buildGeneratePayload(contractsEntry, items, terms, {
+        includeEmd,
+        buyerPaysAgentFees,
+      });
       const res = await apiGenerateMarketingEntryDocuments(contractsEntry.id, payload);
       setDocuments(res.items ?? []);
       setGenerateNotice(`Generated ${items.length} contract(s).`);
@@ -294,7 +313,7 @@ export function useMarketingContracts(
     } finally {
       setIsGenerating(false);
     }
-  }, [contractsEntry, agentListings.selectedIds, groups, prices, terms]);
+  }, [contractsEntry, agentListings.selectedIds, groups, prices, terms, includeEmd, buyerPaysAgentFees]);
 
   const previewDocument = useCallback(
     async (doc: MarketingEntryDocument) => {
@@ -356,6 +375,10 @@ export function useMarketingContracts(
     terms,
     setTerm,
     termFields: termFieldsForOfferType(contractsEntry?.offer_type ?? null),
+    includeEmd,
+    setIncludeEmd,
+    buyerPaysAgentFees,
+    setBuyerPaysAgentFees,
     documents,
     documentsLoading,
     documentsError,
@@ -381,12 +404,22 @@ function _price(value: string): number | null {
   return Number.isNaN(num) ? null : num;
 }
 
+export interface ContractLanguageToggles {
+  includeEmd: boolean;
+  buyerPaysAgentFees: boolean;
+}
+
 export function buildGeneratePayload(
   entry: MarketingEntry,
   items: { lead_ids: string[]; purchase_price: number }[],
   terms: Record<string, string>,
+  toggles: ContractLanguageToggles = { includeEmd: true, buyerPaysAgentFees: true },
 ): MarketingContractGeneratePayload {
-  const payload: MarketingContractGeneratePayload = { items };
+  const payload: MarketingContractGeneratePayload = {
+    items,
+    include_emd: toggles.includeEmd,
+    buyer_pays_agent_fees: toggles.buyerPaysAgentFees,
+  };
 
   if (entry.offer_type === 'Subject-To') {
     payload.subto_deal = true;
