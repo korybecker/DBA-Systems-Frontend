@@ -6,10 +6,11 @@
  * hooks/useMarketingContracts.ts (exposed via useMarketing().contracts).
  *
  * Lets the operator multi-select an agent's listings, set a per-listing asking
- * price, choose the contract-language toggles (EMD, Buyer pays agent fees) and
- * the deal-mode terms, generate versioned draft contracts, preview a specific
- * version's PDF, and revert a listing to an earlier version before the final
- * agent send-off.
+ * price, choose the contract-language toggles (EMD, Buyer pays agent fees, and
+ * for Cash offers the Included Items & Seller Belongings section/day count),
+ * and the deal-mode terms, generate versioned draft contracts, preview a
+ * specific version's PDF, and revert a listing to an earlier version before the
+ * final agent send-off.
  */
 
 import {
@@ -45,6 +46,10 @@ export function MarketingContractsModal({
   setIncludeEmd,
   buyerPaysAgentFees,
   setBuyerPaysAgentFees,
+  includeIncludedItems,
+  setIncludeIncludedItems,
+  sellerBelongingsDays,
+  setSellerBelongingsDays,
   documents,
   documentsLoading,
   documentsError,
@@ -64,6 +69,7 @@ export function MarketingContractsModal({
   const assignedIds = new Set(groups.flatMap((group) => group.leadIds));
   const singleSelected = selectedIds.filter((id) => !assignedIds.has(id));
   const contractCount = groups.length + singleSelected.length;
+  const isCashOffer = (entry.offer_type || 'Cash') === 'Cash';
   const addressOf = (listingId: string) =>
     listings.find((listing) => listing.id === listingId)?.address || listingId;
 
@@ -110,6 +116,35 @@ export function MarketingContractsModal({
           size="sm"
           testId="marketing-contracts-buyer-pays-agent-fees"
         />
+        {isCashOffer && (
+          <>
+            <Toggle
+              className="sm:col-span-2"
+              label="Included Items & Seller Belongings section"
+              checked={includeIncludedItems}
+              onChange={setIncludeIncludedItems}
+              hint="Off removes the Included Items & Seller Belongings paragraph and its AS-IS cross-reference."
+              size="sm"
+              testId="marketing-contracts-include-included-items"
+            />
+            <FormField
+              className="sm:col-span-2"
+              label="Seller belongings removal days"
+              hint="Days after closing for Seller to remove personal belongings (1–365). Used when the section is included."
+            >
+              <TextInput
+                type="number"
+                min={1}
+                max={365}
+                step={1}
+                value={sellerBelongingsDays}
+                disabled={!includeIncludedItems}
+                onInput={(e: any) => setSellerBelongingsDays(e.currentTarget.value)}
+                data-testid="marketing-contracts-seller-belongings-days"
+              />
+            </FormField>
+          </>
+        )}
       </div>
 
       {/* ── Listings + per-listing price ─────────────────────────────── */}
