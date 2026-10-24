@@ -539,6 +539,8 @@ export interface MarketingContractItemPayload {
  */
 export interface MarketingContractGeneratePayload {
   items: MarketingContractItemPayload[];
+  include_emd?: boolean;
+  buyer_pays_agent_fees?: boolean;
   creative_deal?: boolean;
   down_payment?: number | null;
   amortization_period?: number | null;

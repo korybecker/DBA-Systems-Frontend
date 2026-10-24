@@ -6,9 +6,10 @@
  * hooks/useMarketingContracts.ts (exposed via useMarketing().contracts).
  *
  * Lets the operator multi-select an agent's listings, set a per-listing asking
- * price and the deal-mode terms, generate versioned draft contracts, preview a
- * specific version's PDF, and revert a listing to an earlier version before the
- * final agent send-off.
+ * price, choose the contract-language toggles (EMD, Buyer pays agent fees) and
+ * the deal-mode terms, generate versioned draft contracts, preview a specific
+ * version's PDF, and revert a listing to an earlier version before the final
+ * agent send-off.
  */
 
 import {
@@ -19,6 +20,7 @@ import {
   LoadingBlock,
   Modal,
   TextInput,
+  Toggle,
 } from '../ui';
 import { formatDateTime } from '../../lib/format';
 import type { UseMarketingContractsResult } from '../../hooks/useMarketingContracts';
@@ -39,6 +41,10 @@ export function MarketingContractsModal({
   terms,
   setTerm,
   termFields,
+  includeEmd,
+  setIncludeEmd,
+  buyerPaysAgentFees,
+  setBuyerPaysAgentFees,
   documents,
   documentsLoading,
   documentsError,
@@ -84,6 +90,27 @@ export function MarketingContractsModal({
         Offer type: <strong>{entry.offer_type || 'Cash'}</strong>
         {entry.agent_email ? ` · ${entry.agent_email}` : ''}
       </p>
+
+      {/* ── Contract-language toggles ────────────────────────────────── */}
+      <div class="rounded-box border border-base-300 p-3 mb-3 grid gap-2 sm:grid-cols-2">
+        <div class="sm:col-span-2 text-sm font-semibold">Contract terms</div>
+        <Toggle
+          label="Include earnest money (EMD)"
+          checked={includeEmd}
+          onChange={setIncludeEmd}
+          hint="Off removes every EMD reference; all other terms stay unchanged."
+          size="sm"
+          testId="marketing-contracts-include-emd"
+        />
+        <Toggle
+          label="Buyer pays agent fees"
+          checked={buyerPaysAgentFees}
+          onChange={setBuyerPaysAgentFees}
+          hint="Off says Seller pays its own agent/realtor fees; Buyer still pays customary closing costs."
+          size="sm"
+          testId="marketing-contracts-buyer-pays-agent-fees"
+        />
+      </div>
 
       {/* ── Listings + per-listing price ─────────────────────────────── */}
       <div class="flex items-center justify-between my-2">

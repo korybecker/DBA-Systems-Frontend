@@ -143,7 +143,11 @@ describe('useMarketingContracts', () => {
       await hook.current!.generateContracts();
     });
 
-    expect(capturedGenerate).toEqual({ items: [{ lead_ids: ['l1'], purchase_price: 175000 }] });
+    expect(capturedGenerate).toEqual({
+      items: [{ lead_ids: ['l1'], purchase_price: 175000 }],
+      include_emd: true,
+      buyer_pays_agent_fees: true,
+    });
     expect(hook.current!.documents).toHaveLength(1);
     expect(hook.current!.generateNotice).toContain('Generated 1');
   });
@@ -176,8 +180,34 @@ describe('useMarketingContracts', () => {
 
     expect(capturedGenerate).toEqual({
       items: [{ lead_ids: ['l1', 'l2'], purchase_price: 450000 }],
+      include_emd: true,
+      buyer_pays_agent_fees: true,
     });
     expect(hook.current!.generateNotice).toContain('Generated 1');
+  });
+
+  it('passes the EMD and agent-fee toggles through on regenerate', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.setPrice('l1', '175000');
+      hook.current!.setIncludeEmd(false);
+      hook.current!.setBuyerPaysAgentFees(false);
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+
+    expect(capturedGenerate).toEqual({
+      items: [{ lead_ids: ['l1'], purchase_price: 175000 }],
+      include_emd: false,
+      buyer_pays_agent_fees: false,
+    });
   });
 
   it('notifies the owner after a successful generate', async () => {
