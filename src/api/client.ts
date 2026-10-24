@@ -3153,10 +3153,12 @@ export async function apiSendMarketingEntry(
   entryId: string,
   audience: 'buyer' | 'agent',
   buyerIds?: string[] | null,
+  documentIds?: string[] | null,
 ): Promise<MarketingSendResult> {
   return post<MarketingSendResult>(`/api/marketing/entries/${encodeURIComponent(entryId)}/send`, {
     audience,
     buyer_ids: buyerIds ?? null,
+    document_ids: documentIds ?? null,
   });
 }
 

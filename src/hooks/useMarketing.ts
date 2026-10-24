@@ -30,6 +30,7 @@ import {
 } from '../api/client';
 import type {
   MarketingEntry,
+  MarketingEntryDocument,
   MarketingEntryKind,
   MarketingEntryPayload,
   MarketingRecipient,
@@ -111,7 +112,11 @@ export interface UseMarketingResult {
   sendSubject: string;
   /** Failure resolving the agent-offer subject preview (S-15). */
   subjectError: string | null;
-  confirmSend: (buyerIds: string[] | null) => Promise<void>;
+  /** Current contract versions the operator can choose from for an agent send. */
+  sendDocuments: MarketingEntryDocument[];
+  sendDocumentsLoading: boolean;
+  sendDocumentsError: string | null;
+  confirmSend: (buyerIds: string[] | null, documentIds?: string[] | null) => Promise<void>;
   // Test-safety (test mode blocks real sends; Send test emails one address)
   testMode: boolean;
   testBuyerEmail: string | null;
@@ -330,6 +335,9 @@ export function useMarketing(): UseMarketingResult {
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendNotice, setSendNotice] = useState<string | null>(null);
   const [sendSubject, setSendSubject] = useState('Buyer/Developer Opportunity');
+  const [sendDocuments, setSendDocuments] = useState<MarketingEntryDocument[]>([]);
+  const [sendDocumentsLoading, setSendDocumentsLoading] = useState(false);
+  const [sendDocumentsError, setSendDocumentsError] = useState<string | null>(null);
   // Surfaced failure while resolving an agent-offer subject preview (S-15); the
   // preview keeps its title-based fallback rather than swallowing the error.
   const [subjectError, setSubjectError] = useState<string | null>(null);
@@ -370,7 +378,24 @@ export function useMarketing(): UseMarketingResult {
       setRecipients([]);
       setRecipientsError(null);
       setSubjectError(null);
+      setSendDocuments([]);
+      setSendDocumentsError(null);
       resolveSubject(entry, setSendSubject);
+      // Agent offers can send a subset of the current contract versions; load
+      // those for the modal. Buyer broadcasts keep the recipient picker only.
+      if (entry.kind === 'agent_offer') {
+        setSendDocumentsLoading(true);
+        apiGetMarketingEntryDocuments(entry.id)
+          .then((res) =>
+            setSendDocuments((res.items ?? []).filter((doc) => doc.is_current)),
+          )
+          .catch((err) =>
+            setSendDocumentsError(
+              err instanceof Error ? err.message : 'Failed to load current contracts',
+            ),
+          )
+          .finally(() => setSendDocumentsLoading(false));
+      }
       // Only buyer broadcasts have a recipient preview; agent offers target one.
       if (entry.kind === 'buyer_broadcast') {
         setRecipientsLoading(true);
@@ -392,10 +417,12 @@ export function useMarketing(): UseMarketingResult {
     setRecipientsError(null);
     setSendError(null);
     setSendNotice(null);
+    setSendDocuments([]);
+    setSendDocumentsError(null);
   }, []);
 
   const confirmSend = useCallback(
-    async (buyerIds: string[] | null) => {
+    async (buyerIds: string[] | null, documentIds?: string[] | null) => {
       if (!sendEntry) return;
       const audience: 'buyer' | 'agent' =
         sendEntry.kind === 'agent_offer' ? 'agent' : 'buyer';
@@ -405,7 +432,12 @@ export function useMarketing(): UseMarketingResult {
       setSendError(null);
       setSendNotice(null);
       try {
-        const result = await apiSendMarketingEntry(sendEntry.id, audience, buyerIds);
+        const result = await apiSendMarketingEntry(
+          sendEntry.id,
+          audience,
+          buyerIds,
+          documentIds ?? null,
+        );
         setSendNotice(
           `Queued ${result.queued_count} email(s)` +
             (result.skipped_count ? ` — ${result.skipped_count} skipped.` : '.'),
@@ -554,6 +586,9 @@ export function useMarketing(): UseMarketingResult {
     sendNotice,
     sendSubject,
     subjectError,
+    sendDocuments,
+    sendDocumentsLoading,
+    sendDocumentsError,
     confirmSend,
     testMode,
     testBuyerEmail,
