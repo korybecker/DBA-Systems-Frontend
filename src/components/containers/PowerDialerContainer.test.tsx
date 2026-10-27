@@ -129,6 +129,12 @@ const server = setupServer(
   http.get('/api/agents', () =>
     HttpResponse.json({ items: agents, total: agents.length, page: 1, per_page: 50, pages: 1 }),
   ),
+  http.get('/api/prospects/lists', () =>
+    HttpResponse.json([
+      { id: 'agent-custom-list', name: 'Nashville Investors', list_type: 'AGENT', created_at: '2026-10-01T00:00:00.000Z' },
+      { id: 'agent-custom-list-2', name: 'Follow Ups', list_type: 'AGENT', created_at: '2026-10-01T00:00:00.000Z' },
+    ]),
+  ),
   http.patch('/api/agents/:id', async ({ request, params }) => {
     const body: any = await request.json();
     patches.push({ path: `/api/agents/${params.id}`, body });
@@ -412,6 +418,27 @@ describe('PowerDialerContainer agent No Answer', () => {
     // The caller is forced to resolve via follow-up or trash.
     expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dead' })).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerContainer agent custom campaign list', () => {
+  it('moves the dialed agent into the selected custom list', async () => {
+    agents = [makeAgent({ list_id: 'agent-custom-list' })];
+    render(<PowerDialerContainer listId="agent-custom-list" isAgentList={true} />);
+
+    const select = await screen.findByTestId('dialer-custom-list-picker');
+    // The picker mounts before the list fetch settles; wait for the option.
+    await screen.findByRole('option', { name: 'Follow Ups' });
+    fireEvent.change(select, { target: { value: 'agent-custom-list-2' } });
+
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) => p.path === '/api/agents/agent-1' && p.body.list_id === 'agent-custom-list-2',
+        ),
+      ).toBe(true),
+    );
+    expect(await screen.findByText(/Moved to Follow Ups/)).toBeInTheDocument();
   });
 });
 

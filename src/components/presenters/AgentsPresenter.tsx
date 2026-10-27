@@ -8,6 +8,7 @@
 
 import { Link } from 'wouter-preact';
 import type { Agent, Market } from '../../lib/types';
+import type { CampaignList } from '../../api/client';
 import {
   Alert,
   Badge,
@@ -21,18 +22,9 @@ import {
   type BadgeVariant,
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
+import { CampaignListPicker } from '../common/CampaignListPicker';
+import { customAgentLists } from '../../lib/campaignLists';
 import { formatDateTimeShort } from '../../lib/format';
-
-interface CampaignList {
-  id: string;
-  name: string;
-  created_at: string;
-  claimed_by_user_id?: string | null;
-  claimed_by_name?: string | null;
-  claimed_at?: string | null;
-  /** Stamped by the backend when the list is batch-texted (the "Texted" tag). */
-  last_texted_at?: string | null;
-}
 
 interface AgentsPresenterProps {
   campaignLists: CampaignList[];
@@ -47,6 +39,8 @@ interface AgentsPresenterProps {
   error?: string | null;
   onSelectList: (listId: string | null) => void;
   onCloseTab: (listId: string) => void;
+  /** Create a custom list, refresh the sidebar, and open its tab. */
+  onCreateList: (name: string) => Promise<CampaignList>;
   onPageChange: (page: number) => void;
   onRowClick: (agent: Agent) => void;
   onOpenMarketSearch: () => void;
@@ -102,6 +96,7 @@ export function AgentsPresenter({
   error,
   onSelectList,
   onCloseTab,
+  onCreateList,
   onPageChange,
   onRowClick,
   onOpenMarketSearch,
@@ -372,6 +367,16 @@ export function AgentsPresenter({
             </div>
           )}
           <div class="p-2 overflow-y-auto flex-1">
+            <div class="px-2 pt-1 pb-2">
+              <CampaignListPicker
+                lists={customAgentLists(campaignLists)}
+                value={activeListId}
+                onSelect={(listId) => onSelectList(listId)}
+                onCreate={onCreateList}
+                placeholder="Jump to a custom list…"
+                testId="agents-custom-list-picker"
+              />
+            </div>
             <ul class="menu menu-md rounded-box">
               <li>
                 <button
@@ -465,19 +470,7 @@ export function AgentsPresenter({
               </li>
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
-              {campaignLists
-                .filter(list =>
-                  list.id !== 'agent-nurture-list' &&
-                  list.id !== 'agent-active-deals-list' &&
-                  list.id !== 'agent-no-answer-list' &&
-                  list.id !== 'agent-texted-back-list' &&
-                  list.id !== 'agent-callbacks-list' &&
-                  list.id !== 'agent-call-again-list' &&
-                  list.id !== 'agent-facebook-list' &&
-                  list.id !== 'agent-referral-list' &&
-                  list.id !== 'agent-website-list'
-                )
-                .map((list) => (
+              {customAgentLists(campaignLists).map((list) => (
                 <li key={list.id}>
                     <button
                       type="button"

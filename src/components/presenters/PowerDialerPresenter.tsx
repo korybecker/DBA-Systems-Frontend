@@ -7,10 +7,13 @@
  */
 
 import type { Lead } from '../../lib/types';
+import type { CampaignList } from '../../api/client';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
 import { AGENT_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
+import { CampaignListPicker } from '../common/CampaignListPicker';
+import { customAgentLists } from '../../lib/campaignLists';
 import {
   Alert,
   Badge,
@@ -137,6 +140,16 @@ export interface PowerDialerPresenterProps {
   emailSaveMessage?: string | null;
   emailSaveError?: boolean;
 
+  // ── Custom campaign list (agent lists only) ────────────────
+  /** Custom agent lists offered by the picker (system lists filtered inside). */
+  campaignLists?: CampaignList[];
+  /** The dialed agent's current list id. */
+  currentAgentListId?: string | null;
+  /** Move the dialed agent into a custom list. */
+  onAssignCampaignList?: (listId: string, list?: CampaignList) => void | Promise<void>;
+  /** Create a custom list and return it so the picker can select it. */
+  onCreateCampaignList?: (name: string) => Promise<CampaignList>;
+
   // ── In-call DTMF keypad (brokerage IVR navigation) ─────────
   /**
    * Send a DTMF digit on the active call (RFC 2833 via the SDK's sendDigits).
@@ -154,7 +167,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -262,6 +275,23 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
             onChange={onToggleAutoDial}
             className="min-h-0 py-0"
           />
+
+          {/* Custom campaign list — move the dialed agent without leaving the
+              queue. System lists are excluded (they are dispositions). */}
+          {isAgentList && campaignLists && onAssignCampaignList && onCreateCampaignList && (
+            <div class="flex min-w-0 items-center gap-2" data-testid="dialer-campaign-list">
+              <span class="text-xs uppercase tracking-wider text-base-content/50">List</span>
+              <CampaignListPicker
+                lists={customAgentLists(campaignLists)}
+                value={currentAgentListId ?? null}
+                onSelect={onAssignCampaignList}
+                onCreate={onCreateCampaignList}
+                placeholder="No custom list"
+                compact
+                testId="dialer-custom-list-picker"
+              />
+            </div>
+          )}
 
           {countdown !== null && (
             <div class="flex items-center gap-2 text-warning font-semibold">

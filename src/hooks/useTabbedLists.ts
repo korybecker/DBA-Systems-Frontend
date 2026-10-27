@@ -14,7 +14,7 @@ export interface UseTabbedListsResult {
   activeListId: string | null;
   currentPage: number;
   setCurrentPage: (page: number | ((prev: number) => number)) => void;
-  selectList: (listId: string | null) => void;
+  selectList: (listId: string | null, list?: CampaignList) => void;
   closeTab: (listId: string) => void;
 }
 
@@ -33,7 +33,7 @@ export function useTabbedLists(
   const [currentPage, setCurrentPage] = useState(1);
 
   const selectList = useCallback(
-    (listId: string | null) => {
+    (listId: string | null, list?: CampaignList) => {
       setCurrentPage(1);
       if (listId === null) {
         setActiveListId(null);
@@ -43,16 +43,19 @@ export function useTabbedLists(
         const alreadyOpen = prev.find((t) => t.id === listId);
         if (alreadyOpen) return prev;
 
-        let list = campaignLists.find((l) => l.id === listId);
-        if (!list && systemLists[listId]) {
-          list = {
+        // A freshly created list is passed in explicitly: the caller's
+        // campaignLists array is still the pre-refetch snapshot inside this
+        // event handler, so looking it up here would silently open no tab.
+        let resolved = list ?? campaignLists.find((l) => l.id === listId);
+        if (!resolved && systemLists[listId]) {
+          resolved = {
             id: listId,
             name: systemLists[listId],
             ...(systemListType ? { list_type: systemListType } : {}),
             created_at: new Date().toISOString(),
           };
         }
-        return list ? [...prev, list] : prev;
+        return resolved ? [...prev, resolved] : prev;
       });
       setActiveListId(listId);
     },

@@ -56,6 +56,9 @@ export function Agents() {
     handleSaveAgent,
     handleChangeStatus,
     handleSendToCallAgain,
+    handleAssignCampaignList,
+    handleCreateCampaignList,
+    onCreateList,
     handleDeleteAgent,
     handleScheduleMeeting,
     handleAddPocketListing,
@@ -121,6 +124,7 @@ export function Agents() {
         error={error}
         onSelectList={onSelectList}
         onCloseTab={onCloseTab}
+        onCreateList={onCreateList}
         onPageChange={onPageChange}
         onRowClick={handleRowClick}
         onOpenMarketSearch={handleOpenMarketSearch}
@@ -158,6 +162,9 @@ export function Agents() {
         onClose={() => setIsDetailsModalOpen(false)}
         onDelete={handleDeleteAgent}
         onChangeStatus={handleChangeStatus}
+        campaignLists={campaignLists}
+        onAssignCampaignList={handleAssignCampaignList}
+        onCreateCampaignList={handleCreateCampaignList}
         onScheduleMeeting={handleScheduleMeeting}
         onSubmitOffer={handleOpenOffer}
         onSendToCallAgain={handleSendToCallAgain}
