@@ -67,7 +67,12 @@ export function useAgents() {
     pageDeps: (ctx) => [ctx.isSystemView, selectedMarket],
   });
 
-  const { items: agents, setPageData: setAgentsData, refetchPage: refetchAgents } = list;
+  const {
+    items: agents,
+    setPageData: setAgentsData,
+    refetchPage: refetchAgents,
+    refetchCampaignLists,
+  } = list;
   const isSystemView = list.isSystemView;
 
   // ── Modal state ─────────────────────────────────────────────
@@ -214,8 +219,14 @@ export function useAgents() {
       if (leftCurrentList) {
         setIsDetailsModalOpen(false);
       }
+      // Every apply here is a list move (status, Nurture on follow-up, Call
+      // Again) and may have emptied the source market list via auto-prune —
+      // including a market that is not the active tab (details opened from All
+      // Agents). Refresh the sidebar so the pruned list leaves immediately;
+      // useTabbedLists then drops any now-missing open tab.
+      void refetchCampaignLists();
     },
-    [setAgentsData, list.activeListId],
+    [setAgentsData, list.activeListId, refetchCampaignLists],
   );
 
   const handleScheduleEvent = useCallback(
@@ -399,11 +410,13 @@ export function useAgents() {
         );
         setSelectedAgent(null);
         setIsDetailsModalOpen(false);
+        // Trashing the last member auto-prunes the source market list.
+        void refetchCampaignLists();
       } catch (err) {
         console.error('Failed to trash agent:', err);
       }
     },
-    [setAgentsData],
+    [setAgentsData, refetchCampaignLists],
   );
 
   const handleScheduleMeeting = useCallback(
@@ -496,9 +509,11 @@ export function useAgents() {
     async (data: NewAgentData) => {
       await apiCreateAgent(data);
       setIsAddModalOpen(false);
-      await refetchAgents();
+      // A created agent can add a member to an existing market list; keep the
+      // sidebar in sync as well as the grid.
+      await Promise.all([refetchAgents(), refetchCampaignLists()]);
     },
-    [refetchAgents],
+    [refetchAgents, refetchCampaignLists],
   );
 
   return {

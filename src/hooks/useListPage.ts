@@ -30,6 +30,7 @@ import { authState, isAdmin } from '../lib/auth';
 import { useApiData } from './useApiData';
 import { useListClaims } from './useListClaims';
 import { useTabbedLists } from './useTabbedLists';
+import { useWindowFocusSync } from './useWindowFocusSync';
 
 export interface UseListPageContext {
   activeListId: string | null;
@@ -163,6 +164,17 @@ export function useListPage<
   } = useApiData<P>(
     () => configRef.current.fetchPage(pageCtx),
     [activeListId, currentPage, rowsPerPage, ...extraPageDeps],
+  );
+
+  // Re-sync the sidebar and grid when the tab regains focus. The power dialer
+  // (or another operator's tab) can drain and auto-prune a market list while
+  // this view sits in the background; without this the empty list lingers in
+  // the sidebar until a full reload.
+  useWindowFocusSync(
+    useCallback(() => {
+      void refetchCampaignLists();
+      void refetchPage();
+    }, [refetchCampaignLists, refetchPage]),
   );
 
   const items = pageData?.items ?? [];

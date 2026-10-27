@@ -6,7 +6,7 @@
  * copy-pasted implementations of select/close tab logic.
  */
 
-import { useState, useCallback } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import type { CampaignList } from '../api/client';
 
 export interface UseTabbedListsResult {
@@ -74,6 +74,25 @@ export function useTabbedLists(
     },
     [activeListId],
   );
+
+  // A campaign list can disappear from the sidebar while a tab is open for it:
+  // the backend auto-prunes ingest-created market lists once their last agent
+  // is dialed out or trashed. Drop any tab whose list is gone (unless it is a
+  // synthesized system list) and re-anchor the active tab, so the empty list
+  // cannot keep showing after the sidebar refetch.
+  useEffect(() => {
+    if (openTabs.length === 0) return;
+    const available = new Set(campaignLists.map((l) => l.id));
+    const next = openTabs.filter(
+      (t) => available.has(t.id) || systemLists[t.id] !== undefined,
+    );
+    if (next.length === openTabs.length) return;
+    setOpenTabs(next);
+    if (activeListId && !next.some((t) => t.id === activeListId)) {
+      setActiveListId(next.length > 0 ? next[next.length - 1].id : null);
+      setCurrentPage(1);
+    }
+  }, [campaignLists, systemLists, openTabs, activeListId]);
 
   return { openTabs, activeListId, currentPage, setCurrentPage, selectList, closeTab };
 }
