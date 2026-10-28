@@ -71,6 +71,15 @@ export const AGENT_TEXTED_BACK_LIST_ID = 'agent-texted-back-list';
  */
 export const AGENT_CALL_AGAIN_LIST_ID = 'agent-call-again-list';
 
+/** Prospect long-term parking queue (no calendar event is created). */
+export const PROSPECT_NURTURE_LIST_ID = 'prospect-nurture-list';
+
+/** Prospect re-dial queue, distinct from Callbacks and Nurture. */
+export const PROSPECT_CALL_AGAIN_LIST_ID = 'prospect-call-again-list';
+
+/** Engaged prospect queue: any inbound reply lands here (SmsService). */
+export const PROSPECT_TEXTED_BACK_LIST_ID = 'prospect-texted-back-list';
+
 /**
  * Monotonic No-Answer attempt cap. The agent dialer hides the No Answer action
  * once no_answer_count reaches this — forcing a follow-up (Nurture), Call

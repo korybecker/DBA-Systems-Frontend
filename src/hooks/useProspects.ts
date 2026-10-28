@@ -28,6 +28,9 @@ import { useLeadSearch } from './useLeadSearch';
 import { PROSPECT_STAGE } from './useLeads';
 
 const SYSTEM_PROSPECT_LISTS: Record<string, string> = {
+  'prospect-nurture-list': 'Nurture',
+  'prospect-call-again-list': 'Call Again',
+  'prospect-texted-back-list': 'Texted Back',
   'prospect-facebook-list': 'Facebook Inbound',
   'prospect-facebook-no-answer-list': 'Facebook: No Answer',
   'prospect-no-answer-list': 'No Answer',
@@ -58,6 +61,7 @@ export function useProspects() {
   const list = useListPage<Lead, LeadListResponse>({
     listType: 'PROSPECT',
     systemLists: SYSTEM_PROSPECT_LISTS,
+    systemListType: 'PROSPECT',
     accessFlag: 'prospect_dialer_access',
     deleteListConfirm: 'Delete this list and move all of its prospects to trash?',
     fetchPage: ({ activeListId, currentPage, perPage }) =>

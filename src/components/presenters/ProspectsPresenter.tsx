@@ -38,6 +38,18 @@ interface CampaignList {
   last_texted_at?: string | null;
 }
 
+/** Mirrors backend db/system_lists.py — these render above the divider. */
+const PROSPECT_SYSTEM_LIST_IDS = new Set([
+  'prospect-nurture-list',
+  'prospect-no-answer-list',
+  'prospect-texted-back-list',
+  'prospect-callbacks-list',
+  'prospect-callbacks-unknown-list',
+  'prospect-call-again-list',
+  'prospect-facebook-list',
+  'prospect-facebook-no-answer-list',
+]);
+
 interface ProspectLead {
   id: string;
   address: string;
@@ -47,6 +59,8 @@ interface ProspectLead {
   lead_source: string | null;
   kanban_stage: string;
   list_id: string | null;
+  /** Durable buyer-source intent (survives list moves; migration 067). */
+  buyer_intent?: boolean;
   created_at: string;
   // Derived from call_logs on the backend (GET /api/leads): the most recent
   // inbound call — shown in the "Last Callback" column on the Callbacks list.
@@ -437,10 +451,28 @@ export function ProspectsPresenter({
               <li>
                 <button
                   type="button"
+                  class={activeListId === 'prospect-nurture-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-nurture-list')}
+                >
+                  🌱 Nurture
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   class={activeListId === 'prospect-no-answer-list' ? 'active font-bold' : ''}
                   onClick={() => onSelectList('prospect-no-answer-list')}
                 >
                   🚫 No Answer
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-texted-back-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-texted-back-list')}
+                >
+                  💬 Texted Back
                 </button>
               </li>
               <li>
@@ -465,16 +497,38 @@ export function ProspectsPresenter({
                   📞 Callbacks Unknown
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-call-again-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-call-again-list')}
+                >
+                  🔁 Call Again
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-facebook-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-facebook-list')}
+                >
+                  📘 Facebook Inbound
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  class={activeListId === 'prospect-facebook-no-answer-list' ? 'active font-bold' : ''}
+                  onClick={() => onSelectList('prospect-facebook-no-answer-list')}
+                >
+                  📘 Facebook: No Answer
+                </button>
+              </li>
 
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
               {campaignLists
-                .filter(
-                  (list) =>
-                    list.id !== 'prospect-no-answer-list' &&
-                    list.id !== 'prospect-callbacks-list' &&
-                    list.id !== 'prospect-callbacks-unknown-list'
-                )
+                .filter((list) => !PROSPECT_SYSTEM_LIST_IDS.has(list.id))
                 .map((list) => (
                   <li key={list.id}>
                     <button
@@ -538,12 +592,16 @@ export function ProspectsPresenter({
         prefill={{
           audience: 'prospect',
           listId: activeListId ?? undefined,
-          // Facebook/Meta no-answer leads get the ad-lead follow-up; every
-          // other prospect list keeps the generic homeowner offer copy.
+          // Facebook/Meta no-answer leads get the ad-lead follow-up. Buyer
+          // lists (or a system queue whose current page is entirely buyer
+          // leads) get buyer copy; everything else keeps the homeowner offer.
           templateKey:
             activeListId === FACEBOOK_NO_ANSWER_LIST_ID
               ? 'meta_lead_no_pickup'
-              : 'homeowner_offer',
+              : activeList?.is_buyer_list ||
+                  (leads.length > 0 && leads.every((lead) => lead.buyer_intent === true))
+                ? 'buyer_outreach'
+                : 'homeowner_offer',
         }}
         onSend={onBatchText}
       />

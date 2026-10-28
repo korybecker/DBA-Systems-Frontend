@@ -14,6 +14,9 @@ export interface Lead {
   lead_source: string | null;
   agent_id: string | null;
   list_id: string | null;
+  // Durable buyer-source intent (migration 067). It survives No Answer /
+  // Nurture / Call Again list moves, unlike the list-level is_buyer_list flag.
+  buyer_intent?: boolean;
   // Meta/Facebook ad attribution (Ad Creative feature). Raw provenance is
   // captured at leadgen ingest; ad_creative_media_type/label are resolved
   // server-side and are null for organic / non-Facebook / unattributed leads.

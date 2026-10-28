@@ -21,7 +21,13 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
 import { PowerDialerContainer } from './PowerDialerContainer';
-import { FACEBOOK_NO_ANSWER_LIST_ID, NO_ANSWER_LIST_ID } from '../../api/client';
+import {
+  FACEBOOK_NO_ANSWER_LIST_ID,
+  NO_ANSWER_LIST_ID,
+  PROSPECT_CALL_AGAIN_LIST_ID,
+  PROSPECT_NURTURE_LIST_ID,
+} from '../../api/client';
+import { authState } from '../../lib/auth';
 import type { Lead } from '../../lib/types';
 
 const voice = vi.hoisted(() => ({
@@ -185,6 +191,12 @@ afterEach(() => {
   eventPosts = [];
   voice.status = 'ready';
   voice.sentDigits = [];
+  authState.value = {
+    isAuthenticated: false,
+    token: null,
+    username: null,
+    profile: null,
+  };
   vi.clearAllMocks();
 });
 
@@ -273,7 +285,77 @@ describe('PowerDialerContainer Facebook queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Qualify to Buyer' }));
 
     await waitFor(() => expect(buyerPosts).toEqual(['/api/buyers/from-lead/lead-9']));
-    expect(await screen.findByText(/Buyer added to the Buyers page!/)).toBeInTheDocument();
+    expect(await screen.findByText(/Buyer qualified and sent to the Buyers page/)).toBeInTheDocument();
+  });
+  it('keeps Qualify to Buyer for a buyer-intent lead after a list move', async () => {
+    // The lead left its buyer list for Nurture, so the route no longer carries
+    // is_buyer_list; buyer_intent on the lead must still drive the action.
+    leads = [
+      makeLead({
+        id: 'lead-10',
+        list_id: PROSPECT_NURTURE_LIST_ID,
+        buyer_intent: true,
+        address: '7 Nurture Ln',
+      }),
+    ];
+    render(<PowerDialerContainer listId={PROSPECT_NURTURE_LIST_ID} />);
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('7 Nurture Ln');
+    expect(screen.getByRole('button', { name: 'Qualify to Buyer' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send Cash Offer' })).toBeNull();
+  });
+
+  it('lets an employee qualify a buyer while seller offers stay hidden', async () => {
+    authState.value = {
+      isAuthenticated: true,
+      token: 'token',
+      username: 'employee',
+      profile: { role: 'employee' } as any,
+    };
+    leads = [
+      makeLead({
+        id: 'lead-11',
+        list_id: 'buyers-list',
+        buyer_intent: true,
+        address: '11 Employee Way',
+      }),
+    ];
+    render(<PowerDialerContainer listId="buyers-list" isBuyerList={true} />);
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('11 Employee Way');
+    expect(screen.getByRole('button', { name: 'Qualify to Buyer' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send Cash Offer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Qualify to Lead' })).toBeNull();
+  });
+});
+
+describe('PowerDialerContainer prospect workflow moves', () => {
+  it('moves a prospect to Nurture without creating an event', async () => {
+    leads = [makeLead({ id: 'lead-20', list_id: 'buyers-list', address: '20 Park Ave' })];
+    render(<PowerDialerContainer listId="buyers-list" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+
+    await waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0]).toMatchObject({
+      path: '/api/leads/lead-20',
+      body: { list_id: PROSPECT_NURTURE_LIST_ID },
+    });
+    expect(eventPosts).toHaveLength(0);
+  });
+
+  it('moves a prospect to Call Again without creating an event', async () => {
+    leads = [makeLead({ id: 'lead-21', list_id: 'buyers-list', address: '21 Park Ave' })];
+    render(<PowerDialerContainer listId="buyers-list" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Call Again' }));
+
+    await waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0]).toMatchObject({
+      path: '/api/leads/lead-21',
+      body: { list_id: PROSPECT_CALL_AGAIN_LIST_ID },
+    });
+    expect(eventPosts).toHaveLength(0);
   });
 });
 
