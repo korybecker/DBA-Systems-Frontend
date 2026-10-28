@@ -155,6 +155,40 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.getByText('📞 Start Dialing')).toBeInTheDocument();
   });
 
+  it('offers the added prospect workflow lists in the sidebar', () => {
+    const onSelectList = vi.fn();
+    render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} onSelectList={onSelectList} />);
+
+    expect(screen.getByText('🌱 Nurture')).toBeInTheDocument();
+    expect(screen.getByText('💬 Texted Back')).toBeInTheDocument();
+    expect(screen.getByText('🔁 Call Again')).toBeInTheDocument();
+    expect(screen.getByText('📘 Facebook Inbound')).toBeInTheDocument();
+    expect(screen.getByText('📘 Facebook: No Answer')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('🌱 Nurture'));
+    expect(onSelectList).toHaveBeenCalledWith('prospect-nurture-list');
+  });
+
+  it('does not render system lists twice under Campaign Lists', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId={null}
+        campaignLists={[
+          ...BASE_PROPS.campaignLists,
+          {
+            id: 'prospect-nurture-list',
+            name: 'Prospect: Nurture',
+            created_at: '2026-01-01T00:00:00Z',
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getAllByText('🌱 Nurture')).toHaveLength(1);
+    expect(screen.queryByText('Prospect: Nurture')).not.toBeInTheDocument();
+  });
+
   it('tags campaign lists that have been batch-texted', () => {
     render(
       <ProspectsPresenter

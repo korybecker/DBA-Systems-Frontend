@@ -29,6 +29,8 @@ import {
   apiRecordVerbalOffer,
   apiQualifyBuyerFromLead,
   AGENT_CALL_AGAIN_LIST_ID,
+  PROSPECT_NURTURE_LIST_ID,
+  PROSPECT_CALL_AGAIN_LIST_ID,
   NO_ANSWER_LIST_ID,
   FACEBOOK_DIAL_LISTS,
   FACEBOOK_NO_ANSWER_LIST_ID,
@@ -540,55 +542,78 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [isAgentList, notesDraft, tagDisposition, autoHangup, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
 
-  // ── Nurture without a follow-up (agents only) ──────────────
-  // Parks the agent long-term. Guarded when a Pending event exists: the
+  // ── Nurture without a follow-up ────────────────────────────
+  // Parks the contact long-term. Agents also set connection_status; leads are
+  // list-only. The agent path is guarded when a Pending event exists: the
   // presenter disables the button, and this guard keeps a stale click safe.
   const handleNurture = useCallback(async (entityId: string) => {
-    if (!isAgentList || agentHasUpcomingEvent) return;
+    if (isAgentList && agentHasUpcomingEvent) return;
     tagDisposition('Answered');
     clearTimer();
     try {
-      const updated = await apiUpdateAgent(entityId, {
-        connection_status: 'Nurture',
-        list_id: 'agent-nurture-list',
-        description: notesDraft,
-        last_contacted_at: new Date().toISOString(),
-      });
-      updateQueueEntity(entityId, {
-        connection_status: 'Nurture',
-        list_id: updated.list_id ?? 'agent-nurture-list',
-        description: notesDraft,
-      });
+      if (isAgentList) {
+        const updated = await apiUpdateAgent(entityId, {
+          connection_status: 'Nurture',
+          list_id: 'agent-nurture-list',
+          description: notesDraft,
+          last_contacted_at: new Date().toISOString(),
+        });
+        updateQueueEntity(entityId, {
+          connection_status: 'Nurture',
+          list_id: updated.list_id ?? 'agent-nurture-list',
+          description: notesDraft,
+        });
+      } else {
+        const updated = await apiUpdateLead(entityId, {
+          list_id: PROSPECT_NURTURE_LIST_ID,
+          notes: notesDraft,
+        });
+        updateQueueEntity(entityId, {
+          list_id: updated.list_id ?? PROSPECT_NURTURE_LIST_ID,
+          notes: notesDraft,
+        });
+      }
       pushHistory({ index: queueIndex });
       setQueueIndex((prev) => prev + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to move the agent to Nurture');
+      setError(err instanceof Error ? err.message : 'Failed to move to Nurture');
     }
   }, [
     isAgentList, agentHasUpcomingEvent, tagDisposition, clearTimer, notesDraft,
     updateQueueEntity, pushHistory, queueIndex,
   ]);
 
-  // ── Call Again (agents only) ───────────────────────────────
-  // List-only employee follow-up: no event, connection_status unchanged.
+  // ── Call Again ─────────────────────────────────────────────
+  // List-only employee follow-up: no event, and for agents no
+  // connection_status change either.
   const handleCallAgain = useCallback(async (entityId: string) => {
-    if (!isAgentList) return;
     tagDisposition('Follow-up');
     clearTimer();
     try {
-      const updated = await apiUpdateAgent(entityId, {
-        list_id: AGENT_CALL_AGAIN_LIST_ID,
-        description: notesDraft,
-        last_contacted_at: new Date().toISOString(),
-      });
-      updateQueueEntity(entityId, {
-        list_id: updated.list_id ?? AGENT_CALL_AGAIN_LIST_ID,
-        description: notesDraft,
-      });
+      if (isAgentList) {
+        const updated = await apiUpdateAgent(entityId, {
+          list_id: AGENT_CALL_AGAIN_LIST_ID,
+          description: notesDraft,
+          last_contacted_at: new Date().toISOString(),
+        });
+        updateQueueEntity(entityId, {
+          list_id: updated.list_id ?? AGENT_CALL_AGAIN_LIST_ID,
+          description: notesDraft,
+        });
+      } else {
+        const updated = await apiUpdateLead(entityId, {
+          list_id: PROSPECT_CALL_AGAIN_LIST_ID,
+          notes: notesDraft,
+        });
+        updateQueueEntity(entityId, {
+          list_id: updated.list_id ?? PROSPECT_CALL_AGAIN_LIST_ID,
+          notes: notesDraft,
+        });
+      }
       pushHistory({ index: queueIndex });
       setQueueIndex((prev) => prev + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to move the agent to Call Again');
+      setError(err instanceof Error ? err.message : 'Failed to move to Call Again');
     }
   }, [isAgentList, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
 
@@ -634,7 +659,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     try {
       await apiQualifyBuyerFromLead(entityId);
       pushHistory({ index: queueIndex });
-      setActionSuccessMessage('Buyer added to the Buyers page!');
+      setActionSuccessMessage('Buyer qualified and sent to the Buyers page.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to qualify buyer');
     }
@@ -774,8 +799,17 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         // (no follow-up) action must stay disabled for this agent.
         setAgentHasUpcomingEvent(true);
       } else {
-        await apiUpdateLead(targetId, { notes: notesDraft });
-        updateQueueEntity(targetId, { notes: notesDraft });
+        // Match the agent behavior: a scheduled follow-up parks the prospect
+        // in Nurture so the source queue cannot dial them again before the
+        // event. buyer_intent survives this move (migration 067).
+        const updated = await apiUpdateLead(targetId, {
+          notes: notesDraft,
+          list_id: PROSPECT_NURTURE_LIST_ID,
+        });
+        updateQueueEntity(targetId, {
+          notes: notesDraft,
+          list_id: updated.list_id ?? PROSPECT_NURTURE_LIST_ID,
+        });
 
         if (recurrence) {
           // Recurring series: the backend materializes the instances and
@@ -1013,6 +1047,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;
   const queueLength = queue.length;
   const currentIndex = queueIndex;
+  // Buyer intent belongs to the contact, not the current list: No Answer,
+  // Nurture and Call Again all replace list_id. Fall back to the route's
+  // buyer-list flag so a queue loaded before the migration backfill still
+  // offers Qualify to Buyer.
+  const currentIsBuyerLead =
+    !isAgentList &&
+    Boolean((rawEntity as Lead | null)?.buyer_intent || isBuyerList);
 
   const progressPercent = queueLength > 0
     ? Math.floor(((currentIndex + 1) / queueLength) * 100)
@@ -1104,7 +1145,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         notesDraft={notesDraft}
         onNotesChange={setNotesDraft}
         onDisposition={handleDisposition}
-        isBuyerList={isBuyerList}
+        isBuyerList={currentIsBuyerLead}
         onQualifyBuyer={handleQualifyBuyer}
         onQualifyToLead={handleQualifyToLead}
         onBack={handleBack}

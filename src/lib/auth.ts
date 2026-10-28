@@ -98,13 +98,14 @@ export const canCustomizeDocuments = computed(
   () => isAdmin.value || authState.value.profile?.role === 'manager',
 );
 
-// Power-dialer offer/qualify actions (Send Cash Offer, Verbal Offer Given,
-// Qualify to Lead/Buyer). Scoped OUT of the employee role: the cold caller
-// only ever sees Follow-up, No Answer, and Dead, so the dialer stays simple
-// and they can't fire offer-pipeline moves by mistake. Every other role
-// (admin, manager) keeps them, as does an unhydrated session — the dialer
-// route is gated on profile hydration, so this only ever resolves to a real
-// role in the app. This is a UI convenience, not a security boundary.
+// Seller-pipeline actions (Send Cash Offer, Verbal Offer Given, Qualify to
+// Lead). Scoped OUT of the employee role so the cold caller can't fire
+// offer-pipeline moves by mistake. Qualify to Buyer is deliberately separate
+// (PowerDialerPresenter renders it on buyer-intent leads): buyer sourcing is an
+// employee task and POST /api/buyers/from-lead is gated by prospect dialer
+// access, not admin. Employees keep Follow-up, Nurture, Call Again, No Answer,
+// Dead, and (for buyers) Qualify to Buyer. This is a UI convenience, not a
+// security boundary — the backend scope gates remain authoritative.
 export const canUseOfferTools = computed(
   () => authState.value.profile?.role !== 'employee',
 );

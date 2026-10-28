@@ -692,15 +692,15 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               >
                 Follow-up
               </Button>
-              {isAgentList && onNurture && (
+              {onNurture && (
                 <Button
                   variant="warning"
                   outline
                   size="sm"
                   onClick={() => onNurture(currentLead.id)}
-                  disabled={hasUpcomingEvent}
+                  disabled={isAgentList && hasUpcomingEvent}
                   title={
-                    hasUpcomingEvent
+                    isAgentList && hasUpcomingEvent
                       ? 'A follow-up is already scheduled for this agent.'
                       : 'Move to Nurture without scheduling a follow-up.'
                   }
@@ -708,7 +708,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   Nurture (no follow-up)
                 </Button>
               )}
-              {isAgentList && onCallAgain && (
+              {onCallAgain && (
                 <Button
                   variant="neutral"
                   outline
@@ -719,7 +719,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   Call Again
                 </Button>
               )}
-              {showOfferTools && onOpenOfferModal && (
+              {showOfferTools && !isBuyerList && onOpenOfferModal && (
                 <Button
                   variant="success"
                   size="sm"
@@ -732,8 +732,9 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   records on the lead being dialed; agent mode records on the
                   selected property lead — the same target as the cash-offer
                   modal. The backend enforces one per lead regardless of
-                  entry point (dialer or lead-details page). */}
-              {showOfferTools && onRecordVerbalOffer && (
+                  entry point (dialer or lead-details page). Buyer-intent
+                  leads never receive seller offer actions. */}
+              {showOfferTools && !isBuyerList && onRecordVerbalOffer && (
                 <Button
                   variant="success"
                   outline
@@ -748,28 +749,35 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                     : 'Verbal Offer Given'}
                 </Button>
               )}
-              {showOfferTools && (isBuyerList ? (
-                <Button
-                  size="sm"
-                  onClick={() => onQualifyBuyer?.(currentLead.id)}
-                >
-                  Qualify to Buyer
-                </Button>
-              ) : isAgentList ? (
-                <Button
-                  size="sm"
-                  onClick={() => onQualifyToLead?.()}
-                >
-                  Qualify to Lead
-                </Button>
-              ) : (
-                <Button
-                  size="sm"
-                  onClick={() => onDisposition(currentLead.id, 'Ingested')}
-                >
-                  Qualify to Lead
-                </Button>
-              ))}
+              {/* Buyer qualification is intentionally outside showOfferTools:
+                  seller offers stay admin/manager-only, but buyer sourcing is
+                  an employee task and the API is prospect-scope gated. */}
+              {isBuyerList ? (
+                onQualifyBuyer && (
+                  <Button
+                    size="sm"
+                    onClick={() => onQualifyBuyer(currentLead.id)}
+                  >
+                    Qualify to Buyer
+                  </Button>
+                )
+              ) : showOfferTools ? (
+                isAgentList ? (
+                  <Button
+                    size="sm"
+                    onClick={() => onQualifyToLead?.()}
+                  >
+                    Qualify to Lead
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    onClick={() => onDisposition(currentLead.id, 'Ingested')}
+                  >
+                    Qualify to Lead
+                  </Button>
+                )
+              ) : null}
               {!noAnswerAtCap && (
                 <Button
                   variant="neutral"

@@ -72,6 +72,12 @@ export const SMS_TEMPLATE_SOURCES: SmsTemplateSource[] = [
     audience: 'buyer',
     body: 'Diego Britt reaching out. {New deal|New property} under contract in {{city_state}}. Still buying there? Reply YES for details. Reply STOP to end.',
   },
+  {
+    key: 'buyer_outreach',
+    label: 'Buyer prospect outreach',
+    audience: 'prospect',
+    body: '{Hi|Hello} {{homeowner_name}}, {this is|it\'s} {{operator_name}} with Driven By Assets. We\'re {looking for|seeking} buyers for off-market properties in {{city_state}}. {Are you currently buying|Are you actively buying} there? Reply STOP to opt out.',
+  },
 ];
 
 /**

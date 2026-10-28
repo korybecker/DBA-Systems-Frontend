@@ -23,6 +23,7 @@ describe('smsTemplates registry', () => {
         'agent_missed_call',
         'buyer_deal',
         'buyer_market_deal',
+        'buyer_outreach',
         'homeowner_offer',
         'meta_lead_no_pickup',
       ].sort(),
@@ -52,7 +53,7 @@ describe('smsTemplatesForAudience', () => {
       ['agent_initial_no_answer', 'agent_missed_appointment', 'agent_missed_call'].sort(),
     );
     expect(smsTemplatesForAudience('prospect').map((t) => t.key).sort()).toEqual(
-      ['homeowner_offer', 'meta_lead_no_pickup'].sort(),
+      ['buyer_outreach', 'homeowner_offer', 'meta_lead_no_pickup'].sort(),
     );
     expect(smsTemplatesForAudience('buyer').map((t) => t.key).sort()).toEqual(
       ['buyer_deal', 'buyer_market_deal'].sort(),
