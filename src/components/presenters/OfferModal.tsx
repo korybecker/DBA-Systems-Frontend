@@ -72,6 +72,12 @@ export function OfferModal({
   const [agentName, setAgentName] = useState('');
   const [agentEmail, setAgentEmail] = useState('');
   const [requireAgentSignature, setRequireAgentSignature] = useState(false);
+  // Contract-language modifiers shared with the Marketing contracts modal.
+  // Defaults preserve the historical wording (all on).
+  const [includeEmd, setIncludeEmd] = useState(true);
+  const [buyerPaysAgentFees, setBuyerPaysAgentFees] = useState(true);
+  const [includeIncludedItems, setIncludeIncludedItems] = useState(true);
+  const [sellerBelongingsDays, setSellerBelongingsDays] = useState('30');
 
   // ── Documents-page entity selection (entitySelector mode only) ──────────
   // The operator matches the document to an existing lead/agent, or switches
@@ -135,6 +141,10 @@ export function OfferModal({
       setAgentEmail(defaultAgentEmail);
       setPrice('');
       setRequireAgentSignature(false);
+      setIncludeEmd(true);
+      setBuyerPaysAgentFees(true);
+      setIncludeIncludedItems(true);
+      setSellerBelongingsDays('30');
       setCreativeDeal(false);
       setDownPayment('');
       setAmortizationPeriod('');
@@ -354,6 +364,12 @@ export function OfferModal({
     agentEmail,
     requireAgentSignature,
     previewMode,
+    contractOptions: {
+      includeEmd,
+      buyerPaysAgentFees,
+      includeIncludedItems,
+      sellerBelongingsDays,
+    },
     terms: dealTerms,
     effectiveId,
     entitySelector,
@@ -367,6 +383,16 @@ export function OfferModal({
   });
 
   const isBusy = externalIsGenerating || submit.isDrafting || submit.isSending || submit.isPreviewing;
+
+  // Which contract-language toggles actually change this render:
+  // - EMD / buyer agent fees: the agent cash + creative agreements and the
+  //   subject-to agreement reference them (novation and DTS do not).
+  // - Included Items & Seller Belongings: agent cash agreement only.
+  // Hiding no-op toggles keeps the modal honest (mirrors Marketing's Cash-only
+  // Included Items rule).
+  const showEmdAndFees = subtoDeal || (effectiveSource === 'agents' && !novationDeal);
+  const showIncludedItems =
+    effectiveSource === 'agents' && !creativeDeal && !novationDeal && !subtoDeal;
 
   const dealLabel = effectiveSource === 'agents'
     ? (subtoDeal ? 'Subject-To' : creativeDeal ? 'Creative' : novationDeal ? 'Novation' : 'On-Market Agent')
@@ -581,6 +607,65 @@ export function OfferModal({
             disabled={isBusy}
           />
         </FormField>
+
+        {(showEmdAndFees || showIncludedItems) && (
+          <div class="rounded-lg border border-base-300 p-3 space-y-3 bg-base-200/40">
+            <span class="font-semibold text-sm">Contract terms</span>
+            <div class="grid gap-3 sm:grid-cols-2">
+              {showEmdAndFees && (
+                <>
+                  <Toggle
+                    label="Include earnest money (EMD)"
+                    checked={includeEmd}
+                    onChange={setIncludeEmd}
+                    disabled={isBusy}
+                    size="sm"
+                    hint="Off removes every EMD reference; all other terms stay unchanged."
+                  />
+                  <Toggle
+                    label="Buyer pays agent fees"
+                    checked={buyerPaysAgentFees}
+                    onChange={setBuyerPaysAgentFees}
+                    disabled={isBusy}
+                    size="sm"
+                    hint="Off says Seller pays its own agent/realtor fees; Buyer still pays customary closing costs."
+                  />
+                </>
+              )}
+            </div>
+            {showIncludedItems && (
+              <>
+                <Toggle
+                  label="Included Items & Seller Belongings section"
+                  checked={includeIncludedItems}
+                  onChange={setIncludeIncludedItems}
+                  disabled={isBusy}
+                  size="sm"
+                  hint="Off removes the Included Items & Seller Belongings paragraph and its AS-IS cross-reference."
+                />
+                <FormField
+                  label="Seller belongings removal days"
+                  error={submit.fieldErrors.sellerBelongingsDays}
+                  hint="Days after closing for Seller to remove personal belongings (1–365). Used when the section is included."
+                >
+                  <TextInput
+                    type="number"
+                    min="1"
+                    max="365"
+                    step="1"
+                    error={!!submit.fieldErrors.sellerBelongingsDays}
+                    value={sellerBelongingsDays}
+                    onInput={(e: any) => {
+                      setSellerBelongingsDays(e.currentTarget.value);
+                      submit.clearFieldError('sellerBelongingsDays');
+                    }}
+                    disabled={isBusy || !includeIncludedItems}
+                  />
+                </FormField>
+              </>
+            )}
+          </div>
+        )}
 
         <Toggle
           label="Preview mode"

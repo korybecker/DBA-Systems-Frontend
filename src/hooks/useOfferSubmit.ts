@@ -13,12 +13,15 @@
 import { useState } from 'preact/hooks';
 import { apiDraftOffer, apiPreviewOffer, apiSendOffer } from '../api/client';
 import {
+  contractLanguageBody,
   creativeBody,
   novationBody,
   subtoBody,
+  validateContractLanguage,
   validateCreativeTerms,
   validateNovationTerms,
   validateSubtoTerms,
+  type ContractLanguageOptions,
   type OfferDealTerms,
   type OfferFieldErrors,
 } from '../lib/offerTerms';
@@ -32,6 +35,8 @@ export interface UseOfferSubmitParams {
   agentEmail: string;
   requireAgentSignature: boolean;
   previewMode: 'draft' | 'official';
+  // Contract-language modifiers (EMD / buyer agent fees / included items).
+  contractOptions: ContractLanguageOptions;
   // Deal-mode terms (validators + request bodies).
   terms: OfferDealTerms;
   // Entity / document context.
@@ -117,6 +122,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
     validateCreativeTerms(errors, params.terms);
     validateNovationTerms(errors, params.terms);
     validateSubtoTerms(errors, params.terms);
+    validateContractLanguage(errors, params.contractOptions);
     validateEntity(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !params.hasResolvableEntity) return;
@@ -135,6 +141,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
         ...creativeBody(params.terms),
         ...novationBody(params.terms),
         ...subtoBody(params.terms),
+        ...contractLanguageBody(params.contractOptions),
       });
 
       if (params.onSuccess) {
@@ -166,6 +173,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
     validateCreativeTerms(errors, params.terms);
     validateNovationTerms(errors, params.terms);
     validateSubtoTerms(errors, params.terms);
+    validateContractLanguage(errors, params.contractOptions);
     validateEntity(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !params.hasResolvableEntity) return;
@@ -185,6 +193,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
         ...creativeBody(params.terms),
         ...novationBody(params.terms),
         ...subtoBody(params.terms),
+        ...contractLanguageBody(params.contractOptions),
       });
 
       if (params.onSuccess) {
@@ -217,6 +226,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
     validateCreativeTerms(errors, params.terms);
     validateNovationTerms(errors, params.terms);
     validateSubtoTerms(errors, params.terms);
+    validateContractLanguage(errors, params.contractOptions);
     validateEntity(errors);
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0 || !params.hasResolvableEntity) return;
@@ -242,6 +252,7 @@ export function useOfferSubmit(params: UseOfferSubmitParams): UseOfferSubmitResu
         ...creativeBody(params.terms),
         ...novationBody(params.terms),
         ...subtoBody(params.terms),
+        ...contractLanguageBody(params.contractOptions),
       });
       const url = URL.createObjectURL(blob);
       if (win) {
