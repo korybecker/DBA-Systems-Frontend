@@ -497,6 +497,13 @@ export interface MarketingSettings {
   test_agent_email: string | null;
 }
 
+export interface MarketingContractOptions {
+  include_emd: boolean;
+  buyer_pays_agent_fees: boolean;
+  include_included_items: boolean;
+  seller_belongings_days: number | null;
+}
+
 /**
  * One generated/attached contract PDF on an agent-offer marketing entry.
  * Mirrors backend/marketing/schemas.py MarketingEntryDocumentResponse.
@@ -519,6 +526,10 @@ export interface MarketingEntryDocument {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Contract-language modifiers recorded when this version was rendered. */
+  contract_options: MarketingContractOptions;
+  /** Contract asking price in dollars; null on legacy rows. */
+  purchase_price: number | null;
 }
 
 export interface MarketingEntryDocumentListResponse {

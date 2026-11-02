@@ -1334,6 +1334,11 @@ export interface OfferRequest {
   agent_name?: string;
   agent_email?: string;
   require_agent_signature?: boolean;
+  // Contract-language modifiers (default true = historical wording).
+  include_emd?: boolean;
+  buyer_pays_agent_fees?: boolean;
+  include_included_items?: boolean;
+  seller_belongings_days?: number | null;
   // Creative (seller-financing) terms — rendered by the agent creative agreement
   creative_deal?: boolean;
   down_payment?: number;
@@ -3123,6 +3128,38 @@ export async function apiRevertMarketingEntryDocument(
   return post<MarketingEntryDocumentListResponse>(
     `/api/marketing/entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/revert`,
     {},
+  );
+}
+
+export interface MarketingEnvelopeSendPayload {
+  seller_name: string;
+  seller_email: string;
+  require_agent_signature?: boolean;
+}
+
+export interface MarketingEnvelopeSendResponse {
+  status: string;
+  entry_id: string;
+  marketing_document_id: string;
+  document_id: string;
+  mock: boolean;
+  contract_type: string | null;
+}
+
+/**
+ * Send an official Documenso envelope for one generated marketing contract.
+ * The server replays the contract's stored price, deal terms and
+ * contract-language modifiers, so the envelope matches the draft.
+ * POST /api/marketing/entries/{id}/documents/{documentId}/send-envelope
+ */
+export async function apiSendMarketingContractEnvelope(
+  entryId: string,
+  documentId: string,
+  payload: MarketingEnvelopeSendPayload,
+): Promise<MarketingEnvelopeSendResponse> {
+  return post<MarketingEnvelopeSendResponse>(
+    `/api/marketing/entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/send-envelope`,
+    payload,
   );
 }
 

@@ -58,6 +58,13 @@ function doc(
     created_by: 'admin',
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
+    contract_options: {
+      include_emd: true,
+      buyer_pays_agent_fees: true,
+      include_included_items: true,
+      seller_belongings_days: null,
+    },
+    purchase_price: 175000,
   };
 }
 

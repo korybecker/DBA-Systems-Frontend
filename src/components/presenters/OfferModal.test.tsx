@@ -25,9 +25,14 @@ import { OfferModal } from './OfferModal';
 // ── msw: intercept the preview endpoint, resolve on demand ─────────────────
 
 let capturedBody: any = null;
+let capturedSend: any = null;
 let resolvePreview: (() => void) | null = null;
 
 const server = setupServer(
+  http.post('/api/documenso/send-offer', async ({ request }) => {
+    capturedSend = await request.json();
+    return HttpResponse.json({ document_id: 'env-1', mock: false });
+  }),
   http.post('/api/documenso/preview-offer', async ({ request }) => {
     capturedBody = await request.json();
     return new Promise<HttpResponse<BodyInit>>((resolve) => {
@@ -46,6 +51,7 @@ afterAll(() => server.close());
 
 beforeEach(() => {
   capturedBody = null;
+  capturedSend = null;
   resolvePreview = null;
   // jsdom does not implement object URLs; hand them to the viewer WITHOUT
   // replacing the URL constructor (msw's interceptor resolves relative
@@ -191,6 +197,62 @@ describe('OfferModal preview', () => {
         preview_mode: 'official',
         require_agent_signature: true,
       });
+    });
+  });
+
+  it('sends the contract-language modifiers on an agent official envelope', async () => {
+    render(
+      <OfferModal
+        isOpen
+        prospectOrLeadId="agent-1"
+        dialerSource="agents"
+        defaultSellerName="John Smith"
+        defaultEmail="seller@example.com"
+        onClose={vi.fn()}
+      />,
+    );
+
+    fillPrice();
+    fireEvent.click(screen.getByLabelText(/Include earnest money \(EMD\)/));
+    fireEvent.click(screen.getByLabelText(/Buyer pays agent fees/));
+    fireEvent.click(screen.getByLabelText(/Included Items & Seller Belongings section/));
+
+    fireEvent.click(screen.getByRole('button', { name: /Send Official Envelope/i }));
+
+    await waitFor(() => expect(capturedSend).not.toBeNull());
+    expect(capturedSend).toMatchObject({
+      prospect_or_lead_id: 'agent-1',
+      dialer_source: 'agents',
+      purchase_price: 150000,
+      seller_name: 'John Smith',
+      seller_email: 'seller@example.com',
+      include_emd: false,
+      buyer_pays_agent_fees: false,
+      include_included_items: false,
+    });
+    expect(capturedSend).not.toHaveProperty('seller_belongings_days');
+  });
+
+  it('sends seller belongings days when the included-items section is on', async () => {
+    render(
+      <OfferModal
+        isOpen
+        prospectOrLeadId="agent-1"
+        dialerSource="agents"
+        defaultSellerName="John Smith"
+        defaultEmail="seller@example.com"
+        onClose={vi.fn()}
+      />,
+    );
+
+    fillPrice();
+    fireEvent.input(screen.getByDisplayValue('30'), { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send Official Envelope/i }));
+
+    await waitFor(() => expect(capturedSend).not.toBeNull());
+    expect(capturedSend).toMatchObject({
+      include_included_items: true,
+      seller_belongings_days: 45,
     });
   });
 });

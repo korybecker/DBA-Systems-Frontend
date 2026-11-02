@@ -37,6 +37,7 @@ import {
   apiGetMarketingEntryDocumentUrl,
   apiGetMarketingEntryDocuments,
   apiRevertMarketingEntryDocument,
+  apiSendMarketingContractEnvelope,
 } from '../api/client';
 import type {
   MarketingContractGeneratePayload,
@@ -139,6 +140,21 @@ export interface UseMarketingContractsResult {
 
   revertingDocId: string | null;
   revertDocument: (doc: MarketingEntryDocument) => Promise<void>;
+
+  /** Official-envelope flow for one current generated contract. */
+  envelopeTarget: MarketingEntryDocument | null;
+  envelopeSellerName: string;
+  envelopeSellerEmail: string;
+  envelopeRequireAgentSignature: boolean;
+  isSendingEnvelope: boolean;
+  envelopeError: string | null;
+  envelopeNotice: string | null;
+  openEnvelopeModal: (doc: MarketingEntryDocument) => void;
+  closeEnvelopeModal: () => void;
+  setEnvelopeSellerName: (value: string) => void;
+  setEnvelopeSellerEmail: (value: string) => void;
+  setEnvelopeRequireAgentSignature: (value: boolean) => void;
+  sendEnvelope: () => Promise<void>;
 }
 
 export interface UseMarketingContractsOptions {
@@ -177,6 +193,13 @@ export function useMarketingContracts(
   const [generateNotice, setGenerateNotice] = useState<string | null>(null);
   const [previewingDocId, setPreviewingDocId] = useState<string | null>(null);
   const [revertingDocId, setRevertingDocId] = useState<string | null>(null);
+  const [envelopeTarget, setEnvelopeTarget] = useState<MarketingEntryDocument | null>(null);
+  const [envelopeSellerName, setEnvelopeSellerName] = useState('');
+  const [envelopeSellerEmail, setEnvelopeSellerEmail] = useState('');
+  const [envelopeRequireAgentSignature, setEnvelopeRequireAgentSignature] = useState(false);
+  const [isSendingEnvelope, setIsSendingEnvelope] = useState(false);
+  const [envelopeError, setEnvelopeError] = useState<string | null>(null);
+  const [envelopeNotice, setEnvelopeNotice] = useState<string | null>(null);
 
   // Held in a ref so a fresh callback identity each render does not churn the
   // generate/revert useCallback dependency lists.
@@ -211,6 +234,10 @@ export function useMarketingContracts(
       setGenerateError(null);
       setGenerateNotice(null);
       setDocuments([]);
+      setEnvelopeTarget(null);
+      setEnvelopeError(null);
+      setEnvelopeNotice(null);
+      setIsSendingEnvelope(false);
       void loadDocuments(entry.id);
     },
     [loadDocuments],
@@ -222,6 +249,9 @@ export function useMarketingContracts(
     setGenerateError(null);
     setGenerateNotice(null);
     setGroups([]);
+    setEnvelopeTarget(null);
+    setEnvelopeError(null);
+    setEnvelopeNotice(null);
     agentListings.clearSelection();
   }, [agentListings]);
 
@@ -371,6 +401,76 @@ export function useMarketingContracts(
     [contractsEntry],
   );
 
+  const openEnvelopeModal = useCallback(
+    (doc: MarketingEntryDocument) => {
+      setEnvelopeTarget(doc);
+      setEnvelopeError(null);
+      setEnvelopeNotice(null);
+      // Prefill when the offer's parameter bag already captured the seller.
+      const params = (contractsEntry?.params ?? {}) as Record<string, unknown>;
+      setEnvelopeSellerName(
+        typeof params.seller_name === 'string' ? params.seller_name : '',
+      );
+      setEnvelopeSellerEmail(
+        typeof params.seller_email === 'string' ? params.seller_email : '',
+      );
+      setEnvelopeRequireAgentSignature(false);
+    },
+    [contractsEntry],
+  );
+
+  const closeEnvelopeModal = useCallback(() => {
+    setEnvelopeTarget(null);
+    setEnvelopeError(null);
+  }, []);
+
+  const sendEnvelope = useCallback(async () => {
+    if (!contractsEntry || !envelopeTarget) return;
+    const sellerName = envelopeSellerName.trim();
+    const sellerEmail = envelopeSellerEmail.trim();
+    if (!sellerName) {
+      setEnvelopeError('Enter the seller name for the envelope.');
+      return;
+    }
+    if (!sellerEmail) {
+      setEnvelopeError('Enter the seller email for the envelope.');
+      return;
+    }
+
+    setIsSendingEnvelope(true);
+    setEnvelopeError(null);
+    setEnvelopeNotice(null);
+    try {
+      const res = await apiSendMarketingContractEnvelope(
+        contractsEntry.id,
+        envelopeTarget.id,
+        {
+          seller_name: sellerName,
+          seller_email: sellerEmail,
+          require_agent_signature: envelopeRequireAgentSignature,
+        },
+      );
+      setEnvelopeNotice(
+        res.mock
+          ? '⚠️ Mock mode: no real Documenso API key is configured on the server — the envelope was logged but NOT actually sent.'
+          : `Official envelope sent via Documenso (Document ID: ${res.document_id})`,
+      );
+      setEnvelopeTarget(null);
+    } catch (err) {
+      setEnvelopeError(
+        err instanceof Error ? err.message : 'Failed to send the official envelope.',
+      );
+    } finally {
+      setIsSendingEnvelope(false);
+    }
+  }, [
+    contractsEntry,
+    envelopeTarget,
+    envelopeSellerName,
+    envelopeSellerEmail,
+    envelopeRequireAgentSignature,
+  ]);
+
   return {
     contractsEntry,
     isContractsOpen,
@@ -407,6 +507,19 @@ export function useMarketingContracts(
     previewDocument,
     revertingDocId,
     revertDocument,
+    envelopeTarget,
+    envelopeSellerName,
+    envelopeSellerEmail,
+    envelopeRequireAgentSignature,
+    isSendingEnvelope,
+    envelopeError,
+    envelopeNotice,
+    openEnvelopeModal,
+    closeEnvelopeModal,
+    setEnvelopeSellerName,
+    setEnvelopeSellerEmail,
+    setEnvelopeRequireAgentSignature,
+    sendEnvelope,
   };
 }
 

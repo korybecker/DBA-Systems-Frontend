@@ -21,6 +21,7 @@ import type { MarketingEntry } from '../lib/types';
 
 let capturedGenerate: any = null;
 let capturedRevert: { url: string } | null = null;
+let capturedEnvelope: any = null;
 
 const server = setupServer(
   http.get('/api/leads', () =>
@@ -59,6 +60,13 @@ const server = setupServer(
             created_by: 'admin',
             created_at: '2026-01-01T00:00:00Z',
             updated_at: '2026-01-01T00:00:00Z',
+            contract_options: {
+              include_emd: true,
+              buyer_pays_agent_fees: true,
+              include_included_items: true,
+              seller_belongings_days: 30,
+            },
+            purchase_price: 175000,
           },
         ],
         total: 1,
@@ -70,6 +78,20 @@ const server = setupServer(
     capturedRevert = { url: request.url };
     return HttpResponse.json({ items: [], total: 0 });
   }),
+  http.post(
+    '/api/marketing/entries/entry-1/documents/doc-1/send-envelope',
+    async ({ request }) => {
+      capturedEnvelope = await request.json();
+      return HttpResponse.json({
+        status: 'success',
+        entry_id: 'entry-1',
+        marketing_document_id: 'doc-1',
+        document_id: 'env-1',
+        mock: false,
+        contract_type: 'agent',
+      });
+    },
+  ),
 );
 
 beforeAll(() => server.listen());
@@ -77,6 +99,7 @@ afterAll(() => server.close());
 afterEach(() => {
   capturedGenerate = null;
   capturedRevert = null;
+  capturedEnvelope = null;
   server.resetHandlers();
   vi.restoreAllMocks();
 });
@@ -274,5 +297,65 @@ describe('useMarketingContracts', () => {
     });
 
     expect(capturedRevert?.url).toContain('/api/marketing/entries/entry-1/documents/doc-1/revert');
+  });
+
+  it('sends an official envelope for a generated contract with seller identity', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.setPrice('l1', '175000');
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+    const doc = hook.current!.documents[0];
+
+    act(() => {
+      hook.current!.openEnvelopeModal(doc);
+      hook.current!.setEnvelopeSellerName('John Smith');
+      hook.current!.setEnvelopeSellerEmail('seller@example.com');
+      hook.current!.setEnvelopeRequireAgentSignature(true);
+    });
+    await act(async () => {
+      await hook.current!.sendEnvelope();
+    });
+
+    expect(capturedEnvelope).toEqual({
+      seller_name: 'John Smith',
+      seller_email: 'seller@example.com',
+      require_agent_signature: true,
+    });
+    expect(hook.current!.envelopeNotice).toContain('Official envelope sent');
+    expect(hook.current!.envelopeTarget).toBeNull();
+  });
+
+  it('validates the seller identity before sending an envelope', async () => {
+    const hook = renderHook();
+    await act(async () => {
+      hook.current!.openContractsModal(ENTRY);
+    });
+    await waitFor(() => expect(hook.current!.agentListings.listings).toHaveLength(2));
+
+    act(() => {
+      hook.current!.agentListings.toggleListing('l1');
+      hook.current!.setPrice('l1', '175000');
+    });
+    await act(async () => {
+      await hook.current!.generateContracts();
+    });
+    act(() => {
+      hook.current!.openEnvelopeModal(hook.current!.documents[0]);
+    });
+    await act(async () => {
+      await hook.current!.sendEnvelope();
+    });
+
+    expect(capturedEnvelope).toBeNull();
+    expect(hook.current!.envelopeError).toMatch(/seller name/i);
   });
 });

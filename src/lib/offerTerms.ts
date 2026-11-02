@@ -24,7 +24,8 @@ export type OfferFieldErrors = Partial<
     | 'cashToSeller'
     | 'loanBalance'
     | 'existingInterestRate'
-    | 'monthlyPayment',
+    | 'monthlyPayment'
+    | 'sellerBelongingsDays',
     string
   >
 >;
@@ -175,5 +176,50 @@ export function subtoBody(terms: OfferDealTerms) {
         : undefined,
     loan_servicer: on && terms.loanServicer.trim() ? terms.loanServicer.trim() : undefined,
     loan_number: on && terms.loanNumber.trim() ? terms.loanNumber.trim() : undefined,
+  };
+}
+
+// ── Contract-language modifiers (shared with the Marketing contracts modal) ──
+// These mirror backend ContractTermsOptionsMixin. They are independent of the
+// deal mode, so every offer path (draft / envelope / preview) carries them.
+
+/** Raw contract-language form values (Edit Offer modal). */
+export interface ContractLanguageOptions {
+  includeEmd: boolean;
+  buyerPaysAgentFees: boolean;
+  includeIncludedItems: boolean;
+  /** Seller belongings removal window in days, as typed ('' -> server 30). */
+  sellerBelongingsDays: string;
+}
+
+export function validateContractLanguage(
+  errors: OfferFieldErrors,
+  options: ContractLanguageOptions,
+): void {
+  if (!options.includeIncludedItems) return;
+  const raw = options.sellerBelongingsDays.trim();
+  if (raw === '') return;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > 365) {
+    errors.sellerBelongingsDays = 'Enter a whole number of days between 1 and 365.';
+  }
+}
+
+/** Contract-language modifiers for the request body. */
+export function contractLanguageBody(options: ContractLanguageOptions) {
+  const raw = options.sellerBelongingsDays.trim();
+  const days = raw === '' ? undefined : Number(raw);
+  return {
+    include_emd: options.includeEmd,
+    buyer_pays_agent_fees: options.buyerPaysAgentFees,
+    include_included_items: options.includeIncludedItems,
+    seller_belongings_days:
+      options.includeIncludedItems &&
+      days !== undefined &&
+      Number.isInteger(days) &&
+      days >= 1 &&
+      days <= 365
+        ? days
+        : undefined,
   };
 }

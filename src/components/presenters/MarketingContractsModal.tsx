@@ -23,8 +23,29 @@ import {
   TextInput,
   Toggle,
 } from '../ui';
-import { formatDateTime } from '../../lib/format';
+import { formatCurrency, formatDateTime } from '../../lib/format';
 import type { UseMarketingContractsResult } from '../../hooks/useMarketingContracts';
+import type { MarketingContractOptions } from '../../lib/types';
+
+/** Human summary of the non-default contract-language modifiers. */
+function contractModifierSummary(
+  options: MarketingContractOptions | null | undefined,
+): string {
+  const opts = options ?? {
+    include_emd: true,
+    buyer_pays_agent_fees: true,
+    include_included_items: true,
+    seller_belongings_days: null,
+  };
+  const parts: string[] = [];
+  if (!opts.include_emd) parts.push('EMD off');
+  if (!opts.buyer_pays_agent_fees) parts.push('Buyer pays fees off');
+  if (!opts.include_included_items) parts.push('Included items off');
+  else if (opts.seller_belongings_days != null) {
+    parts.push(`${opts.seller_belongings_days}-day belongings`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : 'Default terms';
+}
 
 export function MarketingContractsModal({
   contractsEntry,
@@ -61,6 +82,19 @@ export function MarketingContractsModal({
   previewDocument,
   revertingDocId,
   revertDocument,
+  envelopeTarget,
+  envelopeSellerName,
+  envelopeSellerEmail,
+  envelopeRequireAgentSignature,
+  isSendingEnvelope,
+  envelopeError,
+  envelopeNotice,
+  openEnvelopeModal,
+  closeEnvelopeModal,
+  setEnvelopeSellerName,
+  setEnvelopeSellerEmail,
+  setEnvelopeRequireAgentSignature,
+  sendEnvelope,
 }: UseMarketingContractsResult) {
   if (!contractsEntry) return null;
 
@@ -333,6 +367,10 @@ export function MarketingContractsModal({
                 <div class="text-xs text-base-content/50 truncate">
                   {doc.filename} · {formatDateTime(doc.created_at)}
                 </div>
+                <div class="text-xs text-base-content/60 truncate">
+                  {contractModifierSummary(doc.contract_options)}
+                  {doc.purchase_price != null ? ` · ${formatCurrency(doc.purchase_price)}` : ''}
+                </div>
               </div>
               <Button
                 size="xs"
@@ -342,6 +380,23 @@ export function MarketingContractsModal({
               >
                 Preview
               </Button>
+              {doc.is_current && (
+                <Button
+                  size="xs"
+                  variant="success"
+                  outline
+                  disabled={isSendingEnvelope || doc.purchase_price == null}
+                  title={
+                    doc.purchase_price == null
+                      ? 'Regenerate this legacy contract before sending an official envelope.'
+                      : 'Send an official Documenso envelope with this contract’s saved terms'
+                  }
+                  onClick={() => openEnvelopeModal(doc)}
+                  data-testid={`marketing-envelope-open-${doc.id}`}
+                >
+                  Envelope
+                </Button>
+              )}
               {!doc.is_current && (
                 <Button
                   size="xs"
@@ -356,6 +411,81 @@ export function MarketingContractsModal({
             </li>
           ))}
         </ul>
+      )}
+
+      {envelopeNotice && (
+        <Alert variant={envelopeNotice.startsWith('⚠️') ? 'warning' : 'success'} className="mt-3">
+          {envelopeNotice}
+        </Alert>
+      )}
+
+      {envelopeTarget && (
+        <div
+          class="mt-4 rounded-box border border-base-300 p-3 space-y-3 bg-base-200/40"
+          data-testid="marketing-envelope-panel"
+        >
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-sm font-semibold">Send official envelope</span>
+            <span class="text-xs text-base-content/60 truncate">
+              {envelopeTarget.property_addresses?.length
+                ? envelopeTarget.property_addresses.join(' & ')
+                : envelopeTarget.lead_address || envelopeTarget.filename}
+            </span>
+          </div>
+          <p class="text-xs text-base-content/60">
+            Reuses this contract’s saved price and contract terms
+            ({contractModifierSummary(envelopeTarget.contract_options)}). The draft
+            left the Seller line blank, so enter the seller’s identity below.
+          </p>
+          {envelopeError && <Alert variant="error">{envelopeError}</Alert>}
+          <div class="grid gap-3 sm:grid-cols-2">
+            <FormField label="Seller name">
+              <TextInput
+                type="text"
+                placeholder="John & Jane Smith"
+                value={envelopeSellerName}
+                onInput={(e: any) => setEnvelopeSellerName(e.currentTarget.value)}
+                disabled={isSendingEnvelope}
+                data-testid="marketing-envelope-seller-name"
+              />
+            </FormField>
+            <FormField label="Seller email">
+              <TextInput
+                type="email"
+                placeholder="seller@example.com"
+                value={envelopeSellerEmail}
+                onInput={(e: any) => setEnvelopeSellerEmail(e.currentTarget.value)}
+                disabled={isSendingEnvelope}
+                data-testid="marketing-envelope-seller-email"
+              />
+            </FormField>
+          </div>
+          <Toggle
+            label="Require listing agent signature"
+            checked={envelopeRequireAgentSignature}
+            onChange={setEnvelopeRequireAgentSignature}
+            disabled={isSendingEnvelope}
+            size="sm"
+            hint="On adds the listing agent as a third signer; off sends the envelope to Buyer and Seller only."
+          />
+          <div class="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={closeEnvelopeModal}
+              disabled={isSendingEnvelope}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="success"
+              loading={isSendingEnvelope}
+              onClick={() => void sendEnvelope()}
+              data-testid="marketing-envelope-send"
+            >
+              Send Official Envelope
+            </Button>
+          </div>
+        </div>
       )}
     </Modal>
   );
