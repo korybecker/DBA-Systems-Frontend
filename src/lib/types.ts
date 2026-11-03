@@ -263,12 +263,25 @@ export interface BuyerPayload {
 }
 
 /**
- * 202 Accepted response for a queued buyer blast (task-queue pattern).
+ * Status vocabulary for blast_queue. `awaiting_approval` is the human gate:
+ * a signed contract queues the blast, and an admin must approve it before the
+ * worker sends. Mirrors the migration 070 CHECK constraint.
+ */
+export type BlastStatus =
+  | 'awaiting_approval'
+  | 'pending'
+  | 'in_progress'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+/**
+ * 202 Accepted response for a queued buyer blast (approval-queue pattern).
  */
 export interface BlastResponse {
   blast_id: string;
   lead_id: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+  status: BlastStatus;
   recipient_count: number;
 }
 
@@ -277,7 +290,7 @@ export interface BlastHistoryItem {
   id: string;
   lead_id: string | null;
   lead_address: string | null;
-  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+  status: BlastStatus;
   recipient_count: number;
   sent_count: number;
   error: string | null;

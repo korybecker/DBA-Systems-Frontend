@@ -2,8 +2,9 @@
  * frontend/src/pages/Buyers.tsx
  *
  * ADMIN-only Buyers page (/admin/buyers): buyer management (manual add,
- * edit, soft-delete), the public signup intake, and the buyer blast history
- * with force-resend. Thin route entry — delegates to BuyersContainer.
+ * edit, soft-delete), the public signup intake, and the buyer blast approval
+ * queue (approve/cancel/requeue). Thin route entry — delegates to
+ * BuyersContainer.
  */
 
 import { BuyersContainer } from '../components/containers/BuyersContainer';

@@ -3,8 +3,9 @@
  *
  * All state, side effects, and API interaction for the ADMIN Buyers page
  * (/admin/buyers): the paginated buyer list with markets, the create/edit
- * editor modal, soft-delete, the blast history table, and the force-resend
- * action (202-accepted task-queue contract).
+ * editor modal, soft-delete, and the blast history table — the approval queue
+ * where an admin approves or cancels the blast queued by a signed contract
+ * (nothing is emailed automatically).
  *
  * Three independent useApiData loads (buyers / blast history / market picker
  * data) so mutations refetch exactly what they invalidate.
@@ -12,6 +13,8 @@
 
 import { useCallback, useState } from 'preact/hooks';
 import {
+  apiApproveBlast,
+  apiCancelBlast,
   apiCreateBuyer,
   apiDeleteBuyer,
   apiGetBlastHistory,
@@ -97,6 +100,10 @@ export interface UseBuyersResult {
   goToBlastPage: (page: number) => void;
   resendBlast: (blast: BlastHistoryItem) => Promise<void>;
   resendingBlastId: string | null;
+  approveBlast: (blast: BlastHistoryItem) => Promise<void>;
+  approvingBlastId: string | null;
+  cancelBlast: (blast: BlastHistoryItem) => Promise<void>;
+  cancellingBlastId: string | null;
   blastNotice: string | null;
   blastActionError: string | null;
   // Market picker data for the editor form
@@ -301,8 +308,10 @@ export function useBuyers(): UseBuyersResult {
     [refetchBuyers],
   );
 
-  // ── Blast history + force resend ───────────────────────────────────────
+  // ── Blast history + approval actions ───────────────────────────────────
   const [resendingBlastId, setResendingBlastId] = useState<string | null>(null);
+  const [approvingBlastId, setApprovingBlastId] = useState<string | null>(null);
+  const [cancellingBlastId, setCancellingBlastId] = useState<string | null>(null);
   const [blastNotice, setBlastNotice] = useState<string | null>(null);
   const [blastActionError, setBlastActionError] = useState<string | null>(null);
 
@@ -311,8 +320,8 @@ export function useBuyers(): UseBuyersResult {
       if (!blast.lead_id) return;
       if (
         !window.confirm(
-          `Resend the buyer blast for "${blast.lead_address ?? blast.lead_id}"? ` +
-            'This forces a new blast even if one already exists.',
+          `Queue a fresh buyer blast for "${blast.lead_address ?? blast.lead_id}"? ` +
+            'This cancels the active blast and waits for approval again.',
         )
       ) {
         return;
@@ -323,14 +332,63 @@ export function useBuyers(): UseBuyersResult {
       try {
         const result = await apiTriggerBlast(blast.lead_id, true);
         setBlastNotice(
-          `Blast ${result.status} — ${result.recipient_count} buyer(s) matched. ` +
-            'Emails are being sent in the background.',
+          `Blast queued for approval — ${result.recipient_count} buyer(s) matched. ` +
+            'Approve it to send.',
         );
         await refetchBlasts();
       } catch (err) {
-        setBlastActionError(err instanceof Error ? err.message : 'Failed to trigger blast');
+        setBlastActionError(err instanceof Error ? err.message : 'Failed to queue blast');
       } finally {
         setResendingBlastId(null);
+      }
+    },
+    [refetchBlasts],
+  );
+
+  const approveBlast = useCallback(
+    async (blast: BlastHistoryItem) => {
+      if (!window.confirm(
+        `Send this contract to ${blast.recipient_count} buyer(s) now?`,
+      )) {
+        return;
+      }
+      setApprovingBlastId(blast.id);
+      setBlastNotice(null);
+      setBlastActionError(null);
+      try {
+        await apiApproveBlast(blast.id);
+        setBlastNotice(
+          `Blast approved — emails to ${blast.recipient_count} buyer(s) are being sent.`,
+        );
+        await refetchBlasts();
+      } catch (err) {
+        setBlastActionError(err instanceof Error ? err.message : 'Failed to approve blast');
+      } finally {
+        setApprovingBlastId(null);
+      }
+    },
+    [refetchBlasts],
+  );
+
+  const cancelBlast = useCallback(
+    async (blast: BlastHistoryItem) => {
+      if (!window.confirm(
+        `Cancel the queued blast for "${blast.lead_address ?? blast.lead_id}"? ` +
+          'No buyer will be emailed.',
+      )) {
+        return;
+      }
+      setCancellingBlastId(blast.id);
+      setBlastNotice(null);
+      setBlastActionError(null);
+      try {
+        await apiCancelBlast(blast.id);
+        setBlastNotice('Blast cancelled — no buyer was emailed.');
+        await refetchBlasts();
+      } catch (err) {
+        setBlastActionError(err instanceof Error ? err.message : 'Failed to cancel blast');
+      } finally {
+        setCancellingBlastId(null);
       }
     },
     [refetchBlasts],
@@ -387,6 +445,10 @@ export function useBuyers(): UseBuyersResult {
     goToBlastPage,
     resendBlast,
     resendingBlastId,
+    approveBlast,
+    approvingBlastId,
+    cancelBlast,
+    cancellingBlastId,
     blastNotice,
     blastActionError,
     markets: markets ?? [],

@@ -466,7 +466,7 @@ export function MarketingContractsModal({
             onChange={setEnvelopeRequireAgentSignature}
             disabled={isSendingEnvelope}
             size="sm"
-            hint="On adds the listing agent as a third signer; off sends the envelope to Buyer and Seller only."
+            hint="On adds the listing agent as a third signer."
           />
           <div class="flex justify-end gap-2">
             <Button

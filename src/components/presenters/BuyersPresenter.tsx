@@ -5,8 +5,9 @@
  * comes from hooks/useBuyers.ts.
  *
  * Sections: the buyer table (with markets and source badges) + the
- * create/edit editor modal, and the buyer blast history table with the
- * force-resend action (202-accepted task-queue contract).
+ * create/edit editor modal, and the buyer blast history table — the approval
+ * queue where an admin approves or cancels the blast queued by a signed
+ * contract (nothing is emailed automatically).
  */
 
 import { useState } from 'preact/hooks';
@@ -249,11 +250,13 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
   );
 }
 
-const BLAST_STATUS_BADGE: Record<string, 'info' | 'success' | 'error' | 'warning'> = {
-  pending: 'warning',
+const BLAST_STATUS_BADGE: Record<string, 'info' | 'success' | 'error' | 'warning' | 'neutral'> = {
+  awaiting_approval: 'warning',
+  pending: 'info',
   in_progress: 'info',
   completed: 'success',
   failed: 'error',
+  cancelled: 'neutral',
 };
 
 export function BuyersPresenter({
@@ -297,6 +300,10 @@ export function BuyersPresenter({
   goToBlastPage,
   resendBlast,
   resendingBlastId,
+  approveBlast,
+  approvingBlastId,
+  cancelBlast,
+  cancellingBlastId,
   blastNotice,
   blastActionError,
   marketsError,
@@ -490,8 +497,9 @@ export function BuyersPresenter({
         <CardBody>
           <CardTitle>Buyer Blast History</CardTitle>
           <p class="text-sm text-base-content/50 mb-3">
-            Every lead that went Under Contract was blasted to its market's buyers
-            automatically; resend forces a fresh blast for the same lead.
+            A signed contract queues its market's buyers here and waits for
+            approval — nothing is emailed automatically. Approve to send, or
+            cancel to dismiss the queued blast.
           </p>
 
           {blastNotice && <Alert variant="info">{blastNotice}</Alert>}
@@ -521,7 +529,7 @@ export function BuyersPresenter({
             {blastLoading ? (
               <TableLoadingRow colSpan={7} />
             ) : blasts.length === 0 ? (
-              <TableEmptyRow colSpan={7} message="No blasts yet — blasts fire automatically when a lead goes Under Contract." />
+              <TableEmptyRow colSpan={7} message="No blasts yet — a signed contract queues a blast here for approval." />
             ) : (
               blasts.map((blast) => (
                 <tr key={blast.id}>
@@ -530,26 +538,65 @@ export function BuyersPresenter({
                   </td>
                   <td>
                     <Badge variant={BLAST_STATUS_BADGE[blast.status] ?? 'neutral'} size="sm">
-                      {blast.status}
+                      {blast.status === 'awaiting_approval' ? 'awaiting approval' : blast.status}
                     </Badge>
                   </td>
-                  <td>{blast.recipient_count}</td>
+                  <td>
+                    {blast.recipient_count}
+                    {blast.status === 'awaiting_approval' && blast.recipient_count === 0 && (
+                      <span class="ml-2 text-xs text-warning whitespace-nowrap">
+                        no buyers matched
+                      </span>
+                    )}
+                  </td>
                   <td>{blast.sent_count}</td>
                   <td class="whitespace-nowrap">{blast.started_at ? formatDateTime(blast.started_at) : '—'}</td>
                   <td class="whitespace-nowrap">{blast.completed_at ? formatDateTime(blast.completed_at) : '—'}</td>
                   <td class="text-right">
-                    {blast.lead_id && (
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        outline
-                        loading={resendingBlastId === blast.id}
-                        disabled={blast.status === 'pending' || blast.status === 'in_progress'}
-                        onClick={() => resendBlast(blast)}
-                      >
-                        Resend
-                      </Button>
-                    )}
+                    <div class="flex justify-end gap-2">
+                      {blast.status === 'awaiting_approval' && (
+                        <>
+                          <Button
+                            size="xs"
+                            variant="success"
+                            loading={approvingBlastId === blast.id}
+                            disabled={blast.recipient_count === 0}
+                            title={
+                              blast.recipient_count === 0
+                                ? 'No buyers match this market — add buyer markets before sending.'
+                                : 'Approve and email the signed contract to the matched buyers.'
+                            }
+                            onClick={() => approveBlast(blast)}
+                          >
+                            Approve &amp; Send
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            outline
+                            loading={cancellingBlastId === blast.id}
+                            onClick={() => cancelBlast(blast)}
+                          >
+                            Cancel
+                          </Button>
+                        </>
+                      )}
+                      {blast.lead_id
+                        && blast.status !== 'awaiting_approval'
+                        && blast.status !== 'pending'
+                        && blast.status !== 'in_progress' && (
+                        <Button
+                          size="xs"
+                          variant="secondary"
+                          outline
+                          loading={resendingBlastId === blast.id}
+                          title="Queue a fresh blast for this lead; it will wait for approval."
+                          onClick={() => resendBlast(blast)}
+                        >
+                          Requeue
+                        </Button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))

@@ -734,9 +734,9 @@ export function OfferModal({
           disabled={isBusy || novationDeal}
           hint={
             novationDeal
-              ? 'Not available on novation agreements — the contract is signed by Buyer + Seller only.'
+              ? 'Not available on novation agreements.'
               : !requireAgentSignature
-                ? 'Off — the agent receives an acknowledgement-free envelope (Buyer + Seller only).'
+                ? 'Off — no listing-agent signature is required.'
                 : undefined
           }
         />
