@@ -151,6 +151,9 @@ export interface Agent {
   id: string;
   full_name: string;
   phone: string;
+  phone_secondary?: string | null;
+  phone_type?: string | null;
+  brokerage?: string | null;
   email: string;
   state_licensed: boolean;
   license_number: string | null;
@@ -190,12 +193,20 @@ export interface Agent {
  */
 export type AgentStatusAction = 'Cold' | 'Nurture' | 'Active Deals';
 
+export interface MarketPlatformOverride {
+  search_url?: string;
+  region_id?: string;
+}
+
+export type MarketPlatformConfig = Record<string, MarketPlatformOverride>;
+
 export interface Market {
   id: string;
   city: string;
   state: string;
   median_price: number;
   is_active: boolean;
+  platform_config?: MarketPlatformConfig | null;
 }
 
 /**
@@ -207,6 +218,7 @@ export interface MarketPayload {
   state: string;
   median_price: number;
   is_active: boolean;
+  platform_config?: MarketPlatformConfig | null;
 }
 
 /**

@@ -41,7 +41,8 @@ export function minifyScript(script) {
   // Collapse all whitespace sequences to single space
   minified = minified.replace(/\s+/g, ' ');
 
-  // Strip ES module export keywords (illegal inside bookmarklet IIFE)
+  // Strip ES module export keywords/lists (illegal inside bookmarklet IIFE)
+  minified = minified.replace(/export\s*\{[^}]*\}\s*;?/g, '');
   minified = minified.replace(/export /g, '');
 
   // Trim
@@ -60,7 +61,7 @@ export function wrapBookmarklet(minified) {
   if (minified.startsWith('javascript:')) {
     return minified;
   }
-  return `javascript:(function(){${minified};void(async()=>{try{const k=await checkApiKey();if(!k)return;const lead=await extractLeadAndAgent();await postLeadToApi(lead,k);alert('DBA System: Lead successfully scraped and uploaded!')}catch(e){alert('DBA System Error: '+e.message)}})()})()`;
+  return `javascript:(function(){${minified};void(async()=>{try{const message=await runScraper();if(message)alert(message)}catch(e){alert('DBA System Error: '+e.message)}})()})()`;
 }
 
 /**
@@ -81,13 +82,13 @@ export function buildInstaller(scraperPath = SCRAPER_PATH, outputPath = OUTPUT_P
   const bookmarklet = wrapBookmarklet(minified);
 
   // Write INSTALL.md
-  const installMd = `# Zillow Scraper Bookmarklet — Installation Guide
+  const installMd = `# Listing Scraper Bookmarklet — Installation Guide
 
 ## Drag-and-Drop Installation
 
 1. **Open this file in your browser** (File → Open...)
 2. **Create a new bookmark** in your browser's bookmarks bar
-3. **Name it** \`Zillow Scraper\` (or any name you prefer)
+3. **Name it** \`DBA Listing Scraper\` (or any name you prefer)
 4. **Copy the code below** and paste it into the bookmark URL field:
 
 \`\`\`text
@@ -98,28 +99,36 @@ ${bookmarklet}
 
 1. **Log in** to the DBA System
 2. **Create an API key**: click your avatar (top right) → **Settings** → **API Keys** → **Create API Key**. Copy the key — it is shown only once.
-3. **Navigate** to any Zillow listing page (e.g., \`https://www.zillow.com/homedetails/...\`)
+3. **Navigate** to an active for-sale, single-family listing on one of:
+   - Zillow: \`https://www.zillow.com/homedetails/...\`
+   - Realtor.com: \`https://www.realtor.com/realestateandhomes-detail/...\`
+   - Homes.com: \`https://www.homes.com/property/...\`
+   - Trulia: \`https://www.trulia.com/home/...\`
 4. **Click the bookmark** in your bookmarks bar
 5. The scraper will:
-   - Validate the page is on Zillow
-   - Extract the property data from \`__NEXT_DATA__\`
-   - Prompt for your DBA API key once per tab session (cached in sessionStorage)
+   - Detect the portal and read its structured listing data
+   - Skip listings that are not active for-sale, single-family, not new construction, or missing a listing agent/phone
+   - Prompt for your DBA API key once per portal origin per tab session
    - POST the lead and agent to the API, attributed to your organization
-   - Show a \`window.alert()\` confirming success or failure
+   - Tell you whether the agent was **new** or **already in the database**, and whether a phone/email was stored
 
 ## Requirements
 
 - A DBA System account with an API key (Settings → API Keys)
 - Works on desktop browsers (Chrome, Firefox, Edge, Safari)
+- Redfin is launch-only in Market Search: its listing pages do not expose the listing agent's phone, so the bookmarklet will skip them.
 
 ## Troubleshooting
 
 | Issue | Solution |
 |-------|----------|
-| "This bookmarklet only works on zillow.com" | Make sure you're on a Zillow listing page |
-| "Failed to fetch page" | The server may be down; check FastAPI is running |
-| "Lead POST failed: 401" | Your API key is invalid or revoked — create a new one in Settings → API Keys |
-| API key prompt keeps appearing | The key is cached per tab session; re-enter it after closing the tab |
+| "this page is not a supported listing site" | Use a listing detail page on Zillow, Realtor.com, Homes.com, or Trulia |
+| "Realtor.com blocked the page re-read" | Reload the listing page and click the bookmarklet again |
+| "Trulia does not allow re-reading the page" | Reload the listing page (Trulia blocks same-origin re-fetches) |
+| "Skipped - new construction is excluded" | The listing is a new build; the scraper intentionally does not upload it |
+| "Skipped - no agent or broker phone found" | The page did not expose a dialable number |
+| "upload failed (401)" | Your API key is invalid or revoked — create a new one in Settings → API Keys |
+| API key prompt keeps appearing | The key is cached per portal origin per tab session; re-enter it after closing the tab |
 `;
 
   writeFileSync(outputPath, installMd, 'utf-8');

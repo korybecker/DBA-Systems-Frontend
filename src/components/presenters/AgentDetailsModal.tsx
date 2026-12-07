@@ -34,6 +34,9 @@ interface Agent {
   id: string;
   full_name: string;
   phone: string;
+  phone_secondary?: string | null;
+  phone_type?: string | null;
+  brokerage?: string | null;
   email: string;
   state_licensed: boolean;
   license_number: string | null;
@@ -355,7 +358,23 @@ export function AgentDetailsModal({
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Phone</span>
-            <p class="font-medium">{agent.phone || '-'}</p>
+            <p class="font-medium flex items-center gap-2">
+              <span>{agent.phone || '-'}</span>
+              {agent.phone_type && (
+                <Badge variant={agent.phone_type === 'broker' ? 'warning' : 'ghost'} size="xs">
+                  {agent.phone_type === 'broker' ? 'Broker' : 'Direct'}
+                </Badge>
+              )}
+            </p>
+            {agent.phone_secondary && (
+              <p class="text-xs text-base-content/60 mt-1">
+                Alt: {agent.phone_secondary}
+              </p>
+            )}
+          </div>
+          <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Brokerage</span>
+            <p class="font-medium">{agent.brokerage || '-'}</p>
           </div>
           <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider flex items-center justify-between gap-2">

@@ -79,7 +79,7 @@ export function ApiKeysPanel({
           <div>
             <CardTitle>API Keys</CardTitle>
             <p class="text-sm text-base-content/60 mt-1">
-              API keys authenticate the Zillow scraper bookmarklet as you. Keys are shown in full
+              API keys authenticate the listing-scraper bookmarklet as you. Keys are shown in full
               only once at creation and can be revoked at any time.
             </p>
           </div>
@@ -112,7 +112,7 @@ export function ApiKeysPanel({
             ) : keys.length === 0 ? (
               <TableEmptyRow
                 colSpan={COLUMN_COUNT}
-                message="No API keys yet — create one to connect the Zillow bookmarklet."
+                message="No API keys yet — create one to connect the listing-scraper bookmarklet."
               />
             ) : (
               keys.map((key: ApiKeySummary) => (
@@ -174,12 +174,12 @@ export function ApiKeysPanel({
         )}
         <FormField
           label="Key name"
-          hint="A label so you remember what this key is for, e.g. 'Zillow bookmarklet'."
+          hint="A label so you remember what this key is for, e.g. 'Listing scraper bookmarklet'."
         >
           <TextInput
             value={name}
             onInput={(e: any) => setName(e.target.value)}
-            placeholder="Zillow bookmarklet"
+            placeholder="Listing scraper bookmarklet"
             maxLength={64}
             data-testid="api-key-name-input"
           />
@@ -212,7 +212,7 @@ export function ApiKeysPanel({
           </Button>
         </div>
         <p class="text-sm text-base-content/60 mt-4">
-          Paste this key into the Zillow scraper bookmarklet when prompted. See the bookmarklet
+          Paste this key into the listing-scraper bookmarklet when prompted. See the bookmarklet
           installation guide (frontend/src/bookmarklet/INSTALL.md) for setup.
         </p>
       </Modal>

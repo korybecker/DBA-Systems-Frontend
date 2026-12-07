@@ -45,6 +45,10 @@ export const KANBAN_STAGES = [
 export const LEAD_SOURCES = [
   'Agent Listing',
   'Zillow',
+  'Realtor.com',
+  'Homes.com',
+  'Trulia',
+  'Redfin',
   'Propwire',
   'DealMachine',
   'Referral',

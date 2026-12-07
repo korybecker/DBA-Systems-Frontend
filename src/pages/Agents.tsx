@@ -180,6 +180,7 @@ export function Agents() {
         onClose={() => setIsMarketModalOpen(false)}
         onEditMarkets={handleOpenEditMarkets}
         canEditMarkets={canEditMarkets}
+        onUpdateMarket={handleUpdateMarket}
       />
 
       <EditMarketsModal
