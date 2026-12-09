@@ -149,10 +149,11 @@ export function useSmsThreads(): UseSmsThreadsResult {
   );
 
   // ── Deep-link thread lookup ─────────────────────────────────────────────
-  // The rail lists conversations with an inbound reply, plus Facebook/Meta
-  // ad-lead outreach (which surfaces before a reply). A /messages?contact=
-  // deep link to any other outbound-only thread must be resolved explicitly —
-  // the backend's entity_kind+entity_id lookup bypasses the rail rule.
+  // The rail lists conversations with an inbound reply or a 1:1 cold text,
+  // plus Facebook/Meta ad-lead outreach (which surfaces before a reply). A
+  // /messages?contact= deep link to a batch-only outbound thread must be
+  // resolved explicitly — the backend's entity_kind+entity_id lookup bypasses
+  // the rail rule.
   const railHasContact = pendingContact
     ? (conversationsData?.items ?? []).some(
         (c) => c.entity_kind === pendingContact.kind && c.entity_id === pendingContact.entity_id,
@@ -194,8 +195,9 @@ export function useSmsThreads(): UseSmsThreadsResult {
   } = useApiData(() => apiGetSmsUnreadCounts(), [refreshKey]);
 
   const railItems = conversationsData?.items ?? [];
-  // A deep-linked outbound-only thread stays in the rail while selected even
-  // though later polls (reply-only filter) drop it from the backend response.
+  // A deep-linked batch-only thread stays in the rail while selected even
+  // though later polls (the rail hides batch outreach) drop it from the
+  // backend response.
   const visibleResolvedThread =
     resolvedThread && resolvedThread.id === selectedConversationId ? resolvedThread : null;
   const conversations = visibleResolvedThread
@@ -263,7 +265,7 @@ export function useSmsThreads(): UseSmsThreadsResult {
 
   // Auto-select the deep-linked conversation once the rail has loaded, or
   // once the explicit entity lookup resolves an outbound-only thread that
-  // the reply-only rail intentionally excluded.
+  // the rail intentionally excluded (batch-only outreach).
   useEffect(() => {
     if (!pendingContact) return;
     const match =
@@ -285,8 +287,8 @@ export function useSmsThreads(): UseSmsThreadsResult {
 
   const selectConversation = useCallback((id: string | null) => {
     setSelectedConversationId(id);
-    // Once the user navigates away, the deep-linked outbound-only thread is
-    // no longer pinned to the rail (the reply-only feed takes over).
+    // Once the user navigates away, the deep-linked batch-only thread is
+    // no longer pinned to the rail (the batch-hiding feed takes over).
     setResolvedThread((cur) => (cur && id !== cur.id ? null : cur));
   }, []);
 

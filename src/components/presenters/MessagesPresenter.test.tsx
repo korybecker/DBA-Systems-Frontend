@@ -12,7 +12,7 @@
  *      and disables the composer.
  *   4. Selecting a conversation fires POST /read and zeroes its unread badge.
  *   5. A /messages?contact= deep link resolves an outbound-only thread via
- *      the entity lookup even though the reply-only rail excludes it, and
+ *      the entity lookup even though the rail hides batch-only outreach, and
  *      opens a draft thread (composer reachable) when no thread exists yet.
  *   6. The batch composer shows the audience picker + template list and
  *      surfaces the queued/skipped result table.
@@ -74,8 +74,8 @@ const convBuyer: SmsConversation = {
   opted_out_at: null,
 };
 
-// An outbound-only thread: sent outreach that received no reply yet. The
-// reply-only rail must exclude it; the deep-link entity lookup resolves it.
+// An outbound-only thread from a batch blast: no reply yet, so the rail
+// excludes it from the feed; the deep-link entity lookup resolves it.
 const convProspectOutbound: SmsConversation = {
   id: 'conv-out',
   entity_kind: 'prospect',
@@ -128,8 +128,8 @@ const server = setupServer(
     const entityKind = url.searchParams.get('entity_kind');
     const entityId = url.searchParams.get('entity_id');
     if (entityKind && entityId) {
-      // Deep-link entity lookup — resolves the outbound-only thread that the
-      // reply-only rail intentionally excludes from the feed.
+      // Deep-link entity lookup — resolves the outbound-only batch thread
+      // that the rail intentionally excludes from the feed.
       const hit = entityId === 'lead-out';
       return HttpResponse.json({
         items: hit ? [convProspectOutbound] : [],
@@ -361,9 +361,9 @@ describe('MessagesPresenter contact details', () => {
 
 describe('MessagesPresenter deep link', () => {
   it('opens an outbound-only thread via the entity lookup', async () => {
-    // The reply-only rail excludes conv-out (no reply yet); the deep link
-    // must still resolve it through the entity_kind+entity_id lookup and
-    // open the thread with its sent outreach message.
+    // The rail hides batch-only outreach, so conv-out (no reply yet) is not
+    // in the feed; the deep link must still resolve it through the
+    // entity_kind+entity_id lookup and open the thread with its sent message.
     window.history.pushState({}, '', '/?contact=prospect:lead-out');
     renderPage();
 
