@@ -22,8 +22,13 @@ import { Badge, Spinner } from '../ui';
 export interface CallHistoryProps {
   leadId?: string | null;
   agentId?: string | null;
+  buyerId?: string | null;
   /** Owner-supplied loader; keeps the API client out of this widget. */
-  loadCallLogs: (params: { leadId?: string | null; agentId?: string | null }) => Promise<CallLog[]>;
+  loadCallLogs: (params: {
+    leadId?: string | null;
+    agentId?: string | null;
+    buyerId?: string | null;
+  }) => Promise<CallLog[]>;
   /** Owner-supplied recording resolver → authenticated blob: object URL. */
   createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
 }
@@ -89,20 +94,21 @@ function RecordingPlayer({
 export function CallHistory({
   leadId,
   agentId,
+  buyerId,
   loadCallLogs,
   createRecordingAudioUrl,
 }: CallHistoryProps) {
   const { data, isLoading } = useApiData<CallLog[]>(
     () => {
-      if (!leadId && !agentId) return Promise.resolve([]);
-      return loadCallLogs({ leadId, agentId })
+      if (!leadId && !agentId && !buyerId) return Promise.resolve([]);
+      return loadCallLogs({ leadId, agentId, buyerId })
         .then((logs) => logs || [])
         .catch((err) => {
           console.error('Failed to load call logs:', err);
           return [];
         });
     },
-    [leadId, agentId],
+    [leadId, agentId, buyerId],
   );
 
   const logs = data ?? [];

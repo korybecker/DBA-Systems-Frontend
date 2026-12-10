@@ -10,7 +10,7 @@ import type { Lead } from '../../lib/types';
 import type { CampaignList } from '../../api/client';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
-import { AGENT_NO_ANSWER_COUNT_CAP } from '../../api/client';
+import { AGENT_NO_ANSWER_COUNT_CAP, BUYER_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import { CampaignListPicker } from '../common/CampaignListPicker';
 import { customAgentLists } from '../../lib/campaignLists';
@@ -79,9 +79,17 @@ export interface PowerDialerPresenterProps {
 
   onNotesChange: (notes: string) => void;
   onDisposition: (leadId: string, newStage: string) => void;
-  /** Buyer-list mode: show "Qualify to Buyer" instead of "Qualify to Lead". */
+  /** Buyer-list mode (legacy lead buyer-intent): show "Qualify to Buyer". */
   isBuyerList?: boolean;
   onQualifyBuyer?: (leadId: string) => void;
+  /** First-class buyer dialer mode (buyers table, migration 073). */
+  isBuyerEntity?: boolean;
+  /** Hide the notes textarea when the entity has no notes column (buyers). */
+  hideNotes?: boolean;
+  /** Hide the Dead/trash button when the caller cannot soft-delete (non-admin buyers). */
+  showDead?: boolean;
+  /** Hide calendar follow-up actions when the entity has no event model (buyers). */
+  showFollowUp?: boolean;
   /**
    * Agent-list mode: "Qualify to Lead" opens the pocket-listing picker so the
    * operator chooses which listings advance onto the Leads pipeline. The
@@ -167,16 +175,17 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
-  // The No Answer action is hidden once an agent reaches the monotonic attempt
-  // cap: the caller must schedule a follow-up (Nurture), send the agent to the
-  // Call Again queue, or trash instead, so the redial queue terminates.
-  // Prospect lists never carry the count.
-  const noAnswerAtCap =
-    !!isAgentList && (currentLead?.no_answer_count ?? 0) >= AGENT_NO_ANSWER_COUNT_CAP;
+  // The No Answer action is hidden once an agent or buyer reaches the
+  // monotonic attempt cap: the caller must schedule a follow-up (Nurture),
+  // move the contact to Call Again, or trash instead, so the redial queue
+  // terminates. Prospect lists never carry the count.
+  const noAnswerAtCap = isBuyerEntity
+    ? (currentLead?.no_answer_count ?? 0) >= BUYER_NO_ANSWER_COUNT_CAP
+    : !!isAgentList && (currentLead?.no_answer_count ?? 0) >= AGENT_NO_ANSWER_COUNT_CAP;
 
   // ── Loading State ──────────────────────────────────────────
   if (loading) {
@@ -649,15 +658,17 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               </section>
             )}
 
-            <section class={`text-left ${!isAgentList && !showAssociatedProperties ? 'md:col-span-2' : ''}`}>
-              <TextArea
-                className="bg-base-200 text-sm textarea-sm min-h-0"
-                rows={3}
-                placeholder="Notes during the call…"
-                value={notesDraft}
-                onInput={(e: any) => onNotesChange(e.target.value)}
-              />
-            </section>
+            {!hideNotes && (
+              <section class={`text-left ${!isAgentList && !showAssociatedProperties ? 'md:col-span-2' : ''}`}>
+                <TextArea
+                  className="bg-base-200 text-sm textarea-sm min-h-0"
+                  rows={3}
+                  placeholder="Notes during the call…"
+                  value={notesDraft}
+                  onInput={(e: any) => onNotesChange(e.target.value)}
+                />
+              </section>
+            )}
           </div>
 
           {actionSuccessMessage ? (
@@ -666,14 +677,16 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 ✅ {actionSuccessMessage}
               </Alert>
               <div class="flex flex-wrap gap-2">
-                <Button
-                  variant="warning"
-                  outline
-                  size="sm"
-                  onClick={() => onOpenFollowUpModal(currentLead.id)}
-                >
-                  Follow-up
-                </Button>
+                {showFollowUp && (
+                  <Button
+                    variant="warning"
+                    outline
+                    size="sm"
+                    onClick={() => onOpenFollowUpModal(currentLead.id)}
+                  >
+                    Follow-up
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   onClick={onNextLead}
@@ -684,14 +697,16 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
             </div>
           ) : (
             <div class="flex flex-wrap gap-2">
-              <Button
-                variant="warning"
-                outline
-                size="sm"
-                onClick={() => onOpenFollowUpModal(currentLead.id)}
-              >
-                Follow-up
-              </Button>
+              {showFollowUp && (
+                <Button
+                  variant="warning"
+                  outline
+                  size="sm"
+                  onClick={() => onOpenFollowUpModal(currentLead.id)}
+                >
+                  Follow-up
+                </Button>
+              )}
               {onNurture && (
                 <Button
                   variant="warning"
@@ -791,14 +806,16 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               {/* Trash the entity (soft-delete) — the trash page is where
                   dead leads/agents land, and the container's confirm() gate
                   guards against accidental taps mid-dialing. */}
-              <Button
-                variant="error"
-                outline
-                size="sm"
-                onClick={() => onDead(currentLead.id)}
-              >
-                Dead
-              </Button>
+              {showDead && (
+                <Button
+                  variant="error"
+                  outline
+                  size="sm"
+                  onClick={() => onDead(currentLead.id)}
+                >
+                  Dead
+                </Button>
+              )}
             </div>
           )}
         </CardBody>

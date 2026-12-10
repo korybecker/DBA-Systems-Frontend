@@ -1,9 +1,8 @@
 /**
  * frontend/src/components/presenters/BuyersPresenter.test.tsx
  *
- * Buyers page enhancements: the table drops the Added/Type columns, gains the
- * search + filter toolbar and a details modal, and renders a Facebook source
- * buyer as a profile link.
+ * Buyers page (power dialer) presenter: the list/queue layout, filters,
+ * buyer details modal, and Facebook source link. Blast History is a page tab.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/preact';
@@ -11,6 +10,8 @@ import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { BuyersPresenter } from './BuyersPresenter';
 import type { UseBuyersResult } from '../../hooks/useBuyers';
 import type { Buyer } from '../../lib/types';
+import type { UseListPageResult } from '../../hooks/useListPage';
+import type { BuyerListResponse } from '../../lib/types';
 
 function makeBuyer(overrides: Partial<Buyer> = {}): Buyer {
   return {
@@ -23,6 +24,12 @@ function makeBuyer(overrides: Partial<Buyer> = {}): Buyer {
     buyer_type: 'buyer',
     is_nationwide: false,
     facebook_url: null,
+    list_id: 'buyer-active-deals-list',
+    no_answer_count: 0,
+    last_contacted_at: null,
+    last_inbound_call_at: null,
+    call_count: 0,
+    answered_count: 0,
     markets: [{ id: 'm-1', city: 'Nashville', state: 'TN' }],
     created_at: '2026-01-01T00:00:00+00:00',
     updated_at: '2026-01-01T00:00:00+00:00',
@@ -30,15 +37,51 @@ function makeBuyer(overrides: Partial<Buyer> = {}): Buyer {
   };
 }
 
+function makeList(
+  overrides: Partial<UseListPageResult<Buyer, BuyerListResponse>> = {},
+): UseListPageResult<Buyer, BuyerListResponse> {
+  const items = overrides.items ?? [makeBuyer()];
+  return {
+    campaignLists: [],
+    openTabs: [],
+    activeListId: null,
+    currentPage: 1,
+    totalPages: 1,
+    totalCount: items.length,
+    isLoading: false,
+    items,
+    pageData: { items, total: items.length, page: 1, per_page: 50, pages: 1 },
+    setPageData: vi.fn(),
+    refetchPage: vi.fn(async () => null),
+    refetchCampaignLists: vi.fn(async () => null),
+    onCreateList: vi.fn(),
+    isSystemView: true,
+    pageError: null,
+    listsError: null,
+    onSelectList: vi.fn(),
+    onCloseTab: vi.fn(),
+    onPageChange: vi.fn(),
+    canClaimHere: true,
+    claimBusyListId: null,
+    claimError: null,
+    onClearClaimError: vi.fn(),
+    onClaimList: vi.fn(),
+    onUnclaimList: vi.fn(),
+    isClaimedByMe: () => true,
+    canAdminRelease: true,
+    canDeleteLists: true,
+    onDeleteList: vi.fn(),
+    listDeleteError: null,
+    onClearListDeleteError: vi.fn(),
+    ...overrides,
+  };
+}
+
 function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
   return {
-    buyers: [makeBuyer()],
-    total: 1,
-    page: 1,
-    pages: 1,
-    isLoading: false,
-    error: null,
-    goToPage: vi.fn(),
+    activeTab: 'buyers',
+    setActiveTab: vi.fn(),
+    list: makeList(),
     search: '',
     setSearch: vi.fn(),
     typeFilter: 'all',
@@ -54,6 +97,8 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
     openDetailsModal: vi.fn(),
     closeDetailsModal: vi.fn(),
     editFromDetails: vi.fn(),
+    loadCallLogs: vi.fn(async () => []),
+    createRecordingAudioUrl: vi.fn(async () => ''),
     isEditorOpen: false,
     editingBuyer: null,
     openCreateModal: vi.fn(),
@@ -87,22 +132,22 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
 }
 
 describe('BuyersPresenter', () => {
-  it('drops the Added and Type columns from the buyer table', () => {
-    render(<BuyersPresenter {...makeProps()} />);
+  it('renders the buyer dialer list with filters and no Added/Type table columns', () => {
+    render(<BuyersPresenter {...makeProps()} isAdmin />);
 
     expect(screen.queryByText('Added')).toBeNull();
-    // The exact header is gone; the filter label reads "Type:".
     expect(screen.queryByText('Type')).toBeNull();
-    expect(screen.getByText('Markets')).toBeInTheDocument();
+    expect(screen.getAllByText('Markets').length).toBeGreaterThan(0);
     expect(screen.getByTestId('buyer-search-input')).toBeInTheDocument();
     expect(screen.getByTestId('buyer-type-filter')).toBeInTheDocument();
     expect(screen.getByTestId('buyer-source-filter')).toBeInTheDocument();
     expect(screen.getByTestId('buyer-market-filter')).toBeInTheDocument();
+    expect(screen.getByText('Jane Buyer')).toBeInTheDocument();
   });
 
   it('reports search input changes', () => {
     const props = makeProps();
-    render(<BuyersPresenter {...props} />);
+    render(<BuyersPresenter {...props} isAdmin />);
 
     fireEvent.input(screen.getByTestId('buyer-search-input'), {
       target: { value: 'jane' },
@@ -115,7 +160,7 @@ describe('BuyersPresenter', () => {
       isDetailsOpen: true,
       detailsBuyer: makeBuyer(),
     });
-    render(<BuyersPresenter {...props} />);
+    render(<BuyersPresenter {...props} isAdmin />);
 
     const modal = within(screen.getByTestId('buyer-details-modal'));
     expect(modal.getByText('555-0100')).toBeInTheDocument();
@@ -130,7 +175,7 @@ describe('BuyersPresenter', () => {
       source: 'facebook',
       facebook_url: 'https://facebook.com/jane.buyer',
     });
-    render(<BuyersPresenter {...makeProps({ buyers: [buyer] })} />);
+    render(<BuyersPresenter {...makeProps({ list: makeList({ items: [buyer] }) })} isAdmin />);
 
     const link = screen.getByTestId('buyer-facebook-link') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('https://facebook.com/jane.buyer');
