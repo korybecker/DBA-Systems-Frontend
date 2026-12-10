@@ -1,25 +1,37 @@
 /**
  * frontend/src/components/presenters/BuyerDetailsModal.tsx
  *
- * Read-only buyer profile modal for the admin Buyers page (/admin/buyers).
+ * Read-only buyer profile modal for the Buyers dialer page (/buyers).
  * Shows every buyer field (contact, type, reach, markets, source, Facebook
- * profile link, timestamps) and offers an Edit affordance that hands control
- * back to the shared create/edit form. Pure props-only UI built on the ui/
- * design-system primitives (theme-safe colors only).
+ * profile link, dialer queue, attempt/contact timestamps) and embeds the
+ * shared CallHistory widget so an operator can play recordings. The Edit
+ * affordance is admin-only; dialer operators get the read-only profile.
+ * Pure props-only UI built on the ui/ design-system primitives.
  */
 
 import { Badge, Button, Modal, type BadgeVariant } from '../ui';
+import { CallHistory } from '../common/CallHistory';
 import { FacebookIcon } from '../common/FacebookIcon';
 import { formatBuyerMarket, formatDateTime } from '../../lib/format';
 import { buyerSourceLabel } from '../../hooks/useBuyers';
 import type { Buyer } from '../../lib/types';
+import type { CallLog } from '../../api/client';
 
 interface BuyerDetailsModalProps {
   isOpen: boolean;
   buyer: Buyer | null;
   onClose: () => void;
-  /** Opens the shared editor form for the buyer shown here. */
+  /** Human-readable queue name for the buyer's current list. */
+  listName?: string;
+  /** Opens the shared editor form for the buyer shown here (admin only). */
   onEdit: () => void;
+  canEdit: boolean;
+  loadCallLogs: (params: {
+    leadId?: string | null;
+    agentId?: string | null;
+    buyerId?: string | null;
+  }) => Promise<CallLog[]>;
+  createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
 }
 
 const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
@@ -27,20 +39,30 @@ const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
   public_form: 'success',
   dialer: 'primary',
   facebook: 'info',
+  import: 'neutral',
 };
 
 // Defensive XSS guard: only render http(s) profile links, never arbitrary
 // stored text as an href.
 const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
 
-export function BuyerDetailsModal({ isOpen, buyer, onClose, onEdit }: BuyerDetailsModalProps) {
+export function BuyerDetailsModal({
+  isOpen,
+  buyer,
+  onClose,
+  onEdit,
+  canEdit,
+  listName,
+  loadCallLogs,
+  createRecordingAudioUrl,
+}: BuyerDetailsModalProps) {
   if (!isOpen || !buyer) return null;
 
   const sourceVariant = SOURCE_BADGE_VARIANT[buyer.source] ?? 'neutral';
   const facebookUrl = buyer.facebook_url && isHttpUrl(buyer.facebook_url) ? buyer.facebook_url : null;
 
   return (
-    <Modal open={isOpen} onClose={onClose} maxWidth="2xl" testId="buyer-details-modal">
+    <Modal open={isOpen} onClose={onClose} maxWidth="3xl" testId="buyer-details-modal">
       <div class="mb-6">
         <h2 class="font-bold text-xl mb-1 flex items-center justify-between gap-3">
           <span class="truncate" title={buyer.full_name}>{buyer.full_name}</span>
@@ -91,6 +113,20 @@ export function BuyerDetailsModal({ isOpen, buyer, onClose, onEdit }: BuyerDetai
             <p class="font-medium">{buyerSourceLabel(buyer.source)}</p>
           </div>
           <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Buyer list</span>
+            <p class="font-medium">{listName || buyer.list_id || '—'}</p>
+          </div>
+          <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">No Answer count</span>
+            <p class="font-medium">{buyer.no_answer_count}</p>
+          </div>
+          <div>
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Last contacted</span>
+            <p class="font-medium">
+              {buyer.last_contacted_at ? formatDateTime(buyer.last_contacted_at) : '—'}
+            </p>
+          </div>
+          <div>
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Facebook</span>
             {facebookUrl ? (
               <a
@@ -118,11 +154,25 @@ export function BuyerDetailsModal({ isOpen, buyer, onClose, onEdit }: BuyerDetai
         </div>
       </div>
 
+      <div class="border-t border-base-300 pt-4">
+        <h3 class="font-semibold mb-2">Call History</h3>
+        <p class="text-xs text-base-content/50 mb-2">
+          Recordings load on demand and are played through your authenticated session.
+        </p>
+        <CallHistory
+          buyerId={buyer.id}
+          loadCallLogs={loadCallLogs}
+          createRecordingAudioUrl={createRecordingAudioUrl}
+        />
+      </div>
+
       <div class="modal-action">
         <Button variant="ghost" onClick={onClose}>Close</Button>
-        <Button variant="primary" onClick={onEdit} data-testid="buyer-details-edit-button">
-          Edit Buyer
-        </Button>
+        {canEdit && (
+          <Button variant="primary" onClick={onEdit} data-testid="buyer-details-edit-button">
+            Edit Buyer
+          </Button>
+        )}
       </div>
     </Modal>
   );

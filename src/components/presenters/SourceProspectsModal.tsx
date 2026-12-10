@@ -598,8 +598,8 @@ export function SourceProspectsModal({
           <Alert variant="success" className="text-sm" testId="source-commit-success">
             Added {committed?.imported_count ?? job.found_count}{' '}
             {pluralize(committed?.imported_count ?? job.found_count, 'contact', 'contacts')} to{' '}
-            <strong>{committed?.list_name || job.list_name}</strong>. The list is in the
-            Prospects sidebar.
+            <strong>{committed?.list_name || job.list_name}</strong>. The list is in the{' '}
+            {DESTINATION_GROUP[job.destination ?? 'buyer']} page sidebar.
           </Alert>
         </div>
       )}

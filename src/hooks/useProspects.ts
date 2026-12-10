@@ -75,6 +75,9 @@ export function useProspects() {
           : { stage: PROSPECT_STAGE }),
         page: currentPage,
         per_page: perPage,
+        // Sellers only: buyer imports create buyer rows (migration 073), and
+        // this backstop keeps any historical buyer-intent lead off the page.
+        buyer_intent: false,
         ...(activeListId ? { list_id: activeListId } : {}),
       }),
   });

@@ -89,7 +89,7 @@ export function LeadImportPresenter({
         checked={isBuyerList}
         onChange={onBuyerListChange}
         testId="buyer-list-toggle"
-        hint="Shows 'Qualify to Buyer' in the power dialer, adding serious buyers to the Buyers page."
+        hint="Creates a buyer list on the Buyers page and sends these contacts straight into the buyer power dialer."
       />
 
       {/* Default source — required attribution for rows that don't carry their own
@@ -184,7 +184,8 @@ export function LeadImportPresenter({
       {/* Success Message */}
       {importResult && (
         <Alert variant="success" role="alert">
-          Successfully imported {importResult.imported_count} leads!
+          Successfully imported {importResult.imported_count}{' '}
+          {isBuyerList ? 'buyers — open the Buyers page to dial them.' : 'leads!'}
         </Alert>
       )}
 

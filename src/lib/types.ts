@@ -240,13 +240,21 @@ export interface Buyer {
   full_name: string;
   phone: string;
   email: string | null;
-  source: 'manual' | 'public_form' | 'dialer' | 'facebook';
+  source: 'manual' | 'public_form' | 'dialer' | 'facebook' | 'import';
   /** 'buyer' or 'developer' (migration 042). Mirrors VALID_BUYER_TYPES. */
   buyer_type: 'buyer' | 'developer';
   /** Receives every blast regardless of market (markets is then empty). */
   is_nationwide: boolean;
   /** Facebook profile URL when source='facebook' (migration 046). */
   facebook_url: string | null;
+  /** Buyer dialer queue membership (migration 073). */
+  list_id: string | null;
+  /** Monotonic No Answer counter gating the buyer No Answer action. */
+  no_answer_count: number;
+  last_contacted_at: string | null;
+  last_inbound_call_at: string | null;
+  call_count: number;
+  answered_count: number;
   markets: BuyerMarket[];
   created_at: string;
   updated_at: string;
@@ -258,6 +266,12 @@ export interface BuyerListResponse {
   page: number;
   per_page: number;
   pages: number;
+}
+
+/** Distinct market option for the Buyers page filter picker. */
+export interface BuyerMarketOption {
+  city: string | null;
+  state: string;
 }
 
 /** Payload for creating a buyer (admin) or the public signup form.

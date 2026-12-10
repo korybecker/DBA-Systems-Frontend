@@ -21,18 +21,20 @@ export function PowerDialer(props: PowerDialerProps) {
   }
 
   // Read the ?type= param from the URL (defaults to 'prospect' if missing).
-  // 'buyer' marks a buyer-list prospect queue: the dialer offers
-  // "Qualify to Buyer" instead of "Qualify to Lead".
+  // 'buyer' = the Buyers page's buyer-table queue (migration 073). The optional
+  // ?market=City, STATE scopes the buyer No-Answer min-count floor server-side.
   const queryParams = new URLSearchParams(window.location.search);
-  const typeParam = queryParams.get('type') || 'prospect';
-  const isAgentList = typeParam.toLowerCase() === 'agent';
-  const isBuyerList = typeParam.toLowerCase() === 'buyer';
+  const typeParam = (queryParams.get('type') || 'prospect').toLowerCase();
+  const isAgentList = typeParam === 'agent';
+  const isBuyerEntity = typeParam === 'buyer';
+  const market = queryParams.get('market');
 
   return (
     <PowerDialerContainer
       listId={props.listId}
       isAgentList={isAgentList}
-      isBuyerList={isBuyerList}
+      isBuyerEntity={isBuyerEntity}
+      market={market}
     />
   );
 }

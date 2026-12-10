@@ -38,3 +38,29 @@ export function isCustomAgentList(list: Pick<CampaignList, 'id'>): boolean {
 export function customAgentLists(lists: CampaignList[]): CampaignList[] {
   return lists.filter(isCustomAgentList);
 }
+
+// ── Buyer dialer lists (migration 073) ──────────────────────────────────
+// Mirrors backend/db/system_lists.py's BUYER entries. These are seeded
+// system infrastructure with fixed sidebar shortcuts; operator-created
+// BUYER lists are the custom lists.
+export const SYSTEM_BUYER_LISTS: Record<string, string> = {
+  'buyer-active-deals-list': 'Active Deals',
+  'buyer-nurture-list': 'Nurture',
+  'buyer-no-answer-list': 'No Answer',
+  'buyer-call-again-list': 'Call Again',
+  'buyer-texted-back-list': 'Texted Back',
+  'buyer-callbacks-list': 'Callbacks',
+};
+
+export const SYSTEM_BUYER_LIST_IDS: ReadonlySet<string> = new Set(
+  Object.keys(SYSTEM_BUYER_LISTS),
+);
+
+/** True for an operator-created buyer list (not seeded infrastructure). */
+export function isCustomBuyerList(list: Pick<CampaignList, 'id'>): boolean {
+  return !SYSTEM_BUYER_LIST_IDS.has(list.id);
+}
+
+export function customBuyerLists(lists: CampaignList[]): CampaignList[] {
+  return lists.filter(isCustomBuyerList);
+}

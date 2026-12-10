@@ -7,7 +7,8 @@
  * Unauthenticated visitors get the public surface: the landing page at `/`
  * and the login page at `/login`. Authenticated operators get the CRM shell,
  * with `/admin/*` gated to the admin role and the prospect/agent surfaces
- * (`/leads`, `/prospects`, `/import`, `/agents`, `/dialer`, `/trash`) gated
+ * (`/leads`, `/prospects`, `/buyers`, `/import`, `/agents`, `/dialer`,
+ * `/trash`) gated
  * to the operator's domain scopes (admins bypass — mirrors the backend
  * require_prospect_access / require_agent_access dependencies). Any other
  * path renders the custom NotFound page — standalone for unauthenticated
@@ -121,6 +122,9 @@ export function App() {
           <Route path="/prospects">
             {canAccessProspects.value ? <Prospects /> : <Redirect to="/dashboard" />}
           </Route>
+          <Route path="/buyers">
+            {canAccessProspects.value ? <Buyers /> : <Redirect to="/dashboard" />}
+          </Route>
           <Route path="/import">
             {canAccessProspects.value ? <LeadImport /> : <Redirect to="/dashboard" />}
           </Route>
@@ -160,7 +164,7 @@ export function App() {
             {isAdmin.value ? <Billing /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/admin/buyers">
-            {isAdmin.value ? <Buyers /> : <Redirect to="/dashboard" />}
+            {isAdmin.value ? <Redirect to="/buyers" /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/marketing">
             {isAdmin.value ? <Marketing /> : <Redirect to="/dashboard" />}

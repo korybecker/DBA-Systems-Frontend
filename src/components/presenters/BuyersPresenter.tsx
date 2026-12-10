@@ -1,15 +1,19 @@
 /**
  * frontend/src/components/presenters/BuyersPresenter.tsx
  *
- * Presenter for the ADMIN Buyers page (/admin/buyers). Pure UI — every prop
- * comes from hooks/useBuyers.ts.
+ * Presenter for the Buyers dialer page (/buyers). Pure UI — every prop comes
+ * from hooks/useBuyers.ts.
  *
- * Sections: the buyer table (with markets and source badges) + the
- * create/edit editor modal, and the buyer blast history table with the
- * force-resend action (202-accepted task-queue contract).
+ * Mirrors the Agents/Prospects IDE-style list layout: All Buyers + the seeded
+ * buyer system queues (Active Deals, Nurture, No Answer, Call Again, Texted
+ * Back, Callbacks), operator-created BUYER lists, the market filter (which
+ * scopes the No Answer min-count floor server-side), and the power-dialer
+ * launch. Blast History lives on a separate page tab so the dialing surface
+ * stays uncluttered; the admin buyer editor and batch-text composer stay here.
  */
 
 import { useState } from 'preact/hooks';
+import { Link } from 'wouter-preact';
 import {
   Alert,
   Badge,
@@ -29,17 +33,21 @@ import {
 } from '../ui';
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { FacebookIcon } from '../common/FacebookIcon';
+import { CampaignListPicker } from '../common/CampaignListPicker';
+import { ListClaimControls } from '../common/ListClaimControls';
 import { BuyerDetailsModal } from './BuyerDetailsModal';
 import type { Buyer, BuyerPayload } from '../../lib/types';
+import { customBuyerLists } from '../../lib/campaignLists';
 import {
   BUYER_SOURCES,
+  BUYER_SYSTEM_LISTS,
   BUYER_TYPES,
   buyerSourceLabel,
   type BuyerSourceFilter,
   type BuyerTypeFilter,
   type UseBuyersResult,
 } from '../../hooks/useBuyers';
-import { formatBuyerMarket, formatDateTime } from '../../lib/format';
+import { formatBuyerMarket, formatDateTime, formatDateTimeShort } from '../../lib/format';
 
 /** US state display list for the market picker (backend validates 2-letter
  *  uppercase states; the markets API may not cover every state). */
@@ -51,12 +59,12 @@ const US_STATES = [
   'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
 ];
 
-// Source badge variants for the (non-Facebook) source cells.
-const SOURCE_BADGE_VARIANT: Record<Buyer['source'], 'success' | 'primary' | 'neutral'> = {
+const SOURCE_BADGE_VARIANT: Record<Buyer['source'], 'success' | 'primary' | 'neutral' | 'info'> = {
   manual: 'neutral',
   public_form: 'success',
   dialer: 'primary',
-  facebook: 'neutral',
+  facebook: 'info',
+  import: 'neutral',
 };
 
 // Defensive XSS guard for the Facebook profile href (only http(s) links).
@@ -256,14 +264,16 @@ const BLAST_STATUS_BADGE: Record<string, 'info' | 'success' | 'error' | 'warning
   failed: 'error',
 };
 
+export interface BuyersPresenterProps extends UseBuyersResult {
+  /** Buyer CRUD, list deletion, and batch text remain admin-only. */
+  isAdmin: boolean;
+}
+
 export function BuyersPresenter({
-  buyers,
-  total,
-  page,
-  pages,
-  isLoading,
-  error,
-  goToPage,
+  isAdmin,
+  activeTab,
+  setActiveTab,
+  list,
   search,
   setSearch,
   typeFilter,
@@ -279,16 +289,18 @@ export function BuyersPresenter({
   openDetailsModal,
   closeDetailsModal,
   editFromDetails,
+  openEditModal,
+  loadCallLogs,
+  createRecordingAudioUrl,
   isEditorOpen,
   editingBuyer,
   openCreateModal,
-  openEditModal,
   closeEditor,
+  saveBuyer,
   isSaving,
   saveError,
-  saveBuyer,
-  busyBuyerId,
   deleteBuyer,
+  busyBuyerId,
   blasts,
   blastPage,
   blastPages,
@@ -299,287 +311,601 @@ export function BuyersPresenter({
   resendingBlastId,
   blastNotice,
   blastActionError,
-  marketsError,
   markets,
   isBatchTextOpen,
   setIsBatchTextOpen,
   batchTextSending,
   batchTextError,
   onBatchText,
-}: UseBuyersResult) {
+}: BuyersPresenterProps) {
+  const {
+    campaignLists,
+    openTabs,
+    activeListId,
+    currentPage,
+    totalPages,
+    totalCount,
+    isLoading,
+    items: buyers,
+    isSystemView,
+    pageError,
+    listsError,
+    onSelectList,
+    onCloseTab,
+    onCreateList,
+    onPageChange,
+    canClaimHere,
+    claimBusyListId,
+    claimError,
+    onClearClaimError,
+    onClaimList,
+    onUnclaimList,
+    isClaimedByMe,
+    canAdminRelease,
+    canDeleteLists,
+    onDeleteList,
+    listDeleteError,
+    onClearListDeleteError,
+  } = list;
+
+  // The power dialer is exclusive to the claiming caller: block launching
+  // into a custom list another caller has claimed.
+  const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
+  const activeListClaimedByOther =
+    !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
+
+  // No Answer adds an attempt-count column; the market filter is the queue
+  // scope (floor is computed server-side inside that market).
+  const isNoAnswerView = activeListId === 'buyer-no-answer-list';
+  const colSpan = 7 + (isNoAnswerView ? 1 : 0);
+
+  const dialerHref =
+    activeListId && buyers.length > 0 && !activeListClaimedByOther
+      ? `/dialer/${activeListId}?type=buyer${
+          marketFilter ? `&market=${encodeURIComponent(marketFilter)}` : ''
+        }`
+      : null;
+
+  const detailsListName = detailsBuyer?.list_id
+    ? (BUYER_SYSTEM_LISTS[detailsBuyer.list_id] ??
+        campaignLists.find((l) => l.id === detailsBuyer.list_id)?.name ??
+        detailsBuyer.list_id)
+    : undefined;
+
   return (
-    <div class="space-y-6">
+    <div class="space-y-4">
       <PageHeader
         title="Buyers"
         actions={
-          <>
-            <Button variant="primary" outline onClick={() => setIsBatchTextOpen(true)} data-testid="batch-text-buyers-button">
-              💬 Batch Text Buyers
-            </Button>
-            <Button onClick={openCreateModal}>
-              Add Buyer
-            </Button>
-          </>
+          <div class="flex flex-wrap items-center gap-2">
+            <div role="tablist" class="tabs tabs-boxed tabs-sm">
+              <button
+                type="button"
+                role="tab"
+                class={`tab ${activeTab === 'buyers' ? 'tab-active' : ''}`}
+                onClick={() => setActiveTab('buyers')}
+              >
+                Buyers
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  role="tab"
+                  class={`tab ${activeTab === 'blasts' ? 'tab-active' : ''}`}
+                  onClick={() => setActiveTab('blasts')}
+                >
+                  Blast History
+                </button>
+              )}
+            </div>
+            {isAdmin && activeTab === 'buyers' && (
+              <>
+                <Button size="sm" variant="primary" outline onClick={() => setIsBatchTextOpen(true)} data-testid="batch-text-buyers-button">
+                  💬 Batch Text
+                </Button>
+                <Button size="sm" onClick={openCreateModal}>
+                  + Add Buyer
+                </Button>
+              </>
+            )}
+          </div>
         }
       />
 
-      {error && <Alert variant="error">{error}</Alert>}
+      {activeTab === 'blasts' && isAdmin ? (
+        <Card>
+          <CardBody>
+            <CardTitle>Buyer Blast History</CardTitle>
+            <p class="text-sm text-base-content/50 mb-3">
+              Every lead that went Under Contract was blasted to its market's buyers
+              automatically; resend forces a fresh blast for the same lead.
+            </p>
+            {blastNotice && <Alert variant="info">{blastNotice}</Alert>}
+            {blastError && <Alert variant="error">{blastError}</Alert>}
+            {blastActionError && <Alert variant="error">{blastActionError}</Alert>}
+            <DataTable
+              framed={false}
+              className="min-w-[720px]"
+              head={
+                <>
+                  <th>Lead</th>
+                  <th>Status</th>
+                  <th>Recipients</th>
+                  <th>Sent</th>
+                  <th>Started</th>
+                  <th>Completed</th>
+                  <th></th>
+                </>
+              }
+            >
+              {blastLoading ? (
+                <TableLoadingRow colSpan={7} />
+              ) : blasts.length === 0 ? (
+                <TableEmptyRow colSpan={7} message="No blasts yet — blasts fire automatically when a lead goes Under Contract." />
+              ) : (
+                blasts.map((blast) => (
+                  <tr key={blast.id}>
+                    <td class="max-w-64 truncate" title={blast.lead_address ?? ''}>
+                      {blast.lead_address ?? blast.lead_id ?? '—'}
+                    </td>
+                    <td>
+                      <Badge variant={BLAST_STATUS_BADGE[blast.status] ?? 'neutral'} size="sm">
+                        {blast.status}
+                      </Badge>
+                    </td>
+                    <td>{blast.recipient_count}</td>
+                    <td>{blast.sent_count}</td>
+                    <td class="whitespace-nowrap">{blast.started_at ? formatDateTime(blast.started_at) : '—'}</td>
+                    <td class="whitespace-nowrap">{blast.completed_at ? formatDateTime(blast.completed_at) : '—'}</td>
+                    <td class="text-right">
+                      {blast.lead_id && isAdmin && (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          loading={resendingBlastId === blast.id}
+                          disabled={blast.status === 'pending' || blast.status === 'in_progress'}
+                          onClick={() => resendBlast(blast)}
+                        >
+                          Resend
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </DataTable>
+            <div class="mt-4 flex justify-end">
+              <Pagination page={blastPage} totalPages={blastPages} onPageChange={goToBlastPage} />
+            </div>
+          </CardBody>
+        </Card>
+      ) : (
+        <div class="drawer lg:drawer-open" data-testid="buyers-drawer">
+          <input id="buyers-drawer-toggle" type="checkbox" class="drawer-toggle" />
 
-      {/* ── Buyers table ─────────────────────────────────────────────── */}
-      <Card>
-        <CardBody>
-          <div class="flex items-center justify-between">
-            <CardTitle>Buyer List</CardTitle>
-            <span class="text-sm text-base-content/50">{total} buyer(s)</span>
-          </div>
+          <div class="drawer-content flex flex-col h-[calc(100dvh-9rem)] lg:h-[calc(100vh-7rem)]">
+            {/* Top bar: tabs + dialing */}
+            <div class="bg-base-100 border border-base-300 rounded-box px-2 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 min-h-[4rem]">
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <label
+                  htmlFor="buyers-drawer-toggle"
+                  class="btn btn-primary btn-sm btn-square drawer-button shrink-0 lg:hidden"
+                  aria-label="Open buyer lists"
+                  data-testid="buyer-drawer-toggle-btn"
+                >
+                  ☰
+                </label>
+                <div role="tablist" class="tabs tabs-bordered flex-1 min-w-0 overflow-x-auto">
+                  {openTabs.length === 0 && (
+                    <span class="hidden sm:inline px-4 py-2 text-sm text-base-content/40">
+                      All Buyers — select a queue to begin
+                    </span>
+                  )}
+                  {openTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      class={`tab ${activeListId === tab.id ? 'tab-active font-bold' : ''}`}
+                      onClick={() => onSelectList(tab.id)}
+                    >
+                      {tab.name}
+                      <span
+                        class="ml-2 cursor-pointer text-base-content/50 hover:text-error"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onCloseTab(tab.id);
+                        }}
+                      >
+                        ✕
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {/* Search + filters (server-side; mirrors the agents page) */}
-          <div class="flex flex-wrap items-center gap-2 my-3">
-            <div class="relative w-full max-w-sm">
-              <TextInput
-                type="text"
-                placeholder="🔍 Search by name, phone, or email..."
-                value={search}
-                onInput={(e: any) => setSearch(e.currentTarget.value)}
-                data-testid="buyer-search-input"
-              />
+              <div class="flex flex-wrap items-center gap-2">
+                {dialerHref && (
+                  <Link href={dialerHref} class="btn btn-success btn-sm">
+                    📞 Start Dialing
+                  </Link>
+                )}
+                {activeListId && activeListClaimedByOther && (
+                  <span class="text-xs text-warning px-2">
+                    Claimed by {activeList?.claimed_by_name || 'another caller'}
+                  </span>
+                )}
+              </div>
             </div>
 
-            <label class="flex items-center gap-2 text-sm text-base-content/70">
-              <span class="whitespace-nowrap">Type:</span>
-              <select
-                class="select select-bordered select-sm"
-                value={typeFilter}
-                onChange={(e: any) => setTypeFilter(e.currentTarget.value as BuyerTypeFilter)}
-                data-testid="buyer-type-filter"
+            {/* Data Grid */}
+            <div class="flex-1 overflow-auto p-4 bg-base-200 rounded-box mt-3">
+              {(pageError || listsError) && (
+                <Alert variant="error" className="mb-4">{pageError || listsError}</Alert>
+              )}
+
+              <div class="flex flex-wrap items-center gap-2 mb-4">
+                <div class="relative w-full max-w-sm">
+                  <TextInput
+                    type="text"
+                    placeholder="🔍 Search buyers by name, phone, or email..."
+                    value={search}
+                    onInput={(e: any) => setSearch(e.currentTarget.value)}
+                    data-testid="buyer-search-input"
+                  />
+                </div>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Type:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={typeFilter}
+                    onChange={(e: any) => setTypeFilter(e.currentTarget.value as BuyerTypeFilter)}
+                    data-testid="buyer-type-filter"
+                  >
+                    <option value="all">All Types</option>
+                    {BUYER_TYPES.map((t) => (
+                      <option key={t} value={t}>{t === 'developer' ? 'Developer' : 'Buyer'}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Source:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={sourceFilter}
+                    onChange={(e: any) => setSourceFilter(e.currentTarget.value as BuyerSourceFilter)}
+                    data-testid="buyer-source-filter"
+                  >
+                    <option value="all">All Sources</option>
+                    {BUYER_SOURCES.map((s) => (
+                      <option key={s} value={s}>{buyerSourceLabel(s)}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Market:</span>
+                  <select
+                    class="select select-bordered select-sm min-w-40"
+                    value={marketFilter ?? ''}
+                    onChange={(e: any) => setMarketFilter(e.currentTarget.value || null)}
+                    data-testid="buyer-market-filter"
+                  >
+                    <option value="">All Markets</option>
+                    {[...markets]
+                      .filter((m) => !!m.city)
+                      .sort((a, b) => (a.city ?? '').localeCompare(b.city ?? ''))
+                      .map((m) => (
+                        <option key={`${m.state}-${m.city ?? ''}`} value={`${m.city}, ${m.state}`}>
+                          {m.city}, {m.state}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+
+                {hasActiveFilters && (
+                  <Button size="sm" variant="ghost" onClick={clearFilters} data-testid="buyer-clear-filters">
+                    Clear
+                  </Button>
+                )}
+              </div>
+
+              {isNoAnswerView && (
+                <p class="text-xs text-base-content/50 mb-3">
+                  No Answer redials are scoped to the selected market; each buyer is
+                  hidden after two No Answer dispositions.
+                </p>
+              )}
+
+              <DataTable
+                framed
+                pinRows
+                className="min-w-[900px]"
+                head={
+                  <>
+                    <th>Full Name</th>
+                    <th>Phone</th>
+                    <th>Email</th>
+                    <th>Markets</th>
+                    <th>Source</th>
+                    <th>Last Contacted</th>
+                    {isNoAnswerView && <th>No Answer</th>}
+                    <th></th>
+                  </>
+                }
               >
-                <option value="all">All Types</option>
-                {BUYER_TYPES.map((t) => (
-                  <option key={t} value={t}>{t === 'developer' ? 'Developer' : 'Buyer'}</option>
-                ))}
-              </select>
-            </label>
-
-            <label class="flex items-center gap-2 text-sm text-base-content/70">
-              <span class="whitespace-nowrap">Source:</span>
-              <select
-                class="select select-bordered select-sm"
-                value={sourceFilter}
-                onChange={(e: any) => setSourceFilter(e.currentTarget.value as BuyerSourceFilter)}
-                data-testid="buyer-source-filter"
-              >
-                <option value="all">All Sources</option>
-                {BUYER_SOURCES.map((s) => (
-                  <option key={s} value={s}>{buyerSourceLabel(s)}</option>
-                ))}
-              </select>
-            </label>
-
-            <label class="flex items-center gap-2 text-sm text-base-content/70">
-              <span class="whitespace-nowrap">Market:</span>
-              <select
-                class="select select-bordered select-sm min-w-40"
-                value={marketFilter ?? ''}
-                onChange={(e: any) => setMarketFilter(e.currentTarget.value || null)}
-                data-testid="buyer-market-filter"
-              >
-                <option value="">All Markets</option>
-                {[...markets]
-                  .sort((a, b) => a.city.localeCompare(b.city))
-                  .map((m) => (
-                    <option key={m.id} value={`${m.city}, ${m.state}`}>
-                      {m.city}, {m.state}
-                    </option>
-                  ))}
-              </select>
-            </label>
-
-            {hasActiveFilters && (
-              <Button size="sm" variant="ghost" onClick={clearFilters} data-testid="buyer-clear-filters">
-                Clear
-              </Button>
-            )}
-          </div>
-
-          <DataTable
-            framed={false}
-            className="min-w-[640px]"
-            head={
-              <>
-                <th>Name</th>
-                <th>Phone</th>
-                <th>Email</th>
-                <th>Markets</th>
-                <th>Source</th>
-                <th></th>
-              </>
-            }
-          >
-            {isLoading ? (
-              <TableLoadingRow colSpan={6} />
-            ) : buyers.length === 0 ? (
-              <TableEmptyRow colSpan={6} message="No buyers yet — add one or share the signup form on the main website." />
-            ) : (
-              buyers.map((buyer) => (
-                <tr key={buyer.id}>
-                  <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
-                  <td class="whitespace-nowrap">{buyer.phone}</td>
-                  <td class="whitespace-nowrap">{buyer.email || '—'}</td>
-                  <td>
-                    {buyer.is_nationwide ? (
-                      <Badge variant="warning" size="sm">Nationwide</Badge>
-                    ) : (
-                      <div class="flex flex-wrap gap-1">
-                        {buyer.markets.map((market) => (
-                          <Badge key={market.id} variant="info" size="sm">
-                            {formatBuyerMarket(market)}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                  </td>
-                  <td class="whitespace-nowrap">
-                    {buyer.source === 'facebook' && buyer.facebook_url && isHttpUrl(buyer.facebook_url) ? (
-                      <a
-                        href={buyer.facebook_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open Facebook profile in a new tab"
-                        class="inline-flex items-center gap-1 text-info hover:underline"
-                        data-testid="buyer-facebook-link"
-                      >
-                        <FacebookIcon size={16} />
-                        <span class="text-xs">Facebook ↗</span>
-                      </a>
-                    ) : (
-                      <Badge variant={SOURCE_BADGE_VARIANT[buyer.source] ?? 'neutral'} size="sm">
-                        {buyerSourceLabel(buyer.source)}
-                      </Badge>
-                    )}
-                  </td>
-                  <td class="text-right space-x-2 whitespace-nowrap">
-                    <Button size="xs" variant="ghost" onClick={() => openDetailsModal(buyer)} data-testid="buyer-details-button">
-                      Details
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => openEditModal(buyer)}>
-                      Edit
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="error"
-                      outline
-                      loading={busyBuyerId === buyer.id}
-                      onClick={() => deleteBuyer(buyer)}
+                {isLoading ? (
+                  <TableLoadingRow colSpan={colSpan} />
+                ) : buyers.length === 0 ? (
+                  <TableEmptyRow colSpan={colSpan} message="No buyers in this list." />
+                ) : (
+                  buyers.map((buyer) => (
+                    <tr
+                      key={buyer.id}
+                      class="cursor-pointer hover:bg-base-200 transition-colors"
+                      onClick={() => openDetailsModal(buyer)}
                     >
-                      Delete
-                    </Button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </DataTable>
+                      <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
+                      <td class="whitespace-nowrap">{buyer.phone}</td>
+                      <td class="whitespace-nowrap">{buyer.email || '—'}</td>
+                      <td>
+                        {buyer.is_nationwide ? (
+                          <Badge variant="warning" size="sm">Nationwide</Badge>
+                        ) : (
+                          <div class="flex flex-wrap gap-1">
+                            {buyer.markets.map((market) => (
+                              <Badge key={market.id} variant="info" size="sm">
+                                {formatBuyerMarket(market)}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td class="whitespace-nowrap">
+                        {buyer.source === 'facebook' && buyer.facebook_url && isHttpUrl(buyer.facebook_url) ? (
+                          <a
+                            href={buyer.facebook_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open Facebook profile in a new tab"
+                            class="inline-flex items-center gap-1 text-info hover:underline"
+                            data-testid="buyer-facebook-link"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <FacebookIcon size={16} />
+                            <span class="text-xs">Facebook ↗</span>
+                          </a>
+                        ) : (
+                          <Badge variant={SOURCE_BADGE_VARIANT[buyer.source] ?? 'neutral'} size="sm">
+                            {buyerSourceLabel(buyer.source)}
+                          </Badge>
+                        )}
+                      </td>
+                      <td class="text-sm text-base-content/60 whitespace-nowrap">
+                        {buyer.last_contacted_at ? formatDateTimeShort(buyer.last_contacted_at) : '—'}
+                      </td>
+                      {isNoAnswerView && (
+                        <td class="text-sm text-base-content/60">{buyer.no_answer_count}</td>
+                      )}
+                      <td class="text-right whitespace-nowrap">
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={(e: any) => {
+                            e.stopPropagation();
+                            openDetailsModal(buyer);
+                          }}
+                          data-testid="buyer-details-button"
+                        >
+                          Details
+                        </Button>
+                        {isAdmin && (
+                          <>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={(e: any) => {
+                                e.stopPropagation();
+                                openEditModal(buyer);
+                              }}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="error"
+                              outline
+                              loading={busyBuyerId === buyer.id}
+                              onClick={(e: any) => {
+                                e.stopPropagation();
+                                void deleteBuyer(buyer);
+                              }}
+                            >
+                              Delete
+                            </Button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </DataTable>
 
-          <div class="mt-4 flex justify-end">
-            <Pagination page={page} totalPages={pages} onPageChange={goToPage} />
+              <div class="flex items-center justify-between mt-4 px-1">
+                <div class="text-sm text-base-content/50">
+                  Total: {totalCount} buyer{totalCount !== 1 ? 's' : ''}
+                  {isSystemView && activeListId ? ' in this queue' : ''}
+                </div>
+                <Pagination page={currentPage} totalPages={totalPages} onPageChange={onPageChange} />
+              </div>
+            </div>
           </div>
-        </CardBody>
-      </Card>
 
-      {/* ── Blast history ────────────────────────────────────────────── */}
-      <Card>
-        <CardBody>
-          <CardTitle>Buyer Blast History</CardTitle>
-          <p class="text-sm text-base-content/50 mb-3">
-            Every lead that went Under Contract was blasted to its market's buyers
-            automatically; resend forces a fresh blast for the same lead.
-          </p>
-
-          {blastNotice && <Alert variant="info">{blastNotice}</Alert>}
-          {blastError && <Alert variant="error">{blastError}</Alert>}
-          {blastActionError && <Alert variant="error">{blastActionError}</Alert>}
-          {marketsError && (
-            <Alert variant="warning">
-              Market data unavailable ({marketsError}) — states still work for new buyers.
-            </Alert>
-          )}
-
-          <DataTable
-            framed={false}
-            className="min-w-[760px]"
-            head={
-              <>
-                <th>Lead</th>
-                <th>Status</th>
-                <th>Recipients</th>
-                <th>Sent</th>
-                <th>Started</th>
-                <th>Finished</th>
-                <th></th>
-              </>
-            }
-          >
-            {blastLoading ? (
-              <TableLoadingRow colSpan={7} />
-            ) : blasts.length === 0 ? (
-              <TableEmptyRow colSpan={7} message="No blasts yet — blasts fire automatically when a lead goes Under Contract." />
-            ) : (
-              blasts.map((blast) => (
-                <tr key={blast.id}>
-                  <td class="max-w-64 truncate" title={blast.lead_address ?? ''}>
-                    {blast.lead_address ?? blast.lead_id ?? '—'}
-                  </td>
-                  <td>
-                    <Badge variant={BLAST_STATUS_BADGE[blast.status] ?? 'neutral'} size="sm">
-                      {blast.status}
-                    </Badge>
-                  </td>
-                  <td>{blast.recipient_count}</td>
-                  <td>{blast.sent_count}</td>
-                  <td class="whitespace-nowrap">{blast.started_at ? formatDateTime(blast.started_at) : '—'}</td>
-                  <td class="whitespace-nowrap">{blast.completed_at ? formatDateTime(blast.completed_at) : '—'}</td>
-                  <td class="text-right">
-                    {blast.lead_id && (
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        outline
-                        loading={resendingBlastId === blast.id}
-                        disabled={blast.status === 'pending' || blast.status === 'in_progress'}
-                        onClick={() => resendBlast(blast)}
+          {/* Left Sidebar — Buyer Lists */}
+          <div class="drawer-side z-40 top-16 h-[calc(100dvh-4rem)] lg:top-0 lg:h-full">
+            <label htmlFor="buyers-drawer-toggle" aria-label="close sidebar" class="drawer-overlay"></label>
+            <aside class="w-80 bg-base-100 border-r border-base-300 min-h-full flex flex-col">
+              <div class="p-4 border-b border-base-300">
+                <h2 class="font-bold text-xl">Buyer Lists</h2>
+              </div>
+              {claimError && (
+                <div class="p-2">
+                  <Alert variant="warning" className="text-sm" role="alert">
+                    {claimError}
+                    <button type="button" class="btn btn-ghost btn-xs ml-2" onClick={onClearClaimError} aria-label="Dismiss">
+                      ✕
+                    </button>
+                  </Alert>
+                </div>
+              )}
+              {listDeleteError && (
+                <div class="p-2">
+                  <Alert variant="error" className="text-sm" role="alert">
+                    {listDeleteError}
+                    <button type="button" class="btn btn-ghost btn-xs ml-2" onClick={onClearListDeleteError} aria-label="Dismiss">
+                      ✕
+                    </button>
+                  </Alert>
+                </div>
+              )}
+              <div class="p-2 overflow-y-auto flex-1">
+                <div class="px-2 pt-1 pb-2">
+                  <CampaignListPicker
+                    lists={customBuyerLists(campaignLists)}
+                    value={activeListId}
+                    onSelect={(listId) => onSelectList(listId)}
+                    onCreate={onCreateList}
+                    placeholder="Jump to a custom buyer list…"
+                    testId="buyers-custom-list-picker"
+                  />
+                </div>
+                <ul class="menu menu-md rounded-box">
+                  <li>
+                    <button
+                      type="button"
+                      class={!activeListId ? 'active font-bold' : ''}
+                      onClick={() => onSelectList(null)}
+                    >
+                      👥 All Buyers
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class={activeListId === 'buyer-active-deals-list' ? 'active font-bold' : ''}
+                      onClick={() => onSelectList('buyer-active-deals-list')}
+                    >
+                      🤝 Active Deals
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class={activeListId === 'buyer-nurture-list' ? 'active font-bold' : ''}
+                      onClick={() => onSelectList('buyer-nurture-list')}
+                    >
+                      🌱 Nurture
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class={activeListId === 'buyer-no-answer-list' ? 'active font-bold' : ''}
+                      onClick={() => onSelectList('buyer-no-answer-list')}
+                    >
+                      🚫 No Answer
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class={activeListId === 'buyer-call-again-list' ? 'active font-bold' : ''}
+                      onClick={() => onSelectList('buyer-call-again-list')}
+                    >
+                      🔁 Call Again
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class={activeListId === 'buyer-texted-back-list' ? 'active font-bold' : ''}
+                      onClick={() => onSelectList('buyer-texted-back-list')}
+                    >
+                      💬 Texted Back
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      class={activeListId === 'buyer-callbacks-list' ? 'active font-bold' : ''}
+                      onClick={() => onSelectList('buyer-callbacks-list')}
+                    >
+                      📞 Callbacks
+                    </button>
+                  </li>
+                  <li class="menu-title mt-4"><span>Campaign Lists</span></li>
+                  {customBuyerLists(campaignLists).map((listItem) => (
+                    <li key={listItem.id}>
+                      <button
+                        type="button"
+                        class={activeListId === listItem.id ? 'active font-bold' : ''}
+                        onClick={() => onSelectList(listItem.id)}
                       >
-                        Resend
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </DataTable>
-
-          <div class="mt-4 flex justify-end">
-            <Pagination page={blastPage} totalPages={blastPages} onPageChange={goToBlastPage} />
+                        <span class="flex-1 min-w-0 truncate text-left">{listItem.name}</span>
+                        {listItem.last_texted_at && (
+                          <Badge variant="success" size="xs" className="ml-1 flex-shrink-0">
+                            Texted
+                          </Badge>
+                        )}
+                        <ListClaimControls
+                          list={listItem}
+                          busyListId={claimBusyListId}
+                          canClaimHere={canClaimHere}
+                          canAdminRelease={canAdminRelease}
+                          isClaimedByMe={isClaimedByMe}
+                          onClaimList={onClaimList}
+                          onUnclaimList={onUnclaimList}
+                        />
+                        {canDeleteLists && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title="Delete list and move members to trash"
+                            aria-label={`Delete list ${listItem.name}`}
+                            class="btn btn-ghost btn-xs text-error flex-shrink-0"
+                            data-testid={`delete-list-${listItem.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDeleteList(listItem.id);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onDeleteList(listItem.id);
+                              }
+                            }}
+                          >
+                            🗑
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </aside>
           </div>
-        </CardBody>
-      </Card>
+        </div>
+      )}
 
-      {/* ── Details modal ────────────────────────────────────────────── */}
-      <BuyerDetailsModal
-        isOpen={isDetailsOpen}
-        buyer={detailsBuyer}
-        onClose={closeDetailsModal}
-        onEdit={editFromDetails}
-      />
-
-      {/* ── Editor modal ─────────────────────────────────────────────── */}
-      <Modal
-        open={isEditorOpen}
-        onClose={closeEditor}
-        title={editingBuyer ? `Edit: ${editingBuyer.full_name}` : 'Add Buyer'}
-        lockClose={isSaving}
-      >
-        {/* Key remounts the form per buyer so edit prefill stays simple. */}
+      {/* Create/edit buyer (admin) */}
+      <Modal open={isEditorOpen} onClose={closeEditor} maxWidth="2xl" testId="buyer-editor-modal">
+        <h2 class="font-bold text-xl mb-4">{editingBuyer ? 'Edit Buyer' : 'Add Buyer'}</h2>
         <BuyerForm
-          key={editingBuyer?.id ?? 'new'}
           buyer={editingBuyer}
           isSaving={isSaving}
           saveError={saveError}
@@ -588,14 +914,24 @@ export function BuyersPresenter({
         />
       </Modal>
 
-      {/* ── Batch text buyers modal ─────────────────────────────────── */}
+      <BuyerDetailsModal
+        isOpen={isDetailsOpen}
+        buyer={detailsBuyer}
+        onClose={closeDetailsModal}
+        onEdit={editFromDetails}
+        canEdit={isAdmin}
+        listName={detailsListName}
+        loadCallLogs={loadCallLogs}
+        createRecordingAudioUrl={createRecordingAudioUrl}
+      />
+
       <SmsBatchComposer
         open={isBatchTextOpen}
         onClose={() => setIsBatchTextOpen(false)}
+        onSend={onBatchText}
         busy={batchTextSending}
         error={batchTextError}
-        prefill={{ audience: 'buyer', templateKey: 'buyer_deal' }}
-        onSend={onBatchText}
+        prefill={{ audience: 'buyer' }}
       />
     </div>
   );

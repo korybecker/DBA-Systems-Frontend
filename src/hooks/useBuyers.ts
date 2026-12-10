@@ -1,39 +1,60 @@
 /**
  * frontend/src/hooks/useBuyers.ts
  *
- * All state, side effects, and API interaction for the ADMIN Buyers page
- * (/admin/buyers): the paginated buyer list with markets, the create/edit
- * editor modal, soft-delete, the blast history table, and the force-resend
- * action (202-accepted task-queue contract).
+ * Buyer dialer page state. Buyers are first-class dialer entities (migration
+ * 073): the page mirrors the Agents list/dialer surface with All Buyers +
+ * Active Deals / Nurture / No Answer / Call Again / Texted Back / Callbacks
+ * system queues and custom BUYER campaign lists.
  *
- * Three independent useApiData loads (buyers / blast history / market picker
- * data) so mutations refetch exactly what they invalidate.
+ * Server state: buyer page rows, campaign lists, list claims, markets, blast
+ * history. Local state: dialer filters, modals, batch-text composer.
+ *
+ * The No-Answer market filter is passed through to GET /api/buyers; the
+ * backend computes the min-count floor inside that market so a market-scoped
+ * redial queue drains independently of other markets.
  */
 
-import { useCallback, useState } from 'preact/hooks';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import {
   apiCreateBuyer,
+  apiCreateRecordingAudioUrl,
   apiDeleteBuyer,
-  apiGetBlastHistory,
   apiGetBuyers,
-  apiGetMarkets,
+  apiGetBlastHistory,
+  apiGetBuyerMarkets,
+  apiGetCallLogs,
   apiSendSmsBatch,
   apiTriggerBlast,
   apiUpdateBuyer,
+  type CallLog,
 } from '../api/client';
-import type { BlastHistoryItem, Buyer, BuyerPayload, Market, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../lib/types';
+import type {
+  BlastHistoryItem,
+  Buyer,
+  BuyerListResponse,
+  BuyerMarketOption,
+  BuyerPayload,
+  SmsBatchRecipient,
+  SmsBatchResult,
+  SmsTemplateKey,
+} from '../lib/types';
 import { useApiData } from './useApiData';
 import { useDebounce } from './useDebounce';
+import { useListPage } from './useListPage';
+import type { UseListPageResult } from './useListPage';
+import { SYSTEM_BUYER_LISTS } from '../lib/campaignLists';
 
-const BUYERS_PER_PAGE = 10;
 const BLASTS_PER_PAGE = 10;
 
 // Buyer vocabulary mirrors backend VALID_BUYER_TYPES / VALID_BUYER_SOURCES
 // (buyers/schemas.py) and the DB CHECK constraints — change all copies together.
 export const BUYER_TYPES = ['buyer', 'developer'] as const;
-export const BUYER_SOURCES = ['manual', 'public_form', 'dialer', 'facebook'] as const;
+export const BUYER_SOURCES = ['manual', 'public_form', 'dialer', 'facebook', 'import'] as const;
 export type BuyerTypeFilter = (typeof BUYER_TYPES)[number] | 'all';
 export type BuyerSourceFilter = (typeof BUYER_SOURCES)[number] | 'all';
+
+/** Well-known buyer dialer queues (mirror backend db/system_lists.py). */
+export const BUYER_SYSTEM_LISTS = SYSTEM_BUYER_LISTS;
 
 /** Human label for a buyer source badge (self-signed = public_form). */
 export function buyerSourceLabel(source: Buyer['source']): string {
@@ -44,20 +65,19 @@ export function buyerSourceLabel(source: Buyer['source']): string {
       return 'dialer';
     case 'facebook':
       return 'facebook';
+    case 'import':
+      return 'imported';
     default:
       return 'manual';
   }
 }
 
 export interface UseBuyersResult {
-  // Buyer list
-  buyers: Buyer[];
-  total: number;
-  page: number;
-  pages: number;
-  isLoading: boolean;
-  error: string | null;
-  goToPage: (page: number) => void;
+  // Page-level tab (dialer vs blast history)
+  activeTab: 'buyers' | 'blasts';
+  setActiveTab: (tab: 'buyers' | 'blasts') => void;
+  // List page (tabs, sidebar, pagination, claims, custom lists)
+  list: UseListPageResult<Buyer, BuyerListResponse>;
   // Search + filters (server-side, mirroring the agents page)
   search: string;
   setSearch: (value: string) => void;
@@ -69,25 +89,31 @@ export interface UseBuyersResult {
   setMarketFilter: (value: string | null) => void;
   hasActiveFilters: boolean;
   clearFilters: () => void;
-  // Details modal (read-only profile with an Edit affordance)
+  // Details modal (profile + call recordings)
   isDetailsOpen: boolean;
   detailsBuyer: Buyer | null;
   openDetailsModal: (buyer: Buyer) => void;
   closeDetailsModal: () => void;
   editFromDetails: () => void;
+  loadCallLogs: (params: {
+    leadId?: string | null;
+    agentId?: string | null;
+    buyerId?: string | null;
+  }) => Promise<CallLog[]>;
+  createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
   // Editor modal (create + edit share one form)
   isEditorOpen: boolean;
   editingBuyer: Buyer | null;
   openCreateModal: () => void;
   openEditModal: (buyer: Buyer) => void;
   closeEditor: () => void;
+  saveBuyer: (payload: BuyerPayload) => Promise<void>;
   isSaving: boolean;
   saveError: string | null;
-  saveBuyer: (payload: BuyerPayload) => Promise<void>;
   // Soft-delete
-  busyBuyerId: string | null;
   deleteBuyer: (buyer: Buyer) => Promise<void>;
-  // Blast history + force resend
+  busyBuyerId: string | null;
+  // Blast history
   blasts: BlastHistoryItem[];
   blastTotal: number;
   blastPage: number;
@@ -100,7 +126,7 @@ export interface UseBuyersResult {
   blastNotice: string | null;
   blastActionError: string | null;
   // Market picker data for the editor form
-  markets: Market[];
+  markets: BuyerMarketOption[];
   marketsError: string | null;
   // Batch text buyers (admin toolbar)
   isBatchTextOpen: boolean;
@@ -115,8 +141,8 @@ export interface UseBuyersResult {
   ) => Promise<SmsBatchResult>;
 }
 
-export function useBuyers(): UseBuyersResult {
-  const [page, setPage] = useState(1);
+export function useBuyers(canViewBlasts = false): UseBuyersResult {
+  const [activeTab, setActiveTab] = useState<'buyers' | 'blasts'>('buyers');
   const [blastPage, setBlastPage] = useState(1);
 
   // ── Search + filters (server-side) ─────────────────────────────────────
@@ -129,46 +155,52 @@ export function useBuyers(): UseBuyersResult {
   // Any filter change resets to page 1 so the results stay coherent.
   const setSearch = useCallback((value: string) => {
     setSearchValue(value);
-    setPage(1);
   }, []);
   const setTypeFilter = useCallback((value: BuyerTypeFilter) => {
     setTypeFilterValue(value);
-    setPage(1);
   }, []);
   const setSourceFilter = useCallback((value: BuyerSourceFilter) => {
     setSourceFilterValue(value);
-    setPage(1);
   }, []);
   const setMarketFilter = useCallback((value: string | null) => {
     setMarketFilterValue(value);
-    setPage(1);
   }, []);
   const clearFilters = useCallback(() => {
     setSearchValue('');
     setTypeFilterValue('all');
     setSourceFilterValue('all');
     setMarketFilterValue(null);
-    setPage(1);
   }, []);
 
-  // ── Buyers list ────────────────────────────────────────────────────────
-  const {
-    data: buyersData,
-    error,
-    isLoading,
-    refetch: refetchBuyers,
-  } = useApiData(
-    () =>
+  // ── Buyer list page (tabs, claims, pagination) ─────────────────────────
+  const list = useListPage<Buyer, BuyerListResponse>({
+    listType: 'BUYER',
+    systemLists: BUYER_SYSTEM_LISTS,
+    systemListType: 'BUYER',
+    accessFlag: 'prospect_dialer_access',
+    deleteListConfirm:
+      'Delete this buyer list? Every buyer on it leaves the dialer and is soft-deleted.',
+    rowsPerPage: 50,
+    fetchPage: ({ activeListId, currentPage, perPage }) =>
       apiGetBuyers({
-        page,
-        per_page: BUYERS_PER_PAGE,
+        page: currentPage,
+        per_page: perPage,
+        list_id: activeListId ?? undefined,
         search: debouncedSearch.trim() || undefined,
         buyer_type: typeFilter === 'all' ? undefined : typeFilter,
         source: sourceFilter === 'all' ? undefined : sourceFilter,
         market: marketFilter ?? undefined,
       }),
-    [page, debouncedSearch, typeFilter, sourceFilter, marketFilter],
-  );
+    pageDeps: () => [debouncedSearch, typeFilter, sourceFilter, marketFilter],
+  });
+  const { onPageChange } = list;
+
+  // Any filter change resets the page (the list hook owns the page counter).
+  useEffect(() => {
+    onPageChange(1);
+    // Filter values are the trigger; onPageChange is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSearch, typeFilter, sourceFilter, marketFilter]);
 
   // ── Blast history ──────────────────────────────────────────────────────
   const {
@@ -177,15 +209,18 @@ export function useBuyers(): UseBuyersResult {
     isLoading: blastLoading,
     refetch: refetchBlasts,
   } = useApiData(
-    () => apiGetBlastHistory({ page: blastPage, per_page: BLASTS_PER_PAGE }),
-    [blastPage],
+    () =>
+      canViewBlasts
+        ? apiGetBlastHistory({ page: blastPage, per_page: BLASTS_PER_PAGE })
+        : Promise.resolve({ items: [], total: 0, page: 1, per_page: BLASTS_PER_PAGE, pages: 0 }),
+    [blastPage, canViewBlasts],
   );
 
   // ── Market picker data (static — loads once) ───────────────────────────
-  const {
-    data: markets,
-    error: marketsError,
-  } = useApiData<Market[]>(() => apiGetMarkets(), []);
+  const { data: markets, error: marketsError } = useApiData<BuyerMarketOption[]>(
+    () => apiGetBuyerMarkets(),
+    [],
+  );
 
   // ── Batch text buyers (admin toolbar) ──────────────────────────────────
   const [isBatchTextOpen, setIsBatchTextOpen] = useState(false);
@@ -249,17 +284,17 @@ export function useBuyers(): UseBuyersResult {
         }
         setIsEditorOpen(false);
         setEditingBuyer(null);
-        await refetchBuyers();
+        await list.refetchPage();
       } catch (err) {
         setSaveError(err instanceof Error ? err.message : 'Failed to save buyer');
       } finally {
         setIsSaving(false);
       }
     },
-    [editingBuyer, refetchBuyers],
+    [editingBuyer, list],
   );
 
-  // ── Details modal (read-only profile) ──────────────────────────────────
+  // ── Details modal (read-only profile + call history) ───────────────────
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [detailsBuyer, setDetailsBuyer] = useState<Buyer | null>(null);
 
@@ -273,7 +308,7 @@ export function useBuyers(): UseBuyersResult {
     setDetailsBuyer(null);
   }, []);
 
-  // Hand the profiles over to the shared editor form, closing the details view.
+  // Hand the profile over to the shared editor form, closing the details view.
   const editFromDetails = useCallback(() => {
     if (detailsBuyer) {
       setEditingBuyer(detailsBuyer);
@@ -284,6 +319,12 @@ export function useBuyers(): UseBuyersResult {
     setDetailsBuyer(null);
   }, [detailsBuyer]);
 
+  const loadCallLogs = useCallback(
+    (params: { leadId?: string | null; agentId?: string | null; buyerId?: string | null }) =>
+      apiGetCallLogs(params),
+    [],
+  );
+
   // ── Soft-delete ────────────────────────────────────────────────────────
   const [busyBuyerId, setBusyBuyerId] = useState<string | null>(null);
 
@@ -293,12 +334,12 @@ export function useBuyers(): UseBuyersResult {
       setBusyBuyerId(buyer.id);
       try {
         await apiDeleteBuyer(buyer.id);
-        await refetchBuyers();
+        await list.refetchPage();
       } finally {
         setBusyBuyerId(null);
       }
     },
-    [refetchBuyers],
+    [list],
   );
 
   // ── Blast history + force resend ───────────────────────────────────────
@@ -336,18 +377,20 @@ export function useBuyers(): UseBuyersResult {
     [refetchBlasts],
   );
 
-  const goToPage = useCallback((p: number) => setPage(p), []);
-  const goToBlastPage = useCallback((p: number) => setBlastPage(p), []);
+  const blasts = blastsData?.items ?? [];
+  const blastTotal = blastsData?.total ?? 0;
+  const blastPages = blastsData?.pages ?? 1;
+
+  const hasActiveFilters =
+    search.trim().length > 0 ||
+    typeFilter !== 'all' ||
+    sourceFilter !== 'all' ||
+    marketFilter !== null;
 
   return {
-    buyers: buyersData?.items ?? [],
-    total: buyersData?.total ?? 0,
-    page,
-    pages: buyersData?.pages ?? 0,
-    isLoading,
-    error,
-    goToPage,
-    // Search + filters
+    activeTab,
+    setActiveTab,
+    list,
     search,
     setSearch,
     typeFilter,
@@ -356,42 +399,38 @@ export function useBuyers(): UseBuyersResult {
     setSourceFilter,
     marketFilter,
     setMarketFilter,
-    hasActiveFilters:
-      search.trim() !== '' ||
-      typeFilter !== 'all' ||
-      sourceFilter !== 'all' ||
-      marketFilter !== null,
+    hasActiveFilters,
     clearFilters,
-    // Details modal
     isDetailsOpen,
     detailsBuyer,
     openDetailsModal,
     closeDetailsModal,
     editFromDetails,
+    loadCallLogs,
+    createRecordingAudioUrl: apiCreateRecordingAudioUrl,
     isEditorOpen,
     editingBuyer,
     openCreateModal,
     openEditModal,
     closeEditor,
+    saveBuyer,
     isSaving,
     saveError,
-    saveBuyer,
-    busyBuyerId,
     deleteBuyer,
-    blasts: blastsData?.items ?? [],
-    blastTotal: blastsData?.total ?? 0,
+    busyBuyerId,
+    blasts,
+    blastTotal,
     blastPage,
-    blastPages: blastsData?.pages ?? 0,
+    blastPages,
     blastLoading,
     blastError,
-    goToBlastPage,
+    goToBlastPage: setBlastPage,
     resendBlast,
     resendingBlastId,
     blastNotice,
     blastActionError,
     markets: markets ?? [],
     marketsError,
-    // Batch text buyers (admin toolbar)
     isBatchTextOpen,
     setIsBatchTextOpen,
     batchTextSending,

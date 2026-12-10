@@ -508,7 +508,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       setStatus('dialing');
       setActiveContact({ phone: phoneNumber });
       setIsMuted(false);
-      apiPostMockCall(options.leadId || null, options.agentId || null)
+      apiPostMockCall(options.leadId || null, options.agentId || null, options.buyerId || null)
         .then(({ call_sid }) => {
           mockCallSidRef.current = call_sid;
           lastCallSidRef.current = call_sid;
@@ -541,6 +541,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         To: phoneNumber,
         ...(options.leadId && { lead_id: options.leadId }),
         ...(options.agentId && { agent_id: options.agentId }),
+        ...(options.buyerId && { buyer_id: options.buyerId }),
         ...(options.conferenceRoom && { conference_room: options.conferenceRoom }),
         ...(options.role && { role: options.role }),
         ...(operator && { operator }),
