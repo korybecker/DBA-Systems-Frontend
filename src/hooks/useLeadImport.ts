@@ -1,27 +1,42 @@
 /**
  * frontend/src/hooks/useLeadImport.ts
  *
- * State and side effects for the Off-Market CSV bulk import page:
+ * State and side effects for the CSV bulk import page:
  * file reading/parsing, column preview, and the import POST itself.
+ *
+ * The same page serves two intake flows:
+ * - seller/prospect imports (default `/import`)
+ * - buyer imports launched from the Buyers page (`/import?mode=buyers`).
+ *   Buyer mode is locked to `is_buyer_list=true` and defaults the source to
+ *   Propwire Buyer, which is the cash-buyers export format.
  */
 
-import { useState, useCallback } from 'preact/hooks';
+import { useState, useCallback, useMemo } from 'preact/hooks';
 import { apiImportLeads } from '../api/client';
 import { parseCsv } from '../lib/csv';
+import { LEAD_SOURCES } from './useLeads';
+
+export const BUYER_IMPORT_SOURCE = 'Propwire Buyer';
 
 export interface CsvColumn {
   name: string;
   sample: string;
 }
 
-export function useLeadImport() {
+export interface UseLeadImportOptions {
+  /** Buyer import launched from the Buyers page; locks the buyer-list flag. */
+  buyerMode?: boolean;
+}
+
+export function useLeadImport(options: UseLeadImportOptions = {}) {
+  const buyerMode = options.buyerMode ?? false;
   const [listName, setListName] = useState('');
-  const [isBuyerList, setIsBuyerList] = useState(false);
-  // Required default source: a CSV without a `lead_source` column used to
-  // import NULL rows that later surfaced as "Unknown" in Source ROI. The
-  // operator now attributes the list once and every unattributed row inherits
-  // it.
-  const [defaultSource, setDefaultSource] = useState('');
+  const [isBuyerList, setIsBuyerList] = useState(buyerMode);
+  // Buyer imports default to the Propwire cash-buyers source so a buyer CSV
+  // never lands unattributed (and the backend buyer adapter keeps it).
+  const [defaultSource, setDefaultSource] = useState(
+    buyerMode ? BUYER_IMPORT_SOURCE : '',
+  );
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsedColumns, setParsedColumns] = useState<CsvColumn[]>([]);
   const [parsedRowCount, setParsedRowCount] = useState(0);
@@ -29,6 +44,26 @@ export function useLeadImport() {
   const [isImporting, setIsImporting] = useState(false);
   const [importResult, setImportResult] = useState<{ imported_count: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Seller sources stay canonical; the buyer export value is only offered when
+  // the buyer flag is on, because it is not a generic seller source.
+  const sourceOptions = useMemo<readonly string[]>(
+    () =>
+      isBuyerList && !(LEAD_SOURCES as readonly string[]).includes(BUYER_IMPORT_SOURCE)
+        ? [...LEAD_SOURCES, BUYER_IMPORT_SOURCE]
+        : LEAD_SOURCES,
+    [isBuyerList],
+  );
+
+  const handleBuyerListChange = useCallback((value: boolean) => {
+    setIsBuyerList(value);
+    // Switching into buyer mode should not leave the required source blank;
+    // switching out must not keep a buyer-only option selected.
+    setDefaultSource((current) => {
+      if (value) return current || BUYER_IMPORT_SOURCE;
+      return current === BUYER_IMPORT_SOURCE ? '' : current;
+    });
+  }, []);
 
   const handleFileSelect = useCallback((selectedFile: File) => {
     setFileName(selectedFile.name);
@@ -86,6 +121,8 @@ export function useLeadImport() {
   return {
     listName,
     isBuyerList,
+    isBuyerMode: buyerMode,
+    sourceOptions,
     defaultSource,
     fileName,
     parsedColumns,
@@ -93,8 +130,10 @@ export function useLeadImport() {
     isImporting,
     importResult,
     error,
+    backHref: buyerMode ? '/buyers' : '/prospects',
+    backLabel: buyerMode ? 'Back to Buyers' : 'Back to Prospects',
     onListNameChange: setListName,
-    onBuyerListChange: setIsBuyerList,
+    onBuyerListChange: handleBuyerListChange,
     onDefaultSourceChange: setDefaultSource,
     onFileSelect: handleFileSelect,
     onImport: handleImport,

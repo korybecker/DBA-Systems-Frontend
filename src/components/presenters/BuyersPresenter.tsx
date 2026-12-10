@@ -398,6 +398,13 @@ export function BuyersPresenter({
                 </button>
               )}
             </div>
+            <Link
+              href="/import?mode=buyers"
+              class="btn btn-secondary btn-sm"
+              data-testid="buyers-import-csv-link"
+            >
+              📥 Import CSV
+            </Link>
             {isAdmin && activeTab === 'buyers' && (
               <>
                 <Button size="sm" variant="primary" outline onClick={() => setIsBatchTextOpen(true)} data-testid="batch-text-buyers-button">
