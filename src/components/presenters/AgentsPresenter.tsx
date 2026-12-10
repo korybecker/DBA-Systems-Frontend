@@ -23,7 +23,7 @@ import {
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { CampaignListPicker } from '../common/CampaignListPicker';
-import { customAgentLists } from '../../lib/campaignLists';
+import { customAgentLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import { formatDateTimeShort } from '../../lib/format';
 
 interface AgentsPresenterProps {
@@ -131,6 +131,15 @@ export function AgentsPresenter({
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
 
+  // Decision: the All view is dialable only when a filter is active. A real
+  // list keeps its existing queue URL; the All view uses the synthetic ad-hoc
+  // marker plus the selected market so the queue is built from filters.
+  const dialerHref = activeListId
+    ? `/dialer/${activeListId}?type=agent`
+    : selectedMarket && agents.length > 0
+      ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=agent&market=${encodeURIComponent(selectedMarket)}`
+      : null;
+
   // Callbacks view adds a "Last Callback" column (most recent missed inbound
   // call) so callers don't have to open each agent to see when they called.
   const isCallbacksView = activeListId === 'agent-callbacks-list';
@@ -187,8 +196,8 @@ export function AgentsPresenter({
 
           {/* Action Buttons */}
           <div class="flex flex-wrap items-center gap-2">
-            {activeListId && agents.length > 0 && !activeListClaimedByOther && (
-              <Link href={`/dialer/${activeListId}?type=agent`} class="btn btn-success btn-sm">
+            {dialerHref && agents.length > 0 && !activeListClaimedByOther && (
+              <Link href={dialerHref} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
             )}

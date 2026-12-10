@@ -12,6 +12,15 @@
  */
 
 import type { CampaignList } from '../api/client';
+import { AGENT_ACTIVE_DEALS_LIST_ID, BUYER_ACTIVE_DEALS_LIST_ID } from '../api/client';
+
+/**
+ * Synthetic route marker for the filtered/ad-hoc power dialer. It is not a
+ * campaign list and is never persisted; campaign list ids are UUIDs or seeded
+ * slugs, so `all` cannot collide. The dialer translates it into "no list_id +
+ * page filters" and turns on the ad-hoc disposition rules.
+ */
+export const AD_HOC_DIALER_LIST_ID = 'all';
 
 export const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-nurture-list': 'Nurture',
@@ -37,6 +46,26 @@ export function isCustomAgentList(list: Pick<CampaignList, 'id'>): boolean {
 /** The agent campaign lists an operator may freely move agents between. */
 export function customAgentLists(lists: CampaignList[]): CampaignList[] {
   return lists.filter(isCustomAgentList);
+}
+
+/**
+ * Active Deals is protected from follow-up/Nurture demotion. Agents carry a
+ * parallel connection_status, so either signal counts: a manually status-set
+ * agent whose list was later replaced still belongs to Active Deals.
+ */
+export function isAgentInActiveDeals(agent: {
+  connection_status?: string | null;
+  list_id?: string | null;
+}): boolean {
+  return (
+    agent.connection_status === 'Active Deals' ||
+    agent.list_id === AGENT_ACTIVE_DEALS_LIST_ID
+  );
+}
+
+/** Buyer Active Deals is list-only (buyers have no connection_status). */
+export function isBuyerInActiveDeals(buyer: { list_id?: string | null }): boolean {
+  return buyer.list_id === BUYER_ACTIVE_DEALS_LIST_ID;
 }
 
 // ── Buyer dialer lists (migration 073) ──────────────────────────────────

@@ -32,6 +32,8 @@ const leadRequestUrls: string[] = [];
 
 const server = setupServer(
   http.get('/api/prospects/lists', () => HttpResponse.json([])),
+  // The market dropdown is loaded eagerly alongside the list shell.
+  http.get('/api/markets', () => HttpResponse.json([])),
   http.get('/api/leads', ({ request }) => {
     leadRequestUrls.push(request.url);
     return HttpResponse.json({ items: [], total: 0, page: 1, per_page: 50, pages: 1 });
@@ -89,5 +91,23 @@ describe('useProspects Facebook queue fetches', () => {
     const url = await lastUrlForList('prospect-no-answer-list');
     expect(url).toContain('stage=Prospect');
     expect(url).toContain('list_id=prospect-no-answer-list');
+  });
+});
+
+describe('useProspects market filter', () => {
+  it('scopes the All Prospects fetch by the selected market', async () => {
+    const { result } = renderHook(() => useProspects(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    act(() => result.current.onMarketChange('Nashville, TN'));
+
+    await waitFor(() =>
+      expect(
+        leadRequestUrls.some((url) => url.includes('market=Nashville%2C+TN')),
+      ).toBe(true),
+    );
+    const url = leadRequestUrls.find((u) => u.includes('market=Nashville'))!;
+    expect(url).not.toContain('list_id=');
+    expect(url).toContain('stage=Prospect');
   });
 });

@@ -544,6 +544,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         ...(options.buyerId && { buyer_id: options.buyerId }),
         ...(options.conferenceRoom && { conference_room: options.conferenceRoom }),
         ...(options.role && { role: options.role }),
+        ...(options.dialMode === 'adhoc' && { dial_mode: 'adhoc' }),
         ...(operator && { operator }),
       };
 

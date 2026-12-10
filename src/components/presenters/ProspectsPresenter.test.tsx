@@ -27,6 +27,10 @@ const BASE_PROPS = {
     { id: 'prospect-no-answer-list', name: 'System: No Answer', created_at: '2026-01-01T00:00:00Z' },
     { id: 'prospect-callbacks-list', name: 'System: Callbacks', created_at: '2026-01-01T00:00:00Z' },
   ],
+  markets: [],
+  selectedMarket: null,
+  onMarketChange: vi.fn(),
+  showMarketFilter: true,
   leads: [{ id: 'lead-1', address: '123 Main St', listed_price: 250000, owner_name: 'John Smith', owner_phone: '+13145550111', lead_source: 'Zillow', kanban_stage: 'Prospect', list_id: 'prospect-no-answer-list', created_at: '2026-01-01T00:00:00Z' }],
   openTabs: [],
   totalCount: 1,
@@ -133,12 +137,25 @@ describe('ProspectsPresenter action buttons', () => {
     expect(screen.getByTestId('batch-text-button')).toBeInTheDocument();
   });
 
-  it('shows Import CSV on the All Prospects view (no list selected)', () => {
+  it('shows Import CSV on the All Prospects view and no dial button without a filter', () => {
     render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} />);
 
     expect(screen.getByText('Import CSV')).toBeInTheDocument();
     expect(screen.queryByTestId('batch-text-button')).not.toBeInTheDocument();
     expect(screen.queryByText('📞 Start Dialing')).not.toBeInTheDocument();
+  });
+
+  it('shows Start Dialing on the All Prospects view once a market filter is selected', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId={null}
+        selectedMarket="Nashville, TN"
+      />,
+    );
+
+    const link = screen.getByText('📞 Start Dialing').closest('a');
+    expect(link).toHaveAttribute('href', '/dialer/all?market=Nashville%2C%20TN');
   });
 
   it('offers Callbacks Unknown as a hardcoded list with both actions', () => {

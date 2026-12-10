@@ -71,6 +71,10 @@ export const FACEBOOK_DIAL_LISTS = new Set([FACEBOOK_LIST_ID, FACEBOOK_NO_ANSWER
 /** Agent No-Answer redial queue (min-count rotation; power dialer only). */
 export const AGENT_NO_ANSWER_LIST_ID = 'agent-no-answer-list';
 
+/** Agent pipeline queues used by the "do not demote an active deal" guard. */
+export const AGENT_ACTIVE_DEALS_LIST_ID = 'agent-active-deals-list';
+export const AGENT_NURTURE_LIST_ID = 'agent-nurture-list';
+
 /** Engaged cohort: agents who reply by text leave the No-Answer queue here. */
 export const AGENT_TEXTED_BACK_LIST_ID = 'agent-texted-back-list';
 
@@ -371,6 +375,7 @@ export async function apiGetLeadsFiltered(params: {
   agent_id?: string;
   search?: string;
   lead_source?: string;
+  market?: string;
   pipeline_only?: boolean;
   buyer_intent?: boolean;
   sort_by?: string;
@@ -836,12 +841,14 @@ export async function apiGetAgent(id: string): Promise<Agent> {
 
 /**
  * Fetch agents with optional list/market filter and pagination.
- * GET /api/agents?list_id=&market=&status=&page=&per_page=
+ * GET /api/agents?list_id=&market=&status=&exclude_market_lists=&page=&per_page=
  */
 export async function apiGetAgents(params: {
   list_id?: string;
   status?: string;
   market?: string;
+  exclude_market_lists?: boolean;
+  queue_order?: boolean;
   page?: number;
   per_page?: number;
 }): Promise<AgentListResponse> {
@@ -2316,6 +2323,7 @@ export async function apiGetBuyers(params?: {
   source?: string;
   market?: string;
   list_id?: string;
+  queue_order?: boolean;
 }): Promise<BuyerListResponse> {
   return get<BuyerListResponse>(`/api/buyers${toQuery(params ?? {})}`);
 }
