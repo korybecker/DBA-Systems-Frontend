@@ -37,7 +37,7 @@ import { CampaignListPicker } from '../common/CampaignListPicker';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { BuyerDetailsModal } from './BuyerDetailsModal';
 import type { Buyer, BuyerPayload } from '../../lib/types';
-import { customBuyerLists } from '../../lib/campaignLists';
+import { customBuyerLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import {
   BUYER_SOURCES,
   BUYER_SYSTEM_LISTS,
@@ -359,12 +359,25 @@ export function BuyersPresenter({
   const isNoAnswerView = activeListId === 'buyer-no-answer-list';
   const colSpan = 7 + (isNoAnswerView ? 1 : 0);
 
+  // A real list keeps its existing queue URL. The All view becomes dialable
+  // only once at least one server-side filter is active (decision: no
+  // unfiltered all-buyer queue), and all filters are carried into the queue so
+  // it matches the visible rows.
+  const adHocParams = new URLSearchParams();
+  if (search.trim()) adHocParams.set('search', search.trim());
+  if (typeFilter !== 'all') adHocParams.set('buyer_type', typeFilter);
+  if (sourceFilter !== 'all') adHocParams.set('source', sourceFilter);
+  if (marketFilter) adHocParams.set('market', marketFilter);
+  const adHocQuery = adHocParams.toString();
+
   const dialerHref =
     activeListId && buyers.length > 0 && !activeListClaimedByOther
       ? `/dialer/${activeListId}?type=buyer${
           marketFilter ? `&market=${encodeURIComponent(marketFilter)}` : ''
         }`
-      : null;
+      : !activeListId && hasActiveFilters && buyers.length > 0
+        ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=buyer${adHocQuery ? `&${adHocQuery}` : ''}`
+        : null;
 
   const detailsListName = detailsBuyer?.list_id
     ? (BUYER_SYSTEM_LISTS[detailsBuyer.list_id] ??

@@ -35,7 +35,7 @@ import {
 import type { Agent, AgentStatusAction, Lead, Market, MarketPayload } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
 import { isAdmin } from '../lib/auth';
-import { SYSTEM_AGENT_LISTS } from '../lib/campaignLists';
+import { SYSTEM_AGENT_LISTS, isAgentInActiveDeals } from '../lib/campaignLists';
 import { useApiData } from './useApiData';
 import { useListPage } from './useListPage';
 import { useAgentSearch } from './useAgentSearch';
@@ -259,20 +259,24 @@ export function useAgents() {
           await apiCreateEvent({ lead_id: null, agent_id: agentId, event_time: datetime, notes });
         }
 
-        // Scheduling a follow-up always parks the agent in Nurture — the
-        // partner owns scheduled follow-ups from the Calendar. Without this,
-        // the Agents page left the agent in its old list while the dialer
-        // already moved it, so the two surfaces disagreed. Keep the move
-        // best-effort: the event already exists, and surfacing its failure as
-        // a schedule failure would invite a duplicate resubmit.
+        // Scheduling a follow-up parks the agent in Nurture — the partner owns
+        // scheduled follow-ups from the Calendar. Active Deals is protected:
+        // the event is still created, but the pipeline placement is untouched
+        // (global rule, not just the power dialer). Keep the move best-effort:
+        // the event already exists, and surfacing its failure as a schedule
+        // failure would invite a duplicate resubmit.
         if (agentId) {
           try {
-            const updated = await apiUpdateAgent(agentId, {
-              connection_status: 'Nurture',
-              list_id: 'agent-nurture-list',
-              last_contacted_at: new Date().toISOString(),
-            });
-            applyAgentUpdate(agentId, updated);
+            const current =
+              selectedAgent?.id === agentId ? selectedAgent : await apiGetAgent(agentId);
+            if (!isAgentInActiveDeals(current)) {
+              const updated = await apiUpdateAgent(agentId, {
+                connection_status: 'Nurture',
+                list_id: 'agent-nurture-list',
+                last_contacted_at: new Date().toISOString(),
+              });
+              applyAgentUpdate(agentId, updated);
+            }
           } catch (agentErr) {
             console.error('Failed to move agent to Nurture after scheduling:', agentErr);
           }
@@ -284,7 +288,7 @@ export function useAgents() {
         console.error('Failed to schedule/reschedule meeting', err);
       }
     },
-    [agentEvent, applyAgentUpdate],
+    [agentEvent, selectedAgent, applyAgentUpdate],
   );
 
   const handleSaveAgent = useCallback(

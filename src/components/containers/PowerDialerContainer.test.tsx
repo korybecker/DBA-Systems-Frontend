@@ -102,8 +102,11 @@ function makeLead(overrides: Partial<Lead> = {}): Lead {
 
 let leads: Lead[] = [];
 let agents: any[] = [];
+let buyers: any[] = [];
 let agentEvents: any[] = [];
 let leadRequestUrls: string[] = [];
+let agentRequestUrls: string[] = [];
+let buyerRequestUrls: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
 let noAnswerPosts: Array<{ path: string; body: any }> = [];
@@ -124,6 +127,24 @@ function makeAgent(overrides: Record<string, any> = {}) {
   };
 }
 
+function makeBuyer(overrides: Record<string, any> = {}) {
+  return {
+    id: 'buyer-1',
+    full_name: 'Bailey Buyer',
+    phone: '+13145550000',
+    email: 'buyer@example.com',
+    is_nationwide: false,
+    markets: [{ city: 'Nashville', state: 'TN' }],
+    facebook_url: null,
+    source: 'Propwire',
+    list_id: 'buyer-active-deals-list',
+    no_answer_count: 0,
+    created_at: '2026-10-01T00:00:00.000Z',
+    updated_at: '2026-10-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
 const server = setupServer(
   http.get('/api/leads', ({ request }) => {
     const url = new URL(request.url);
@@ -132,9 +153,16 @@ const server = setupServer(
     const items = listId ? leads.filter((l) => l.list_id === listId) : leads;
     return HttpResponse.json({ items, total: items.length, page: 1, per_page: 50, pages: 1 });
   }),
-  http.get('/api/agents', () =>
-    HttpResponse.json({ items: agents, total: agents.length, page: 1, per_page: 50, pages: 1 }),
-  ),
+  http.get('/api/agents', ({ request }) => {
+    const url = new URL(request.url);
+    agentRequestUrls.push(url.toString());
+    return HttpResponse.json({ items: agents, total: agents.length, page: 1, per_page: 50, pages: 1 });
+  }),
+  http.get('/api/buyers', ({ request }) => {
+    const url = new URL(request.url);
+    buyerRequestUrls.push(url.toString());
+    return HttpResponse.json({ items: buyers, total: buyers.length, page: 1, per_page: 50, pages: 1 });
+  }),
   http.get('/api/prospects/lists', () =>
     HttpResponse.json([
       { id: 'agent-custom-list', name: 'Nashville Investors', list_type: 'AGENT', created_at: '2026-10-01T00:00:00.000Z' },
@@ -183,8 +211,11 @@ afterEach(() => {
   server.resetHandlers();
   leads = [];
   agents = [];
+  buyers = [];
   agentEvents = [];
   leadRequestUrls = [];
+  agentRequestUrls = [];
+  buyerRequestUrls = [];
   patches = [];
   buyerPosts = [];
   noAnswerPosts = [];
@@ -331,7 +362,14 @@ describe('PowerDialerContainer Facebook queue', () => {
 
 describe('PowerDialerContainer prospect workflow moves', () => {
   it('moves a prospect to Nurture without creating an event', async () => {
-    leads = [makeLead({ id: 'lead-20', list_id: 'buyers-list', address: '20 Park Ave' })];
+    leads = [
+      makeLead({
+        id: 'lead-20',
+        list_id: 'buyers-list',
+        address: '20 Park Ave',
+        kanban_stage: 'Prospect',
+      }),
+    ];
     render(<PowerDialerContainer listId="buyers-list" />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
@@ -341,6 +379,28 @@ describe('PowerDialerContainer prospect workflow moves', () => {
       path: '/api/leads/lead-20',
       body: { list_id: PROSPECT_NURTURE_LIST_ID },
     });
+    expect(eventPosts).toHaveLength(0);
+  });
+
+  it('does not demote an active-pipeline lead to Nurture', async () => {
+    leads = [
+      makeLead({
+        id: 'lead-22',
+        list_id: 'buyers-list',
+        address: '22 Park Ave',
+        kanban_stage: 'Ingested',
+      }),
+    ];
+    render(<PowerDialerContainer listId="buyers-list" />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+
+    await waitFor(() => expect(patches.length).toBe(1));
+    expect(patches[0]).toMatchObject({
+      path: '/api/leads/lead-22',
+      body: { notes: '' },
+    });
+    expect(patches[0].body.list_id).toBeUndefined();
     expect(eventPosts).toHaveLength(0);
   });
 
@@ -422,7 +482,7 @@ describe('PowerDialerContainer agent qualify to Lead', () => {
 
 describe('PowerDialerContainer agent follow-up split', () => {
   it('moves the agent to Nurture without creating a calendar event', async () => {
-    agents = [makeAgent()];
+    agents = [makeAgent({ connection_status: 'Cold', list_id: null })];
     render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
@@ -437,6 +497,31 @@ describe('PowerDialerContainer agent follow-up split', () => {
         ),
       ).toBe(true),
     );
+    expect(eventPosts).toHaveLength(0);
+  });
+
+  it('does not demote an Active Deals agent when Nurture is clicked', async () => {
+    agents = [
+      makeAgent({ connection_status: 'Active Deals', list_id: 'agent-active-deals-list' }),
+    ];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+
+    await waitFor(() =>
+      expect(
+        patches.some(
+          (p) =>
+            p.path === '/api/agents/agent-1' &&
+            p.body.description !== undefined &&
+            p.body.list_id === undefined &&
+            p.body.connection_status === undefined,
+        ),
+      ).toBe(true),
+    );
+    expect(
+      patches.some((p) => p.body.list_id === 'agent-nurture-list'),
+    ).toBe(false);
     expect(eventPosts).toHaveLength(0);
   });
 
@@ -521,6 +606,139 @@ describe('PowerDialerContainer agent custom campaign list', () => {
       ).toBe(true),
     );
     expect(await screen.findByText(/Moved to Follow Ups/)).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
+  it('loads agents by market with no list_id and excludes City/State lists', async () => {
+    agents = [makeAgent({ connection_status: 'Cold', list_id: null })];
+    render(
+      <PowerDialerContainer
+        listId="all"
+        isAgentList={true}
+        adHoc={true}
+        market="Nashville, TN"
+      />,
+    );
+
+    await screen.findByTestId('dialer-address');
+    const url = agentRequestUrls[agentRequestUrls.length - 1];
+    expect(url).toContain('market=Nashville%2C+TN');
+    expect(url).toContain('exclude_market_lists=true');
+    expect(url).toContain('queue_order=true');
+    expect(url).not.toContain('list_id=');
+    // Custom-list queues filter status='Cold'; the ad-hoc All queue must not.
+    expect(url).not.toContain('status=');
+    expect(url).toContain('page=1');
+  });
+
+  it('hides No Answer and Call Again in ad-hoc mode', async () => {
+    agents = [makeAgent({ connection_status: 'Cold', list_id: null })];
+    render(
+      <PowerDialerContainer
+        listId="all"
+        isAgentList={true}
+        adHoc={true}
+        market="Nashville, TN"
+      />,
+    );
+
+    await screen.findByTestId('dialer-address');
+    expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call Again' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Nurture (no follow-up)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Qualify to Lead' })).toBeInTheDocument();
+  });
+
+  it('loads buyers with every All-view filter and no list_id', async () => {
+    buyers = [makeBuyer()];
+    render(
+      <PowerDialerContainer
+        listId="all"
+        isBuyerEntity={true}
+        adHoc={true}
+        market="Nashville, TN"
+        search="Bailey"
+        buyerType="cash"
+        buyerSource="Propwire"
+      />,
+    );
+
+    await screen.findByTestId('dialer-address');
+    const url = buyerRequestUrls[buyerRequestUrls.length - 1];
+    expect(url).toContain('market=Nashville%2C+TN');
+    expect(url).toContain('search=Bailey');
+    expect(url).toContain('buyer_type=cash');
+    expect(url).toContain('source=Propwire');
+    expect(url).toContain('queue_order=true');
+    expect(url).not.toContain('list_id=');
+  });
+
+  it('loads prospects by market, stage and seller intent with no list_id', async () => {
+    leads = [
+      makeLead({
+        id: 'lead-adhoc-1',
+        list_id: null,
+        address: '1 Music Row',
+        kanban_stage: 'Prospect',
+      }),
+    ];
+    render(
+      <PowerDialerContainer listId="all" adHoc={true} market="Nashville, TN" />,
+    );
+
+    await screen.findByTestId('dialer-address');
+    const url = leadRequestUrls[leadRequestUrls.length - 1];
+    expect(url).toContain('market=Nashville%2C+TN');
+    expect(url).toContain('stage=Prospect');
+    expect(url).toContain('buyer_intent=false');
+    expect(url).not.toContain('list_id=');
+  });
+
+  it('refuses to load an ad-hoc queue with no filter', async () => {
+    render(<PowerDialerContainer listId="all" isAgentList={true} adHoc={true} />);
+
+    expect(
+      await screen.findByText(/Select at least one filter on the All view/),
+    ).toBeInTheDocument();
+    expect(agentRequestUrls).toHaveLength(0);
+  });
+
+  it('loads the next page incrementally instead of stopping at the first page', async () => {
+    server.use(
+      http.get('/api/leads', ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page') || '1');
+        const items =
+          page === 1
+            ? [
+                makeLead({ id: 'p1', address: '1 First St', kanban_stage: 'Prospect' }),
+                makeLead({ id: 'p2', address: '2 First St', kanban_stage: 'Prospect' }),
+              ]
+            : page === 2
+              ? [
+                  makeLead({ id: 'p3', address: '3 Second St', kanban_stage: 'Prospect' }),
+                  makeLead({ id: 'p4', address: '4 Second St', kanban_stage: 'Prospect' }),
+                ]
+              : [];
+        return HttpResponse.json({
+          items,
+          total: 4,
+          page,
+          per_page: 2,
+          pages: 2,
+        });
+      }),
+    );
+
+    render(
+      <PowerDialerContainer listId="all" adHoc={true} market="Nashville, TN" />,
+    );
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('1 First St');
+    // The prefetch threshold (length - 3) fires immediately for a 2-row page,
+    // appending page 2 before the operator reaches the end.
+    await waitFor(() => expect(screen.getByText('1 of 4')).toBeInTheDocument());
   });
 });
 

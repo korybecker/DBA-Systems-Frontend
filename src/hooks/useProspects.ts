@@ -14,6 +14,7 @@ import { useCallback, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import {
   apiGetLeadsFiltered,
+  apiGetMarkets,
   apiDeleteLead,
   apiSendSmsBatch,
   APIError,
@@ -22,7 +23,8 @@ import {
   type SmsBatchResult,
   type SmsTemplateKey,
 } from '../api/client';
-import type { Lead, LeadListResponse } from '../lib/types';
+import type { Lead, LeadListResponse, Market } from '../lib/types';
+import { useApiData } from './useApiData';
 import { useListPage } from './useListPage';
 import { useLeadSearch } from './useLeadSearch';
 import { PROSPECT_STAGE } from './useLeads';
@@ -58,13 +60,18 @@ export const PROSPECT_BATCH_TEXT_LISTS = new Set([
 export function useProspects() {
   const [, setLocation] = useLocation();
 
+  // Market filter (system views only). Mirrors the Agents page: it scopes the
+  // All Prospects view by the persisted lead city/state and becomes the
+  // required filter for an ad-hoc power-dial queue.
+  const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
+
   const list = useListPage<Lead, LeadListResponse>({
     listType: 'PROSPECT',
     systemLists: SYSTEM_PROSPECT_LISTS,
     systemListType: 'PROSPECT',
     accessFlag: 'prospect_dialer_access',
     deleteListConfirm: 'Delete this list and move all of its prospects to trash?',
-    fetchPage: ({ activeListId, currentPage, perPage }) =>
+    fetchPage: ({ activeListId, currentPage, perPage, isSystemView }) =>
       apiGetLeadsFiltered({
         // A-series decision 1 (Option 1): Facebook queues hold raw inbound
         // (kanban_stage = 'Ingested') and requeued no-answers, so the
@@ -79,7 +86,10 @@ export function useProspects() {
         // this backstop keeps any historical buyer-intent lead off the page.
         buyer_intent: false,
         ...(activeListId ? { list_id: activeListId } : {}),
+        ...(isSystemView && selectedMarket ? { market: selectedMarket } : {}),
       }),
+    // Re-run the page fetch when the market filter changes on a system view.
+    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket],
   });
 
   const {
@@ -88,6 +98,19 @@ export function useProspects() {
     refetchPage: refetchLeads,
     refetchCampaignLists,
   } = list;
+
+  // Market options power the filter dropdown. Lazy/on-demand failure surfaces
+  // through the page error already; an empty list simply hides no options.
+  const { data: marketsData } = useApiData<Market[]>(() => apiGetMarkets(), []);
+  const markets = marketsData ?? [];
+
+  const handleMarketChange = useCallback(
+    (market: string | null) => {
+      setSelectedMarket(market);
+      list.onPageChange(1);
+    },
+    [list.onPageChange],
+  );
 
   const handleRowClick = useCallback(
     (leadId: string) => {
@@ -177,6 +200,10 @@ export function useProspects() {
   return {
     campaignLists: list.campaignLists,
     activeListId: list.activeListId,
+    markets,
+    selectedMarket,
+    onMarketChange: handleMarketChange,
+    showMarketFilter: list.isSystemView,
     leads,
     openTabs: list.openTabs,
     totalCount: list.totalCount,

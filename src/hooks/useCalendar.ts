@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import {
+  apiGetAgent,
   apiGetCalendar,
   apiUpdateEvent,
   apiDeleteEvent,
@@ -17,6 +18,7 @@ import {
 } from '../api/client';
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
+import { isAgentInActiveDeals } from '../lib/campaignLists';
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -144,6 +146,11 @@ export function useCalendar() {
   // action and a status-move failure must not report the event as unscheduled.
   const parkAgentInNurture = useCallback(async (agentId: string) => {
     try {
+      // Global Active Deals rule: scheduling a follow-up must not demote an
+      // agent that is already in Active Deals. Fetch the current placement
+      // because calendar events only carry the agent id.
+      const agent = await apiGetAgent(agentId);
+      if (isAgentInActiveDeals(agent)) return;
       await apiUpdateAgent(agentId, {
         connection_status: 'Nurture',
         list_id: 'agent-nurture-list',

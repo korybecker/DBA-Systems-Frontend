@@ -64,6 +64,16 @@ export interface PowerDialerPresenterProps {
   currentIndex: number;
   progressPercent: number;
   loading: boolean;
+  /** True while the next page of the queue is being appended. */
+  isLoadingMore?: boolean;
+  /** True when the endpoint reported more pages not loaded yet. */
+  hasMorePages?: boolean;
+  /**
+   * Filtered/ad-hoc queue: hide the list-mutating quick actions (No Answer,
+   * Call Again). Nurture/Follow-up/Qualify remain and apply the Active Deals
+   * preservation guard in the container.
+   */
+  adHoc?: boolean;
   notesDraft: string;
 
   autoDialEnabled: boolean;
@@ -175,7 +185,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -194,6 +204,12 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
 
   // ── List Complete (queue exhausted) ────────────────────────
   if (!currentLead && queueLength > 0) {
+    // The queue is paged; never claim completion while another page is
+    // available or in flight. The container prefetches before the last row,
+    // so this is a short transitional state rather than a normal view.
+    if (hasMorePages || isLoadingMore) {
+      return <LoadingBlock testId="power-dialer-presenter" />;
+    }
     return (
       <div class="flex flex-col items-center justify-center py-12" data-testid="power-dialer-presenter">
         <Card class="shadow max-w-md w-full text-center">
@@ -333,6 +349,12 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
             <span class="min-w-[4.5rem] text-center tabular-nums">
               {currentIndex + 1} of {queueLength}
             </span>
+            {isLoadingMore && (
+              <span class="text-xs text-base-content/60 inline-flex items-center gap-1">
+                <span class="loading loading-spinner loading-xs" />
+                Loading more
+              </span>
+            )}
             <Button
               variant="neutral"
               outline
@@ -723,7 +745,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   Nurture (no follow-up)
                 </Button>
               )}
-              {onCallAgain && (
+              {onCallAgain && !adHoc && (
                 <Button
                   variant="neutral"
                   outline
@@ -793,7 +815,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   </Button>
                 )
               ) : null}
-              {!noAnswerAtCap && (
+              {!adHoc && !noAnswerAtCap && (
                 <Button
                   variant="neutral"
                   outline
