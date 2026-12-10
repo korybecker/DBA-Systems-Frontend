@@ -170,6 +170,14 @@ describe('BuyersPresenter', () => {
     expect(props.editFromDetails).toHaveBeenCalled();
   });
 
+  it('links to the buyer-mode CSV import from the header', () => {
+    render(<BuyersPresenter {...makeProps()} isAdmin />);
+
+    const link = screen.getByTestId('buyers-import-csv-link') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/import?mode=buyers');
+    expect(link.textContent).toContain('Import CSV');
+  });
+
   it('renders a Facebook source buyer as a profile link', () => {
     const buyer = makeBuyer({
       source: 'facebook',
