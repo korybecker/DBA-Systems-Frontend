@@ -361,8 +361,21 @@ export function AgentDetailsModal({
             <p class="font-medium flex items-center gap-2">
               <span>{agent.phone || '-'}</span>
               {agent.phone_type && (
-                <Badge variant={agent.phone_type === 'broker' ? 'warning' : 'ghost'} size="xs">
-                  {agent.phone_type === 'broker' ? 'Broker' : 'Direct'}
+                <Badge
+                  variant={
+                    agent.phone_type === 'broker'
+                      ? 'warning'
+                      : agent.phone_type === 'directory'
+                        ? 'info'
+                        : 'ghost'
+                  }
+                  size="xs"
+                >
+                  {agent.phone_type === 'broker'
+                    ? 'Broker'
+                    : agent.phone_type === 'directory'
+                      ? 'Directory'
+                      : 'Direct'}
                 </Badge>
               )}
             </p>

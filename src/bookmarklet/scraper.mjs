@@ -683,6 +683,140 @@ function extractHomes() {
 }
 
 // ============================================================================
+// Homes.com directory adapter
+// ============================================================================
+
+function isHomesDirectoryPage(pathname = window.location.pathname) {
+  // /real-estate-agents/saint-louis-mo/ or /real-estate-agents/saint-louis-mo/p2/
+  // Agent profile pages have a third path segment (/name/id/) and are excluded.
+  return /^\/real-estate-agents\/[^/]+(?:\/p\d+)?\/?$/.test(pathname || '');
+}
+
+function homesDirectoryContext(doc = document) {
+  const heading = cleanText(
+    doc.querySelector('h1')?.innerText ||
+      doc.querySelector('h1')?.textContent ||
+      doc.title,
+  );
+  const match = heading.match(/agents\s+in\s+(.+?),\s*([A-Z]{2})/i);
+  if (match) {
+    return {
+      city: cleanText(match[1]),
+      state: match[2].toUpperCase(),
+    };
+  }
+  const pathMatch = (doc.location?.pathname || window.location.pathname).match(
+    /\/real-estate-agents\/([^/]+?)-([a-z]{2})(?:\/|$)/i,
+  );
+  if (pathMatch) {
+    return {
+      city: pathMatch[1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      state: pathMatch[2].toUpperCase(),
+    };
+  }
+  throw new Error('could not determine the directory market from this page');
+}
+
+function directoryAgentFromCard(card, baseUrl) {
+  const name = cleanText(
+    card.querySelector('.agent-name')?.textContent ||
+      card.querySelector('[class*="agent-name"]')?.textContent,
+  );
+  const phone = phoneFromText(
+    card.querySelector('.phone')?.textContent ||
+      card.querySelector('[class*="phone"]')?.textContent ||
+      card.textContent,
+  );
+  const brokerage = cleanText(
+    card.querySelector('.company')?.textContent ||
+      card.querySelector('[class*="company"]')?.textContent,
+  );
+  const profileLink = [...card.querySelectorAll('a[href*="/real-estate-agents/"]')]
+    .map((a) => a.getAttribute('href') || '')
+    .find((href) => /\/real-estate-agents\/[^/]+\/[^/]+\/?$/.test(href));
+  let profileUrl = '';
+  if (profileLink) {
+    try {
+      profileUrl = new URL(profileLink, baseUrl || window.location.origin).href;
+    } catch (error) {
+      profileUrl = profileLink;
+    }
+  }
+  return { name, phone, brokerage, profile_url: profileUrl };
+}
+
+function directoryAgentsFromJsonLd(doc) {
+  const blocks = parseJsonLd(doc);
+  for (const block of blocks) {
+    const graph = Array.isArray(block?.['@graph']) ? block['@graph'] : [block];
+    for (const entry of graph) {
+      const list =
+        entry?.['@type'] === 'ItemList'
+          ? entry
+          : entry?.mainEntity?.['@type'] === 'ItemList'
+            ? entry.mainEntity
+            : null;
+      if (!list?.itemListElement) continue;
+      return list.itemListElement
+        .map((wrapper) => wrapper?.item || wrapper)
+        .map((item) => ({
+          name: cleanText(item?.name),
+          phone: phoneFrom(item?.telephone),
+          brokerage: cleanText(item?.worksFor?.name || item?.memberOf?.name),
+          profile_url: cleanText(item?.url),
+        }))
+        .filter((agent) => agent.name || agent.phone);
+    }
+  }
+  return [];
+}
+
+function extractHomesDirectoryAgents() {
+  return (async () => {
+    let doc = document;
+    let agents = [...doc.querySelectorAll('.agent-results-item')]
+      .map((card) => directoryAgentFromCard(card, window.location.origin))
+      .filter((agent) => agent.name || agent.phone);
+
+    if (!agents.length) {
+      try {
+        const fetched = await fetchDocument(window.location.href);
+        doc = fetched;
+        agents = [...fetched.querySelectorAll('.agent-results-item')]
+          .map((card) => directoryAgentFromCard(card, window.location.origin))
+          .filter((agent) => agent.name || agent.phone);
+      } catch (error) {
+        // Fall through to the JSON-LD fallback on the current document.
+      }
+    }
+    if (!agents.length) agents = directoryAgentsFromJsonLd(doc);
+
+    // Cards can repeat (carousel/duplicate render); keep one row per phone/name.
+    const seen = new Set();
+    agents = agents.filter((agent) => {
+      const key = agent.phone || `${agent.name}|${agent.brokerage}`;
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+    if (!agents.length) {
+      throw new Error(
+        'no Homes.com directory agent cards were found on this page',
+      );
+    }
+    const context = homesDirectoryContext(doc);
+    return {
+      source: 'Homes.com',
+      source_url: window.location.href,
+      market_city: context.city,
+      market_state: context.state,
+      agents,
+    };
+  })();
+}
+
+// ============================================================================
 // Trulia adapter
 // ============================================================================
 
@@ -873,6 +1007,56 @@ async function postLeadToApi(payload, apiKey) {
   return response.json();
 }
 
+async function postDirectoryAgentsToApi(directory, apiKey) {
+  const response = await fetch(`${API_BASE}/api/webhook/ingest/directory-agents`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      source: directory.source,
+      source_url: directory.source_url,
+      market_city: directory.market_city,
+      market_state: directory.market_state,
+      agents: directory.agents.map((agent) => ({
+        name: agent.name,
+        phone: agent.phone || null,
+        phone_secondary: agent.phone_secondary || null,
+        email: agent.email || null,
+        brokerage: agent.brokerage || null,
+        license: agent.license || null,
+        profile_url: agent.profile_url || null,
+      })),
+    }),
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) sessionStorage.removeItem(API_KEY_STORAGE);
+    let detail = '';
+    try {
+      const problem = await response.json();
+      detail = problem?.detail || problem?.title || '';
+    } catch (error) {
+      // Non-JSON error body; the status is still useful.
+    }
+    throw new Error(`directory upload failed (${response.status})${detail ? `: ${detail}` : ''}`);
+  }
+  return response.json();
+}
+
+function formatDirectoryResult(directory, result) {
+  const count = directory.agents.length;
+  const listNote = result.list_id
+    ? ` Added to the "${result.list_name}" Directory list.`
+    : ' No new Directory list was needed.';
+  return (
+    `DBA: Homes.com Directory - ${count} agents: ` +
+    `${result.created} new, ${result.existing} already in database, ` +
+    `${result.skipped} skipped.${listNote}`
+  );
+}
+
 function formatIngestResult(payload, result) {
   const name = payload.agent_name || result.agent_name || 'agent';
   const phoneNote =
@@ -908,6 +1092,17 @@ async function runScraper() {
   const key = await checkApiKey();
   if (!key) return '';
 
+  if (platform === 'homes' && isHomesDirectoryPage()) {
+    const directory = await extractHomesDirectoryAgents();
+    const result = await postDirectoryAgentsToApi(directory, key);
+    return formatDirectoryResult(directory, result);
+  }
+  if (platform === 'homes' && window.location.pathname.startsWith('/real-estate-agents/')) {
+    throw new Error(
+      'This is a Homes.com agent profile page. Use the Homes.com Directory results page (Market Search -> Homes.com Directory) so the bookmarklet can import the agent cards.',
+    );
+  }
+
   const payload = await ADAPTERS[platform]();
   const skipReason = validateScrapedPayload(payload);
   if (skipReason) {
@@ -926,5 +1121,11 @@ export {
   toE164,
   runScraper,
   extractRealtorFromDoc,
+  isHomesDirectoryPage,
+  homesDirectoryContext,
+  directoryAgentFromCard,
+  directoryAgentsFromJsonLd,
+  extractHomesDirectoryAgents,
+  formatDirectoryResult,
   ADAPTERS,
 };

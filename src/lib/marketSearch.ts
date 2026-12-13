@@ -14,7 +14,7 @@
 
 import type { Market, MarketPlatformConfig } from './types';
 
-export type SearchPlatformId = 'zillow' | 'realtor' | 'homes' | 'trulia' | 'redfin';
+export type SearchPlatformId = 'zillow' | 'realtor' | 'homes' | 'homes_directory' | 'trulia' | 'redfin';
 
 export interface SearchPlatform {
   id: SearchPlatformId;
@@ -43,6 +43,12 @@ export const SEARCH_PLATFORMS: readonly SearchPlatform[] = [
     label: 'Homes.com',
     supportsCapture: true,
     contactNote: 'Agent direct phone + email on many listings.',
+  },
+  {
+    id: 'homes_directory',
+    label: 'Homes.com Directory',
+    supportsCapture: true,
+    contactNote: 'Directory agents: phone only, no listing and not confirmed active.',
   },
   {
     id: 'trulia',
@@ -138,6 +144,20 @@ export function buildHomesUrl(market: Market): string {
   return `https://www.homes.com/${slug}-${state}/houses-for-sale/under-${maxK}k/?so=4`;
 }
 
+/**
+ * Homes.com Directory search with the operator's requested filters:
+ *   hty=1   Home Type: House
+ *   spe=2   Specialization: Seller's Agent
+ *   asp=1   Additional Specializations: Distressed Properties
+ *   pma=... Price maximum (the stored market median, in dollars)
+ */
+export function buildHomesDirectoryUrl(market: Market): string {
+  const slug = slugHyphen(market.city);
+  const state = market.state.toLowerCase();
+  const maxPrice = maxPriceDollars(market);
+  return `https://www.homes.com/real-estate-agents/${slug}-${state}/?spe=2&asp=1&hty=1&pma=${maxPrice}`;
+}
+
 export function buildTruliaUrl(market: Market): string {
   const city = slugUnderscore(market.city);
   const maxPrice = maxPriceDollars(market);
@@ -169,6 +189,8 @@ export function buildDefaultPlatformSearchUrl(
       return buildRealtorUrl(market);
     case 'homes':
       return buildHomesUrl(market);
+    case 'homes_directory':
+      return buildHomesDirectoryUrl(market);
     case 'trulia':
       return buildTruliaUrl(market);
     case 'redfin':
@@ -203,6 +225,7 @@ export function isPlatformUrl(platformId: SearchPlatformId, url: string): boolea
       case 'realtor':
         return host === 'realtor.com' || host.endsWith('.realtor.com');
       case 'homes':
+      case 'homes_directory':
         return host === 'homes.com' || host.endsWith('.homes.com');
       case 'trulia':
         return host === 'trulia.com' || host.endsWith('.trulia.com');

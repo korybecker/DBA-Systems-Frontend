@@ -9,9 +9,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectPlatform,
+  directoryAgentFromCard,
+  directoryAgentsFromJsonLd,
   extractRealtorFromDoc,
+  formatDirectoryResult,
   formatIngestResult,
   generatePlaceholderEmail,
+  homesDirectoryContext,
+  isHomesDirectoryPage,
   toApiPayload,
   toE164,
   validateScrapedPayload,
@@ -149,6 +154,82 @@ describe('bookmarklet API payload and status', () => {
         email_filled: false,
       }),
     ).toContain('Broker phone stored');
+  });
+});
+
+describe('Homes.com directory adapter', () => {
+  it('recognizes directory pages but not agent profile pages', () => {
+    expect(isHomesDirectoryPage('/real-estate-agents/saint-louis-mo/')).toBe(true);
+    expect(isHomesDirectoryPage('/real-estate-agents/saint-louis-mo/p2/')).toBe(true);
+    expect(isHomesDirectoryPage('/real-estate-agents/jane-doe/abc123/')).toBe(false);
+    expect(isHomesDirectoryPage('/property/123-main-st/x/')).toBe(false);
+  });
+
+  it('extracts agent name, phone, brokerage, and profile URL from a card', () => {
+    document.body.innerHTML = `
+      <div class="agent-results-item">
+        <span class="agent-name">Jane Directory</span>
+        <span class="phone">(314) 555-0100</span>
+        <span class="company">Directory Realty</span>
+        <a href="/real-estate-agents/jane-directory/abc123/">View</a>
+      </div>`;
+    const card = document.querySelector('.agent-results-item');
+    expect(directoryAgentFromCard(card, 'https://www.homes.com')).toEqual({
+      name: 'Jane Directory',
+      phone: '+13145550100',
+      brokerage: 'Directory Realty',
+      profile_url: 'https://www.homes.com/real-estate-agents/jane-directory/abc123/',
+    });
+  });
+
+  it('falls back to the JSON-LD ItemList and reads the market heading', () => {
+    const ld = {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          item: {
+            '@type': 'RealEstateAgent',
+            name: 'Jane Directory',
+            telephone: '+13145550100',
+            url: 'https://www.homes.com/real-estate-agents/jane-directory/abc123/',
+          },
+        },
+      ],
+    };
+    document.title = 'Real Estate Agents in Saint Louis, MO | Homes.com';
+    document.body.innerHTML = `<h1>Real Estate Agents in Saint Louis, MO</h1><script type="application/ld+json">${JSON.stringify(
+      ld,
+    )}</script>`;
+    expect(directoryAgentsFromJsonLd(document)).toEqual([
+      {
+        name: 'Jane Directory',
+        phone: '+13145550100',
+        brokerage: '',
+        profile_url: 'https://www.homes.com/real-estate-agents/jane-directory/abc123/',
+      },
+    ]);
+    expect(homesDirectoryContext(document)).toEqual({
+      city: 'Saint Louis',
+      state: 'MO',
+    });
+  });
+
+  it('summarizes the batch result for the operator', () => {
+    expect(
+      formatDirectoryResult(
+        { agents: new Array(48).fill({}), market_city: 'Saint Louis', market_state: 'MO' },
+        {
+          list_id: 'list-1',
+          list_name: 'Saint Louis, MO',
+          created: 12,
+          existing: 36,
+          skipped: 0,
+          results: [],
+        },
+      ),
+    ).toContain('48 agents: 12 new, 36 already in database, 0 skipped');
   });
 });
 

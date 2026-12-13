@@ -491,6 +491,8 @@ export interface CampaignList {
   list_type?: string;
   /** Buyer list flag. Buyer lists are now list_type='BUYER' (migration 073). */
   is_buyer_list?: boolean;
+  /** Directory list flag (migration 074): unconfirmed directory agents. */
+  is_directory?: boolean;
   market_city?: string | null;
   market_state?: string | null;
   created_at: string;

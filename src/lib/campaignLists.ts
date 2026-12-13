@@ -39,13 +39,23 @@ export const SYSTEM_AGENT_LIST_IDS: ReadonlySet<string> = new Set(
 );
 
 /** True for an operator-created list (not seeded system infrastructure). */
-export function isCustomAgentList(list: Pick<CampaignList, 'id'>): boolean {
-  return !SYSTEM_AGENT_LIST_IDS.has(list.id);
+export function isCustomAgentList(list: Pick<CampaignList, 'id' | 'is_directory'>): boolean {
+  return !SYSTEM_AGENT_LIST_IDS.has(list.id) && !list.is_directory;
 }
 
 /** The agent campaign lists an operator may freely move agents between. */
 export function customAgentLists(lists: CampaignList[]): CampaignList[] {
   return lists.filter(isCustomAgentList);
+}
+
+/**
+ * Directory lists are AGENT lists operationally (claimable, dialable) but are
+ * kept out of the confirmed Campaign Lists picker/section. They render in their
+ * own Directory section and disappear when the backend auto-prunes the last
+ * emptied list.
+ */
+export function directoryAgentLists(lists: CampaignList[]): CampaignList[] {
+  return lists.filter((list) => Boolean(list.is_directory));
 }
 
 /**
