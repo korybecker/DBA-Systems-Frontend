@@ -9,6 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   AD_HOC_DIALER_LIST_ID,
+  customAgentLists,
+  directoryAgentLists,
   isAgentInActiveDeals,
   isBuyerInActiveDeals,
 } from './campaignLists';
@@ -42,5 +44,21 @@ describe('Active Deals guards', () => {
 describe('ad-hoc dialer marker', () => {
   it('is a reserved non-list slug', () => {
     expect(AD_HOC_DIALER_LIST_ID).toBe('all');
+  });
+});
+
+describe('directory list separation', () => {
+  const lists = [
+    { id: 'agent-nurture-list', name: 'Nurture' },
+    { id: 'custom-1', name: 'Custom' },
+    { id: 'dir-1', name: 'Saint Louis, MO', is_directory: true },
+  ] as any;
+
+  it('keeps directory lists out of the confirmed campaign list picker', () => {
+    expect(customAgentLists(lists).map((list) => list.id)).toEqual(['custom-1']);
+  });
+
+  it('returns only directory lists for the Directory sidebar section', () => {
+    expect(directoryAgentLists(lists).map((list) => list.id)).toEqual(['dir-1']);
   });
 });

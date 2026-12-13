@@ -104,13 +104,15 @@ ${bookmarklet}
    - Realtor.com: \`https://www.realtor.com/realestateandhomes-detail/...\`
    - Homes.com: \`https://www.homes.com/property/...\`
    - Trulia: \`https://www.trulia.com/home/...\`
+   - **Homes.com Directory**: use **Agents → Market Search → Homes.com Directory**, then click the bookmark on the directory results page. It imports all 48 cards into a dedicated Directory list (no listing / not confirmed active); those lists are power-dialable and disappear when emptied.
 4. **Click the bookmark** in your bookmarks bar
 5. The scraper will:
-   - Detect the portal and read its structured listing data
+   - Detect the portal and read its structured listing data (or the 48 agent cards on a Homes.com directory page)
    - Skip listings that are not active for-sale, single-family, not new construction, or missing a listing agent/phone
    - Prompt for your DBA API key once per portal origin per tab session
    - POST the lead and agent to the API, attributed to your organization
    - Tell you whether the agent was **new** or **already in the database**, and whether a phone/email was stored
+6. Homes.com Directory imports land in the **Directory** section of the Agents sidebar, separate from confirmed Campaign Lists. They can be claimed and power-dialed like any campaign list; the section disappears automatically when all directory lists are emptied.
 
 ## Requirements
 
@@ -127,6 +129,7 @@ ${bookmarklet}
 | "Trulia does not allow re-reading the page" | Reload the listing page (Trulia blocks same-origin re-fetches) |
 | "Skipped - new construction is excluded" | The listing is a new build; the scraper intentionally does not upload it |
 | "Skipped - no agent or broker phone found" | The page did not expose a dialable number |
+| "no Homes.com directory agent cards were found" | Use the Homes.com Directory launcher (or a /real-estate-agents/ results page), not an agent profile |
 | "upload failed (401)" | Your API key is invalid or revoked — create a new one in Settings → API Keys |
 | API key prompt keeps appearing | The key is cached per portal origin per tab session; re-enter it after closing the tab |
 `;

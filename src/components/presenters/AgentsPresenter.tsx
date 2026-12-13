@@ -23,7 +23,7 @@ import {
 } from '../ui';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { CampaignListPicker } from '../common/CampaignListPicker';
-import { customAgentLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
+import { customAgentLists, directoryAgentLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import { formatDateTimeShort } from '../../lib/format';
 
 interface AgentsPresenterProps {
@@ -477,6 +477,64 @@ export function AgentsPresenter({
                   🌐 Website
                 </button>
               </li>
+              {/* Directory lists are unconfirmed agents scraped from a
+                  directory; they are claimable/dialable but kept out of the
+                  confirmed Campaign Lists section. The whole section vanishes
+                  when the backend auto-prunes the last emptied directory list. */}
+              {directoryAgentLists(campaignLists).length > 0 && (
+                <>
+                  <li class="menu-title mt-4"><span>Directory</span></li>
+                  {directoryAgentLists(campaignLists).map((list) => (
+                    <li key={list.id}>
+                      <button
+                        type="button"
+                        class={activeListId === list.id ? 'active font-bold' : ''}
+                        onClick={() => onSelectList(list.id)}
+                      >
+                        <span class="flex-1 min-w-0 truncate text-left">{list.name}</span>
+                        {list.last_texted_at && (
+                          <Badge variant="success" size="xs" className="ml-1 flex-shrink-0">
+                            Texted
+                          </Badge>
+                        )}
+                        <ListClaimControls
+                          list={list}
+                          busyListId={claimBusyListId}
+                          canClaimHere={canClaimHere}
+                          canAdminRelease={canAdminRelease}
+                          isClaimedByMe={isClaimedByMe}
+                          onClaimList={onClaimList}
+                          onUnclaimList={onUnclaimList}
+                        />
+                        {canDeleteLists && (
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title="Delete list and move members to trash"
+                            aria-label={`Delete list ${list.name}`}
+                            class="btn btn-ghost btn-xs text-error flex-shrink-0"
+                            data-testid={`delete-list-${list.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onDeleteList(list.id);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                onDeleteList(list.id);
+                              }
+                            }}
+                          >
+                            ✕
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </>
+              )}
               {/* Divider */}
               <li class="menu-title mt-4"><span>Campaign Lists</span></li>
               {customAgentLists(campaignLists).map((list) => (

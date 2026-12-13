@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import type { Market } from './types';
 import {
   buildDefaultPlatformSearchUrl,
+  buildHomesDirectoryUrl,
   buildHomesUrl,
   buildPlatformSearchUrl,
   buildRealtorUrl,
@@ -49,6 +50,12 @@ describe('market search URL builders', () => {
   it('builds the Homes.com single-family/under-price/newest search', () => {
     expect(buildHomesUrl(market)).toBe(
       'https://www.homes.com/saint-louis-mo/houses-for-sale/under-500k/?so=4',
+    );
+  });
+
+  it('builds the Homes.com directory search with the requested filters and median price', () => {
+    expect(buildHomesDirectoryUrl(market)).toBe(
+      'https://www.homes.com/real-estate-agents/saint-louis-mo/?spe=2&asp=1&hty=1&pma=500000',
     );
   });
 
