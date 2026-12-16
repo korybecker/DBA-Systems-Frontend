@@ -1,20 +1,31 @@
 /**
  * frontend/src/components/presenters/BuyerDetailsModal.tsx
  *
- * Read-only buyer profile modal for the Buyers dialer page (/buyers).
- * Shows every buyer field (contact, type, reach, markets, source, Facebook
- * profile link, dialer queue, attempt/contact timestamps) and embeds the
- * shared CallHistory widget so an operator can play recordings. The Edit
- * affordance is admin-only; dialer operators get the read-only profile.
- * Pure props-only UI built on the ui/ design-system primitives.
+ * Buyer profile modal for the Buyers dialer page (/buyers). Shows every buyer
+ * field (contact, type, reach, markets, source, Facebook profile link, dialer
+ * queue, attempt/contact timestamps) and embeds the shared CallHistory widget
+ * so an operator can play recordings. Admins get an Edit button that turns the
+ * profile fields (name, phone, email, type, reach, markets, Facebook URL) into
+ * an inline editor persisted through PATCH /api/buyers/{id}; dialer operators
+ * get the read-only profile. Pure props-only UI built on the ui/ primitives.
  */
 
-import { Badge, Button, Modal, type BadgeVariant } from '../ui';
+import { useEffect, useState } from 'preact/hooks';
+import {
+  Alert,
+  Badge,
+  Button,
+  FormField,
+  Modal,
+  SelectInput,
+  TextInput,
+  type BadgeVariant,
+} from '../ui';
 import { CallHistory } from '../common/CallHistory';
 import { FacebookIcon } from '../common/FacebookIcon';
 import { formatBuyerMarket, formatDateTime } from '../../lib/format';
 import { buyerSourceLabel } from '../../hooks/useBuyers';
-import type { Buyer } from '../../lib/types';
+import type { Buyer, BuyerPayload } from '../../lib/types';
 import type { CallLog } from '../../api/client';
 
 interface BuyerDetailsModalProps {
@@ -23,9 +34,10 @@ interface BuyerDetailsModalProps {
   onClose: () => void;
   /** Human-readable queue name for the buyer's current list. */
   listName?: string;
-  /** Opens the shared editor form for the buyer shown here (admin only). */
-  onEdit: () => void;
+  /** Admin-only profile edit gate (PATCH /api/buyers/{id} is admin-only). */
   canEdit: boolean;
+  /** Persist profile field edits; reject to keep the editor open. */
+  onSaveBuyer: (buyerId: string, updates: Partial<BuyerPayload>) => Promise<unknown>;
   loadCallLogs: (params: {
     leadId?: string | null;
     agentId?: string | null;
@@ -42,24 +54,162 @@ const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
   import: 'neutral',
 };
 
+const US_STATES = [
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
+  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
+  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
+  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
+  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
+];
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// The API client surfaces RFC 7807 bodies as raw JSON inside the APIError
+// message; parse out the human-readable detail when present.
+function getErrorMessage(err: unknown): string {
+  if (!(err instanceof Error) || !err.message) {
+    return 'Something went wrong. Please try again.';
+  }
+  try {
+    const body = JSON.parse(err.message);
+    const detail = body?.detail?.detail ?? body?.detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+  } catch {
+    // Not JSON — fall through to the raw message.
+  }
+  return err.message;
+}
+
 // Defensive XSS guard: only render http(s) profile links, never arbitrary
 // stored text as an href.
 const isHttpUrl = (url: string) => /^https?:\/\//i.test(url.trim());
+
+interface MarketRowState {
+  city: string;
+  state: string;
+  entireState: boolean;
+}
 
 export function BuyerDetailsModal({
   isOpen,
   buyer,
   onClose,
-  onEdit,
+  onSaveBuyer,
   canEdit,
   listName,
   loadCallLogs,
   createRecordingAudioUrl,
 }: BuyerDetailsModalProps) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState({
+    full_name: '',
+    phone: '',
+    email: '',
+    buyer_type: 'buyer' as Buyer['buyer_type'],
+    is_nationwide: false,
+    facebook_url: '',
+  });
+  const [markets, setMarkets] = useState<MarketRowState[]>([
+    { city: '', state: 'TN', entireState: false },
+  ]);
+  const [isSaving, setIsSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setIsEditing(false);
+    setIsSaving(false);
+    setEditError(null);
+  }, [buyer?.id, isOpen]);
+
   if (!isOpen || !buyer) return null;
 
   const sourceVariant = SOURCE_BADGE_VARIANT[buyer.source] ?? 'neutral';
   const facebookUrl = buyer.facebook_url && isHttpUrl(buyer.facebook_url) ? buyer.facebook_url : null;
+
+  const updateDraft = (patch: Partial<typeof draft>) =>
+    setDraft((prev) => ({ ...prev, ...patch }));
+
+  const updateMarket = (index: number, patch: Partial<MarketRowState>) => {
+    setMarkets((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const addMarket = () => {
+    setMarkets((prev) => [...prev, { city: '', state: 'TN', entireState: false }]);
+  };
+
+  const removeMarket = (index: number) => {
+    setMarkets((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const startEdit = () => {
+    setDraft({
+      full_name: buyer.full_name || '',
+      phone: buyer.phone || '',
+      email: buyer.email || '',
+      buyer_type: buyer.buyer_type ?? 'buyer',
+      is_nationwide: !!buyer.is_nationwide,
+      facebook_url: buyer.facebook_url || '',
+    });
+    setMarkets(
+      buyer.markets.length > 0
+        ? buyer.markets.map((m) => ({
+            city: m.city ?? '',
+            state: m.state,
+            entireState: !m.city,
+          }))
+        : [{ city: '', state: 'TN', entireState: false }],
+    );
+    setEditError(null);
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    if (isSaving) return;
+    setIsEditing(false);
+    setEditError(null);
+  };
+
+  const handleSave = async () => {
+    const fullName = draft.full_name.trim();
+    const phone = draft.phone.trim();
+    const email = draft.email.trim().toLowerCase();
+    if (!fullName || !phone) {
+      setEditError('Name and phone are required.');
+      return;
+    }
+    if (email && !EMAIL_PATTERN.test(email)) {
+      setEditError('Please enter a valid email address.');
+      return;
+    }
+    const cleanMarkets = markets
+      .filter((m) => m.state.trim())
+      .map((m) => ({
+        city: m.entireState ? null : (m.city.trim() || null),
+        state: m.state.trim().toUpperCase(),
+      }));
+    if (!draft.is_nationwide && cleanMarkets.length === 0) {
+      setEditError('Add at least one market, or mark the buyer as Nationwide.');
+      return;
+    }
+    setIsSaving(true);
+    setEditError(null);
+    try {
+      await onSaveBuyer(buyer.id, {
+        full_name: fullName,
+        phone,
+        email: email || null,
+        buyer_type: draft.buyer_type,
+        is_nationwide: draft.is_nationwide,
+        markets: draft.is_nationwide ? [] : cleanMarkets,
+        facebook_url: draft.facebook_url.trim() || null,
+      });
+      setIsEditing(false);
+    } catch (err) {
+      setEditError(getErrorMessage(err));
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <Modal open={isOpen} onClose={onClose} maxWidth="3xl" testId="buyer-details-modal">
@@ -71,87 +221,263 @@ export function BuyerDetailsModal({
             {buyerSourceLabel(buyer.source)}
           </Badge>
         </h2>
-        <p class="text-xs text-base-content/60 uppercase tracking-wider mb-4">Buyer Profile</p>
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <p class="text-xs text-base-content/60 uppercase tracking-wider">Buyer Profile</p>
+          {canEdit && !isEditing && (
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              onClick={startEdit}
+              data-testid="buyer-details-edit-button"
+            >
+              Edit
+            </button>
+          )}
+        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Phone</span>
-            <p class="font-medium">{buyer.phone || '—'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Email</span>
-            <p class="font-medium break-words">{buyer.email || '—'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Type</span>
-            <p class="font-medium">{buyer.buyer_type === 'developer' ? 'Developer' : 'Buyer'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Reach</span>
-            <p class="font-medium">{buyer.is_nationwide ? 'Nationwide' : 'Selected markets'}</p>
-          </div>
-          <div class="sm:col-span-2">
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Markets</span>
-            <div class="mt-1">
-              {buyer.is_nationwide ? (
-                <Badge variant="warning" size="sm">Nationwide</Badge>
-              ) : buyer.markets.length === 0 ? (
-                <span class="text-base-content/50 italic">No markets</span>
-              ) : (
-                <div class="flex flex-wrap gap-1">
-                  {buyer.markets.map((market) => (
-                    <Badge key={market.id} variant="info" size="sm">
-                      {formatBuyerMarket(market)}
-                    </Badge>
-                  ))}
-                </div>
-              )}
+        {isEditing ? (
+          <div class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              <FormField label="Full Name">
+                <TextInput
+                  type="text"
+                  value={draft.full_name}
+                  onInput={(e: any) => updateDraft({ full_name: e.currentTarget.value })}
+                  placeholder="John Buyer"
+                  autoFocus
+                  data-testid="buyer-edit-name"
+                />
+              </FormField>
+              <FormField label="Phone">
+                <TextInput
+                  type="tel"
+                  value={draft.phone}
+                  onInput={(e: any) => updateDraft({ phone: e.currentTarget.value })}
+                  placeholder="(615) 555-0123"
+                  data-testid="buyer-edit-phone"
+                />
+              </FormField>
+              <FormField label="Email" hint="Optional">
+                <TextInput
+                  type="email"
+                  value={draft.email}
+                  onInput={(e: any) => updateDraft({ email: e.currentTarget.value })}
+                  placeholder="buyer@example.com"
+                  data-testid="buyer-edit-email"
+                />
+              </FormField>
+              <FormField label="Buyer Type">
+                <SelectInput
+                  value={draft.buyer_type}
+                  onChange={(e: any) =>
+                    updateDraft({ buyer_type: e.currentTarget.value as Buyer['buyer_type'] })
+                  }
+                  data-testid="buyer-edit-type"
+                >
+                  <option value="buyer">Buyer</option>
+                  <option value="developer">Developer</option>
+                </SelectInput>
+              </FormField>
+            </div>
+
+            <FormField
+              label="Facebook URL"
+              hint="Optional — a buyer with a profile link is tagged as a Facebook source."
+            >
+              <TextInput
+                type="url"
+                value={draft.facebook_url}
+                onInput={(e: any) => updateDraft({ facebook_url: e.currentTarget.value })}
+                placeholder="https://facebook.com/john.buyer"
+                data-testid="buyer-edit-facebook"
+              />
+            </FormField>
+
+            <label class="flex items-center gap-2 text-sm cursor-pointer">
+              <input
+                type="checkbox"
+                class="checkbox checkbox-sm"
+                checked={draft.is_nationwide}
+                onChange={(e: any) => updateDraft({ is_nationwide: e.currentTarget.checked })}
+                data-testid="buyer-edit-nationwide"
+              />
+              Nationwide — receives every blast regardless of market
+            </label>
+
+            <FormField
+              label="Markets"
+              hint={
+                draft.is_nationwide
+                  ? 'Nationwide buyers cover every market; the picker is disabled.'
+                  : "A buyer can have multiple markets; 'All' covers every city in that state."
+              }
+            >
+              <div class="space-y-2">
+                {markets.map((market, index) => (
+                  <div key={index} class="grid grid-cols-[1fr_6rem_auto] gap-2 items-center">
+                    <TextInput
+                      value={market.city}
+                      disabled={draft.is_nationwide || market.entireState}
+                      onInput={(e: any) => updateMarket(index, { city: e.currentTarget.value })}
+                      placeholder={market.entireState ? 'Entire state' : 'City (e.g. Nashville)'}
+                      data-testid={`buyer-edit-market-city-${index}`}
+                    />
+                    <SelectInput
+                      value={market.state}
+                      disabled={draft.is_nationwide}
+                      onChange={(e: any) =>
+                        updateMarket(index, { state: e.currentTarget.value })
+                      }
+                      data-testid={`buyer-edit-market-state-${index}`}
+                    >
+                      {US_STATES.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </SelectInput>
+                    <div class="flex items-center gap-1">
+                      <label class="flex items-center gap-1 text-xs text-base-content/70 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={market.entireState}
+                          disabled={draft.is_nationwide}
+                          onChange={(e: any) =>
+                            updateMarket(index, { entireState: e.currentTarget.checked })
+                          }
+                          class="checkbox checkbox-xs"
+                          data-testid={`buyer-edit-market-all-${index}`}
+                        />
+                        All
+                      </label>
+                      {markets.length > 1 && (
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={draft.is_nationwide}
+                          onClick={() => removeMarket(index)}
+                        >
+                          ✕
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  outline
+                  disabled={draft.is_nationwide}
+                  onClick={addMarket}
+                  data-testid="buyer-edit-add-market"
+                >
+                  + Add Market
+                </Button>
+              </div>
+            </FormField>
+
+            {editError && <Alert variant="error">{editError}</Alert>}
+            <div class="flex gap-2">
+              <Button
+                variant="success"
+                size="sm"
+                loading={isSaving}
+                disabled={isSaving}
+                onClick={handleSave}
+                data-testid="buyer-details-save-button"
+              >
+                Save
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleCancelEdit}
+                disabled={isSaving}
+                data-testid="buyer-details-cancel-button"
+              >
+                Cancel
+              </Button>
             </div>
           </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Source</span>
-            <p class="font-medium">{buyerSourceLabel(buyer.source)}</p>
+        ) : (
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Phone</span>
+              <p class="font-medium">{buyer.phone || '—'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Email</span>
+              <p class="font-medium break-words">{buyer.email || '—'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Type</span>
+              <p class="font-medium">{buyer.buyer_type === 'developer' ? 'Developer' : 'Buyer'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Reach</span>
+              <p class="font-medium">{buyer.is_nationwide ? 'Nationwide' : 'Selected markets'}</p>
+            </div>
+            <div class="sm:col-span-2">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Markets</span>
+              <div class="mt-1">
+                {buyer.is_nationwide ? (
+                  <Badge variant="warning" size="sm">Nationwide</Badge>
+                ) : buyer.markets.length === 0 ? (
+                  <span class="text-base-content/50 italic">No markets</span>
+                ) : (
+                  <div class="flex flex-wrap gap-1">
+                    {buyer.markets.map((market) => (
+                      <Badge key={market.id} variant="info" size="sm">
+                        {formatBuyerMarket(market)}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Source</span>
+              <p class="font-medium">{buyerSourceLabel(buyer.source)}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Buyer list</span>
+              <p class="font-medium">{listName || buyer.list_id || '—'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">No Answer count</span>
+              <p class="font-medium">{buyer.no_answer_count}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Last contacted</span>
+              <p class="font-medium">
+                {buyer.last_contacted_at ? formatDateTime(buyer.last_contacted_at) : '—'}
+              </p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Facebook</span>
+              {facebookUrl ? (
+                <a
+                  href={facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open Facebook profile in a new tab"
+                  class="font-medium text-info inline-flex items-center gap-1 hover:underline"
+                >
+                  <FacebookIcon size={14} />
+                  View profile ↗
+                </a>
+              ) : (
+                <p class="font-medium">—</p>
+              )}
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Added</span>
+              <p class="font-medium">{formatDateTime(buyer.created_at)}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Updated</span>
+              <p class="font-medium">{formatDateTime(buyer.updated_at)}</p>
+            </div>
           </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Buyer list</span>
-            <p class="font-medium">{listName || buyer.list_id || '—'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">No Answer count</span>
-            <p class="font-medium">{buyer.no_answer_count}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Last contacted</span>
-            <p class="font-medium">
-              {buyer.last_contacted_at ? formatDateTime(buyer.last_contacted_at) : '—'}
-            </p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Facebook</span>
-            {facebookUrl ? (
-              <a
-                href={facebookUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Open Facebook profile in a new tab"
-                class="font-medium text-info inline-flex items-center gap-1 hover:underline"
-              >
-                <FacebookIcon size={14} />
-                View profile ↗
-              </a>
-            ) : (
-              <p class="font-medium">—</p>
-            )}
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Added</span>
-            <p class="font-medium">{formatDateTime(buyer.created_at)}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Updated</span>
-            <p class="font-medium">{formatDateTime(buyer.updated_at)}</p>
-          </div>
-        </div>
+        )}
       </div>
 
       <div class="border-t border-base-300 pt-4">
@@ -168,11 +494,6 @@ export function BuyerDetailsModal({
 
       <div class="modal-action">
         <Button variant="ghost" onClick={onClose}>Close</Button>
-        {canEdit && (
-          <Button variant="primary" onClick={onEdit} data-testid="buyer-details-edit-button">
-            Edit Buyer
-          </Button>
-        )}
       </div>
     </Modal>
   );

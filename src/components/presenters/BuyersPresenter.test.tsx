@@ -5,7 +5,7 @@
  * buyer details modal, and Facebook source link. Blast History is a page tab.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 
 import { BuyersPresenter } from './BuyersPresenter';
 import type { UseBuyersResult } from '../../hooks/useBuyers';
@@ -96,7 +96,7 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
     detailsBuyer: null,
     openDetailsModal: vi.fn(),
     closeDetailsModal: vi.fn(),
-    editFromDetails: vi.fn(),
+    saveBuyerDetails: vi.fn(async () => makeBuyer()),
     loadCallLogs: vi.fn(async () => []),
     createRecordingAudioUrl: vi.fn(async () => ''),
     isEditorOpen: false,
@@ -155,7 +155,7 @@ describe('BuyersPresenter', () => {
     expect(props.setSearch).toHaveBeenCalledWith('jane');
   });
 
-  it('opens the details modal with full info and an Edit action', () => {
+  it('opens the details modal with full info and inline profile editing', async () => {
     const props = makeProps({
       isDetailsOpen: true,
       detailsBuyer: makeBuyer(),
@@ -167,7 +167,41 @@ describe('BuyersPresenter', () => {
     expect(modal.getByText('jane@example.com')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('buyer-details-edit-button'));
-    expect(props.editFromDetails).toHaveBeenCalled();
+
+    const nameInput = screen.getByTestId('buyer-edit-name') as HTMLInputElement;
+    expect(nameInput.value).toBe('Jane Buyer');
+    expect((screen.getByTestId('buyer-edit-phone') as HTMLInputElement).value).toBe('555-0100');
+    expect((screen.getByTestId('buyer-edit-email') as HTMLInputElement).value).toBe(
+      'jane@example.com',
+    );
+
+    fireEvent.input(nameInput, { target: { value: 'Janet Buyer' } });
+    fireEvent.input(screen.getByTestId('buyer-edit-phone'), { target: { value: '555-0199' } });
+    fireEvent.click(screen.getByTestId('buyer-details-save-button'));
+
+    await waitFor(() =>
+      expect(props.saveBuyerDetails).toHaveBeenCalledWith(
+        'b-1',
+        expect.objectContaining({
+          full_name: 'Janet Buyer',
+          phone: '555-0199',
+          email: 'jane@example.com',
+          buyer_type: 'buyer',
+          is_nationwide: false,
+          markets: [{ city: 'Nashville', state: 'TN' }],
+        }),
+      ),
+    );
+  });
+
+  it('hides the buyer profile Edit button from non-admins', () => {
+    const props = makeProps({
+      isDetailsOpen: true,
+      detailsBuyer: makeBuyer(),
+    });
+    render(<BuyersPresenter {...props} isAdmin={false} />);
+
+    expect(screen.queryByTestId('buyer-details-edit-button')).toBeNull();
   });
 
   it('links to the buyer-mode CSV import from the header', () => {
