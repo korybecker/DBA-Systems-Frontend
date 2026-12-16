@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/preact';
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { Router } from 'wouter-preact';
 
 vi.mock('../common/CallButton', () => ({ CallButton: () => null }));
@@ -75,6 +75,83 @@ describe('AgentDetailsModal follow-up split', () => {
   it('omits Call Again when no handler is supplied', () => {
     renderModal();
     expect(screen.queryByTestId('agent-call-again-btn')).toBeNull();
+  });
+});
+
+describe('AgentDetailsModal profile editing', () => {
+  it('edits all profile fields through the single Edit button', async () => {
+    const onSaveAgent = vi.fn();
+    renderModal({ onSaveAgent });
+
+    fireEvent.click(screen.getByTestId('agent-profile-edit-btn'));
+
+    const nameInput = screen.getByTestId('agent-edit-name') as HTMLInputElement;
+    expect(nameInput.value).toBe('Pat Broker');
+    expect((screen.getByTestId('agent-edit-phone') as HTMLInputElement).value).toBe(
+      '+13145559999',
+    );
+    expect((screen.getByTestId('agent-edit-email') as HTMLInputElement).value).toBe(
+      'pat@example.com',
+    );
+    expect((screen.getByTestId('agent-edit-licensed-city') as HTMLInputElement).value).toBe(
+      'Nashville',
+    );
+    expect((screen.getByTestId('agent-edit-licensed-state') as HTMLInputElement).value).toBe('TN');
+
+    fireEvent.input(nameInput, { target: { value: 'Patricia Broker' } });
+    fireEvent.input(screen.getByTestId('agent-edit-phone'), {
+      target: { value: '+13145550001' },
+    });
+    fireEvent.input(screen.getByTestId('agent-edit-brokerage'), {
+      target: { value: 'ACME Realty' },
+    });
+    fireEvent.input(screen.getByTestId('agent-edit-email'), {
+      target: { value: 'PATRICIA@Example.com' },
+    });
+    fireEvent.input(screen.getByTestId('agent-edit-license-number'), {
+      target: { value: 'TN-999' },
+    });
+    fireEvent.input(screen.getByTestId('agent-edit-licensed-city'), {
+      target: { value: 'Memphis' },
+    });
+    fireEvent.input(screen.getByTestId('agent-edit-licensed-state'), {
+      target: { value: 'tn' },
+    });
+    fireEvent.click(screen.getByTestId('agent-edit-licensed'));
+    fireEvent.click(screen.getByTestId('agent-profile-save-btn'));
+
+    await waitFor(() =>
+      expect(onSaveAgent).toHaveBeenCalledWith('agent-1', {
+        full_name: 'Patricia Broker',
+        phone: '+13145550001',
+        brokerage: 'ACME Realty',
+        email: 'patricia@example.com',
+        state_licensed: false,
+        license_number: 'TN-999',
+        licensed_city: 'Memphis',
+        licensed_state: 'TN',
+      }),
+    );
+  });
+
+  it('cancels profile editing without saving', () => {
+    const onSaveAgent = vi.fn();
+    renderModal({ onSaveAgent });
+
+    fireEvent.click(screen.getByTestId('agent-profile-edit-btn'));
+    fireEvent.input(screen.getByTestId('agent-edit-name'), {
+      target: { value: 'Changed Name' },
+    });
+    fireEvent.click(screen.getByTestId('agent-profile-cancel-btn'));
+
+    expect(onSaveAgent).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('agent-edit-name')).toBeNull();
+    expect(screen.getByText('Pat Broker')).toBeInTheDocument();
+  });
+
+  it('omits the profile Edit button without a save handler', () => {
+    renderModal();
+    expect(screen.queryByTestId('agent-profile-edit-btn')).toBeNull();
   });
 });
 

@@ -288,7 +288,7 @@ export function BuyersPresenter({
   detailsBuyer,
   openDetailsModal,
   closeDetailsModal,
-  editFromDetails,
+  saveBuyerDetails,
   openEditModal,
   loadCallLogs,
   createRecordingAudioUrl,
@@ -938,7 +938,7 @@ export function BuyersPresenter({
         isOpen={isDetailsOpen}
         buyer={detailsBuyer}
         onClose={closeDetailsModal}
-        onEdit={editFromDetails}
+        onSaveBuyer={saveBuyerDetails}
         canEdit={isAdmin}
         listName={detailsListName}
         loadCallLogs={loadCallLogs}

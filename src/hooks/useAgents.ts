@@ -294,25 +294,26 @@ export function useAgents() {
   const handleSaveAgent = useCallback(
     async (agentId: string, updates: any) => {
       try {
-        // Fire the PATCH request to the backend
-        await apiUpdateAgent(agentId, updates);
+        // Fire the PATCH request to the backend and merge the normalized
+        // server record (lowercased email, title-cased city, updated_at).
+        const updated = await apiUpdateAgent(agentId, updates);
 
         // Update the main agents list in the background so it stays in sync
         setAgentsData((prev) =>
           prev
             ? {
                 ...prev,
-                items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updates } : a)),
+                items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updated } : a)),
               }
             : prev,
         );
         // Keep the details modal in sync with the saved fields too.
         setSelectedAgent((prev) =>
-          prev && prev.id === agentId ? { ...prev, ...updates } : prev,
+          prev && prev.id === agentId ? { ...prev, ...updated } : prev,
         );
       } catch (err) {
         console.error('Failed to update agent:', err);
-        // Re-throw so inline editors (notes/email) can surface the server's
+        // Re-throw so inline editors (profile/notes) can surface the server's
         // message and stay open with the draft intact.
         throw err instanceof Error ? err : new Error('Failed to update agent');
       }

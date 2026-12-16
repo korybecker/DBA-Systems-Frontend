@@ -94,7 +94,8 @@ export interface UseBuyersResult {
   detailsBuyer: Buyer | null;
   openDetailsModal: (buyer: Buyer) => void;
   closeDetailsModal: () => void;
-  editFromDetails: () => void;
+  /** Inline profile save from the details modal (admin only). */
+  saveBuyerDetails: (buyerId: string, updates: Partial<BuyerPayload>) => Promise<Buyer>;
   loadCallLogs: (params: {
     leadId?: string | null;
     agentId?: string | null;
@@ -308,16 +309,25 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setDetailsBuyer(null);
   }, []);
 
-  // Hand the profile over to the shared editor form, closing the details view.
-  const editFromDetails = useCallback(() => {
-    if (detailsBuyer) {
-      setEditingBuyer(detailsBuyer);
-      setSaveError(null);
-      setIsEditorOpen(true);
-    }
-    setIsDetailsOpen(false);
-    setDetailsBuyer(null);
-  }, [detailsBuyer]);
+  // Inline profile edit from the details modal. PATCH returns the normalized
+  // buyer; sync both the details view and the visible list row without a
+  // full refetch. Errors propagate so the modal keeps the draft open.
+  const saveBuyerDetails = useCallback(
+    async (buyerId: string, updates: Partial<BuyerPayload>): Promise<Buyer> => {
+      const updated = await apiUpdateBuyer(buyerId, updates);
+      setDetailsBuyer((prev) => (prev && prev.id === buyerId ? updated : prev));
+      list.setPageData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((b) => (b.id === buyerId ? updated : b)),
+            }
+          : prev,
+      );
+      return updated;
+    },
+    [list],
+  );
 
   const loadCallLogs = useCallback(
     (params: { leadId?: string | null; agentId?: string | null; buyerId?: string | null }) =>
@@ -405,7 +415,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     detailsBuyer,
     openDetailsModal,
     closeDetailsModal,
-    editFromDetails,
+    saveBuyerDetails,
     loadCallLogs,
     createRecordingAudioUrl: apiCreateRecordingAudioUrl,
     isEditorOpen,
