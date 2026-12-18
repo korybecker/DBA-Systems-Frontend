@@ -467,17 +467,45 @@ export interface BulkImportResponse {
   list_name: string;
   imported_count: number;
   lead_ids: string[];
+  request_id?: string | null;
+  skipped_count?: number;
+}
+
+/** GET /api/leads/import/status — reconciles a timed-out import. */
+export interface BulkImportStatusResponse {
+  status: 'completed' | 'pending';
+  request_id: string;
+  list_id: string | null;
+  list_name: string | null;
+  imported_count: number;
+  is_buyer_list: boolean;
 }
 
 export async function apiImportLeads(
   listName: string,
   leads: Record<string, unknown>[],
-  options?: { isBuyerList?: boolean },
+  options?: { isBuyerList?: boolean; requestId?: string },
 ): Promise<BulkImportResponse> {
   return postWithProblemDetail<BulkImportResponse>(
     '/api/leads/import',
-    { list_name: listName, is_buyer_list: options?.isBuyerList ?? false, leads },
+    {
+      list_name: listName,
+      is_buyer_list: options?.isBuyerList ?? false,
+      leads,
+      ...(options?.requestId ? { request_id: options.requestId } : {}),
+    },
     'Import failed',
+  );
+}
+
+/**
+ * Look up whether an import with the given client request_id committed.
+ * Used by the import hook to reconcile a gateway-timeout/network error so a
+ * slow-but-successful import is shown as success, not "Import failed".
+ */
+export async function apiGetImportStatus(requestId: string): Promise<BulkImportStatusResponse> {
+  return get<BulkImportStatusResponse>(
+    `/api/leads/import/status?request_id=${encodeURIComponent(requestId)}`,
   );
 }
 
@@ -2347,10 +2375,14 @@ export async function apiGetBuyerMarkets(): Promise<BuyerMarketOption[]> {
  * Move a buyer to a buyer list (power-dialer Nurture / Call Again / custom).
  * POST /api/buyers/{buyerId}/list
  */
-export async function apiMoveBuyer(buyerId: string, listId: string): Promise<Buyer> {
+export async function apiMoveBuyer(
+  buyerId: string,
+  listId: string,
+  notes?: string | null,
+): Promise<Buyer> {
   return postWithProblemDetail<Buyer>(
     `/api/buyers/${encodeURIComponent(buyerId)}/list`,
-    { list_id: listId },
+    { list_id: listId, ...(notes !== undefined ? { notes } : {}) },
     'Failed to move buyer.',
   );
 }
@@ -2362,10 +2394,11 @@ export async function apiMoveBuyer(buyerId: string, listId: string): Promise<Buy
 export async function apiRecordBuyerNoAnswer(
   buyerId: string,
   market?: string | null,
+  notes?: string | null,
 ): Promise<Buyer> {
   return postWithProblemDetail<Buyer>(
     `/api/buyers/${encodeURIComponent(buyerId)}/no-answer`,
-    { market: market ?? null },
+    { market: market ?? null, ...(notes !== undefined ? { notes } : {}) },
     'Failed to record No Answer.',
   );
 }

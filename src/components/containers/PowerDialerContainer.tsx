@@ -34,6 +34,7 @@ import {
   apiQualifyBuyerFromLead,
   AGENT_CALL_AGAIN_LIST_ID,
   AGENT_NURTURE_LIST_ID,
+  BUYER_ACTIVE_DEALS_LIST_ID,
   BUYER_CALL_AGAIN_LIST_ID,
   BUYER_NO_ANSWER_LIST_ID,
   BUYER_NURTURE_LIST_ID,
@@ -176,7 +177,7 @@ function buyerToDialerEntity(buyer: Buyer): Lead {
     dom: null,
     price_cuts: null,
     raw_description: null,
-    notes: null,
+    notes: buyer.notes ?? null,
     kanban_stage: 'Buyer',
     estimated_repairs: null,
     hvac_condition: null,
@@ -838,10 +839,20 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           });
         }
       } else if (isBuyerEntity) {
-        if (!preserveActiveDeal) {
-          const updated = await apiMoveBuyer(entityId, BUYER_NURTURE_LIST_ID);
+        if (preserveActiveDeal) {
+          // Already in Active Deals: keep the list while persisting notes.
+          const updated = await apiMoveBuyer(
+            entityId, BUYER_ACTIVE_DEALS_LIST_ID, notesDraft,
+          );
+          updateQueueEntity(entityId, {
+            notes: updated.notes ?? notesDraft,
+            last_contacted_at: updated.last_contacted_at,
+          });
+        } else {
+          const updated = await apiMoveBuyer(entityId, BUYER_NURTURE_LIST_ID, notesDraft);
           updateQueueEntity(entityId, {
             list_id: updated.list_id ?? BUYER_NURTURE_LIST_ID,
+            notes: updated.notes ?? notesDraft,
             last_contacted_at: updated.last_contacted_at,
           });
         }
@@ -862,9 +873,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       }
       if (preserveActiveDeal) {
         setActionSuccessMessage(
-          isBuyerEntity
-            ? 'Already in Active Deals — list left unchanged.'
-            : 'Already in Active Deals — notes saved, list left unchanged.',
+          'Already in Active Deals — notes saved, list left unchanged.',
         );
       }
       pushHistory({ index: queueIndex });
@@ -895,9 +904,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           description: notesDraft,
         });
       } else if (isBuyerEntity) {
-        const updated = await apiMoveBuyer(entityId, BUYER_CALL_AGAIN_LIST_ID);
+        const updated = await apiMoveBuyer(entityId, BUYER_CALL_AGAIN_LIST_ID, notesDraft);
         updateQueueEntity(entityId, {
           list_id: updated.list_id ?? BUYER_CALL_AGAIN_LIST_ID,
+          notes: updated.notes ?? notesDraft,
           last_contacted_at: updated.last_contacted_at,
         });
       } else {
@@ -916,6 +926,25 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to move to Call Again');
     }
   }, [isAgentList, isBuyerEntity, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
+
+  // ── Send buyer to Active Deals (qualified pool) ────────────
+  // Explicit qualification action in the buyer power dialer: moves the buyer
+  // to the buyer Active Deals queue and persists the dialer notes draft. The
+  // entity stays on screen with a success message (same pattern as offer /
+  // campaign-list moves) so the operator can confirm, then hit Next Lead.
+  const handleSendBuyerToActiveDeals = useCallback(async (buyerId: string) => {
+    try {
+      const updated = await apiMoveBuyer(buyerId, BUYER_ACTIVE_DEALS_LIST_ID, notesDraft);
+      updateQueueEntity(buyerId, {
+        list_id: updated.list_id ?? BUYER_ACTIVE_DEALS_LIST_ID,
+        notes: updated.notes ?? notesDraft,
+        last_contacted_at: updated.last_contacted_at,
+      });
+      setActionSuccessMessage('Buyer sent to Active Deals.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send buyer to Active Deals');
+    }
+  }, [notesDraft, updateQueueEntity]);
 
   // ── Custom campaign-list move (agent mode) ─────────────────
   // Assigning a custom list replaces the agent's current pipeline list (the
@@ -1254,10 +1283,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         // Same contract as agents, scoped to buyers. The market is not part of
         // the counter write; it scopes the queue floor when the No Answer list
         // is re-entered from the Buyers page.
-        const updated = await apiRecordBuyerNoAnswer(entityId, market);
+        const updated = await apiRecordBuyerNoAnswer(entityId, market, notesDraft);
         updateQueueEntity(entityId, {
           list_id: updated.list_id ?? BUYER_NO_ANSWER_LIST_ID,
           no_answer_count: updated.no_answer_count ?? 0,
+          notes: updated.notes ?? notesDraft,
           last_contacted_at: updated.last_contacted_at,
         });
         pushHistory({ index: queueIndex });
@@ -1496,12 +1526,17 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onDead={handleDead}
         onNurture={handleNurture}
         onCallAgain={handleCallAgain}
+        onSendBuyerToActiveDeals={
+          isBuyerEntity ? handleSendBuyerToActiveDeals : undefined
+        }
+        isBuyerInActiveDeals={
+          isBuyerEntity && currentLead ? isBuyerInActiveDeals(currentLead) : false
+        }
         hasUpcomingEvent={agentHasUpcomingEvent}
         onVerifyContact={handleVerifyContact}
         onOpenOfferModal={offerModal.open}
         onRecordVerbalOffer={handleRecordVerbalOffer}
         showOfferTools={canUseOfferTools.value && !isBuyerEntity}
-        hideNotes={isBuyerEntity}
         showFollowUp={!isBuyerEntity}
         showDead={!isBuyerEntity || isAdmin.value}
         isRecordingVerbalOffer={isRecordingVerbalOffer}

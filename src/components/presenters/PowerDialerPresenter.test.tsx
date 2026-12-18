@@ -298,3 +298,52 @@ describe('PowerDialerPresenter in-call DTMF keypad', () => {
     expect(screen.queryByTestId('dialer-keypad')).toBeNull();
   });
 });
+
+describe('PowerDialerPresenter buyer dialer notes and Active Deals', () => {
+  it('renders the notes textarea and Send to Active Deals for a buyer entity', () => {
+    const onSendBuyerToActiveDeals = vi.fn();
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isBuyerEntity: true,
+          currentLead: makeLead({
+            id: 'buyer-1',
+            list_id: 'buyer-nurture-list',
+            notes: 'Persisted note',
+          }),
+          notesDraft: 'Persisted note',
+          onSendBuyerToActiveDeals,
+          isBuyerInActiveDeals: false,
+          showFollowUp: false,
+        }) as any)}
+      />,
+    );
+
+    const notes = screen.getByPlaceholderText('Notes during the call…') as HTMLTextAreaElement;
+    expect(notes.value).toBe('Persisted note');
+
+    fireEvent.click(screen.getByTestId('send-to-active-deals-btn'));
+    expect(onSendBuyerToActiveDeals).toHaveBeenCalledWith('buyer-1');
+  });
+
+  it('disables Send to Active Deals when the buyer is already in Active Deals', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isBuyerEntity: true,
+          currentLead: makeLead({
+            id: 'buyer-2',
+            list_id: 'buyer-active-deals-list',
+          }),
+          onSendBuyerToActiveDeals: vi.fn(),
+          isBuyerInActiveDeals: true,
+          showFollowUp: false,
+        }) as any)}
+      />,
+    );
+
+    const btn = screen.getByTestId('send-to-active-deals-btn') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn).toHaveTextContent('In Active Deals');
+  });
+});

@@ -37,7 +37,8 @@ interface LeadImportPresenterProps {
   parsedColumns: CsvColumn[];
   parsedRowCount: number;
   isImporting: boolean;
-  importResult: { imported_count: number } | null;
+  importResult: { imported_count: number; skipped_count?: number } | null;
+  pendingNotice?: string | null;
   error: string | null;
   backHref: string;
   backLabel: string;
@@ -59,6 +60,7 @@ export function LeadImportPresenter({
   parsedRowCount,
   isImporting,
   importResult,
+  pendingNotice,
   error,
   backHref,
   backLabel,
@@ -234,6 +236,19 @@ export function LeadImportPresenter({
           ) : (
             'leads!'
           )}
+          {importResult.skipped_count ? (
+            <span class="block text-sm opacity-80">
+              {importResult.skipped_count} rows were skipped (duplicates or missing
+              phone/address).
+            </span>
+          ) : null}
+        </Alert>
+      )}
+
+      {/* Still-processing notice (ambiguous failure, server has not committed yet) */}
+      {pendingNotice && (
+        <Alert variant="info" role="status">
+          {pendingNotice}
         </Alert>
       )}
 

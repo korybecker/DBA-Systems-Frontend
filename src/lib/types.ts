@@ -249,6 +249,8 @@ export interface Buyer {
   facebook_url: string | null;
   /** Buyer dialer queue membership (migration 073). */
   list_id: string | null;
+  /** Operator call notes persisted from the buyer dialer (migration 075). */
+  notes?: string | null;
   /** Monotonic No Answer counter gating the buyer No Answer action. */
   no_answer_count: number;
   last_contacted_at: string | null;
@@ -286,6 +288,8 @@ export interface BuyerPayload {
   markets: Array<{ city?: string | null; state: string }>;
   /** Facebook profile URL; when set the buyer's source becomes 'facebook'. */
   facebook_url?: string | null;
+  /** Operator notes (buyer dialer drafts + admin edit, migration 075). */
+  notes?: string | null;
 }
 
 /**
