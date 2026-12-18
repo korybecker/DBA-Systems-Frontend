@@ -194,6 +194,29 @@ describe('BuyersPresenter', () => {
     );
   });
 
+  it('shows buyer notes in the details modal and saves edited notes', async () => {
+    const props = makeProps({
+      isDetailsOpen: true,
+      detailsBuyer: makeBuyer({ notes: 'Met at REIA' }),
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    expect(screen.getByTestId('buyer-details-notes')).toHaveTextContent('Met at REIA');
+
+    fireEvent.click(screen.getByTestId('buyer-details-edit-button'));
+    const notesInput = screen.getByTestId('buyer-edit-notes') as HTMLTextAreaElement;
+    expect(notesInput.value).toBe('Met at REIA');
+    fireEvent.input(notesInput, { target: { value: 'Prefers cash deals' } });
+    fireEvent.click(screen.getByTestId('buyer-details-save-button'));
+
+    await waitFor(() =>
+      expect(props.saveBuyerDetails).toHaveBeenCalledWith(
+        'b-1',
+        expect.objectContaining({ notes: 'Prefers cash deals' }),
+      ),
+    );
+  });
+
   it('hides the buyer profile Edit button from non-admins', () => {
     const props = makeProps({
       isDetailsOpen: true,

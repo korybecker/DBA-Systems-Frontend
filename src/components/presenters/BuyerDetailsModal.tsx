@@ -18,6 +18,7 @@ import {
   FormField,
   Modal,
   SelectInput,
+  TextArea,
   TextInput,
   type BadgeVariant,
 } from '../ui';
@@ -108,6 +109,7 @@ export function BuyerDetailsModal({
     buyer_type: 'buyer' as Buyer['buyer_type'],
     is_nationwide: false,
     facebook_url: '',
+    notes: '',
   });
   const [markets, setMarkets] = useState<MarketRowState[]>([
     { city: '', state: 'TN', entireState: false },
@@ -149,6 +151,7 @@ export function BuyerDetailsModal({
       buyer_type: buyer.buyer_type ?? 'buyer',
       is_nationwide: !!buyer.is_nationwide,
       facebook_url: buyer.facebook_url || '',
+      notes: buyer.notes || '',
     });
     setMarkets(
       buyer.markets.length > 0
@@ -202,6 +205,7 @@ export function BuyerDetailsModal({
         is_nationwide: draft.is_nationwide,
         markets: draft.is_nationwide ? [] : cleanMarkets,
         facebook_url: draft.facebook_url.trim() || null,
+        notes: draft.notes.trim() || null,
       });
       setIsEditing(false);
     } catch (err) {
@@ -290,6 +294,19 @@ export function BuyerDetailsModal({
                 onInput={(e: any) => updateDraft({ facebook_url: e.currentTarget.value })}
                 placeholder="https://facebook.com/john.buyer"
                 data-testid="buyer-edit-facebook"
+              />
+            </FormField>
+
+            <FormField
+              label="Notes"
+              hint="Operator notes from the buyer dialer; saved with the profile."
+            >
+              <TextArea
+                rows={3}
+                value={draft.notes}
+                onInput={(e: any) => updateDraft({ notes: e.currentTarget.value })}
+                placeholder="Notes about this buyer…"
+                data-testid="buyer-edit-notes"
               />
             </FormField>
 
@@ -432,6 +449,18 @@ export function BuyerDetailsModal({
                   </div>
                 )}
               </div>
+            </div>
+            <div class="sm:col-span-2">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Notes</span>
+              {buyer.notes ? (
+                <p class="font-medium whitespace-pre-wrap break-words" data-testid="buyer-details-notes">
+                  {buyer.notes}
+                </p>
+              ) : (
+                <p class="text-base-content/50 italic" data-testid="buyer-details-notes">
+                  No notes yet
+                </p>
+              )}
             </div>
             <div>
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Source</span>

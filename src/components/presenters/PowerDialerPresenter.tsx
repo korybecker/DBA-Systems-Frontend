@@ -94,8 +94,12 @@ export interface PowerDialerPresenterProps {
   onQualifyBuyer?: (leadId: string) => void;
   /** First-class buyer dialer mode (buyers table, migration 073). */
   isBuyerEntity?: boolean;
-  /** Hide the notes textarea when the entity has no notes column (buyers). */
+  /** Hide the notes textarea (legacy callers without a notes column). */
   hideNotes?: boolean;
+  /** Buyer dialer: send the current buyer to the Active Deals (qualified) queue. */
+  onSendBuyerToActiveDeals?: (buyerId: string) => void;
+  /** True when the current buyer already sits in Active Deals. */
+  isBuyerInActiveDeals?: boolean;
   /** Hide the Dead/trash button when the caller cannot soft-delete (non-admin buyers). */
   showDead?: boolean;
   /** Hide calendar follow-up actions when the entity has no event model (buyers). */
@@ -185,7 +189,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -754,6 +758,22 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   title="Move to the Call Again list for an employee re-dial."
                 >
                   Call Again
+                </Button>
+              )}
+              {isBuyerEntity && onSendBuyerToActiveDeals && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => onSendBuyerToActiveDeals(currentLead.id)}
+                  disabled={isBuyerInActiveDeals}
+                  title={
+                    isBuyerInActiveDeals
+                      ? 'This buyer is already in Active Deals.'
+                      : 'Qualify this buyer and move them to the Active Deals queue.'
+                  }
+                  data-testid="send-to-active-deals-btn"
+                >
+                  {isBuyerInActiveDeals ? 'In Active Deals' : 'Send to Active Deals'}
                 </Button>
               )}
               {showOfferTools && !isBuyerList && onOpenOfferModal && (

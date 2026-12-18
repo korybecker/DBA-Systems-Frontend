@@ -16,7 +16,7 @@
  * provider); msw intercepts the single fetch gateway.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
@@ -109,6 +109,7 @@ let agentRequestUrls: string[] = [];
 let buyerRequestUrls: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
+let buyerMovePosts: Array<{ path: string; body: any }> = [];
 let noAnswerPosts: Array<{ path: string; body: any }> = [];
 let eventPosts: any[] = [];
 
@@ -138,6 +139,7 @@ function makeBuyer(overrides: Record<string, any> = {}) {
     facebook_url: null,
     source: 'Propwire',
     list_id: 'buyer-active-deals-list',
+    notes: null,
     no_answer_count: 0,
     created_at: '2026-10-01T00:00:00.000Z',
     updated_at: '2026-10-01T00:00:00.000Z',
@@ -203,6 +205,31 @@ const server = setupServer(
       description: body.description,
     });
   }),
+  http.post('/api/buyers/:id/list', async ({ request, params }) => {
+    const body: any = await request.json();
+    buyerMovePosts.push({ path: `/api/buyers/${params.id}/list`, body });
+    const b = buyers.find((x) => x.id === params.id) ?? {};
+    return HttpResponse.json({
+      ...b,
+      id: params.id,
+      list_id: body.list_id,
+      notes: body.notes !== undefined ? body.notes : (b.notes ?? null),
+      last_contacted_at: '2026-12-18T00:00:00.000Z',
+    });
+  }),
+  http.post('/api/buyers/:id/no-answer', async ({ request, params }) => {
+    const body: any = await request.json();
+    buyerMovePosts.push({ path: `/api/buyers/${params.id}/no-answer`, body });
+    const b = buyers.find((x) => x.id === params.id) ?? {};
+    return HttpResponse.json({
+      ...b,
+      id: params.id,
+      list_id: 'buyer-no-answer-list',
+      no_answer_count: (b.no_answer_count ?? 0) + 1,
+      notes: body.notes !== undefined ? body.notes : (b.notes ?? null),
+      last_contacted_at: '2026-12-18T00:00:00.000Z',
+    });
+  }),
 );
 
 beforeAll(() => server.listen());
@@ -218,6 +245,7 @@ afterEach(() => {
   buyerRequestUrls = [];
   patches = [];
   buyerPosts = [];
+  buyerMovePosts = [];
   noAnswerPosts = [];
   eventPosts = [];
   voice.status = 'ready';
@@ -739,6 +767,85 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     // The prefetch threshold (length - 3) fires immediately for a 2-row page,
     // appending page 2 before the operator reaches the end.
     await waitFor(() => expect(screen.getByText('1 of 4')).toBeInTheDocument());
+  });
+});
+
+describe('PowerDialerContainer buyer dialer notes and Active Deals', () => {
+  it('shows persisted buyer notes and sends the buyer to Active Deals with the notes draft', async () => {
+    buyers = [
+      makeBuyer({
+        id: 'buyer-7',
+        list_id: 'buyer-nurture-list',
+        notes: 'Original note',
+      }),
+    ];
+    render(<PowerDialerContainer listId="buyer-nurture-list" isBuyerEntity={true} />);
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('Bailey Buyer');
+    const notes = screen.getByPlaceholderText('Notes during the call…') as HTMLTextAreaElement;
+    await waitFor(() => expect(notes.value).toBe('Original note'));
+
+    fireEvent.input(notes, { target: { value: 'Qualified — cash buyer in Nashville' } });
+    await waitFor(() => expect(notes.value).toBe('Qualified — cash buyer in Nashville'));
+    fireEvent.click(screen.getByTestId('send-to-active-deals-btn'));
+
+    await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
+    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-7/list');
+    expect(buyerMovePosts[0].body).toEqual({
+      list_id: 'buyer-active-deals-list',
+      notes: 'Qualified — cash buyer in Nashville',
+    });
+    expect(await screen.findByText(/Buyer sent to Active Deals/)).toBeInTheDocument();
+  });
+
+  it('disables Send to Active Deals when the buyer is already in Active Deals', async () => {
+    buyers = [makeBuyer({ id: 'buyer-8', list_id: 'buyer-active-deals-list' })];
+    render(<PowerDialerContainer listId="buyer-active-deals-list" isBuyerEntity={true} />);
+
+    await screen.findByTestId('dialer-address');
+    const btn = screen.getByTestId('send-to-active-deals-btn') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(btn).toHaveTextContent('In Active Deals');
+  });
+
+  it('persists buyer notes with Nurture/Call Again moves', async () => {
+    buyers = [makeBuyer({ id: 'buyer-9', list_id: 'buyer-nurture-list' })];
+    render(<PowerDialerContainer listId="buyer-nurture-list" isBuyerEntity={true} />);
+
+    await screen.findByTestId('dialer-address');
+    // Flush the queue notes effect so the draft starts from the loaded entity.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    const notes = screen.getByPlaceholderText('Notes during the call…') as HTMLTextAreaElement;
+    fireEvent.input(notes, { target: { value: 'Call next week' } });
+    await waitFor(() => expect(notes.value).toBe('Call next week'));
+    fireEvent.click(screen.getByRole('button', { name: 'Call Again' }));
+
+    await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
+    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-9/list');
+    expect(buyerMovePosts[0].body).toEqual({
+      list_id: 'buyer-call-again-list',
+      notes: 'Call next week',
+    });
+  });
+
+  it('persists buyer notes with No Answer', async () => {
+    buyers = [makeBuyer({ id: 'buyer-10', list_id: 'buyer-nurture-list' })];
+    render(<PowerDialerContainer listId="buyer-nurture-list" isBuyerEntity={true} />);
+
+    await screen.findByTestId('dialer-address');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    const notes = screen.getByPlaceholderText('Notes during the call…') as HTMLTextAreaElement;
+    fireEvent.input(notes, { target: { value: 'Left voicemail' } });
+    await waitFor(() => expect(notes.value).toBe('Left voicemail'));
+    fireEvent.click(screen.getByRole('button', { name: 'No Answer' }));
+
+    await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
+    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-10/no-answer');
+    expect(buyerMovePosts[0].body.notes).toBe('Left voicemail');
   });
 });
 
