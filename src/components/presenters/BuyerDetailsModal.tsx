@@ -4,10 +4,11 @@
  * Buyer profile modal for the Buyers dialer page (/buyers). Shows every buyer
  * field (contact, type, reach, markets, source, Facebook profile link, dialer
  * queue, attempt/contact timestamps) and embeds the shared CallHistory widget
- * so an operator can play recordings. Admins get an Edit button that turns the
- * profile fields (name, phone, email, type, reach, markets, Facebook URL) into
- * an inline editor persisted through PATCH /api/buyers/{id}; dialer operators
- * get the read-only profile. Includes the buyer Follow-ups section (Task 0.6)
+ * so an operator can play recordings. Buyer-scoped operators get an Edit
+ * button for approved relationship fields (name, phone, email, type, reach,
+ * mailing address, Facebook URL, notes); editing investment markets stays
+ * admin-only (canEditMarkets). Persists through PATCH /api/buyers/{id}.
+ * Includes the buyer Follow-ups section (Task 0.6)
  * showing events attached via buyer_id with schedule/reschedule/complete/
  * cancel/trash/stop-recurring actions delegated to the hook. Pure props-only
  * UI built on the ui/ primitives.
@@ -44,8 +45,13 @@ interface BuyerDetailsModalProps {
   onClose: () => void;
   /** Human-readable queue name for the buyer's current list. */
   listName?: string;
-  /** Admin-only profile edit gate (PATCH /api/buyers/{id} is admin-only). */
+  /** Profile edit gate (buyer-scoped operators + admins). */
   canEdit: boolean;
+  /**
+   * Markets matching configuration is admin-only; buyer-scoped operators
+   * cannot PATCH `markets` (defaults to canEdit for legacy callers).
+   */
+  canEditMarkets?: boolean;
   /** Persist profile field edits; reject to keep the editor open. */
   onSaveBuyer: (buyerId: string, updates: Partial<BuyerPayload>) => Promise<unknown>;
   loadCallLogs: (params: {
@@ -107,6 +113,7 @@ export function BuyerDetailsModal({
   onClose,
   onSaveBuyer,
   canEdit,
+  canEditMarkets = canEdit,
   listName,
   loadCallLogs,
   createRecordingAudioUrl,
@@ -219,20 +226,25 @@ export function BuyerDetailsModal({
     setIsSaving(true);
     setEditError(null);
     try {
-      await onSaveBuyer(buyer.id, {
+      const updates: Partial<BuyerPayload> = {
         full_name: fullName,
         phone,
         email: email || null,
         buyer_type: draft.buyer_type,
         is_nationwide: draft.is_nationwide,
-        markets: draft.is_nationwide ? [] : cleanMarkets,
         mailing_address: draft.mailing_address.trim() || null,
         mailing_city: draft.mailing_city.trim() || null,
         mailing_state: draft.mailing_state.trim() || null,
         mailing_zip: draft.mailing_zip.trim() || null,
         facebook_url: draft.facebook_url.trim() || null,
         notes: draft.notes.trim() || null,
-      });
+      };
+      // Markets are administrator-only; omit the key entirely for
+      // buyer-scoped operators so the backend allowlist accepts the patch.
+      if (canEditMarkets) {
+        updates.markets = draft.is_nationwide ? [] : cleanMarkets;
+      }
+      await onSaveBuyer(buyer.id, updates);
       setIsEditing(false);
     } catch (err) {
       setEditError(getErrorMessage(err));
@@ -386,14 +398,15 @@ export function BuyerDetailsModal({
               Nationwide — receives every blast regardless of market
             </label>
 
-            <FormField
-              label="Markets"
-              hint={
-                draft.is_nationwide
-                  ? 'Nationwide buyers cover every market; the picker is disabled.'
-                  : "Confirmed investment markets. A buyer can have several; 'All' covers every city in that state. Leave empty to keep the buyer unclassified."
-              }
-            >
+            {canEditMarkets && (
+              <FormField
+                label="Markets"
+                hint={
+                  draft.is_nationwide
+                    ? 'Nationwide buyers cover every market; the picker is disabled.'
+                    : "Confirmed investment markets. A buyer can have several; 'All' covers every city in that state. Leave empty to keep the buyer unclassified. Market changes are admin-only."
+                }
+              >
               <div class="space-y-2">
                 {markets.map((market, index) => (
                   <div key={index} class="grid grid-cols-[1fr_6rem_auto] gap-2 items-center">
@@ -453,8 +466,9 @@ export function BuyerDetailsModal({
                 >
                   + Add Market
                 </Button>
-              </div>
-            </FormField>
+                </div>
+              </FormField>
+            )}
 
             {editError && <Alert variant="error">{editError}</Alert>}
             <div class="flex gap-2">

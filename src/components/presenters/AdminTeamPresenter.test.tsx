@@ -141,6 +141,7 @@ describe('AdminTeamPresenter inbound-call eligibility', () => {
     is_active: true,
     prospect_dialer_access: true,
     agent_dialer_access: true,
+    buyer_dialer_access: true,
     receives_inbound_calls: true,
     manager_id: null,
     manager_name: null,
@@ -176,5 +177,51 @@ describe('AdminTeamPresenter inbound-call eligibility', () => {
     );
 
     expect(screen.getByTestId('receives-inbound-me-1')).toBeInTheDocument();
+  });
+});
+
+describe('AdminTeamPresenter buyer/disposition scope', () => {
+  const EMPLOYEE = {
+    id: 'emp-2',
+    first_name: 'Dana',
+    last_name: 'Disposition',
+    display_name: 'Dana Disposition',
+    email: 'dana@example.com',
+    username: 'dana@example.com',
+    role: 'employee' as const,
+    is_active: true,
+    prospect_dialer_access: false,
+    agent_dialer_access: false,
+    buyer_dialer_access: true,
+    receives_inbound_calls: true,
+    manager_id: null,
+    manager_name: null,
+    claimed_lists: [],
+    created_at: '2026-01-01T00:00:00+00:00',
+  };
+
+  it('renders a Buyer Dialer badge for buyer-scoped employees', () => {
+    render(<AdminTeamPresenter {...BASE_PROPS} employees={[EMPLOYEE]} />);
+    expect(screen.getByText('Buyer Dialer')).toBeInTheDocument();
+    expect(screen.queryByText('No Dialer Access')).toBeNull();
+  });
+
+  it('exposes an independent buyer toggle in the edit modal', () => {
+    render(
+      <AdminTeamPresenter
+        {...BASE_PROPS}
+        employees={[EMPLOYEE]}
+        editingEmployee={EMPLOYEE}
+      />,
+    );
+    const toggle = screen.getByLabelText('Buyer / Disposition Access') as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(screen.getByLabelText('Prospect Dialer Access')).toBeInTheDocument();
+  });
+
+  it('defaults the buyer toggle off when creating a new employee', () => {
+    render(<AdminTeamPresenter {...BASE_PROPS} isCreateModalOpen />);
+    const toggle = screen.getByLabelText('Buyer / Disposition Access') as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
   });
 });

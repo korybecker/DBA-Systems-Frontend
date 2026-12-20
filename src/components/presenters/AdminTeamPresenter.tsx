@@ -86,7 +86,8 @@ function scopeBadges(employee: TeamEmployee) {
     <span class="flex flex-wrap gap-1">
       {employee.prospect_dialer_access && <Badge variant="info" size="sm">Prospect Dialer</Badge>}
       {employee.agent_dialer_access && <Badge variant="info" size="sm">Agent Dialer</Badge>}
-      {!employee.prospect_dialer_access && !employee.agent_dialer_access && (
+      {(employee.buyer_dialer_access ?? false) && <Badge variant="info" size="sm">Buyer Dialer</Badge>}
+      {!employee.prospect_dialer_access && !employee.agent_dialer_access && !(employee.buyer_dialer_access ?? false) && (
         <Badge variant="ghost" size="sm">No Dialer Access</Badge>
       )}
     </span>
@@ -187,6 +188,8 @@ export function AdminTeamPresenter({
   const [role, setRole] = useState<TeamRole>('employee');
   const [prospectAccess, setProspectAccess] = useState(true);
   const [agentAccess, setAgentAccess] = useState(true);
+  // Buyer/disposition scope is opt-in for newly created accounts.
+  const [buyerAccess, setBuyerAccess] = useState(false);
   const [managerId, setManagerId] = useState('');
 
   const resetForm = () => {
@@ -197,6 +200,7 @@ export function AdminTeamPresenter({
     setRole('employee');
     setProspectAccess(true);
     setAgentAccess(true);
+    setBuyerAccess(false);
     setManagerId('');
   };
 
@@ -216,6 +220,7 @@ export function AdminTeamPresenter({
       role,
       prospect_dialer_access: prospectAccess,
       agent_dialer_access: agentAccess,
+      buyer_dialer_access: buyerAccess,
       manager_id: role === 'employee' ? (managerId || null) : null,
     });
     // The hook closes the modal on success; reset the form for next time.
@@ -226,6 +231,7 @@ export function AdminTeamPresenter({
   const [editRole, setEditRole] = useState<TeamRole>('employee');
   const [editProspectAccess, setEditProspectAccess] = useState(true);
   const [editAgentAccess, setEditAgentAccess] = useState(true);
+  const [editBuyerAccess, setEditBuyerAccess] = useState(false);
   const [editManagerId, setEditManagerId] = useState('');
 
   // Re-hydrate the edit form whenever a different employee is opened.
@@ -234,6 +240,7 @@ export function AdminTeamPresenter({
       setEditRole(editingEmployee.role);
       setEditProspectAccess(editingEmployee.prospect_dialer_access);
       setEditAgentAccess(editingEmployee.agent_dialer_access);
+      setEditBuyerAccess(editingEmployee.buyer_dialer_access ?? false);
       setEditManagerId(editingEmployee.manager_id ?? '');
     }
   }, [editingEmployee]);
@@ -250,6 +257,7 @@ export function AdminTeamPresenter({
       role: editRole,
       prospect_dialer_access: editProspectAccess,
       agent_dialer_access: editAgentAccess,
+      buyer_dialer_access: editBuyerAccess,
     };
     // Only employees expose the Manager field — managers/admins leave their
     // (hidden) assignment untouched by omitting manager_id entirely.
@@ -626,6 +634,19 @@ export function AdminTeamPresenter({
                 size="sm"
                 className="mt-1"
               />
+              <Toggle
+                label="Buyer / Disposition Access"
+                checked={buyerAccess}
+                onChange={setBuyerAccess}
+                disabled={isCreating}
+                size="sm"
+                className="mt-1"
+              />
+              <p class="text-xs text-base-content/60 mt-2">
+                Independent scopes: acquisition staff can have prospect access
+                without buyer access, and disposition staff can have buyer access
+                without seller data.
+              </p>
             </div>
           )}
 
@@ -705,6 +726,18 @@ export function AdminTeamPresenter({
                 size="sm"
                 className="mt-1"
               />
+              <Toggle
+                label="Buyer / Disposition Access"
+                checked={editBuyerAccess}
+                onChange={setEditBuyerAccess}
+                disabled={isUpdating}
+                size="sm"
+                className="mt-1"
+              />
+              <p class="text-xs text-base-content/60 mt-2">
+                Prospect, agent and buyer access are independent. Administrators
+                always retain full access.
+              </p>
             </div>
           )}
 

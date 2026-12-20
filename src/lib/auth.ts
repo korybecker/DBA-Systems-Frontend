@@ -43,6 +43,8 @@ export interface OperatorProfile {
   manager_name: string | null;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
+  /** Independent buyer/disposition scope (Task 0.8; admins bypass). */
+  buyer_dialer_access?: boolean;
   organization: {
     id: string;
     name: string;
@@ -82,6 +84,12 @@ export const canAccessProspects = computed(
 );
 export const canAccessAgents = computed(
   () => isAdmin.value || (authState.value.profile?.agent_dialer_access ?? false),
+);
+// Buyer/disposition scope (mirrors core.deps.require_buyer_access). Separate
+// from prospect access so acquisition-only and disposition-only employees get
+// independent surfaces.
+export const canAccessBuyers = computed(
+  () => isAdmin.value || (authState.value.profile?.buyer_dialer_access ?? false),
 );
 
 // Team-performance surfaces (mirrors core.deps.require_manager_or_admin):

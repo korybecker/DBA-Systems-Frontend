@@ -705,6 +705,7 @@ export interface TeamEmployee {
   is_active: boolean;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
+  buyer_dialer_access: boolean;
   /**
    * Whether this operator is rung by inbound calls and counted as "online"
    * for offline call forwarding. Opt an app/ops admin out so their presence
@@ -725,6 +726,8 @@ export interface EmployeeCreatePayload {
   role: TeamRole;
   prospect_dialer_access: boolean;
   agent_dialer_access: boolean;
+  /** Independent buyer/disposition scope; new accounts default false. */
+  buyer_dialer_access: boolean;
   manager_id: string | null;
 }
 
@@ -733,6 +736,7 @@ export interface EmployeeUpdatePayload {
   role?: TeamRole;
   prospect_dialer_access?: boolean;
   agent_dialer_access?: boolean;
+  buyer_dialer_access?: boolean;
   /** Whether this operator receives/answers inbound calls. */
   receives_inbound_calls?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */

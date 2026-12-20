@@ -7,7 +7,8 @@
 
 import { CalendarPresenter } from '../presenters/CalendarPresenter';
 import { DayLeadsModal } from '../presenters/DayLeadsModal';
-import { AddEventModal } from '../presenters/AddEventModal';
+import { AddEventModal, type EventOwnerType } from '../presenters/AddEventModal';
+import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../../lib/auth';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
@@ -122,6 +123,11 @@ export function CalendarContainer() {
         searchLeads={apiSearchLeads}
         searchAgents={apiSearchAgents}
         searchBuyers={apiSearchBuyers}
+        allowedOwnerTypes={[
+          ...(canAccessProspects.value ? (['lead'] as EventOwnerType[]) : []),
+          ...(canAccessAgents.value ? (['agent'] as EventOwnerType[]) : []),
+          ...(canAccessBuyers.value ? (['buyer'] as EventOwnerType[]) : []),
+        ]}
         onClose={handleCloseAddEvent}
         onSubmit={handleAddEvent}
       />

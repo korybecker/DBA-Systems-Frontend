@@ -51,7 +51,7 @@ export interface UseListPageConfig<
   /** Optional list_type stamped onto synthesized system lists (agents). */
   systemListType?: string;
   /** Profile flag gating list claiming (admins bypass in the dialer). */
-  accessFlag: 'prospect_dialer_access' | 'agent_dialer_access';
+  accessFlag: 'prospect_dialer_access' | 'agent_dialer_access' | 'buyer_dialer_access';
   /** Confirmation copy for the destructive list delete. */
   deleteListConfirm: string;
   /** Rows per page (defaults to 50, matching the previous behavior). */

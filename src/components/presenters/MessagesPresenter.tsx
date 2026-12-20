@@ -73,6 +73,8 @@ export interface MessagesPresenterProps {
   error: string | null;
   clearError: () => void;
   pendingContact: SmsDraftContact | null;
+  /** Domains visible to the operator (omitted = all, for legacy callers). */
+  allowedKinds?: SmsEntityKind[];
   onReconsent?: () => Promise<void>;
 }
 
@@ -107,6 +109,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     markConversationRead,
     onReconsent,
     pendingContact,
+    allowedKinds,
   } = props;
 
   const batchComposer = useDisclosure();
@@ -142,13 +145,18 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     void markConversationRead(id);
   };
 
-  const kindTabs: Array<{ kind: SmsEntityKind | null; label: string; unread: number }> = [
+  // Domain kind tabs are filtered by the operator's scopes (mirrors backend
+  // conversation scoping); 'All' and 'Unknown' always remain.
+  const allKindTabs: Array<{ kind: SmsEntityKind | null; label: string; unread: number }> = [
     { kind: null, label: 'All', unread: unreadTotal },
     { kind: 'prospect', label: 'Prospects', unread: unreadByKind.prospect },
     { kind: 'agent', label: 'Agents', unread: unreadByKind.agent },
     { kind: 'buyer', label: 'Buyers', unread: unreadByKind.buyer },
     { kind: 'unknown', label: 'Unknown', unread: unreadByKind.unknown },
   ];
+  const kindTabs = allKindTabs.filter(
+    (tab) => tab.kind === null || !allowedKinds || allowedKinds.includes(tab.kind),
+  );
 
   return (
     <div class="flex flex-col h-[calc(100dvh-9rem)] lg:h-[calc(100vh-9rem)] min-h-[28rem] gap-2" data-testid="messages-page">
