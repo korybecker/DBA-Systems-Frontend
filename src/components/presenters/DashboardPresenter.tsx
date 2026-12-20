@@ -143,19 +143,33 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
       )}
 
       {/* ── Activity Strip (timeframe-scoped) ────────────────── */}
-      {activity && (
+      {activity && (() => {
+        const c = activity.calls;
+        const buyerDials = c.buyer_dials ?? 0;
+        const combinedCalls = c.combined_calls ?? (c.total_dials + c.inbound_calls);
+        const combinedRate = c.combined_conversation_rate ?? c.contact_rate ?? 0;
+        return (
         <Stats responsive="sm">
           <StatItem
             compact
             title="Dials"
-            value={activity.calls.total_dials}
-            desc={`${activity.calls.prospect_dials} prospects · ${activity.calls.agent_dials} agents`}
+            value={c.total_dials}
+            desc={`${c.prospect_dials} prospects · ${c.agent_dials} agents · ${buyerDials} buyers`}
+            tooltip="Total outbound dials in the selected timeframe. Prospect, agent and buyer categories are mutually exclusive and sum to this total."
+          />
+          <StatItem
+            compact
+            title="Combined Calls"
+            value={combinedCalls}
+            desc={`${c.total_dials} outbound · ${c.inbound_calls} inbound`}
+            tooltip="All outbound dials plus all inbound calls in the selected timeframe."
           />
           <StatItem
             compact
             title="Conversations"
-            value={activity.calls.conversations}
-            desc={`${(activity.calls.contact_rate * 100).toFixed(1)}% contact rate`}
+            value={c.conversations}
+            desc={`${(combinedRate * 100).toFixed(1)}% combined conversation rate`}
+            tooltip="Qualifying conversations in either direction (duration > 30s, excluding No Answer/VM Drop/busy/missed) divided by combined calls — a duration-based estimate."
           />
           <StatItem
             compact
@@ -169,7 +183,8 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
             desc={`${activity.scheduling.followups_overdue} overdue`}
           />
         </Stats>
-      )}
+        );
+      })()}
 
       {/* ── Two-column: Battle Plan + Recent Activity ────────── */}
       <div class="grid gap-6 lg:grid-cols-2">

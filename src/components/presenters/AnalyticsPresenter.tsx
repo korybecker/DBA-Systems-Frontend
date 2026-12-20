@@ -117,6 +117,20 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
   const listingSources: AnalyticsListingSourceRow[] = sources?.listing_sources ?? [];
   const buyerSources: AnalyticsBuyerSourceRow[] = sources?.buyer_sources ?? [];
 
+  // New explicit rates are optional for older payloads/tests; fall back to the
+  // legacy combined contact_rate and raw counts so labels never show NaN.
+  const calls = activity?.calls;
+  const buyerDials = calls?.buyer_dials ?? 0;
+  const combinedCalls = calls?.combined_calls ?? ((calls?.total_dials ?? 0) + (calls?.inbound_calls ?? 0));
+  const combinedRate = calls?.combined_conversation_rate ?? calls?.contact_rate ?? 0;
+  const outboundRate = calls?.outbound_contact_rate ?? (
+    calls?.total_dials ? (calls.outbound_conversations ?? 0) / calls.total_dials : 0
+  );
+  const inboundRate = calls?.inbound_answer_rate ?? (
+    calls?.inbound_calls ? (calls.inbound_answered ?? 0) / calls.inbound_calls : 0
+  );
+  const buyerPipeline = sources?.buyer_pipeline;
+
   return (
     <div class="space-y-10">
       {/* ── Header + Period Dropdown ───────────────────────────── */}
@@ -148,13 +162,15 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             <StatItem
               title="Dials"
               value={activity.calls.total_dials}
-              desc={`${activity.calls.prospect_dials} prospects · ${activity.calls.agent_dials} agents`}
+              desc={`${activity.calls.prospect_dials} prospects · ${activity.calls.agent_dials} agents · ${buyerDials} buyers`}
+              tooltip="Total outbound dials in the period. Prospect, agent and buyer categories are mutually exclusive and sum to this total."
               variant="primary"
             />
             <StatItem
               title="Conversations"
               value={activity.calls.conversations}
-              desc={`${pct(activity.calls.contact_rate)} contact rate · avg ${fmtDuration(activity.calls.avg_conversation_seconds)}`}
+              desc={`${pct(combinedRate)} combined conversation rate · avg ${fmtDuration(activity.calls.avg_conversation_seconds)}`}
+              tooltip="Qualifying conversations in either direction. Definition uses duration > 30s and excludes No Answer, VM Drop, busy and missed dispositions — a labelled duration-based estimate."
               variant="secondary"
             />
             <StatItem
@@ -183,6 +199,44 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             />
           </Stats>
 
+          <Stats responsive="sm">
+            <StatItem
+              compact
+              title="Combined Calls"
+              value={combinedCalls}
+              desc={`${activity.calls.total_dials} outbound · ${activity.calls.inbound_calls} inbound`}
+              tooltip="All outbound dials plus all inbound calls in the selected period."
+            />
+            <StatItem
+              compact
+              title="Outbound Contact Rate"
+              value={pct(outboundRate)}
+              desc={`${activity.calls.outbound_conversations ?? 0} of ${activity.calls.total_dials} outbound dials`}
+              tooltip="Outbound qualifying conversations divided by total outbound dials."
+            />
+            <StatItem
+              compact
+              title="Inbound Answer Rate"
+              value={pct(inboundRate)}
+              desc={`${activity.calls.inbound_answered ?? 0} of ${activity.calls.inbound_calls} inbound calls`}
+              tooltip="Inbound calls with duration > 0 and not missed/busy, divided by all inbound calls."
+            />
+            <StatItem
+              compact
+              title="Combined Conversation Rate"
+              value={pct(combinedRate)}
+              desc={`${activity.calls.conversations} of ${combinedCalls} combined calls`}
+              tooltip="Qualifying conversations in either direction divided by combined calls (outbound + inbound). Duration-based estimate."
+            />
+            <StatItem
+              compact
+              title="Avg Conversation Duration"
+              value={fmtDuration(activity.calls.avg_conversation_seconds)}
+              desc="duration-based estimate"
+              tooltip="Mean duration of calls matching the qualifying conversation definition (duration > 30s, not no-answer/busy/missed)."
+            />
+          </Stats>
+
           <Stats>
             <StatItem compact title="Agents Scraped" value={activity.sourcing.agents_scraped} />
             <StatItem compact title="Prospects Imported" value={activity.sourcing.prospects_imported} />
@@ -197,6 +251,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
               title="Inbound Calls"
               value={activity.calls.inbound_calls}
               desc={`${activity.calls.missed_inbound} missed · ${activity.calls.vm_drops} VM drops`}
+              tooltip="Inbound calls received in the period, with missed/busy and voicemail-drop counts."
             />
             <StatItem
               compact
@@ -213,17 +268,18 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
         <section class="space-y-4">
           <h2 class="text-2xl font-bold">Lead Funnel — {label}</h2>
           <p class="text-sm text-base-content/60">
-            Leads acquired in this period. "Entries" counts those that reached the
-            stage; "Currently In Stage" is a live snapshot of all leads.
+            Period cohort vs live inventory: "Entries (period)" counts leads acquired
+            in this period that reached the stage, while "Currently In Stage" is an
+            all-time inventory snapshot of every lead sitting in that stage now.
           </p>
 
           <DataTable
             head={
               <>
                 <th>Stage</th>
-                <th>Currently In Stage</th>
-                <th>Entries (period)</th>
-                <th>Unique Leads</th>
+                <th title="All leads currently in this stage (live inventory, not date-filtered)">Currently In Stage</th>
+                <th title="Cohort leads acquired in the selected period that reached this stage">Entries (period)</th>
+                <th title="Distinct cohort leads acquired in the selected period that reached this stage">Unique Leads</th>
               </>
             }
           >
@@ -331,18 +387,20 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {/* ── Seller Sources ─────────────────────────────────────── */}
       {sources && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Seller Source ROI — {label}</h2>
+          <h2 class="text-2xl font-bold">Seller Source Performance — {label}</h2>
           <p class="text-sm text-base-content/60">
-            Off-market and inbound sellers. This is the only population sent
-            offers without a listing agent.
+            Off-market and inbound sellers acquired in this period. This is the only
+            population sent offers without a listing agent. Rates are conversion
+            rates, not financial returns.
           </p>
           <DataTable
             head={
               <>
                 <th>Source</th>
                 <th>Leads</th>
-                <th>Dials</th>
-                <th>Contact Rate</th>
+                <th title="Outbound dials in the period to leads from this source cohort">Dials</th>
+                <th title="Inbound calls in the period attributed to this source cohort">Inbound</th>
+                <th title="Combined qualifying conversations / (outbound dials + inbound calls)">Combined Contact Rate</th>
                 <th>Drafts</th>
                 <th>Offers</th>
                 <th>Offer Rate</th>
@@ -353,13 +411,14 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             }
           >
             {sellerSources.length === 0 && (
-              <TableEmptyRow colSpan={10} message="No seller leads in this period." />
+              <TableEmptyRow colSpan={11} message="No seller leads in this period." />
             )}
             {sellerSources.map((s) => (
               <tr key={s.lead_source}>
                 <td class="font-semibold">{s.lead_source}</td>
                 <td>{s.leads}</td>
                 <td>{s.dials}</td>
+                <td>{s.inbound_calls ?? 0}</td>
                 <td>{pct(s.contact_rate)}</td>
                 <td>{s.drafts}</td>
                 <td>{s.offers}</td>
@@ -376,10 +435,11 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {/* ── Listing Sources ────────────────────────────────────── */}
       {sources && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Listing Source ROI — {label}</h2>
+          <h2 class="text-2xl font-bold">Listing Source Performance — {label}</h2>
           <p class="text-sm text-base-content/60">
-            Agent pocket / on-market listings. Calls are made through the agent
-            dialer and logged against the agent, so this table has no dial count.
+            Agent pocket / on-market listings acquired in this period. Calls are made
+            through the agent dialer and logged against the agent, so this table has
+            no dial count. Rates are conversion rates, not financial returns.
           </p>
           <DataTable
             head={
@@ -421,33 +481,74 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {/* ── Buyer Sources ──────────────────────────────────────── */}
       {sources && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Buyer Source ROI — {label}</h2>
+          <h2 class="text-2xl font-bold">Buyer Source Performance — {label}</h2>
           <p class="text-sm text-base-content/60">
-            Buyer-list contacts. These leads are never sent seller offers; the
-            goal is qualifying them into the buyers table.
+            Buyer acquisition cohort for this period: direct CSV imports, migrated
+            buyer-intent leads, prospect→buyer conversions, website signups, manual
+            adds and Facebook adds. Imported contacts are not qualified buyers until
+            an explicit qualification event (first move into Active Deals or a
+            prospect conversion). Buyer dials are outbound calls with buyer_id set.
           </p>
+
+          {buyerPipeline && (
+            <Stats responsive="sm">
+              <StatItem
+                compact
+                title="Active Buyers (inventory)"
+                value={buyerPipeline.total_buyers}
+                desc="current active buyers"
+                tooltip="Current pipeline inventory: all active buyer records in the organization, not date-filtered."
+              />
+              <StatItem
+                compact
+                title="Qualified Buyers (inventory)"
+                value={buyerPipeline.qualified_buyers}
+                desc="qualified_at is set"
+                tooltip="Active buyers with a durable qualification timestamp (qualified_at)."
+              />
+              <StatItem
+                compact
+                title="Unqualified Contacts"
+                value={buyerPipeline.unqualified_buyers}
+                desc="contacts not yet qualified"
+                tooltip="Active buyer contacts with no qualification event yet (e.g. newly imported CSV rows)."
+              />
+              <StatItem
+                compact
+                title="Qualified This Period"
+                value={buyerPipeline.qualified_in_period}
+                desc="qualification events in period"
+                tooltip="Qualification events whose qualified_at falls inside the selected period, regardless of when the buyer was acquired."
+              />
+            </Stats>
+          )}
+
           <DataTable
             head={
               <>
                 <th>Source</th>
-                <th>Buyer Contacts</th>
-                <th>Dials</th>
-                <th>Contact Rate</th>
-                <th>Qualified Buyers</th>
-                <th>Qualification Rate</th>
+                <th title="Buyer records acquired in the period (including migrated buyer-intent leads)">Buyer Contacts</th>
+                <th title="Outbound dials to this cohort in the period">Dials</th>
+                <th title="Inbound calls attributed to this cohort in the period">Inbound</th>
+                <th title="Combined qualifying conversations / (dials + inbound calls)">Combined Contact Rate</th>
+                <th title="Cohort contacts with an explicit qualification event (qualified_at set)">Qualified Buyers</th>
+                <th title="First-qualification events whose qualified_at is inside the selected period">Qualified in Period</th>
+                <th title="Qualified Buyers / Buyer Contacts for the cohort">Qualification Rate</th>
               </>
             }
           >
             {buyerSources.length === 0 && (
-              <TableEmptyRow colSpan={6} message="No buyer contacts in this period." />
+              <TableEmptyRow colSpan={8} message="No buyer contacts in this period." />
             )}
             {buyerSources.map((s) => (
               <tr key={s.lead_source}>
                 <td class="font-semibold">{s.lead_source}</td>
                 <td>{s.buyer_contacts}</td>
                 <td>{s.dials}</td>
+                <td>{s.inbound_calls ?? 0}</td>
                 <td>{pct(s.contact_rate)}</td>
                 <td class="font-bold">{s.qualified_buyers}</td>
+                <td>{s.qualified_in_period ?? 0}</td>
                 <td>{pct(s.qualification_rate)}</td>
               </tr>
             ))}
@@ -458,17 +559,21 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
       {/* ── Agent Sources ──────────────────────────────────────── */}
       {sources && (
         <section class="space-y-4">
-          <h2 class="text-2xl font-bold">Agent Source ROI — {label}</h2>
+          <h2 class="text-2xl font-bold">Agent Source Performance — {label}</h2>
+          <p class="text-sm text-base-content/60">
+            Agent acquisitions in this period. Rates are conversion rates, not
+            financial returns.
+          </p>
           <DataTable
             head={
               <>
                 <th>Source</th>
                 <th>Agents</th>
-                <th>Dials</th>
-                <th>Contact Rate</th>
+                <th title="Outbound dials to agents from this source in the period">Dials</th>
+                <th title="Combined qualifying conversations / (dials + inbound calls)">Combined Contact Rate</th>
                 <th>Nurture</th>
                 <th>Active Deals</th>
-                <th>Conv. Rate</th>
+                <th title="Active Deals / Agents">Conversion Rate</th>
               </>
             }
           >
@@ -498,10 +603,11 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             head={
               <>
                 <th>Operator</th>
-                <th>Dials</th>
-                <th>Conversations</th>
-                <th>Contact Rate</th>
-                <th>Avg Call</th>
+                <th title="Total outbound dials (prospect + agent + buyer)">Dials</th>
+                <th title="Outbound dials with buyer_id set">Buyer Dials</th>
+                <th title="Combined qualifying conversations in either direction; duration-based estimate">Conversations</th>
+                <th title="Combined conversations / (outbound dials + inbound calls)">Combined Conv. Rate</th>
+                <th title="Mean duration of qualifying conversations; duration-based estimate">Avg Conversation Duration</th>
                 <th>Follow-ups</th>
                 <th>Offers</th>
                 <th>Contracts</th>
@@ -509,14 +615,15 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             }
           >
             {operators.operators.length === 0 && (
-              <TableEmptyRow colSpan={8} message="No operator activity in this period." />
+              <TableEmptyRow colSpan={9} message="No operator activity in this period." />
             )}
             {operators.operators.map((o: any) => (
               <tr key={o.operator_id}>
                 <td class="font-semibold">{o.operator_id}</td>
                 <td>{o.dials}</td>
+                <td>{o.buyer_dials ?? 0}</td>
                 <td>{o.conversations}</td>
-                <td>{pct(o.contact_rate)}</td>
+                <td>{pct(o.combined_conversation_rate ?? o.contact_rate)}</td>
                 <td>{fmtDuration(o.avg_conversation_seconds)}</td>
                 <td>{o.followups_scheduled}</td>
                 <td>{o.offers_submitted}</td>

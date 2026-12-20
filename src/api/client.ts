@@ -1679,12 +1679,33 @@ export interface AnalyticsActivityResponse {
   period_start: string;
   period_end: string;
   calls: {
+    /** All outbound dials placed in the period. */
     total_dials: number;
+    /** Explicit alias of total_dials. */
+    total_outbound_dials?: number;
+    /** Mutually exclusive outbound categories; sum === total_dials. */
     prospect_dials: number;
     agent_dials: number;
+    /** Outbound dials where buyer_id is set (migration 073 buyers). */
+    buyer_dials?: number;
+    /** Combined calls = total_dials + inbound_calls. */
+    combined_calls?: number;
     conversations: number;
+    outbound_conversations?: number;
+    inbound_conversations?: number;
+    /** Inbound calls with duration > 0 that were not missed/busy. */
+    inbound_answered?: number;
+    /** Legacy alias of combined_conversation_rate (kept for compatibility). */
     contact_rate: number;
+    /** Outbound qualifying conversations / total_dials. */
+    outbound_contact_rate?: number;
+    /** Inbound answered / inbound_calls. */
+    inbound_answer_rate?: number;
+    /** Qualifying conversations / combined_calls. */
+    combined_conversation_rate?: number;
+    /** Mean duration of qualifying calls (duration-based estimate). */
     avg_conversation_seconds: number;
+    conversation_metric_basis?: string;
     inbound_calls: number;
     missed_inbound: number;
     vm_drops: number;
@@ -1756,7 +1777,9 @@ export interface AnalyticsSellerSourceRow {
   lead_source: string;
   leads: number;
   dials: number;
+  inbound_calls?: number;
   conversations: number;
+  /** Combined conversations / (dials + inbound_calls). */
   contact_rate: number;
   drafts: number;
   offers: number;
@@ -1781,15 +1804,29 @@ export interface AnalyticsListingSourceRow {
   avg_days_draft_to_offer: number | null;
 }
 
-/** Buyer-list sources — never sent seller offers. */
+/** Buyer acquisition sources (period cohort + qualification events). */
 export interface AnalyticsBuyerSourceRow {
   lead_source: string;
   buyer_contacts: number;
   dials: number;
+  inbound_calls?: number;
   conversations: number;
+  /** Conversations / (dials + inbound_calls). */
   contact_rate: number;
+  /** Cohort contacts with qualified_at set (first explicit qualification). */
   qualified_buyers: number;
+  /** First-qualification events whose qualified_at falls in the period. */
+  qualified_in_period?: number;
+  /** qualified_buyers / buyer_contacts. */
   qualification_rate: number;
+}
+
+/** Current buyer inventory vs qualifications occurring in the period. */
+export interface AnalyticsBuyerPipelineSnapshot {
+  total_buyers: number;
+  qualified_buyers: number;
+  unqualified_buyers: number;
+  qualified_in_period: number;
 }
 
 export interface AnalyticsAgentSourceRow {
@@ -1802,7 +1839,7 @@ export interface AnalyticsAgentSourceRow {
   conversion_rate: number;
 }
 
-/** GET /api/analytics/sources — source ROI split by population. */
+/** GET /api/analytics/sources — source performance split by population. */
 export interface AnalyticsSourcesResponse {
   period: AnalyticsPeriod;
   period_start: string;
@@ -1811,13 +1848,23 @@ export interface AnalyticsSourcesResponse {
   listing_sources: AnalyticsListingSourceRow[];
   buyer_sources: AnalyticsBuyerSourceRow[];
   agent_sources?: AnalyticsAgentSourceRow[];
+  buyer_pipeline?: AnalyticsBuyerPipelineSnapshot;
 }
 
 export interface AnalyticsOperatorRow {
   operator_id: string;
   dials: number;
+  prospect_dials?: number;
+  agent_dials?: number;
+  buyer_dials?: number;
+  inbound_calls?: number;
   conversations: number;
+  outbound_conversations?: number;
+  inbound_conversations?: number;
   contact_rate: number;
+  outbound_contact_rate?: number;
+  inbound_answer_rate?: number;
+  combined_conversation_rate?: number;
   avg_conversation_seconds: number;
   followups_scheduled: number;
   offers_submitted: number;
@@ -1854,6 +1901,7 @@ export interface TeamOperatorStats {
   operator_id: string;
   operator_name: string;
   dials_count: number;
+  buyer_dials_count?: number;
   talk_time_seconds: number;
   leads_claimed: number;
   leads_converted: number;
