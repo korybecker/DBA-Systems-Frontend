@@ -90,6 +90,20 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
     setSourceFilter: vi.fn(),
     marketFilter: null,
     setMarketFilter: vi.fn(),
+    minTransactions: '',
+    setMinTransactions: vi.fn(),
+    maxTransactions: '',
+    setMaxTransactions: vi.fn(),
+    minPropertiesOwned: '',
+    setMinPropertiesOwned: vi.fn(),
+    maxPropertiesOwned: '',
+    setMaxPropertiesOwned: vi.fn(),
+    minAvgSalePrice: '',
+    setMinAvgSalePrice: vi.fn(),
+    maxAvgSalePrice: '',
+    setMaxAvgSalePrice: vi.fn(),
+    intelSort: '',
+    setIntelSort: vi.fn(),
     hasActiveFilters: false,
     clearFilters: vi.fn(),
     isDetailsOpen: false,
@@ -281,5 +295,114 @@ describe('BuyersPresenter', () => {
     expect(approve).toBeDisabled();
     expect(screen.getByText(/no buyers matched/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Requeue/i })).toBeNull();
+  });
+});
+
+describe('BuyersPresenter investor intelligence', () => {
+  const intel = {
+    id: 'intel-1',
+    provider: 'propwire',
+    source_buyer_type: 'Flipper',
+    total_transactions: 12,
+    avg_sale_price: 165000,
+    properties_owned: 8,
+    county: 'DAVIDSON',
+    last_transaction_date: '2026-02-12',
+    contact_name: 'Fayzeh Mahmoud',
+    source_profile_url: 'https://propwire.com/cash-buyers/abc123',
+    source_metadata: null,
+    first_imported_at: '2026-02-01T00:00:00+00:00',
+    last_imported_at: '2026-02-02T00:00:00+00:00',
+    import_count: 1,
+  };
+
+  it('shows the numeric summary in the directory and full vendor intelligence in the modal', () => {
+    const buyer = makeBuyer({ intelligence: [intel] });
+    render(
+      <BuyersPresenter
+        {...makeProps({
+          list: makeList({ items: [buyer] }),
+          isDetailsOpen: true,
+          detailsBuyer: buyer,
+        })}
+        isAdmin
+      />,
+    );
+
+    const cell = screen.getByTestId('buyer-intel-b-1');
+    expect(cell.textContent).toContain('Flipper');
+    expect(cell.textContent).toContain('12 tx');
+    expect(cell.textContent).toContain('8 props');
+    expect(cell.textContent).toContain('$165,000');
+
+    const modal = within(screen.getByTestId('buyer-details-modal'));
+    expect(modal.getByText('Investor Intelligence')).toBeInTheDocument();
+    expect(modal.getByText(/not manually verified/i)).toBeInTheDocument();
+    expect(modal.getByTestId('buyer-intel-classification').textContent).toBe('Flipper');
+    expect(modal.getByTestId('buyer-intel-transactions').textContent).toBe('12');
+    expect(modal.getByTestId('buyer-intel-properties').textContent).toBe('8');
+    expect(modal.getByTestId('buyer-intel-avg-sale').textContent).toBe('$165,000');
+    // Verified Buyer Type stays independent of the vendor classification.
+    expect(modal.getByText('Buyer')).toBeInTheDocument();
+    const link = modal.getByTestId('buyer-intelligence-profile-link');
+    expect(link.getAttribute('href')).toBe('https://propwire.com/cash-buyers/abc123');
+    expect(modal.getByTestId('buyer-intelligence-propwire').textContent).toContain('DAVIDSON');
+  });
+
+  it('renders unknown vendor values as Unknown rather than zero', () => {
+    const buyer = makeBuyer({
+      intelligence: [{
+        ...intel,
+        total_transactions: null,
+        properties_owned: null,
+        avg_sale_price: null,
+        county: null,
+        source_profile_url: null,
+      }],
+    });
+    render(
+      <BuyersPresenter
+        {...makeProps({
+          list: makeList({ items: [buyer] }),
+          isDetailsOpen: true,
+          detailsBuyer: buyer,
+        })}
+        isAdmin
+      />,
+    );
+
+    const modal = within(screen.getByTestId('buyer-details-modal'));
+    expect(modal.getByTestId('buyer-intel-transactions').textContent).toBe('Unknown');
+    expect(modal.getByTestId('buyer-intel-properties').textContent).toBe('Unknown');
+    expect(modal.getByTestId('buyer-intel-avg-sale').textContent).toBe('Unknown');
+    const cell = screen.getByTestId('buyer-intel-b-1');
+    expect(cell.textContent).not.toContain('0 tx');
+    expect(cell.textContent).not.toContain('$0');
+  });
+
+  it('renders intelligence filter and sort controls and reports changes', () => {
+    const props = makeProps();
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    fireEvent.input(screen.getByTestId('buyer-min-transactions'), {
+      target: { value: '10' },
+    });
+    expect(props.setMinTransactions).toHaveBeenCalledWith('10');
+
+    fireEvent.input(screen.getByTestId('buyer-max-properties'), {
+      target: { value: '20' },
+    });
+    expect(props.setMaxPropertiesOwned).toHaveBeenCalledWith('20');
+
+    fireEvent.input(screen.getByTestId('buyer-min-avg-sale'), {
+      target: { value: '150000' },
+    });
+    expect(props.setMinAvgSalePrice).toHaveBeenCalledWith('150000');
+
+    fireEvent.change(screen.getByTestId('buyer-intel-sort'), {
+      target: { value: 'total_transactions_desc' },
+    });
+    expect(props.setIntelSort).toHaveBeenCalledWith('total_transactions_desc');
+    expect(screen.getByText('Investor Intel')).toBeInTheDocument();
   });
 });

@@ -39,6 +39,7 @@ import type {
   BlastHistoryItem,
   Buyer,
   BuyerDistributionPayload,
+  BuyerIntelligence,
   BuyerListResponse,
   BuyerMarketOption,
   BuyerPayload,
@@ -46,6 +47,7 @@ import type {
   SmsBatchResult,
   SmsTemplateKey,
 } from '../lib/types';
+import { formatPrice } from '../lib/format';
 import { useApiData } from './useApiData';
 import { useDebounce } from './useDebounce';
 import { useListPage } from './useListPage';
@@ -83,6 +85,72 @@ export function buyerSourceLabel(source: Buyer['source']): string {
   }
 }
 
+export const BUYER_INTEL_SORT_OPTIONS = [
+  { value: '', label: 'Default order' },
+  { value: 'total_transactions_desc', label: 'Transactions: high → low' },
+  { value: 'total_transactions_asc', label: 'Transactions: low → high' },
+  { value: 'properties_owned_desc', label: 'Properties owned: high → low' },
+  { value: 'properties_owned_asc', label: 'Properties owned: low → high' },
+  { value: 'avg_sale_price_desc', label: 'Avg sale price: high → low' },
+  { value: 'avg_sale_price_asc', label: 'Avg sale price: low → high' },
+] as const;
+
+export type BuyerIntelSortOption =
+  | ''
+  | 'total_transactions_desc'
+  | 'total_transactions_asc'
+  | 'properties_owned_desc'
+  | 'properties_owned_asc'
+  | 'avg_sale_price_desc'
+  | 'avg_sale_price_asc';
+
+function parseOptionalNumber(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return parsed;
+}
+
+/** Latest vendor observation (by last_imported_at) for display/filtering UI. */
+export function latestBuyerIntelligence(
+  buyer: Pick<Buyer, 'intelligence'> | null | undefined,
+): BuyerIntelligence | null {
+  const list = buyer?.intelligence ?? [];
+  if (list.length === 0) return null;
+  return [...list].sort((a, b) => {
+    const aTime = a.last_imported_at ?? '';
+    const bTime = b.last_imported_at ?? '';
+    if (aTime !== bTime) return bTime.localeCompare(aTime);
+    return b.id.localeCompare(a.id);
+  })[0];
+}
+
+/** Human label for the original vendor data provider. */
+export function buyerProviderLabel(provider: string): string {
+  if (provider.toLowerCase() === 'propwire') return 'PropWire';
+  if (!provider) return 'Vendor';
+  return provider.charAt(0).toUpperCase() + provider.slice(1);
+}
+
+/** Compact numeric highlights; NULL (unknown) values are omitted, not zeroed. */
+export function buyerIntelligenceHighlights(
+  intel: BuyerIntelligence | null | undefined,
+): string[] {
+  if (!intel) return [];
+  const parts: string[] = [];
+  if (intel.total_transactions != null) {
+    parts.push(`${intel.total_transactions} tx`);
+  }
+  if (intel.properties_owned != null) {
+    parts.push(`${intel.properties_owned} props`);
+  }
+  if (intel.avg_sale_price != null) {
+    parts.push(`Avg ${formatPrice(intel.avg_sale_price)}`);
+  }
+  return parts;
+}
+
 export interface UseBuyersResult {
   // Page-level tab (dialer vs blast history)
   activeTab: 'buyers' | 'blasts';
@@ -98,6 +166,21 @@ export interface UseBuyersResult {
   setSourceFilter: (value: BuyerSourceFilter) => void;
   marketFilter: string | null;
   setMarketFilter: (value: string | null) => void;
+  // Investment intelligence numeric filters + sorting (latest vendor data)
+  minTransactions: string;
+  setMinTransactions: (value: string) => void;
+  maxTransactions: string;
+  setMaxTransactions: (value: string) => void;
+  minPropertiesOwned: string;
+  setMinPropertiesOwned: (value: string) => void;
+  maxPropertiesOwned: string;
+  setMaxPropertiesOwned: (value: string) => void;
+  minAvgSalePrice: string;
+  setMinAvgSalePrice: (value: string) => void;
+  maxAvgSalePrice: string;
+  setMaxAvgSalePrice: (value: string) => void;
+  intelSort: BuyerIntelSortOption;
+  setIntelSort: (value: BuyerIntelSortOption) => void;
   hasActiveFilters: boolean;
   clearFilters: () => void;
   // Details modal (profile + call recordings)
@@ -177,6 +260,13 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const [typeFilter, setTypeFilterValue] = useState<BuyerTypeFilter>('all');
   const [sourceFilter, setSourceFilterValue] = useState<BuyerSourceFilter>('all');
   const [marketFilter, setMarketFilterValue] = useState<string | null>(null);
+  const [minTransactions, setMinTransactions] = useState('');
+  const [maxTransactions, setMaxTransactions] = useState('');
+  const [minPropertiesOwned, setMinPropertiesOwned] = useState('');
+  const [maxPropertiesOwned, setMaxPropertiesOwned] = useState('');
+  const [minAvgSalePrice, setMinAvgSalePrice] = useState('');
+  const [maxAvgSalePrice, setMaxAvgSalePrice] = useState('');
+  const [intelSort, setIntelSort] = useState<BuyerIntelSortOption>('');
   const debouncedSearch = useDebounce(search, 300);
 
   // Any filter change resets to page 1 so the results stay coherent.
@@ -197,6 +287,13 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setTypeFilterValue('all');
     setSourceFilterValue('all');
     setMarketFilterValue(null);
+    setMinTransactions('');
+    setMaxTransactions('');
+    setMinPropertiesOwned('');
+    setMaxPropertiesOwned('');
+    setMinAvgSalePrice('');
+    setMaxAvgSalePrice('');
+    setIntelSort('');
   }, []);
 
   // ── Buyer list page (tabs, claims, pagination) ─────────────────────────
@@ -208,8 +305,11 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     deleteListConfirm:
       'Delete this buyer list? Every buyer on it leaves the dialer and is soft-deleted.',
     rowsPerPage: 50,
-    fetchPage: ({ activeListId, currentPage, perPage }) =>
-      apiGetBuyers({
+    fetchPage: ({ activeListId, currentPage, perPage }) => {
+      const sortParts = intelSort ? intelSort.split('_') : [];
+      const sortDir = sortParts.pop();
+      const sortBy = sortParts.join('_');
+      return apiGetBuyers({
         page: currentPage,
         per_page: perPage,
         list_id: activeListId ?? undefined,
@@ -217,8 +317,23 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
         buyer_type: typeFilter === 'all' ? undefined : typeFilter,
         source: sourceFilter === 'all' ? undefined : sourceFilter,
         market: marketFilter ?? undefined,
-      }),
-    pageDeps: () => [debouncedSearch, typeFilter, sourceFilter, marketFilter],
+        min_transactions: parseOptionalNumber(minTransactions),
+        max_transactions: parseOptionalNumber(maxTransactions),
+        min_properties_owned: parseOptionalNumber(minPropertiesOwned),
+        max_properties_owned: parseOptionalNumber(maxPropertiesOwned),
+        min_avg_sale_price: parseOptionalNumber(minAvgSalePrice),
+        max_avg_sale_price: parseOptionalNumber(maxAvgSalePrice),
+        sort_by: sortBy === 'total_transactions' || sortBy === 'properties_owned' || sortBy === 'avg_sale_price'
+          ? sortBy
+          : undefined,
+        sort_dir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
+      });
+    },
+    pageDeps: () => [
+      debouncedSearch, typeFilter, sourceFilter, marketFilter,
+      minTransactions, maxTransactions, minPropertiesOwned, maxPropertiesOwned,
+      minAvgSalePrice, maxAvgSalePrice, intelSort,
+    ],
   });
   const { onPageChange } = list;
 
@@ -227,7 +342,11 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     onPageChange(1);
     // Filter values are the trigger; onPageChange is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearch, typeFilter, sourceFilter, marketFilter]);
+  }, [
+    debouncedSearch, typeFilter, sourceFilter, marketFilter,
+    minTransactions, maxTransactions, minPropertiesOwned, maxPropertiesOwned,
+    minAvgSalePrice, maxAvgSalePrice, intelSort,
+  ]);
 
   // ── Blast history ──────────────────────────────────────────────────────
   const {
@@ -556,7 +675,14 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     search.trim().length > 0 ||
     typeFilter !== 'all' ||
     sourceFilter !== 'all' ||
-    marketFilter !== null;
+    marketFilter !== null ||
+    minTransactions.trim().length > 0 ||
+    maxTransactions.trim().length > 0 ||
+    minPropertiesOwned.trim().length > 0 ||
+    maxPropertiesOwned.trim().length > 0 ||
+    minAvgSalePrice.trim().length > 0 ||
+    maxAvgSalePrice.trim().length > 0 ||
+    intelSort !== '';
 
   return {
     activeTab,
@@ -570,6 +696,20 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setSourceFilter,
     marketFilter,
     setMarketFilter,
+    minTransactions,
+    setMinTransactions,
+    maxTransactions,
+    setMaxTransactions,
+    minPropertiesOwned,
+    setMinPropertiesOwned,
+    maxPropertiesOwned,
+    setMaxPropertiesOwned,
+    minAvgSalePrice,
+    setMinAvgSalePrice,
+    maxAvgSalePrice,
+    setMaxAvgSalePrice,
+    intelSort,
+    setIntelSort,
     hasActiveFilters,
     clearFilters,
     isDetailsOpen,

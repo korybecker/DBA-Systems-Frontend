@@ -29,6 +29,10 @@ const server = setupServer(
         imported_count: 10,
         lead_ids: [],
         skipped_count: 2,
+        created_count: 10,
+        enriched_count: 0,
+        duplicate_count: 1,
+        invalid_count: 1,
       },
       { status: 201 },
     );
@@ -89,6 +93,10 @@ describe('useLeadImport hardening', () => {
       list_name: 'Propwire Buyers',
       imported_count: 10,
       skipped_count: 2,
+      created_count: 10,
+      enriched_count: 0,
+      duplicate_count: 1,
+      invalid_count: 1,
     });
     expect(result.current.error).toBeNull();
     expect(statusRequests).toEqual([]);
@@ -133,6 +141,10 @@ describe('useLeadImport hardening', () => {
       list_name: 'Propwire Buyers',
       imported_count: 362,
       skipped_count: 0,
+      created_count: 362,
+      enriched_count: 0,
+      duplicate_count: 0,
+      invalid_count: 0,
     });
     expect(result.current.error).toBeNull();
     expect(result.current.pendingNotice).toBeNull();

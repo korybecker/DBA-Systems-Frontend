@@ -232,6 +232,29 @@ export interface BuyerMarket {
 }
 
 /**
+ * One vendor-provided buyer intelligence observation (migration 078).
+ * Mirrors BuyerIntelligenceResponse in backend/buyers/schemas.py.
+ * Vendor fields are separate from manually verified buyer data: in
+ * particular `source_buyer_type` never drives `Buyer.buyer_type`.
+ */
+export interface BuyerIntelligence {
+  id: string;
+  provider: string;
+  source_buyer_type: string | null;
+  total_transactions: number | null;
+  avg_sale_price: number | null;
+  properties_owned: number | null;
+  county: string | null;
+  last_transaction_date: string | null;
+  contact_name: string | null;
+  source_profile_url: string | null;
+  source_metadata?: Record<string, unknown> | null;
+  first_imported_at: string | null;
+  last_imported_at: string | null;
+  import_count: number;
+}
+
+/**
  * Buyer record with their markets. Mirrors backend BuyerResponse.
  */
 export interface Buyer {
@@ -258,6 +281,8 @@ export interface Buyer {
   call_count: number;
   answered_count: number;
   markets: BuyerMarket[];
+  /** Vendor observations keyed by provider; older/legacy rows may omit this. */
+  intelligence?: BuyerIntelligence[];
   created_at: string;
   updated_at: string;
 }

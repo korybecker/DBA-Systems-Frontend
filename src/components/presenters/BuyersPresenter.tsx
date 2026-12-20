@@ -42,10 +42,15 @@ import { BuyerDetailsModal } from './BuyerDetailsModal';
 import type { Buyer, BuyerPayload } from '../../lib/types';
 import { customBuyerLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import {
+  BUYER_INTEL_SORT_OPTIONS,
   BUYER_SOURCES,
   BUYER_SYSTEM_LISTS,
   BUYER_TYPES,
+  buyerIntelligenceHighlights,
+  buyerProviderLabel,
   buyerSourceLabel,
+  latestBuyerIntelligence,
+  type BuyerIntelSortOption,
   type BuyerSourceFilter,
   type BuyerTypeFilter,
   type UseBuyersResult,
@@ -287,6 +292,20 @@ export function BuyersPresenter({
   setSourceFilter,
   marketFilter,
   setMarketFilter,
+  minTransactions,
+  setMinTransactions,
+  maxTransactions,
+  setMaxTransactions,
+  minPropertiesOwned,
+  setMinPropertiesOwned,
+  maxPropertiesOwned,
+  setMaxPropertiesOwned,
+  minAvgSalePrice,
+  setMinAvgSalePrice,
+  maxAvgSalePrice,
+  setMaxAvgSalePrice,
+  intelSort,
+  setIntelSort,
   hasActiveFilters,
   clearFilters,
   isDetailsOpen,
@@ -376,7 +395,7 @@ export function BuyersPresenter({
   // No Answer adds an attempt-count column; the market filter is the queue
   // scope (floor is computed server-side inside that market).
   const isNoAnswerView = activeListId === 'buyer-no-answer-list';
-  const colSpan = 7 + (isNoAnswerView ? 1 : 0);
+  const colSpan = 8 + (isNoAnswerView ? 1 : 0);
 
   // A real list keeps its existing queue URL. The All view becomes dialable
   // only once at least one server-side filter is active (decision: no
@@ -387,6 +406,21 @@ export function BuyersPresenter({
   if (typeFilter !== 'all') adHocParams.set('buyer_type', typeFilter);
   if (sourceFilter !== 'all') adHocParams.set('source', sourceFilter);
   if (marketFilter) adHocParams.set('market', marketFilter);
+  if (minTransactions.trim()) adHocParams.set('min_transactions', minTransactions.trim());
+  if (maxTransactions.trim()) adHocParams.set('max_transactions', maxTransactions.trim());
+  if (minPropertiesOwned.trim()) adHocParams.set('min_properties_owned', minPropertiesOwned.trim());
+  if (maxPropertiesOwned.trim()) adHocParams.set('max_properties_owned', maxPropertiesOwned.trim());
+  if (minAvgSalePrice.trim()) adHocParams.set('min_avg_sale_price', minAvgSalePrice.trim());
+  if (maxAvgSalePrice.trim()) adHocParams.set('max_avg_sale_price', maxAvgSalePrice.trim());
+  if (intelSort) {
+    const sortParts = intelSort.split('_');
+    const sortDir = sortParts.pop();
+    const sortBy = sortParts.join('_');
+    if (sortDir === 'asc' || sortDir === 'desc') adHocParams.set('sort_dir', sortDir);
+    if (sortBy === 'total_transactions' || sortBy === 'properties_owned' || sortBy === 'avg_sale_price') {
+      adHocParams.set('sort_by', sortBy);
+    }
+  }
   const adHocQuery = adHocParams.toString();
 
   const dialerHref =
@@ -710,6 +744,93 @@ export function BuyersPresenter({
                   </select>
                 </label>
 
+                {/* Investment intelligence numeric bounds (latest vendor observation) */}
+                <label class="flex items-center gap-1 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Min Tx:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    class="input input-bordered input-sm w-20"
+                    placeholder="Any"
+                    value={minTransactions}
+                    onInput={(e: any) => setMinTransactions(e.currentTarget.value)}
+                    data-testid="buyer-min-transactions"
+                  />
+                </label>
+                <label class="flex items-center gap-1 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Max Tx:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    class="input input-bordered input-sm w-20"
+                    placeholder="Any"
+                    value={maxTransactions}
+                    onInput={(e: any) => setMaxTransactions(e.currentTarget.value)}
+                    data-testid="buyer-max-transactions"
+                  />
+                </label>
+                <label class="flex items-center gap-1 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Min Props:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    class="input input-bordered input-sm w-20"
+                    placeholder="Any"
+                    value={minPropertiesOwned}
+                    onInput={(e: any) => setMinPropertiesOwned(e.currentTarget.value)}
+                    data-testid="buyer-min-properties"
+                  />
+                </label>
+                <label class="flex items-center gap-1 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Max Props:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    class="input input-bordered input-sm w-20"
+                    placeholder="Any"
+                    value={maxPropertiesOwned}
+                    onInput={(e: any) => setMaxPropertiesOwned(e.currentTarget.value)}
+                    data-testid="buyer-max-properties"
+                  />
+                </label>
+                <label class="flex items-center gap-1 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Min Avg Sale $:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    class="input input-bordered input-sm w-28"
+                    placeholder="Any"
+                    value={minAvgSalePrice}
+                    onInput={(e: any) => setMinAvgSalePrice(e.currentTarget.value)}
+                    data-testid="buyer-min-avg-sale"
+                  />
+                </label>
+                <label class="flex items-center gap-1 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Max Avg Sale $:</span>
+                  <input
+                    type="number"
+                    min="0"
+                    class="input input-bordered input-sm w-28"
+                    placeholder="Any"
+                    value={maxAvgSalePrice}
+                    onInput={(e: any) => setMaxAvgSalePrice(e.currentTarget.value)}
+                    data-testid="buyer-max-avg-sale"
+                  />
+                </label>
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Sort:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={intelSort}
+                    onChange={(e: any) => setIntelSort(e.currentTarget.value as BuyerIntelSortOption)}
+                    data-testid="buyer-intel-sort"
+                  >
+                    {BUYER_INTEL_SORT_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+
                 {hasActiveFilters && (
                   <Button size="sm" variant="ghost" onClick={clearFilters} data-testid="buyer-clear-filters">
                     Clear
@@ -733,6 +854,7 @@ export function BuyersPresenter({
                     <th>Full Name</th>
                     <th>Phone</th>
                     <th>Email</th>
+                    <th>Investor Intel</th>
                     <th>Markets</th>
                     <th>Source</th>
                     <th>Last Contacted</th>
@@ -746,7 +868,10 @@ export function BuyersPresenter({
                 ) : buyers.length === 0 ? (
                   <TableEmptyRow colSpan={colSpan} message="No buyers in this list." />
                 ) : (
-                  buyers.map((buyer) => (
+                  buyers.map((buyer) => {
+                    const intel = latestBuyerIntelligence(buyer);
+                    const highlights = buyerIntelligenceHighlights(intel);
+                    return (
                     <tr
                       key={buyer.id}
                       class="cursor-pointer hover:bg-base-200 transition-colors"
@@ -755,6 +880,25 @@ export function BuyersPresenter({
                       <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
                       <td class="whitespace-nowrap">{buyer.phone}</td>
                       <td class="whitespace-nowrap">{buyer.email || '—'}</td>
+                      <td class="text-sm whitespace-nowrap" data-testid={`buyer-intel-${buyer.id}`}>
+                        {intel && (intel.source_buyer_type || highlights.length > 0) ? (
+                          <div
+                            class="flex items-center gap-1 flex-wrap"
+                            title={`${buyerProviderLabel(intel.provider)} vendor data (unverified)`}
+                          >
+                            {intel.source_buyer_type && (
+                              <Badge variant="neutral" size="sm">{intel.source_buyer_type}</Badge>
+                            )}
+                            {highlights.length > 0 && (
+                              <span class="text-xs text-base-content/70">
+                                {highlights.join(' · ')}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span class="text-base-content/40">—</span>
+                        )}
+                      </td>
                       <td>
                         {buyer.is_nationwide ? (
                           <Badge variant="warning" size="sm">Nationwide</Badge>
@@ -834,7 +978,8 @@ export function BuyersPresenter({
                         )}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </DataTable>
 

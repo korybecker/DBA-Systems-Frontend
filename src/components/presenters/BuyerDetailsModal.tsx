@@ -24,8 +24,8 @@ import {
 } from '../ui';
 import { CallHistory } from '../common/CallHistory';
 import { FacebookIcon } from '../common/FacebookIcon';
-import { formatBuyerMarket, formatDateTime } from '../../lib/format';
-import { buyerSourceLabel } from '../../hooks/useBuyers';
+import { formatBuyerMarket, formatDateTime, formatPrice } from '../../lib/format';
+import { buyerProviderLabel, buyerSourceLabel } from '../../hooks/useBuyers';
 import type { Buyer, BuyerPayload } from '../../lib/types';
 import type { CallLog } from '../../api/client';
 
@@ -507,6 +507,123 @@ export function BuyerDetailsModal({
             </div>
           </div>
         )}
+
+        {/* Vendor-provided investment intelligence. Kept visually separate from
+            the manually verified buyer fields above; vendor classifications
+            never modify Buyer Type. */}
+        <div class="mt-6 border-t border-base-300 pt-4" data-testid="buyer-intelligence-section">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h3 class="font-semibold">Investor Intelligence</h3>
+            <span class="text-xs text-base-content/50">
+              Vendor-provided data — not manually verified
+            </span>
+          </div>
+          {!buyer.intelligence || buyer.intelligence.length === 0 ? (
+            <p class="text-sm text-base-content/50 italic" data-testid="buyer-intelligence-empty">
+              No vendor intelligence data on file. Reimport the original PropWire CSV to enrich this buyer.
+            </p>
+          ) : (
+            <div class="space-y-3">
+              {buyer.intelligence.map((intel) => {
+                const profileUrl =
+                  intel.source_profile_url && isHttpUrl(intel.source_profile_url)
+                    ? intel.source_profile_url
+                    : null;
+                return (
+                  <div
+                    key={intel.id}
+                    class="rounded-box border border-base-300 p-3"
+                    data-testid={`buyer-intelligence-${intel.provider}`}
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div class="flex items-center gap-2">
+                        <span class="font-semibold text-sm">
+                          {buyerProviderLabel(intel.provider)}
+                        </span>
+                        <Badge variant="neutral" size="sm">Vendor data (unverified)</Badge>
+                      </div>
+                      {profileUrl && (
+                        <a
+                          href={profileUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="link link-info text-xs"
+                          data-testid="buyer-intelligence-profile-link"
+                        >
+                          View source profile ↗
+                        </a>
+                      )}
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-sm">
+                      <div>
+                        <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                          Vendor classification
+                        </span>
+                        <p class="font-medium" data-testid="buyer-intel-classification">
+                          {intel.source_buyer_type ?? 'Unknown'}
+                        </p>
+                      </div>
+                      <div>
+                        <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                          Total transactions
+                        </span>
+                        <p class="font-medium" data-testid="buyer-intel-transactions">
+                          {intel.total_transactions != null ? intel.total_transactions : 'Unknown'}
+                        </p>
+                      </div>
+                      <div>
+                        <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                          Properties owned
+                        </span>
+                        <p class="font-medium" data-testid="buyer-intel-properties">
+                          {intel.properties_owned != null ? intel.properties_owned : 'Unknown'}
+                        </p>
+                      </div>
+                      <div>
+                        <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                          Avg sale price
+                        </span>
+                        <p class="font-medium" data-testid="buyer-intel-avg-sale">
+                          {intel.avg_sale_price != null
+                            ? formatPrice(intel.avg_sale_price)
+                            : 'Unknown'}
+                        </p>
+                      </div>
+                      <div>
+                        <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                          County
+                        </span>
+                        <p class="font-medium">{intel.county ?? 'Unknown'}</p>
+                      </div>
+                      <div>
+                        <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                          Last transaction
+                        </span>
+                        <p class="font-medium">{intel.last_transaction_date ?? 'Unknown'}</p>
+                      </div>
+                      {intel.contact_name && (
+                        <div>
+                          <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                            Source contact name
+                          </span>
+                          <p class="font-medium">{intel.contact_name}</p>
+                        </div>
+                      )}
+                    </div>
+                    <p class="text-xs text-base-content/50 mt-2">
+                      First imported{' '}
+                      {intel.first_imported_at ? formatDateTime(intel.first_imported_at) : 'Unknown'}
+                      {' · '}Last imported{' '}
+                      {intel.last_imported_at ? formatDateTime(intel.last_imported_at) : 'Unknown'}
+                      {' · '}
+                      {intel.import_count} observation{intel.import_count === 1 ? '' : 's'}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       <div class="border-t border-base-300 pt-4">

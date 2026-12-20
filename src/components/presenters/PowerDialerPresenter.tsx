@@ -6,10 +6,11 @@
  * dispositions — built on the unified ui/ primitives.
  */
 
-import type { Lead } from '../../lib/types';
+import type { BuyerIntelligence, Lead } from '../../lib/types';
 import type { CampaignList } from '../../api/client';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
+import { buyerIntelligenceHighlights, buyerProviderLabel } from '../../hooks/useBuyers';
 import { AGENT_NO_ANSWER_COUNT_CAP, BUYER_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import { CampaignListPicker } from '../common/CampaignListPicker';
@@ -94,6 +95,8 @@ export interface PowerDialerPresenterProps {
   onQualifyBuyer?: (leadId: string) => void;
   /** First-class buyer dialer mode (buyers table, migration 073). */
   isBuyerEntity?: boolean;
+  /** Latest vendor investment observation for the current buyer (unverified). */
+  buyerIntelligence?: BuyerIntelligence | null;
   /** Hide the notes textarea (legacy callers without a notes column). */
   hideNotes?: boolean;
   /** Buyer dialer: send the current buyer to the Active Deals (qualified) queue. */
@@ -189,7 +192,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -499,6 +502,36 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                           {currentLead.answered_count ?? 0} answered
                         </p>
                       )}
+                      {/* Compact vendor investor summary for the buyer dialer.
+                          Clearly labeled unverified and kept separate from the
+                          manually verified buyer identity/type. */}
+                      {isBuyerEntity && buyerIntelligence && (() => {
+                        const highlights = buyerIntelligenceHighlights(buyerIntelligence);
+                        return (
+                          <div
+                            class="mt-2 rounded-box border border-base-300 bg-base-200/50 px-2.5 py-1.5 text-left"
+                            data-testid="dialer-buyer-intelligence"
+                          >
+                            <p class="text-xs text-base-content/80 flex flex-wrap items-center gap-1.5">
+                              <Badge variant="neutral" size="sm">
+                                {buyerProviderLabel(buyerIntelligence.provider)} vendor
+                              </Badge>
+                              {buyerIntelligence.source_buyer_type && (
+                                <span class="font-semibold">{buyerIntelligence.source_buyer_type}</span>
+                              )}
+                              {highlights.length > 0 && (
+                                <span data-testid="dialer-buyer-intel-metrics">
+                                  {highlights.join(' · ')}
+                                </span>
+                              )}
+                            </p>
+                            <p class="text-xs text-base-content/50 mt-0.5">
+                              Unverified investor data
+                              {buyerIntelligence.county ? ` · ${buyerIntelligence.county} County` : ''}
+                            </p>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                 </div>

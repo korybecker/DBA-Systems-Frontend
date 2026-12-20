@@ -485,6 +485,10 @@ export interface BulkImportResponse {
   lead_ids: string[];
   request_id?: string | null;
   skipped_count?: number;
+  created_count?: number;
+  enriched_count?: number;
+  duplicate_count?: number;
+  invalid_count?: number;
 }
 
 /** GET /api/leads/import/status — reconciles a timed-out import. */
@@ -2370,6 +2374,16 @@ export async function apiGetBuyers(params?: {
   market?: string;
   list_id?: string;
   queue_order?: boolean;
+  /** Investment intelligence numeric bounds (latest vendor observation). */
+  min_transactions?: number;
+  max_transactions?: number;
+  min_properties_owned?: number;
+  max_properties_owned?: number;
+  min_avg_sale_price?: number;
+  max_avg_sale_price?: number;
+  /** Investment intelligence sort whitelist + direction. */
+  sort_by?: 'total_transactions' | 'properties_owned' | 'avg_sale_price';
+  sort_dir?: 'asc' | 'desc';
 }): Promise<BuyerListResponse> {
   return get<BuyerListResponse>(`/api/buyers${toQuery(params ?? {})}`);
 }

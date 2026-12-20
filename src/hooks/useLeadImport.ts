@@ -40,6 +40,10 @@ export interface ImportResult {
   list_id?: string;
   list_name?: string;
   imported_count: number;
+  created_count?: number;
+  enriched_count?: number;
+  duplicate_count?: number;
+  invalid_count?: number;
   skipped_count?: number;
 }
 
@@ -82,6 +86,10 @@ async function reconcileImport(requestId: string): Promise<BulkImportResponse | 
           lead_ids: [],
           request_id: requestId,
           skipped_count: 0,
+          created_count: status.imported_count ?? 0,
+          enriched_count: 0,
+          duplicate_count: 0,
+          invalid_count: 0,
         };
       }
     } catch (err) {
@@ -93,6 +101,19 @@ async function reconcileImport(requestId: string): Promise<BulkImportResponse | 
     }
   }
   return null;
+}
+
+function toImportResult(result: BulkImportResponse): ImportResult {
+  return {
+    list_id: result.list_id,
+    list_name: result.list_name,
+    imported_count: result.imported_count,
+    created_count: result.created_count ?? result.imported_count,
+    enriched_count: result.enriched_count ?? 0,
+    duplicate_count: result.duplicate_count ?? 0,
+    invalid_count: result.invalid_count ?? 0,
+    skipped_count: result.skipped_count ?? 0,
+  };
 }
 
 export function useLeadImport(options: UseLeadImportOptions = {}) {
@@ -181,24 +202,14 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
       }));
 
       const result = await apiImportLeads(listName, leads, { isBuyerList, requestId });
-      setImportResult({
-        list_id: result.list_id,
-        list_name: result.list_name,
-        imported_count: result.imported_count,
-        skipped_count: result.skipped_count ?? 0,
-      });
+      setImportResult(toImportResult(result));
     } catch (err) {
       if (isAmbiguousImportFailure(err)) {
         // The proxy may have timed out while the backend committed — verify
         // against the server before reporting failure.
         const reconciled = await reconcileImport(requestId);
         if (reconciled) {
-          setImportResult({
-            list_id: reconciled.list_id,
-            list_name: reconciled.list_name,
-            imported_count: reconciled.imported_count,
-            skipped_count: reconciled.skipped_count ?? 0,
-          });
+          setImportResult(toImportResult(reconciled));
         } else {
           setPendingNotice(
             'The import is still processing on the server. Check Campaign Lists in a moment before retrying.',
