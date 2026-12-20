@@ -18,7 +18,7 @@ import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
 import { Alert } from '../components/ui';
 import { getOperatorUsername } from '../lib/auth';
-import { apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall, apiAttachInboundCallOperator, apiSetPresence, apiSetPresenceOnUnload } from '../api/client';
+import { apiCheckCommunicationEligibility, apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall, apiAttachInboundCallOperator, apiSetPresence, apiSetPresenceOnUnload } from '../api/client';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -500,6 +500,38 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     // Drop any ringing inbound before leaving idle (prevents dual-path UI)
     rejectPendingIncoming(true);
 
+    // Pre-dispatch eligibility feedback: explain when the recipient cannot be
+    // called (opted out / suppressed / invalid number) without exposing
+    // sensitive information. The backend re-checks at dial time; a failed
+    // preflight request never blocks the call attempt (fail-open to server).
+    if (!options.conferenceRoom && !options.role) {
+      try {
+        if (typeof apiCheckCommunicationEligibility === 'function') {
+          const entityType = options.leadId
+            ? 'lead'
+            : options.agentId
+              ? 'agent'
+              : options.buyerId
+                ? 'buyer'
+                : undefined;
+          const eligibility = await apiCheckCommunicationEligibility({
+            channel: 'call',
+            purpose: 'promotional',
+            ...(entityType
+              ? { entity_type: entityType, entity_id: options.leadId || options.agentId || options.buyerId }
+              : {}),
+            phone: phoneNumber,
+          });
+          if (eligibility && !eligibility.eligible) {
+            setErrorMessage(eligibility.message || 'This contact cannot be called.');
+            return;
+          }
+        }
+      } catch {
+        /* preflight is advisory; server enforces eligibility */
+      }
+    }
+
     // Fresh call -> fresh DTMF echo.
     setSentDigits([]);
 
@@ -524,7 +556,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
           console.error('Mock call failed:', err);
           setStatus('ready');
           setActiveContact(null);
-          setErrorMessage('Failed to start simulated call.');
+          setErrorMessage(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Failed to start simulated call.',
+          );
         });
       return;
     }

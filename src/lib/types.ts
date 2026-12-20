@@ -323,6 +323,8 @@ export interface BlastHistoryItem {
   status: BlastStatus;
   recipient_count: number;
   sent_count: number;
+  failed_count?: number;
+  suppressed_count?: number;
   error: string | null;
   created_at: string;
   started_at: string | null;
@@ -496,6 +498,8 @@ export interface SmsBatchRecipient {
 export interface SmsBatchResult {
   queued_count: number;
   skipped_count: number;
+  /** Recipients skipped because they opted out or are on the DNC list. */
+  suppressed_count?: number;
   skipped: { entity_id: string; kind: string; reason: string }[];
 }
 
@@ -592,6 +596,8 @@ export interface MarketingSendResult {
   audience: 'buyer' | 'agent';
   queued_count: number;
   skipped_count: number;
+  /** Skipped because opted out / suppressed / campaign restricted. */
+  suppressed_count?: number;
   skipped: { email: string; reason: string }[];
 }
 
@@ -606,6 +612,8 @@ export interface MarketingSendLogItem {
   is_test: boolean;
   created_at: string;
   sent_at: string | null;
+  suppressed_at?: string | null;
+  suppressed_reason?: string | null;
 }
 
 export interface MarketingSendLogResponse {
