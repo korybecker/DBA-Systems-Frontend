@@ -2442,9 +2442,9 @@ export async function apiQualifyBuyerFromLead(leadId: string): Promise<Buyer> {
 }
 
 /**
- * Trigger a buyer blast for a lead (ADMIN only). 202 Accepted — emails are
- * sent by the in-app BackgroundTask after the response. force=true bypasses
- * the idempotency gate for genuine resends.
+ * Queue a buyer blast for a lead (ADMIN only). 202 Accepted — the blast waits
+ * in `awaiting_approval`; nothing is emailed until apiApproveBlast.
+ * force=true cancels any active blast and queues a fresh one.
  * POST /api/buyers/blasts/{leadId}
  */
 export async function apiTriggerBlast(leadId: string, force = false): Promise<BlastResponse> {
@@ -2457,6 +2457,32 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
     await handleProblemDetail(response);
   }
   return response.json() as Promise<BlastResponse>;
+}
+
+/**
+ * Approve a queued buyer blast (ADMIN only). 202 Accepted — this is the human
+ * gate that lets the background task email the recipients. 409 when the blast
+ * is no longer awaiting approval or matched zero buyers.
+ * POST /api/buyers/blasts/{blastId}/approve
+ */
+export async function apiApproveBlast(blastId: string): Promise<BlastResponse> {
+  return postWithProblemDetail<BlastResponse>(
+    `/api/buyers/blasts/${encodeURIComponent(blastId)}/approve`,
+    undefined,
+    'Failed to approve the buyer blast.',
+  );
+}
+
+/**
+ * Cancel a queued buyer blast without emailing anyone (ADMIN only).
+ * POST /api/buyers/blasts/{blastId}/cancel
+ */
+export async function apiCancelBlast(blastId: string): Promise<BlastResponse> {
+  return postWithProblemDetail<BlastResponse>(
+    `/api/buyers/blasts/${encodeURIComponent(blastId)}/cancel`,
+    undefined,
+    'Failed to cancel the buyer blast.',
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

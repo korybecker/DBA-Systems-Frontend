@@ -118,6 +118,10 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
     goToBlastPage: vi.fn(),
     resendBlast: vi.fn(),
     resendingBlastId: null,
+    approveBlast: vi.fn(),
+    approvingBlastId: null,
+    cancelBlast: vi.fn(),
+    cancellingBlastId: null,
     blastNotice: null,
     blastActionError: null,
     markets: [],
@@ -245,5 +249,27 @@ describe('BuyersPresenter', () => {
     const link = screen.getByTestId('buyer-facebook-link') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('https://facebook.com/jane.buyer');
     expect(link.getAttribute('target')).toBe('_blank');
+  });
+
+  it('queues blasts for approval and disables Approve when no buyers matched', () => {
+    const queued = {
+      id: 'blast-1',
+      lead_id: 'lead-1',
+      lead_address: '123 Main St',
+      status: 'awaiting_approval' as const,
+      recipient_count: 0,
+      sent_count: 0,
+      error: null,
+      created_at: '2026-01-01T00:00:00Z',
+      started_at: null,
+      completed_at: null,
+    };
+    const props = makeProps({ activeTab: 'blasts', blasts: [queued] });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    const approve = screen.getByRole('button', { name: /Approve/i });
+    expect(approve).toBeDisabled();
+    expect(screen.getByText(/no buyers matched/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Requeue/i })).toBeNull();
   });
 });
