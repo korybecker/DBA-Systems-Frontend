@@ -43,6 +43,14 @@ export function PowerDialer(props: PowerDialerProps) {
       search={queryParams.get('search')}
       buyerType={queryParams.get('buyer_type')}
       buyerSource={queryParams.get('source')}
+      minTransactions={queryParams.get('min_transactions')}
+      maxTransactions={queryParams.get('max_transactions')}
+      minPropertiesOwned={queryParams.get('min_properties_owned')}
+      maxPropertiesOwned={queryParams.get('max_properties_owned')}
+      minAvgSalePrice={queryParams.get('min_avg_sale_price')}
+      maxAvgSalePrice={queryParams.get('max_avg_sale_price')}
+      sortBy={queryParams.get('sort_by')}
+      sortDir={queryParams.get('sort_dir')}
     />
   );
 }

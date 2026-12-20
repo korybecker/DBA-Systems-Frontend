@@ -20,6 +20,7 @@ import {
   TextInput,
   Toggle,
 } from '../ui';
+import type { ImportResult } from '../../hooks/useLeadImport';
 
 interface CsvColumn {
   name: string;
@@ -37,7 +38,7 @@ interface LeadImportPresenterProps {
   parsedColumns: CsvColumn[];
   parsedRowCount: number;
   isImporting: boolean;
-  importResult: { imported_count: number; skipped_count?: number } | null;
+  importResult: ImportResult | null;
   pendingNotice?: string | null;
   error: string | null;
   backHref: string;
@@ -70,6 +71,17 @@ export function LeadImportPresenter({
   onFileSelect,
   onImport,
 }: LeadImportPresenterProps) {
+  const showBuyerBreakdown = isBuyerList && importResult != null && (
+    importResult.created_count !== undefined ||
+    importResult.enriched_count !== undefined ||
+    importResult.duplicate_count !== undefined ||
+    importResult.invalid_count !== undefined
+  );
+  const createdCount = importResult?.created_count ?? importResult?.imported_count ?? 0;
+  const enrichedCount = importResult?.enriched_count ?? 0;
+  const duplicateCount = importResult?.duplicate_count ?? 0;
+  const invalidCount = importResult?.invalid_count ?? 0;
+
   const handleFileChange = (e: Event) => {
     const target = e.target as HTMLInputElement;
     if (target.files && target.files.length > 0) {
@@ -236,7 +248,12 @@ export function LeadImportPresenter({
           ) : (
             'leads!'
           )}
-          {importResult.skipped_count ? (
+          {showBuyerBreakdown ? (
+            <span class="block text-sm opacity-80" data-testid="import-counts">
+              {createdCount} new buyers, {enrichedCount} enriched existing buyers,{' '}
+              {duplicateCount} duplicates, {invalidCount} invalid or skipped rows.
+            </span>
+          ) : importResult.skipped_count ? (
             <span class="block text-sm opacity-80">
               {importResult.skipped_count} rows were skipped (duplicates or missing
               phone/address).

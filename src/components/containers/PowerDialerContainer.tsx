@@ -45,11 +45,12 @@ import {
   FACEBOOK_NO_ANSWER_LIST_ID,
   type CampaignList,
 } from '../../api/client';
-import type { Buyer, Lead } from '../../lib/types';
+import type { Buyer, BuyerIntelligence, Lead } from '../../lib/types';
 import type { RecurrenceConfig } from '../../lib/recurrence';
 import { useVoice } from '../../hooks/useVoice';
 import { useDisclosure } from '../../hooks/useDisclosure';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
+import { latestBuyerIntelligence } from '../../hooks/useBuyers';
 import { canUseOfferTools, isAdmin } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../../lib/campaignLists';
@@ -77,6 +78,15 @@ export interface PowerDialerContainerProps {
   buyerType?: string | null;
   /** Buyer source filter carried into an ad-hoc buyer queue. */
   buyerSource?: string | null;
+  /** Investment intelligence numeric filters carried into an ad-hoc queue. */
+  minTransactions?: string | null;
+  maxTransactions?: string | null;
+  minPropertiesOwned?: string | null;
+  maxPropertiesOwned?: string | null;
+  minAvgSalePrice?: string | null;
+  maxAvgSalePrice?: string | null;
+  sortBy?: string | null;
+  sortDir?: string | null;
 }
 
 /**
@@ -145,14 +155,25 @@ const isActiveCallStatus = (status: string | undefined) =>
  * Adapter: the dialer presenter is Lead-shaped. Buyers are first-class records
  * with no lead fields, so project a buyer into the view model the presenter
  * needs (name as the title, markets/email as the subtitle, dial stats/counts).
+ * The latest vendor intelligence observation rides along for the compact
+ * unverified-investor summary in the buyer dialer.
  */
-function buyerToDialerEntity(buyer: Buyer): Lead {
+type BuyerDialerEntity = Lead & { buyer_intelligence?: BuyerIntelligence | null };
+
+function parseDialerNumber(value: string | null | undefined): number | undefined {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+function buyerToDialerEntity(buyer: Buyer): BuyerDialerEntity {
   const marketLabel = buyer.is_nationwide
     ? 'Nationwide buyer'
     : buyer.markets
         .map((m) => (m.city ? `${m.city}, ${m.state}` : `${m.state} (statewide)`))
         .join(' · ');
   return {
+    buyer_intelligence: latestBuyerIntelligence(buyer),
     id: buyer.id,
     source_url: buyer.facebook_url,
     address: buyer.full_name,
@@ -221,6 +242,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     search = null,
     buyerType = null,
     buyerSource = null,
+    minTransactions = null,
+    maxTransactions = null,
+    minPropertiesOwned = null,
+    maxPropertiesOwned = null,
+    minAvgSalePrice = null,
+    maxAvgSalePrice = null,
+    sortBy = null,
+    sortDir = null,
   } = props;
 
   const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits, clearSentDigits } = useVoice();
@@ -516,11 +545,21 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           page,
           per_page: 100,
           ...(adHoc
-            ? {
+              ? {
                 market: market || undefined,
                 search: search || undefined,
                 buyer_type: buyerType || undefined,
                 source: buyerSource || undefined,
+                min_transactions: parseDialerNumber(minTransactions),
+                max_transactions: parseDialerNumber(maxTransactions),
+                min_properties_owned: parseDialerNumber(minPropertiesOwned),
+                max_properties_owned: parseDialerNumber(maxPropertiesOwned),
+                min_avg_sale_price: parseDialerNumber(minAvgSalePrice),
+                max_avg_sale_price: parseDialerNumber(maxAvgSalePrice),
+                sort_by: sortBy === 'total_transactions' || sortBy === 'properties_owned' || sortBy === 'avg_sale_price'
+                  ? sortBy
+                  : undefined,
+                sort_dir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
                 // Stable page order; dialing stamps last_contacted_at.
                 queue_order: true,
               }
@@ -583,6 +622,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       search,
       buyerType,
       buyerSource,
+      minTransactions,
+      maxTransactions,
+      minPropertiesOwned,
+      maxPropertiesOwned,
+      minAvgSalePrice,
+      maxAvgSalePrice,
+      sortBy,
+      sortDir,
     ],
   );
 
@@ -608,7 +655,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       // Decision: a filtered All queue needs at least one real filter. This is
       // also enforced by hiding Start Dialing on the source pages; the guard
       // here blocks hand-typed /dialer/all URLs from queueing the whole DB.
-      if (adHoc && !market && !search && !buyerType && !buyerSource) {
+      const hasIntelFilter = Boolean(
+        minTransactions || maxTransactions || minPropertiesOwned ||
+        maxPropertiesOwned || minAvgSalePrice || maxAvgSalePrice || sortBy,
+      );
+      if (adHoc && !market && !search && !buyerType && !buyerSource && !hasIntelFilter) {
         setError(
           'Select at least one filter on the All view before starting an ad-hoc dialing session.',
         );
@@ -1412,6 +1463,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // ── Compute derived values and Map Entity to Lead interface ──
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;
+  // Latest vendor-provided investment observation for the current buyer, if
+  // this is a first-class buyer queue. Kept out of the manually verified Lead
+  // identity fields; the presenter labels it as unverified vendor data.
+  const currentBuyerIntelligence = isBuyerEntity
+    ? ((rawEntity as BuyerDialerEntity | null)?.buyer_intelligence ?? null)
+    : null;
   const queueLength = queue.length;
   const currentIndex = queueIndex;
   // Buyer intent belongs to the contact, not the current list: No Answer,
@@ -1506,6 +1563,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     <div data-testid="power-dialer-container">
       <PowerDialerPresenter
         currentLead={currentLead}
+        buyerIntelligence={currentBuyerIntelligence}
         queueLength={queueLength}
         currentIndex={currentIndex}
         progressPercent={progressPercent}

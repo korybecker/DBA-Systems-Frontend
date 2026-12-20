@@ -347,3 +347,71 @@ describe('PowerDialerPresenter buyer dialer notes and Active Deals', () => {
     expect(btn).toHaveTextContent('In Active Deals');
   });
 });
+
+describe('PowerDialerPresenter buyer investor intelligence', () => {
+  it('renders a compact unverified vendor summary for buyer entities', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isBuyerEntity: true,
+          buyerIntelligence: {
+            id: 'intel-1',
+            provider: 'propwire',
+            source_buyer_type: 'Flipper',
+            total_transactions: 12,
+            avg_sale_price: 165000,
+            properties_owned: 8,
+            county: 'DAVIDSON',
+            last_transaction_date: '2026-02-12',
+            contact_name: 'Fayzeh Mahmoud',
+            source_profile_url: 'https://propwire.com/x',
+            source_metadata: null,
+            first_imported_at: 't1',
+            last_imported_at: 't2',
+            import_count: 1,
+          },
+        }) as any)}
+      />,
+    );
+
+    const summary = screen.getByTestId('dialer-buyer-intelligence');
+    expect(summary.textContent).toContain('PropWire vendor');
+    expect(summary.textContent).toContain('Flipper');
+    expect(summary.textContent).toContain('12 tx');
+    expect(summary.textContent).toContain('8 props');
+    expect(summary.textContent).toContain('$165,000');
+    expect(summary.textContent).toContain('Unverified investor data');
+  });
+
+  it('omits unknown vendor metrics instead of showing zero', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isBuyerEntity: true,
+          buyerIntelligence: {
+            id: 'intel-2',
+            provider: 'propwire',
+            source_buyer_type: 'Cash Buyer',
+            total_transactions: null,
+            avg_sale_price: null,
+            properties_owned: null,
+            county: null,
+            last_transaction_date: null,
+            contact_name: null,
+            source_profile_url: null,
+            source_metadata: null,
+            first_imported_at: 't1',
+            last_imported_at: 't2',
+            import_count: 1,
+          },
+        }) as any)}
+      />,
+    );
+
+    const summary = screen.getByTestId('dialer-buyer-intelligence');
+    expect(summary.textContent).toContain('Cash Buyer');
+    expect(summary.textContent).not.toContain('0 tx');
+    expect(summary.textContent).not.toContain('0 props');
+    expect(summary.textContent).not.toContain('$0');
+  });
+});

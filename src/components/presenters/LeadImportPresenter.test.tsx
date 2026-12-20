@@ -87,4 +87,26 @@ describe('LeadImportPresenter buyer import mode', () => {
     const link = screen.getByText('open the Buyers page').closest('a') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/buyers');
   });
+
+  it('renders created, enriched, duplicate and invalid buyer counts', () => {
+    renderPresenter({
+      isBuyerList: true,
+      isBuyerMode: true,
+      defaultSource: 'Propwire Buyer',
+      importResult: {
+        imported_count: 3,
+        created_count: 3,
+        enriched_count: 2,
+        duplicate_count: 1,
+        invalid_count: 4,
+        skipped_count: 5,
+      },
+    });
+
+    const counts = screen.getByTestId('import-counts').textContent ?? '';
+    expect(counts).toContain('3 new buyers');
+    expect(counts).toContain('2 enriched existing buyers');
+    expect(counts).toContain('1 duplicates');
+    expect(counts).toContain('4 invalid or skipped rows');
+  });
 });
