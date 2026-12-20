@@ -233,6 +233,7 @@ export function useAgents() {
     async (
       _leadId: string | null,
       agentId: string | null,
+      _buyerId: string | null,
       datetime: string,
       notes: string,
       recurrence: RecurrenceConfig | null = null,

@@ -9,16 +9,19 @@
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import {
   apiGetAgent,
+  apiGetBuyer,
   apiGetCalendar,
   apiUpdateEvent,
   apiDeleteEvent,
   apiCreateEvent,
   apiStopRecurringEvents,
   apiUpdateAgent,
+  apiMoveBuyer,
+  BUYER_NURTURE_LIST_ID,
 } from '../api/client';
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
-import { isAgentInActiveDeals } from '../lib/campaignLists';
+import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../lib/campaignLists';
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
@@ -26,14 +29,14 @@ export function useCalendar() {
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
 
-  // ── Add Event modal state (create a new lead/agent event from the page) ──
+  // ── Add Event modal state (create a new lead/agent/buyer event) ──
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
 
   const [followUpEventId, setFollowUpEventId] = useState<string | null>(null);
-  // Agent owner of the event being rescheduled. Scheduling/rescheduling an
-  // agent follow-up parks the agent in Nurture, matching the Agents page and
-  // the power dialer.
+  // Agent/buyer owners of the event being rescheduled. Scheduling/rescheduling
+  // a follow-up parks that owner in Nurture, matching profiles and dialer.
   const [followUpAgentId, setFollowUpAgentId] = useState<string | null>(null);
+  const [followUpBuyerId, setFollowUpBuyerId] = useState<string | null>(null);
   const [followUpInitialDate, setFollowUpInitialDate] = useState('');
   const [followUpInitialTime, setFollowUpInitialTime] = useState('');
   const [followUpInitialNotes, setFollowUpInitialNotes] = useState('');
@@ -161,15 +164,28 @@ export function useCalendar() {
     }
   }, []);
 
-  // Create a polymorphic event (lead follow-up or agent meeting) via the
-  // backend, then refresh the calendar so the new day badge/event appears.
-  // With a recurrence config the backend materializes a weekly series and
-  // the calendar simply refreshes to show its instances. Returns success so
-  // the modal can surface a failure message.
+  // Buyer follow-up equivalent of parkAgentInNurture: the buyer belongs in
+  // Nurture unless already in Active Deals. Best-effort for the same reason.
+  const parkBuyerInNurture = useCallback(async (buyerId: string) => {
+    try {
+      const buyer = await apiGetBuyer(buyerId);
+      if (isBuyerInActiveDeals(buyer)) return;
+      await apiMoveBuyer(buyerId, BUYER_NURTURE_LIST_ID);
+    } catch (err) {
+      console.error('Failed to move buyer to Nurture after scheduling a follow-up:', err);
+    }
+  }, []);
+
+  // Create a polymorphic event (lead follow-up, agent meeting, or buyer
+  // follow-up) via the backend, then refresh the calendar so the new day
+  // badge/event appears. With a recurrence config the backend materializes a
+  // weekly series and the calendar simply refreshes to show its instances.
+  // Returns success so the modal can surface a failure message.
   const handleAddEvent = useCallback(
     async (
       leadId: string | null,
       agentId: string | null,
+      buyerId: string | null,
       eventTime: string,
       notes: string,
       recurrence: RecurrenceConfig | null = null,
@@ -178,6 +194,7 @@ export function useCalendar() {
         await apiCreateEvent({
           lead_id: leadId,
           agent_id: agentId,
+          buyer_id: buyerId,
           event_time: eventTime,
           notes,
           ...(recurrence
@@ -189,6 +206,7 @@ export function useCalendar() {
             : {}),
         });
         if (agentId) await parkAgentInNurture(agentId);
+        if (buyerId) await parkBuyerInNurture(buyerId);
         setAddEventDate(null);
         apiGetCalendar(year, month).then(setData);
         return true;
@@ -197,7 +215,7 @@ export function useCalendar() {
         return false;
       }
     },
-    [year, month, parkAgentInNurture],
+    [year, month, parkAgentInNurture, parkBuyerInNurture],
   );
 
   // Stop a whole recurring follow-up series from a day-modal instance.
@@ -237,12 +255,14 @@ export function useCalendar() {
     setFollowUpInitialNotes(eventItem.lead_notes || ''); // Extract notes from the event!
     setFollowUpEventId(eventItem.id);
     setFollowUpAgentId(eventItem.agent_id ? String(eventItem.agent_id) : null);
+    setFollowUpBuyerId(eventItem.buyer_id ? String(eventItem.buyer_id) : null);
   }, []);
 
   const handleFollowUpSchedule = useCallback(
     async (
       _leadId: string | null,
       _agentId: string | null,
+      _buyerId: string | null,
       followUpAt: string,
       notes: string,
       _recurrence: RecurrenceConfig | null = null,
@@ -252,22 +272,25 @@ export function useCalendar() {
           // Send PATCH request to update the event time AND notes
           await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
           // Rescheduling is still a partner-owned follow-up; make sure the
-          // agent is in Nurture even if the original event predates the move.
+          // owner is in Nurture even if the original event predates the move.
           if (followUpAgentId) await parkAgentInNurture(followUpAgentId);
+          if (followUpBuyerId) await parkBuyerInNurture(followUpBuyerId);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
       }
       setFollowUpEventId(null);
       setFollowUpAgentId(null);
+      setFollowUpBuyerId(null);
       apiGetCalendar(year, month).then(setData);
     },
-    [year, month, followUpEventId, followUpAgentId, parkAgentInNurture],
+    [year, month, followUpEventId, followUpAgentId, followUpBuyerId, parkAgentInNurture, parkBuyerInNurture],
   );
 
   const handleFollowUpClose = useCallback(() => {
     setFollowUpEventId(null);
     setFollowUpAgentId(null);
+    setFollowUpBuyerId(null);
   }, []);
 
   const handleDeleteEvent = useCallback(
@@ -318,6 +341,8 @@ export function useCalendar() {
     selectedDayLeads,
     addEventDate,
     followUpEventId,
+    followUpAgentId,
+    followUpBuyerId,
     followUpInitialDate,
     followUpInitialTime,
     followUpInitialNotes,

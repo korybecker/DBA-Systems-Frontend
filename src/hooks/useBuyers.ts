@@ -11,6 +11,13 @@
  * Server state: buyer page rows, campaign lists, list claims, markets, blast
  * history. Local state: dialer filters, modals, batch-text composer.
  *
+ * Buyer follow-up state (Task 0.6) lives here alongside the buyer profile:
+ * the BuyerDetailsModal Follow-ups section lists buyer-owned events and
+ * schedules/reschedules/completes/cancels them through the shared
+ * FollowUpModal + /api/events (buyer_id), keyed on the buyer so list moves
+ * never detach a callback. A /buyers?buyer=<id> deep-link opens the buyer's
+ * profile (calendar day list + dashboard reminders).
+ *
  * The No-Answer market filter is passed through to GET /api/buyers; the
  * backend computes the min-count floor inside that market so a market-scoped
  * redial queue drains independently of other markets.
@@ -21,23 +28,32 @@ import {
   apiApproveBlast,
   apiCancelBlast,
   apiCreateBuyer,
+  apiCreateEvent,
   apiCreateRecordingAudioUrl,
   apiDeleteBuyer,
+  apiDeleteEvent,
   apiGetBlastPreview,
   apiGetBuyers,
+  apiGetBuyer,
+  apiGetBuyerEvents,
   apiGetBlastHistory,
   apiGetBuyerMarkets,
   apiGetCallLogs,
   apiSendSmsBatch,
+  apiStopRecurringEvents,
   apiTriggerBlast,
   apiUpdateBuyer,
   apiUpdateBuyerDistribution,
+  apiUpdateEvent,
   type CallLog,
+  type EventRecord,
 } from '../api/client';
+import type { RecurrenceConfig } from '../lib/recurrence';
 import type {
   BlastApprovalPreview,
   BlastHistoryItem,
   Buyer,
+  EventStatus,
   BuyerDistributionPayload,
   BuyerIntelligence,
   BuyerListResponse,
@@ -190,6 +206,30 @@ export interface UseBuyersResult {
   closeDetailsModal: () => void;
   /** Inline profile save from the details modal (admin only). */
   saveBuyerDetails: (buyerId: string, updates: Partial<BuyerPayload>) => Promise<Buyer>;
+  // Buyer follow-ups (Task 0.6) — shared events keyed by buyer_id
+  detailsEvents: EventRecord[];
+  detailsEventsLoading: boolean;
+  buyerFollowUpError: string | null;
+  isBuyerFollowUpOpen: boolean;
+  buyerFollowUpTargetId: string | null;
+  buyerFollowUpEditingEvent: EventRecord | null;
+  buyerFollowUpInitialDate: string;
+  buyerFollowUpInitialTime: string;
+  buyerFollowUpInitialNotes: string;
+  openScheduleBuyerFollowUp: (buyerId: string) => void;
+  openRescheduleBuyerFollowUp: (event: EventRecord) => void;
+  closeBuyerFollowUpModal: () => void;
+  scheduleBuyerFollowUp: (
+    leadId: string | null,
+    agentId: string | null,
+    buyerId: string | null,
+    datetime: string,
+    notes: string,
+    recurrence: RecurrenceConfig | null,
+  ) => Promise<void>;
+  setBuyerFollowUpStatus: (eventId: string, status: EventStatus) => Promise<void>;
+  deleteBuyerFollowUp: (eventId: string) => Promise<void>;
+  stopBuyerRecurringFollowUp: (recurrenceId: string) => Promise<void>;
   loadCallLogs: (params: {
     leadId?: string | null;
     agentId?: string | null;
@@ -454,6 +494,208 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setDetailsBuyer(null);
   }, []);
 
+  // ── Buyer follow-ups (Task 0.6: shared events via buyer_id) ─────────────
+  const [detailsEvents, setDetailsEvents] = useState<EventRecord[]>([]);
+  const [detailsEventsLoading, setDetailsEventsLoading] = useState(false);
+  const [buyerFollowUpError, setBuyerFollowUpError] = useState<string | null>(null);
+  const [isBuyerFollowUpOpen, setIsBuyerFollowUpOpen] = useState(false);
+  const [buyerFollowUpTargetId, setBuyerFollowUpTargetId] = useState<string | null>(null);
+  const [buyerFollowUpEditingEvent, setBuyerFollowUpEditingEvent] = useState<EventRecord | null>(null);
+  const [buyerFollowUpInitialDate, setBuyerFollowUpInitialDate] = useState('');
+  const [buyerFollowUpInitialTime, setBuyerFollowUpInitialTime] = useState('');
+  const [buyerFollowUpInitialNotes, setBuyerFollowUpInitialNotes] = useState('');
+
+  const reloadDetailsEvents = useCallback(async (buyerId: string) => {
+    try {
+      const events = await apiGetBuyerEvents(buyerId);
+      setDetailsEvents(events);
+    } catch {
+      setDetailsEvents([]);
+    }
+  }, []);
+
+  // Load the opened buyer's scheduled callbacks/reminders; the API hides
+  // events for soft-deleted buyers, so deleted profiles show none. Restoring
+  // the buyer brings the same events back automatically.
+  useEffect(() => {
+    if (!isDetailsOpen || !detailsBuyer?.id) {
+      setDetailsEvents([]);
+      return;
+    }
+    let cancelled = false;
+    setDetailsEventsLoading(true);
+    apiGetBuyerEvents(detailsBuyer.id)
+      .then((events) => {
+        if (!cancelled) setDetailsEvents(events);
+      })
+      .catch(() => {
+        if (!cancelled) setDetailsEvents([]);
+      })
+      .finally(() => {
+        if (!cancelled) setDetailsEventsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDetailsOpen, detailsBuyer?.id]);
+
+  // Deep-link support: the calendar day list and dashboard reminders navigate
+  // to /buyers?buyer=<id> to open a specific buyer's details modal. Read the
+  // param once on mount, fetch the full record, then hand off to the same
+  // modal-opening path as a table row click (mirrors /agents?agent=).
+  useEffect(() => {
+    const buyerId = new URLSearchParams(window.location.search).get('buyer');
+    if (!buyerId) return;
+    apiGetBuyer(buyerId)
+      .then((buyer) => {
+        setDetailsBuyer(buyer);
+        setIsDetailsOpen(true);
+      })
+      .catch((e) => console.error('Failed to open deep-linked buyer:', e));
+    // Mount-only — the param stays in the URL so a reload reopens the modal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const closeBuyerFollowUpModal = useCallback(() => {
+    setIsBuyerFollowUpOpen(false);
+    setBuyerFollowUpEditingEvent(null);
+    setBuyerFollowUpTargetId(null);
+    setBuyerFollowUpInitialDate('');
+    setBuyerFollowUpInitialTime('');
+    setBuyerFollowUpInitialNotes('');
+  }, []);
+
+  const openScheduleBuyerFollowUp = useCallback((buyerId: string) => {
+    setBuyerFollowUpError(null);
+    setBuyerFollowUpTargetId(buyerId);
+    setBuyerFollowUpEditingEvent(null);
+    setBuyerFollowUpInitialDate('');
+    setBuyerFollowUpInitialTime('');
+    setBuyerFollowUpInitialNotes('');
+    setIsBuyerFollowUpOpen(true);
+  }, []);
+
+  const openRescheduleBuyerFollowUp = useCallback(
+    (event: EventRecord) => {
+      setBuyerFollowUpError(null);
+      const dt = new Date(event.event_time);
+      const dateStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      const timeStr = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+      setBuyerFollowUpTargetId(event.buyer_id ?? detailsBuyer?.id ?? null);
+      setBuyerFollowUpEditingEvent(event);
+      setBuyerFollowUpInitialDate(dateStr);
+      setBuyerFollowUpInitialTime(timeStr);
+      setBuyerFollowUpInitialNotes(event.notes || '');
+      setIsBuyerFollowUpOpen(true);
+    },
+    [detailsBuyer?.id],
+  );
+
+  const scheduleBuyerFollowUp = useCallback(
+    async (
+      _leadId: string | null,
+      _agentId: string | null,
+      buyerId: string | null,
+      datetime: string,
+      notes: string,
+      recurrence: RecurrenceConfig | null,
+    ) => {
+      const targetBuyerId = buyerId ?? buyerFollowUpTargetId ?? detailsBuyer?.id ?? null;
+      if (!targetBuyerId) return;
+      setBuyerFollowUpError(null);
+      try {
+        if (buyerFollowUpEditingEvent) {
+          await apiUpdateEvent(buyerFollowUpEditingEvent.id, {
+            event_time: datetime,
+            notes,
+          });
+        } else {
+          await apiCreateEvent({
+            lead_id: null,
+            agent_id: null,
+            buyer_id: targetBuyerId,
+            event_time: datetime,
+            notes,
+            ...(recurrence
+              ? {
+                  recurrence_weekdays: recurrence.weekdays,
+                  recurrence_times: recurrence.times,
+                  recurrence_until: recurrence.until,
+                }
+              : {}),
+          });
+        }
+        closeBuyerFollowUpModal();
+        await reloadDetailsEvents(targetBuyerId);
+      } catch (err) {
+        setBuyerFollowUpError(
+          err instanceof Error ? err.message : 'Failed to schedule the buyer follow-up.',
+        );
+        closeBuyerFollowUpModal();
+      }
+    },
+    [
+      buyerFollowUpEditingEvent,
+      buyerFollowUpTargetId,
+      detailsBuyer?.id,
+      closeBuyerFollowUpModal,
+      reloadDetailsEvents,
+    ],
+  );
+
+  const setBuyerFollowUpStatus = useCallback(
+    async (eventId: string, status: EventStatus) => {
+      setBuyerFollowUpError(null);
+      try {
+        await apiUpdateEvent(eventId, { status });
+        if (detailsBuyer?.id) await reloadDetailsEvents(detailsBuyer.id);
+      } catch (err) {
+        setBuyerFollowUpError(
+          err instanceof Error ? err.message : 'Failed to update the buyer follow-up.',
+        );
+      }
+    },
+    [detailsBuyer?.id, reloadDetailsEvents],
+  );
+
+  const deleteBuyerFollowUp = useCallback(
+    async (eventId: string) => {
+      if (!confirm('Move this buyer follow-up to trash?')) return;
+      setBuyerFollowUpError(null);
+      try {
+        await apiDeleteEvent(eventId);
+        if (detailsBuyer?.id) await reloadDetailsEvents(detailsBuyer.id);
+      } catch (err) {
+        setBuyerFollowUpError(
+          err instanceof Error ? err.message : 'Failed to delete the buyer follow-up.',
+        );
+      }
+    },
+    [detailsBuyer?.id, reloadDetailsEvents],
+  );
+
+  const stopBuyerRecurringFollowUp = useCallback(
+    async (recurrenceId: string) => {
+      if (
+        !confirm(
+          'Stop this recurring buyer follow-up? All occurrences will be removed from the calendar and no new ones will be scheduled.',
+        )
+      ) {
+        return;
+      }
+      setBuyerFollowUpError(null);
+      try {
+        await apiStopRecurringEvents(recurrenceId);
+        if (detailsBuyer?.id) await reloadDetailsEvents(detailsBuyer.id);
+      } catch (err) {
+        setBuyerFollowUpError(
+          err instanceof Error ? err.message : 'Failed to stop the recurring buyer follow-up.',
+        );
+      }
+    },
+    [detailsBuyer?.id, reloadDetailsEvents],
+  );
+
   // Inline profile edit from the details modal. PATCH returns the normalized
   // buyer; sync both the details view and the visible list row without a
   // full refetch. Errors propagate so the modal keeps the draft open.
@@ -717,6 +959,22 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     openDetailsModal,
     closeDetailsModal,
     saveBuyerDetails,
+    detailsEvents,
+    detailsEventsLoading,
+    buyerFollowUpError,
+    isBuyerFollowUpOpen,
+    buyerFollowUpTargetId,
+    buyerFollowUpEditingEvent,
+    buyerFollowUpInitialDate,
+    buyerFollowUpInitialTime,
+    buyerFollowUpInitialNotes,
+    openScheduleBuyerFollowUp,
+    openRescheduleBuyerFollowUp,
+    closeBuyerFollowUpModal,
+    scheduleBuyerFollowUp,
+    setBuyerFollowUpStatus,
+    deleteBuyerFollowUp,
+    stopBuyerRecurringFollowUp,
     loadCallLogs,
     createRecordingAudioUrl: apiCreateRecordingAudioUrl,
     isEditorOpen,

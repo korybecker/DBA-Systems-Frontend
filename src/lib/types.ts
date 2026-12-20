@@ -118,6 +118,8 @@ export interface CalendarDayItem {
   status: EventStatus;
   lead_id: string | null;
   agent_id: string | null;
+  // Buyer follow-ups (Task 0.6): present on buyer-owned events.
+  buyer_id?: string | null;
   address: string | null;
   kanban_stage: string | null;
   owner_name: string | null;
@@ -129,6 +131,10 @@ export interface CalendarDayItem {
   agent_name: string | null;
   agent_phone: string | null;
   agent_email: string | null;
+  // Joined buyer fields (Task 0.6, from the buyers table).
+  buyer_name?: string | null;
+  buyer_phone?: string | null;
+  buyer_email?: string | null;
   // Recurring-series fields (migration 025): set on every instance of a
   // weekly recurring follow-up, null on plain one-off events.
   recurrence_id?: string | null;
@@ -522,6 +528,7 @@ export interface TrashEvent {
   id: string;
   lead_id: string | null;
   agent_id: string | null;
+  buyer_id?: string | null;
   event_time: string;
   notes: string;
   created_at: string;

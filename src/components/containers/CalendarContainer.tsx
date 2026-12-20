@@ -12,7 +12,7 @@ import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
-import { apiSearchAgents, apiSearchLeads } from '../../api/client';
+import { apiSearchAgents, apiSearchBuyers, apiSearchLeads } from '../../api/client';
 import { Alert } from '../ui';
 import { useLocation } from 'wouter-preact';
 import { useCallback } from 'preact/hooks';
@@ -28,6 +28,8 @@ export function CalendarContainer() {
     selectedDayLeads,
     addEventDate,
     followUpEventId,
+    followUpAgentId,
+    followUpBuyerId,
     followUpInitialDate,
     followUpInitialTime,
     followUpInitialNotes,
@@ -52,11 +54,14 @@ export function CalendarContainer() {
   } = useCalendar();
 
   // Open the event's entity details: lead events go to the LeadDetail page
-  // (/leads/:id); agent events deep-link to /agents?agent=<id>, where the
-  // Agents page opens that agent's details modal (no agent detail route).
+  // (/leads/:id); agent/buyer events deep-link to /agents?agent=<id> or
+  // /buyers?buyer=<id>, where that page opens the entity's details modal
+  // (neither has a dedicated detail route).
   const handleViewDetails = useCallback(
     (item: CalendarDayItem) => {
-      if (item.agent_id != null) {
+      if (item.buyer_id != null) {
+        navigate(`/buyers?buyer=${encodeURIComponent(item.buyer_id)}`);
+      } else if (item.agent_id != null) {
         navigate(`/agents?agent=${encodeURIComponent(item.agent_id)}`);
       } else if (item.lead_id) {
         navigate(`/leads/${encodeURIComponent(item.lead_id)}`);
@@ -116,6 +121,7 @@ export function CalendarContainer() {
         date={addEventDate ?? ''}
         searchLeads={apiSearchLeads}
         searchAgents={apiSearchAgents}
+        searchBuyers={apiSearchBuyers}
         onClose={handleCloseAddEvent}
         onSubmit={handleAddEvent}
       />
@@ -125,7 +131,9 @@ export function CalendarContainer() {
           series pattern; whole-series cancel lives in the day modal). */}
       <FollowUpModal
         isOpen={followUpEventId !== null}
-        leadId={followUpEventId} // Pass the event ID here to keep interface happy
+        leadId={followUpBuyerId || followUpAgentId ? null : followUpEventId}
+        agentId={followUpAgentId}
+        buyerId={followUpBuyerId}
         initialDate={followUpInitialDate}
         initialTime={followUpInitialTime}
         initialNotes={followUpInitialNotes}

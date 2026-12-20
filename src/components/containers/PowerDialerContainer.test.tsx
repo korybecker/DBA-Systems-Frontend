@@ -903,3 +903,71 @@ describe('PowerDialerContainer in-call DTMF keypad', () => {
     expect(voice.sendDTMF).not.toHaveBeenCalled();
   });
 });
+
+describe('PowerDialerContainer buyer follow-ups (Task 0.6)', () => {
+  it('shows Follow-up on the buyer dialer and schedules a callback without losing notes or queue position', async () => {
+    buyers = [
+      makeBuyer({
+        id: 'buyer-11',
+        full_name: 'Bailey Buyer',
+        list_id: 'buyer-nurture-list',
+        notes: 'Old note',
+      }),
+      makeBuyer({
+        id: 'buyer-12',
+        full_name: 'Second Buyer',
+        list_id: 'buyer-nurture-list',
+      }),
+    ];
+    render(<PowerDialerContainer listId="buyer-nurture-list" isBuyerEntity={true} />);
+
+    expect(await screen.findByTestId('dialer-address')).toHaveTextContent('Bailey Buyer');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    const notes = screen.getByPlaceholderText(/Notes during the call/) as HTMLTextAreaElement;
+    fireEvent.input(notes, { target: { value: 'Call Friday about financing' } });
+    await waitFor(() => expect(notes.value).toBe('Call Friday about financing'));
+
+    // Buyers now get first-class Follow-up (previously hidden via showFollowUp).
+    fireEvent.click(screen.getByRole('button', { name: 'Follow-up' }));
+    await screen.findByTestId('follow-up-modal');
+
+    fireEvent.input(screen.getByTestId('follow-up-date-input'), {
+      target: { value: '2026-12-25' },
+    });
+    fireEvent.input(screen.getByTestId('follow-up-time-input'), {
+      target: { value: '10:30' },
+    });
+    fireEvent.input(screen.getByTestId('follow-up-notes-textarea'), {
+      target: { value: 'Buyer callback notes' },
+    });
+    fireEvent.click(screen.getByTestId('follow-up-confirm-btn'));
+
+    await waitFor(() => expect(eventPosts).toHaveLength(1));
+    expect(eventPosts[0]).toEqual({
+      lead_id: null,
+      agent_id: null,
+      buyer_id: 'buyer-11',
+      event_time: '2026-12-25T10:30:00',
+      notes: 'Buyer callback notes',
+    });
+
+    // Dialer notes draft persisted and buyer parked in Nurture (follow-up
+    // remains attached by buyer_id even though list_id changed).
+    await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
+    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-11/list');
+    expect(buyerMovePosts[0].body).toEqual({
+      list_id: 'buyer-nurture-list',
+      notes: 'Call Friday about financing',
+    });
+
+    // Queue navigation preserved: still on the same buyer, notes kept, success
+    // banner + Next Lead available instead of auto-advancing.
+    expect(await screen.findByText(/Follow-up Scheduled Successfully!/)).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-address')).toHaveTextContent('Bailey Buyer');
+    expect(notes.value).toBe('Call Friday about financing');
+    expect(screen.getByRole('button', { name: /Next Lead/ })).toBeInTheDocument();
+  });
+});
