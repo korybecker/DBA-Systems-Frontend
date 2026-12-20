@@ -22,6 +22,7 @@ import {
   isAdmin,
   canAccessProspects,
   canAccessAgents,
+  canAccessBuyers,
   authState,
   getToken,
   fetchMe,
@@ -122,8 +123,10 @@ export function App() {
           <Route path="/prospects">
             {canAccessProspects.value ? <Prospects /> : <Redirect to="/dashboard" />}
           </Route>
+          {/* Buyer/disposition domain — independent of prospect access
+              (Task 0.8; mirrors require_buyer_access). */}
           <Route path="/buyers">
-            {canAccessProspects.value ? <Buyers /> : <Redirect to="/dashboard" />}
+            {canAccessBuyers.value ? <Buyers /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/import">
             {canAccessProspects.value ? <LeadImport /> : <Redirect to="/dashboard" />}
@@ -132,12 +135,16 @@ export function App() {
           <Route path="/agents">
             {canAccessAgents.value ? <Agents /> : <Redirect to="/dashboard" />}
           </Route>
-          {/* The dialer serves both domains; the ?type= param picks the
+          {/* The dialer serves all three domains; the ?type= param picks the
               scope to check (defaults to prospect, matching the page). */}
           <Route path="/dialer/:listId">
             {(params) => {
-              const isAgentList = (new URLSearchParams(window.location.search).get('type') || 'prospect').toLowerCase() === 'agent';
-              const allowed = isAgentList ? canAccessAgents.value : canAccessProspects.value;
+              const dialerType = (new URLSearchParams(window.location.search).get('type') || 'prospect').toLowerCase();
+              const allowed = dialerType === 'agent'
+                ? canAccessAgents.value
+                : dialerType === 'buyer'
+                  ? canAccessBuyers.value
+                  : canAccessProspects.value;
               return allowed ? <PowerDialer listId={params?.listId} /> : <Redirect to="/dashboard" />;
             }}
           </Route>
@@ -149,10 +156,10 @@ export function App() {
           <Route path="/trash">
             {canAccessProspects.value || canAccessAgents.value ? <Trash /> : <Redirect to="/dashboard" />}
           </Route>
-          {/* Messages mixes both domains (mixed-scope like /trash); the
-              buyers tab inside is additionally gated isAdmin. */}
+          {/* Messages mixes all domains; the kind tabs are filtered inside
+              by the caller's scopes (and the backend filters threads). */}
           <Route path="/messages">
-            {canAccessProspects.value || canAccessAgents.value ? <Messages /> : <Redirect to="/dashboard" />}
+            {canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value ? <Messages /> : <Redirect to="/dashboard" />}
           </Route>
           {/* Account Settings is available to every authenticated role —
               cold callers need API keys for the bookmarklet too. */}

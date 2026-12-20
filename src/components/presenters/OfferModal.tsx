@@ -10,6 +10,7 @@ import {
   type OfferDealTerms,
 } from '../../lib/offerTerms';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle } from '../ui';
+import { canUseOfferTools } from '../../lib/auth';
 
 export interface OfferModalProps {
   isOpen: boolean;
@@ -422,7 +423,7 @@ export function OfferModal({
           >
             👁 Preview
           </Button>
-          {mode !== 'official' && (
+          {canUseOfferTools.value && mode !== 'official' && (
             <Button
               variant="info"
               outline
@@ -435,7 +436,7 @@ export function OfferModal({
               📧 Email Draft Offer
             </Button>
           )}
-          {mode !== 'draft' && (
+          {canUseOfferTools.value && mode !== 'draft' && (
             <Button
               variant="success"
               className="whitespace-normal h-auto min-h-12 py-2 leading-tight"

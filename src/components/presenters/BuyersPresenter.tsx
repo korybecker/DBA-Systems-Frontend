@@ -305,12 +305,18 @@ const BLAST_STATUS_BADGE: Record<string, 'info' | 'success' | 'error' | 'warning
 };
 
 export interface BuyersPresenterProps extends UseBuyersResult {
-  /** Buyer CRUD, list deletion, and batch text remain admin-only. */
+  /** Buyer CRUD, list deletion, markets editing, and batch text remain admin-only. */
   isAdmin: boolean;
+  /**
+   * Buyer-scoped operators may edit approved buyer relationship fields via
+   * the details modal (defaults to the admin flag for legacy callers).
+   */
+  canEditProfile?: boolean;
 }
 
 export function BuyersPresenter({
   isAdmin,
+  canEditProfile = isAdmin,
   activeTab,
   setActiveTab,
   list,
@@ -1215,7 +1221,8 @@ export function BuyersPresenter({
         buyer={detailsBuyer}
         onClose={closeDetailsModal}
         onSaveBuyer={saveBuyerDetails}
-        canEdit={isAdmin}
+        canEdit={canEditProfile}
+        canEditMarkets={isAdmin}
         listName={detailsListName}
         loadCallLogs={loadCallLogs}
         createRecordingAudioUrl={createRecordingAudioUrl}

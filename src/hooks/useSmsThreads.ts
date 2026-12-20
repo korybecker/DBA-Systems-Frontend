@@ -38,6 +38,7 @@ import {
 } from '../api/client';
 import { useApiData } from './useApiData';
 import { useWindowFocusSync } from './useWindowFocusSync';
+import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../lib/auth';
 
 export const SMS_POLL_MS = 6000;
 export const SMS_PAGE_SIZE = 50;
@@ -90,6 +91,8 @@ export interface UseSmsThreadsResult {
   // Nav dot / rail badges
   unreadTotal: number;
   unreadByKind: Record<SmsEntityKind, number>;
+  /** Domains this operator may view (drives the kind filter tabs). */
+  allowedKinds: SmsEntityKind[];
   // Errors
   error: string | null;
   clearError: () => void;
@@ -486,6 +489,12 @@ export function useSmsThreads(): UseSmsThreadsResult {
       buyer: 0,
       unknown: 0,
     },
+    allowedKinds: [
+      ...(canAccessProspects.value ? (['prospect'] as SmsEntityKind[]) : []),
+      ...(canAccessAgents.value ? (['agent'] as SmsEntityKind[]) : []),
+      ...(canAccessBuyers.value ? (['buyer'] as SmsEntityKind[]) : []),
+      'unknown' as SmsEntityKind,
+    ],
     error,
     clearError,
     pendingContact,

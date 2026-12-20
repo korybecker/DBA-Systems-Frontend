@@ -27,6 +27,11 @@ export interface AddEventModalProps {
   searchLeads: (search: string) => Promise<Lead[]>;
   searchAgents: (search: string) => Promise<Agent[]>;
   searchBuyers: (search: string) => Promise<Buyer[]>;
+  /**
+   * Owner domains the current operator may schedule for (Task 0.8). Omitted
+   * = all three (legacy callers/tests). Mirrors backend event domain scoping.
+   */
+  allowedOwnerTypes?: EventOwnerType[];
   onClose: () => void;
   onSubmit: (
     leadId: string | null,
@@ -38,7 +43,9 @@ export interface AddEventModalProps {
   ) => Promise<boolean>;
 }
 
-type EventOwnerType = 'lead' | 'agent' | 'buyer';
+export type EventOwnerType = 'lead' | 'agent' | 'buyer';
+
+const ALL_OWNER_TYPES: EventOwnerType[] = ['lead', 'agent', 'buyer'];
 
 function leadLabel(lead: Lead): string {
   return lead.address || lead.owner_name || 'Unknown lead';
@@ -128,9 +135,14 @@ function SearchableOwnerField<T extends { id: string }>(props: {
 }
 
 export function AddEventModal(props: AddEventModalProps) {
-  const { isOpen, date, searchLeads, searchAgents, searchBuyers, onClose, onSubmit } = props;
+  const { isOpen, date, searchLeads, searchAgents, searchBuyers, onClose, onSubmit, allowedOwnerTypes } = props;
 
-  const [ownerType, setOwnerType] = useState<EventOwnerType>('lead');
+  const ownerTypes: EventOwnerType[] = allowedOwnerTypes && allowedOwnerTypes.length > 0
+    ? allowedOwnerTypes
+    : ALL_OWNER_TYPES;
+  const defaultOwnerType = ownerTypes[0];
+
+  const [ownerType, setOwnerType] = useState<EventOwnerType>(defaultOwnerType);
   const [eventDate, setEventDate] = useState(date);
   const [eventTime, setEventTime] = useState('');
   const [notes, setNotes] = useState('');
@@ -155,7 +167,7 @@ export function AddEventModal(props: AddEventModalProps) {
   // Reset the form every time the modal opens for a (new) day.
   useEffect(() => {
     if (isOpen) {
-      setOwnerType('lead');
+      setOwnerType(defaultOwnerType);
       setEventDate(date);
       setEventTime('');
       setNotes('');
@@ -262,10 +274,10 @@ export function AddEventModal(props: AddEventModalProps) {
         <FormField label="Event Type">
           <ButtonGroup<EventOwnerType>
             options={[
-              { value: 'lead', label: 'Lead Follow-up' },
-              { value: 'agent', label: 'Agent Meeting' },
-              { value: 'buyer', label: 'Buyer Follow-up' },
-            ]}
+              { value: 'lead' as EventOwnerType, label: 'Lead Follow-up' },
+              { value: 'agent' as EventOwnerType, label: 'Agent Meeting' },
+              { value: 'buyer' as EventOwnerType, label: 'Buyer Follow-up' },
+            ].filter((opt) => ownerTypes.includes(opt.value))}
             value={ownerType}
             onChange={setOwnerType}
             className="w-full"

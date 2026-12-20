@@ -262,7 +262,7 @@ describe('BuyersPresenter', () => {
     );
   });
 
-  it('hides the buyer profile Edit button from non-admins', () => {
+  it('hides the buyer profile Edit button from non-admins without buyer edit scope', () => {
     const props = makeProps({
       isDetailsOpen: true,
       detailsBuyer: makeBuyer(),
@@ -270,6 +270,34 @@ describe('BuyersPresenter', () => {
     render(<BuyersPresenter {...props} isAdmin={false} />);
 
     expect(screen.queryByTestId('buyer-details-edit-button')).toBeNull();
+  });
+
+  it('lets buyer-scoped non-admins edit relationship fields without markets', async () => {
+    const props = makeProps({
+      isDetailsOpen: true,
+      detailsBuyer: makeBuyer(),
+    });
+    render(<BuyersPresenter {...props} isAdmin={false} canEditProfile />);
+
+    fireEvent.click(screen.getByTestId('buyer-details-edit-button'));
+    expect(screen.getByTestId('buyer-edit-name')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-edit-notes')).toBeInTheDocument();
+    // Markets matching configuration stays admin-only.
+    expect(screen.queryByTestId('buyer-edit-add-market')).toBeNull();
+
+    fireEvent.input(screen.getByTestId('buyer-edit-notes'), {
+      target: { value: 'Follow up Friday' },
+    });
+    fireEvent.click(screen.getByTestId('buyer-details-save-button'));
+
+    await waitFor(() => expect(props.saveBuyerDetails).toHaveBeenCalled());
+    const updates = (props.saveBuyerDetails as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    expect(updates).toMatchObject({
+      full_name: 'Jane Buyer',
+      phone: '555-0100',
+      notes: 'Follow up Friday',
+    });
+    expect(updates).not.toHaveProperty('markets');
   });
 
   it('separates mailing address from provenance-labeled investment markets and observed evidence', () => {

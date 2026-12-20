@@ -341,7 +341,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     listType: 'BUYER',
     systemLists: BUYER_SYSTEM_LISTS,
     systemListType: 'BUYER',
-    accessFlag: 'prospect_dialer_access',
+    accessFlag: 'buyer_dialer_access',
     deleteListConfirm:
       'Delete this buyer list? Every buyer on it leaves the dialer and is soft-deleted.',
     rowsPerPage: 50,
