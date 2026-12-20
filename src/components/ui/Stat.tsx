@@ -30,6 +30,8 @@ export interface StatItemProps {
   title: ComponentChildren;
   value: ComponentChildren;
   desc?: ComponentChildren;
+  /** Concise metric explanation rendered as a native tooltip on the title. */
+  tooltip?: string;
   /** Semantic color applied to the value. */
   variant?: 'primary' | 'secondary' | 'accent' | 'info' | 'success' | 'warning' | 'error';
   /** Compact density (py-3, text-lg value) for secondary strips. */
@@ -38,10 +40,12 @@ export interface StatItemProps {
   children?: ComponentChildren;
 }
 
-export function StatItem({ title, value, desc, variant, compact = false, children }: StatItemProps) {
+export function StatItem({ title, value, desc, tooltip, variant, compact = false, children }: StatItemProps) {
   return (
     <div class={`stat ${compact ? 'py-3' : ''}`}>
-      <div class="stat-title">{title}</div>
+      <div class="stat-title" title={tooltip} aria-label={tooltip}>
+        {title}
+      </div>
       <div class={`stat-value ${variant ? `text-${variant}` : ''} ${compact ? 'text-lg' : ''}`}>
         {value}
       </div>

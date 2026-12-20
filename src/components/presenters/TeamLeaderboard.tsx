@@ -85,21 +85,23 @@ export function TeamLeaderboard({ data, error, isLoading, days, setDays }: TeamL
         <DataTable className="mt-4" framed head={
           <>
             <th>Operator</th>
-            <th className="text-right">Dials</th>
+            <th className="text-right" title="Total outbound dials (prospect + agent + buyer)">Dials</th>
+            <th className="text-right" title="Outbound dials with buyer_id set">Buyer Dials</th>
             <th className="text-right">Talk Time</th>
             <th className="text-right">Leads Claimed</th>
             <th className="text-right">Converted</th>
           </>
         }>
           {isLoading ? (
-            <TableLoadingRow colSpan={5} />
+            <TableLoadingRow colSpan={6} />
           ) : operators.length === 0 ? (
-            <TableEmptyRow colSpan={5} message="No team activity in this window." />
+            <TableEmptyRow colSpan={6} message="No team activity in this window." />
           ) : (
             operators.map((op) => (
               <tr key={op.operator_id}>
                 <td class="font-medium">{op.operator_name}</td>
                 <td class="text-right">{op.dials_count}</td>
+                <td class="text-right">{op.buyer_dials_count ?? 0}</td>
                 <td class="text-right">{formatTalkTime(op.talk_time_seconds)}</td>
                 <td class="text-right">{op.leads_claimed}</td>
                 <td class="text-right">

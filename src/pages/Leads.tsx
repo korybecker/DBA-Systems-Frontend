@@ -246,7 +246,7 @@ function AddLeadModal({
       await apiCreateLead({
         address,
         listed_price: listedPrice ? parseFloat(listedPrice) : null,
-        // Required: every manual lead must be attributed, so Source ROI never
+        // Required: every manual lead must be attributed, so source performance never
         // has an 'Unknown' bucket. Pocket listings pick 'Agent Listing', which
         // also reveals the agent search below.
         lead_source: leadSource,

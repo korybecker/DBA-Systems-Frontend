@@ -1256,7 +1256,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         address: newPropertyAddress,
         agent_id: currentEntity.id,
         kanban_stage: AGENT_LISTING_STAGE,
-        // Attribute the listing so Source ROI reports it as a listing source.
+        // Attribute the listing so source performance reports it as a listing source.
         lead_source: AGENT_LISTING_STAGE,
         owner_name: currentEntity.full_name,
         owner_phone: currentEntity.phone

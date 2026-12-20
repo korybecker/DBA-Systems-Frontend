@@ -324,6 +324,9 @@ export interface Buyer {
   mailing_city?: string | null;
   mailing_state?: string | null;
   mailing_zip?: string | null;
+  /** First explicit qualification event (migration 080); NULL = contact only. */
+  qualified_at?: string | null;
+  qualification_source?: 'dialer' | 'manual' | 'public_form' | 'facebook' | 'active_deals_move' | null;
   markets: BuyerMarket[];
   /** Transaction-location observations (evidence, not contact authorization). */
   market_observations?: BuyerMarketObservation[];

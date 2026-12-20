@@ -30,14 +30,24 @@ const YEARLY_ACTIVITY: AnalyticsActivityResponse = {
   period_end: '2026-10-18T15:00:00Z',
   calls: {
     total_dials: 120,
-    prospect_dials: 100,
+    total_outbound_dials: 120,
+    prospect_dials: 85,
     agent_dials: 20,
+    buyer_dials: 15,
+    inbound_calls: 30,
+    combined_calls: 150,
+    outbound_conversations: 35,
+    inbound_conversations: 10,
     conversations: 45,
-    contact_rate: 0.375,
+    inbound_answered: 10,
+    contact_rate: 0.3,
+    outbound_contact_rate: 35 / 120,
+    inbound_answer_rate: 10 / 30,
+    combined_conversation_rate: 0.3,
     avg_conversation_seconds: 300,
-    inbound_calls: 0,
-    missed_inbound: 0,
-    vm_drops: 0,
+    conversation_metric_basis: 'duration_and_disposition_estimate',
+    missed_inbound: 2,
+    vm_drops: 1,
   },
   offers: {
     offers_submitted: 4,
@@ -79,8 +89,10 @@ describe('DashboardPresenter activity strip', () => {
     expect(screen.getByText('45')).toBeInTheDocument();
     expect(screen.getByText('7')).toBeInTheDocument();
     expect(screen.getByText('9')).toBeInTheDocument();
-    expect(screen.getByText('100 prospects · 20 agents')).toBeInTheDocument();
-    expect(screen.getByText('37.5% contact rate')).toBeInTheDocument();
+    expect(screen.getByText('85 prospects · 20 agents · 15 buyers')).toBeInTheDocument();
+    expect(screen.getByText('150')).toBeInTheDocument();
+    expect(screen.getByText('120 outbound · 30 inbound')).toBeInTheDocument();
+    expect(screen.getByText('30.0% combined conversation rate')).toBeInTheDocument();
     expect(screen.getByText('2 overdue')).toBeInTheDocument();
   });
 });
