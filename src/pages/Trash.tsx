@@ -282,7 +282,7 @@ const eventColumns: ColumnDef<TrashEvent>[] = [
     header: 'Type',
     render: (event) => (
       <Badge variant="outline" size="sm">
-        {event.lead_id ? 'Lead Follow-up' : 'Agent Meeting'}
+        {event.buyer_id ? 'Buyer Follow-up' : event.lead_id ? 'Lead Follow-up' : 'Agent Meeting'}
       </Badge>
     ),
   },

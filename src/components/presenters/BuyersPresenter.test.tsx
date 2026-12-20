@@ -10,6 +10,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/pre
 import { BuyersPresenter } from './BuyersPresenter';
 import type { UseBuyersResult } from '../../hooks/useBuyers';
 import type { Buyer } from '../../lib/types';
+import type { EventRecord } from '../../api/client';
 import type { UseListPageResult } from '../../hooks/useListPage';
 import type { BuyerListResponse } from '../../lib/types';
 
@@ -111,6 +112,22 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
     openDetailsModal: vi.fn(),
     closeDetailsModal: vi.fn(),
     saveBuyerDetails: vi.fn(async () => makeBuyer()),
+    detailsEvents: [],
+    detailsEventsLoading: false,
+    buyerFollowUpError: null,
+    isBuyerFollowUpOpen: false,
+    buyerFollowUpTargetId: null,
+    buyerFollowUpEditingEvent: null,
+    buyerFollowUpInitialDate: '',
+    buyerFollowUpInitialTime: '',
+    buyerFollowUpInitialNotes: '',
+    openScheduleBuyerFollowUp: vi.fn(),
+    openRescheduleBuyerFollowUp: vi.fn(),
+    closeBuyerFollowUpModal: vi.fn(),
+    scheduleBuyerFollowUp: vi.fn(async () => {}),
+    setBuyerFollowUpStatus: vi.fn(async () => {}),
+    deleteBuyerFollowUp: vi.fn(async () => {}),
+    stopBuyerRecurringFollowUp: vi.fn(async () => {}),
     loadCallLogs: vi.fn(async () => []),
     createRecordingAudioUrl: vi.fn(async () => ''),
     isEditorOpen: false,
@@ -295,6 +312,43 @@ describe('BuyersPresenter', () => {
     expect(screen.getByTestId('buyer-markets-unclassified').textContent).toContain(
       'Unclassified',
     );
+  });
+
+  it('shows buyer follow-ups in the profile and exposes lifecycle actions', async () => {
+    const evt: EventRecord = {
+      id: 'evt-buyer-1',
+      lead_id: null,
+      agent_id: null,
+      buyer_id: 'b-1',
+      event_time: '2026-12-21T10:00:00',
+      notes: 'Call about financing',
+      status: 'Pending',
+      recurrence_id: 'rec-1',
+      recurrence_canceled_at: null,
+    };
+    const props = makeProps({
+      isDetailsOpen: true,
+      detailsBuyer: makeBuyer(),
+      detailsEvents: [evt],
+    });
+    render(<BuyersPresenter {...props} isAdmin={false} />);
+
+    expect(screen.getByTestId('buyer-followups-section')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-followup-evt-buyer-1').textContent).toContain(
+      'Call about financing',
+    );
+
+    fireEvent.click(screen.getByTestId('buyer-schedule-followup-button'));
+    expect(props.openScheduleBuyerFollowUp).toHaveBeenCalledWith('b-1');
+
+    fireEvent.click(screen.getByTestId('buyer-followup-complete-evt-buyer-1'));
+    expect(props.setBuyerFollowUpStatus).toHaveBeenCalledWith('evt-buyer-1', 'Completed');
+
+    fireEvent.click(screen.getByTestId('buyer-followup-reschedule-evt-buyer-1'));
+    expect(props.openRescheduleBuyerFollowUp).toHaveBeenCalledWith(evt);
+
+    fireEvent.click(screen.getByTestId('buyer-followup-stop-evt-buyer-1'));
+    expect(props.stopBuyerRecurringFollowUp).toHaveBeenCalledWith('rec-1');
   });
 
   it('links to the buyer-mode CSV import from the header', () => {

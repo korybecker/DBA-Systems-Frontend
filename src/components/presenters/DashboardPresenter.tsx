@@ -61,10 +61,12 @@ interface DashboardPresenterProps {
   recentActivity: Lead[] | null;
   activity?: AnalyticsActivityResponse | null;
   rightColumnChildren?: ComponentChildren;
+  /** Open the linked lead/agent/buyer profile from a reminder. */
+  onViewDetails?: (event: CalendarDayItem) => void;
 }
 
 export function DashboardPresenter(props: DashboardPresenterProps) {
-  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, activity, rightColumnChildren } = props;
+  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, activity, rightColumnChildren, onViewDetails } = props;
 
   if (isLoading) {
     return <LoadingBlock />;
@@ -199,9 +201,19 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
               ) : (
                 <div class="mt-2 space-y-2">
                   {todaysFollowUps.map((event: any) => {
-                    const isAgentEvent = 'agent_id' in event && event.agent_id;
-                    const title = isAgentEvent ? event.agent_name : event.address;
-                    const phone = isAgentEvent ? event.agent_phone : (event.owner_phone || null);
+                    const isBuyerEvent = event.buyer_id != null;
+                    const isAgentEvent = !isBuyerEvent && 'agent_id' in event && event.agent_id;
+                    const title = isBuyerEvent
+                      ? (event.buyer_name || 'Buyer Follow-up')
+                      : isAgentEvent
+                        ? event.agent_name
+                        : event.address;
+                    const phone = isBuyerEvent
+                      ? event.buyer_phone
+                      : isAgentEvent
+                        ? event.agent_phone
+                        : (event.owner_phone || null);
+                    const hasOwner = event.buyer_id != null || event.agent_id != null || event.lead_id != null;
                     const status = event.status ?? 'Pending';
                     const isCompleted = status === 'Completed';
                     const isCanceled = status === 'Canceled';
@@ -218,11 +230,26 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                             {isCanceled && (
                               <Badge variant="error" size="xs">Canceled</Badge>
                             )}
-                            <span
-                              class={`text-sm font-medium truncate ${isCanceled ? 'line-through text-base-content/50' : ''} ${isCompleted ? 'text-base-content/60' : ''}`}
-                            >
-                              {title}
-                            </span>
+                            {isBuyerEvent && (
+                              <Badge variant="secondary" size="xs">Buyer</Badge>
+                            )}
+                            {hasOwner && onViewDetails ? (
+                              <button
+                                type="button"
+                                class={`text-left text-sm font-medium truncate hover:text-primary transition-colors ${isCanceled ? 'line-through text-base-content/50' : ''} ${isCompleted ? 'text-base-content/60' : ''}`}
+                                aria-label={`View ${isBuyerEvent ? 'buyer' : isAgentEvent ? 'agent' : 'prospect'} details`}
+                                data-testid={`dashboard-event-view-details-${event.id}`}
+                                onClick={() => onViewDetails(event as CalendarDayItem)}
+                              >
+                                {title}
+                              </button>
+                            ) : (
+                              <span
+                                class={`text-sm font-medium truncate ${isCanceled ? 'line-through text-base-content/50' : ''} ${isCompleted ? 'text-base-content/60' : ''}`}
+                              >
+                                {title}
+                              </span>
+                            )}
                           </div>
                           <p class={`text-xs text-base-content/60 mt-0.5 ${isCanceled ? 'line-through' : ''}`}>
                             Scheduled at {formatTime(event.event_time)}
@@ -233,7 +260,13 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                             phoneNumber={phone}
                             label="Call"
                             size="xs"
-                            metadata={isAgentEvent ? { agentId: event.agent_id } : { leadId: event.lead_id || event.id }}
+                            metadata={
+                              isBuyerEvent
+                                ? { buyerId: event.buyer_id }
+                                : isAgentEvent
+                                  ? { agentId: event.agent_id }
+                                  : { leadId: event.lead_id || event.id }
+                            }
                           />
                         )}
                       </div>

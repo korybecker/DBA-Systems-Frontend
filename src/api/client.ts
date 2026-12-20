@@ -992,6 +992,8 @@ export interface EventRecord {
   id: string;
   lead_id: string | null;
   agent_id: string | null;
+  // Buyer follow-ups (Task 0.6): set on buyer-owned events.
+  buyer_id?: string | null;
   event_time: string;
   notes: string;
   // Optional at the boundary: older payloads may omit it — treat missing as 'Pending'.
@@ -1029,6 +1031,7 @@ export interface RecurringEventCreateResponse {
 export async function apiCreateEvent(params: {
   lead_id?: string | null;
   agent_id?: string | null;
+  buyer_id?: string | null;
   event_time: string;
   notes: string;
   recurrence_weekdays?: number[];
@@ -1065,6 +1068,23 @@ export async function apiGetEventsByDate(date: string): Promise<{ items: EventRe
  */
 export async function apiGetAgentEvents(agentId: string): Promise<{ items?: EventRecord[] } | EventRecord[]> {
   return unwrapItems<EventRecord>(await get(`/api/events?agent_id=${encodeURIComponent(agentId)}`));
+}
+
+/**
+ * Fetch buyer follow-up events (buyer profile section / dialer refresh).
+ * GET /api/events?buyer_id=...
+ */
+export async function apiGetBuyerEvents(buyerId: string): Promise<EventRecord[]> {
+  return unwrapItems<EventRecord>(await get(`/api/events?buyer_id=${encodeURIComponent(buyerId)}`));
+}
+
+/**
+ * Search buyers for the calendar Add Event modal (prospect scoped).
+ * GET /api/buyers?search=...&per_page=10
+ */
+export async function apiSearchBuyers(search: string): Promise<Buyer[]> {
+  const data = await get<BuyerListResponse>(`/api/buyers${toQuery({ search, per_page: 10 })}`);
+  return data.items;
 }
 
 /**

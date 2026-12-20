@@ -39,6 +39,7 @@ import { CampaignListPicker } from '../common/CampaignListPicker';
 import { BlastApprovalModal } from './BlastApprovalModal';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { BuyerDetailsModal } from './BuyerDetailsModal';
+import { FollowUpModal } from './FollowUpModal';
 import type { Buyer, BuyerPayload } from '../../lib/types';
 import { customBuyerLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import {
@@ -342,6 +343,22 @@ export function BuyersPresenter({
   openDetailsModal,
   closeDetailsModal,
   saveBuyerDetails,
+  detailsEvents,
+  detailsEventsLoading,
+  buyerFollowUpError,
+  isBuyerFollowUpOpen,
+  buyerFollowUpTargetId,
+  buyerFollowUpEditingEvent,
+  buyerFollowUpInitialDate,
+  buyerFollowUpInitialTime,
+  buyerFollowUpInitialNotes,
+  openScheduleBuyerFollowUp,
+  openRescheduleBuyerFollowUp,
+  closeBuyerFollowUpModal,
+  scheduleBuyerFollowUp,
+  setBuyerFollowUpStatus,
+  deleteBuyerFollowUp,
+  stopBuyerRecurringFollowUp,
   openEditModal,
   loadCallLogs,
   createRecordingAudioUrl,
@@ -1202,6 +1219,30 @@ export function BuyersPresenter({
         listName={detailsListName}
         loadCallLogs={loadCallLogs}
         createRecordingAudioUrl={createRecordingAudioUrl}
+        events={detailsEvents}
+        eventsLoading={detailsEventsLoading}
+        followUpError={buyerFollowUpError}
+        onScheduleFollowUp={openScheduleBuyerFollowUp}
+        onRescheduleFollowUp={openRescheduleBuyerFollowUp}
+        onSetFollowUpStatus={setBuyerFollowUpStatus}
+        onDeleteFollowUp={deleteBuyerFollowUp}
+        onStopRecurringFollowUp={stopBuyerRecurringFollowUp}
+      />
+
+      {/* Buyer follow-up create/reschedule: reuses the shared FollowUpModal
+          (one-time callbacks + weekly recurring reminders) against buyer_id. */}
+      <FollowUpModal
+        isOpen={isBuyerFollowUpOpen}
+        leadId={null}
+        agentId={null}
+        buyerId={buyerFollowUpTargetId}
+        initialDate={buyerFollowUpInitialDate}
+        initialTime={buyerFollowUpInitialTime}
+        initialNotes={buyerFollowUpInitialNotes}
+        editingEventId={buyerFollowUpEditingEvent?.id ?? null}
+        allowRecurring={buyerFollowUpEditingEvent === null}
+        onClose={closeBuyerFollowUpModal}
+        onSchedule={scheduleBuyerFollowUp}
       />
 
       <SmsBatchComposer

@@ -3,14 +3,14 @@
  *
  * Pure UI: DaisyUI modal for creating a new calendar event from the
  * Calendar page. Events are polymorphic (exactly one owner — a lead
- * follow-up or an agent meeting), so the form offers an owner-type
- * toggle and a debounced search-as-you-type picker for leads/agents
- * (there are hundreds of each — a flat select would be unusable).
- * Built on the unified ui/ design-system primitives.
+ * follow-up, an agent meeting, or a buyer follow-up), so the form offers an
+ * owner-type toggle and a debounced search-as-you-type picker for
+ * leads/agents/buyers (there are hundreds of each — a flat select would be
+ * unusable). Built on the unified ui/ design-system primitives.
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import type { Lead, Agent } from '../../lib/types';
+import type { Lead, Agent, Buyer } from '../../lib/types';
 import { useSearchOptions, type UseSearchOptionsResult } from '../../hooks/useSearchOptions';
 import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
 import { Alert, Badge, Button, ButtonGroup, FormField, Modal, Spinner, TextArea, TextInput, Toggle } from '../ui';
@@ -21,22 +21,24 @@ export interface AddEventModalProps {
   /** Initial YYYY-MM-DD date the modal was opened for. */
   date: string;
   /**
-   * Lead/agent search fetchers, injected by the owning container so this
+   * Lead/agent/buyer search fetchers, injected by the owning container so this
    * presenter never imports the API client (PR 4 §8.5).
    */
   searchLeads: (search: string) => Promise<Lead[]>;
   searchAgents: (search: string) => Promise<Agent[]>;
+  searchBuyers: (search: string) => Promise<Buyer[]>;
   onClose: () => void;
   onSubmit: (
     leadId: string | null,
     agentId: string | null,
+    buyerId: string | null,
     eventTime: string,
     notes: string,
     recurrence: RecurrenceConfig | null,
   ) => Promise<boolean>;
 }
 
-type EventOwnerType = 'lead' | 'agent';
+type EventOwnerType = 'lead' | 'agent' | 'buyer';
 
 function leadLabel(lead: Lead): string {
   return lead.address || lead.owner_name || 'Unknown lead';
@@ -44,6 +46,10 @@ function leadLabel(lead: Lead): string {
 
 function agentLabel(agent: Agent): string {
   return agent.full_name;
+}
+
+function buyerLabel(buyer: Buyer): string {
+  return buyer.full_name || buyer.email || 'Unknown buyer';
 }
 
 function SearchableOwnerField<T extends { id: string }>(props: {
@@ -122,7 +128,7 @@ function SearchableOwnerField<T extends { id: string }>(props: {
 }
 
 export function AddEventModal(props: AddEventModalProps) {
-  const { isOpen, date, searchLeads, searchAgents, onClose, onSubmit } = props;
+  const { isOpen, date, searchLeads, searchAgents, searchBuyers, onClose, onSubmit } = props;
 
   const [ownerType, setOwnerType] = useState<EventOwnerType>('lead');
   const [eventDate, setEventDate] = useState(date);
@@ -141,6 +147,10 @@ export function AddEventModal(props: AddEventModalProps) {
     (q) => searchAgents(q),
     agentLabel,
   );
+  const buyerSearch = useSearchOptions<Buyer>(
+    (q) => searchBuyers(q),
+    buyerLabel,
+  );
 
   // Reset the form every time the modal opens for a (new) day.
   useEffect(() => {
@@ -154,6 +164,7 @@ export function AddEventModal(props: AddEventModalProps) {
       setRecurrence({ weekdays: [], times: {}, until: null });
       leadSearch.reset();
       agentSearch.reset();
+      buyerSearch.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, date]);
@@ -162,12 +173,24 @@ export function AddEventModal(props: AddEventModalProps) {
 
   const selectedLead = leadSearch.selected;
   const selectedAgent = agentSearch.selected;
-  const ownerMissing = ownerType === 'lead' ? !selectedLead : !selectedAgent;
+  const selectedBuyer = buyerSearch.selected;
+  const ownerMissing =
+    ownerType === 'lead'
+      ? !selectedLead
+      : ownerType === 'agent'
+        ? !selectedAgent
+        : !selectedBuyer;
 
   const handleSubmit = async () => {
     setSubmitError(null);
     if (ownerMissing) {
-      setSubmitError(ownerType === 'lead' ? 'Select a lead for the follow-up.' : 'Select an agent for the meeting.');
+      setSubmitError(
+        ownerType === 'lead'
+          ? 'Select a lead for the follow-up.'
+          : ownerType === 'agent'
+            ? 'Select an agent for the meeting.'
+            : 'Select a buyer for the follow-up.',
+      );
       return;
     }
     if (!eventDate) {
@@ -196,6 +219,7 @@ export function AddEventModal(props: AddEventModalProps) {
     const ok = await onSubmit(
       ownerType === 'lead' ? selectedLead!.id : null,
       ownerType === 'agent' ? selectedAgent!.id : null,
+      ownerType === 'buyer' ? selectedBuyer!.id : null,
       eventTimeValue,
       notes,
       isRecurring ? recurrence : null,
@@ -240,6 +264,7 @@ export function AddEventModal(props: AddEventModalProps) {
             options={[
               { value: 'lead', label: 'Lead Follow-up' },
               { value: 'agent', label: 'Agent Meeting' },
+              { value: 'buyer', label: 'Buyer Follow-up' },
             ]}
             value={ownerType}
             onChange={setOwnerType}
@@ -256,7 +281,7 @@ export function AddEventModal(props: AddEventModalProps) {
         />
 
         <FormField
-          label={ownerType === 'lead' ? 'Lead' : 'Agent'}
+          label={ownerType === 'lead' ? 'Lead' : ownerType === 'agent' ? 'Agent' : 'Buyer'}
           error={submitError !== null && ownerMissing ? submitError : undefined}
         >
           {ownerType === 'lead' ? (
@@ -270,7 +295,7 @@ export function AddEventModal(props: AddEventModalProps) {
               hint="Type at least 2 characters to search leads."
               testId="add-event-lead-search"
             />
-          ) : (
+          ) : ownerType === 'agent' ? (
             <SearchableOwnerField<Agent>
               search={agentSearch}
               getLabel={agentLabel}
@@ -278,6 +303,15 @@ export function AddEventModal(props: AddEventModalProps) {
               placeholder="Search agents by name..."
               hint="Type at least 2 characters to search agents."
               testId="add-event-agent-search"
+            />
+          ) : (
+            <SearchableOwnerField<Buyer>
+              search={buyerSearch}
+              getLabel={buyerLabel}
+              getDetail={(buyer) => [buyer.phone, buyer.email].filter(Boolean).join(' · ')}
+              placeholder="Search buyers by name, phone, or email..."
+              hint="Type at least 2 characters to search buyers."
+              testId="add-event-buyer-search"
             />
           )}
         </FormField>

@@ -1142,15 +1142,46 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setModalEntityId(null);
   }, []);
 
-  const handleScheduleFollowUp = useCallback(async (leadId: string | null, agentId: string | null, followUpAt: string, notes: string, recurrence: RecurrenceConfig | null = null) => {
+  const handleScheduleFollowUp = useCallback(async (leadId: string | null, agentId: string | null, buyerId: string | null, followUpAt: string, notes: string, recurrence: RecurrenceConfig | null = null) => {
     tagDisposition('Follow-up');
     clearTimer();
     try {
-      const targetId = isAgentList ? agentId : leadId;
+      const targetId = isBuyerEntity ? buyerId : isAgentList ? agentId : leadId;
       if (!targetId) return;
       const preserveActiveDeal = isEntityInActiveDeals(findQueueEntity(targetId));
 
-      if (isAgentList) {
+      if (isBuyerEntity) {
+        // Buyer callback/reminder lives on the shared events calendar keyed
+        // by buyer_id, so later list moves never detach it. Park the buyer in
+        // Nurture unless protected by Active Deals, persist the dialer notes
+        // draft, and keep the queue position/navigation identical to
+        // lead/agent follow-ups (success message + Next Lead, notes intact).
+        await apiCreateEvent({
+          lead_id: null,
+          agent_id: null,
+          buyer_id: targetId,
+          event_time: followUpAt,
+          notes,
+          ...(recurrence
+            ? {
+                recurrence_weekdays: recurrence.weekdays,
+                recurrence_times: recurrence.times,
+                recurrence_until: recurrence.until,
+              }
+            : {}),
+        });
+
+        if (preserveActiveDeal) {
+          await apiMoveBuyer(targetId, BUYER_ACTIVE_DEALS_LIST_ID, notesDraft);
+          updateQueueEntity(targetId, { notes: notesDraft });
+        } else {
+          const updated = await apiMoveBuyer(targetId, BUYER_NURTURE_LIST_ID, notesDraft);
+          updateQueueEntity(targetId, {
+            notes: notesDraft,
+            list_id: updated.list_id ?? BUYER_NURTURE_LIST_ID,
+          });
+        }
+      } else if (isAgentList) {
         await apiCreateEvent({
           lead_id: null,
           agent_id: targetId,
@@ -1242,7 +1273,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
     }
   }, [
-    isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity,
+    isAgentList, isBuyerEntity, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity,
     queueIndex, isEntityInActiveDeals, findQueueEntity,
   ]);
 
@@ -1595,7 +1626,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onOpenOfferModal={offerModal.open}
         onRecordVerbalOffer={handleRecordVerbalOffer}
         showOfferTools={canUseOfferTools.value && !isBuyerEntity}
-        showFollowUp={!isBuyerEntity}
+        showFollowUp
         showDead={!isBuyerEntity || isAdmin.value}
         isRecordingVerbalOffer={isRecordingVerbalOffer}
         callStatus={callStatus}
@@ -1641,8 +1672,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       
       <FollowUpModal
         isOpen={followUpModal.isOpen}
-        leadId={isAgentList ? null : modalEntityId}
+        leadId={isAgentList || isBuyerEntity ? null : modalEntityId}
         agentId={isAgentList ? modalEntityId : null}
+        buyerId={isBuyerEntity ? modalEntityId : null}
         onClose={handleCloseModal}
         onSchedule={handleScheduleFollowUp}
       />

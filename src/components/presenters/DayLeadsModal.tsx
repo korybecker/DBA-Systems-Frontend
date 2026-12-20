@@ -2,8 +2,9 @@
  * frontend/src/components/presenters/DayLeadsModal.tsx
  *
  * Pure UI: DaisyUI modal side-panel listing events for selected day.
- * Supports polymorphic events — lead events (address/kanban_stage)
- * and agent events (agent_name/agent_phone).
+ * Supports polymorphic events — lead events (address/kanban_stage),
+ * agent events (agent_name/agent_phone), and buyer follow-ups
+ * (buyer_name/buyer_phone joined from the buyers table).
  *
  * Lifecycle display (DIAGRAMS.md 6c): Completed events stay visible with a
  * muted card + checkmark badge; Canceled events render with strikethrough;
@@ -87,10 +88,20 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
           )}
 
           {leads.map((item) => {
-            const isAgentEvent = item.agent_id != null;
-            const title = isAgentEvent ? item.agent_name : item.address;
-            const phone = isAgentEvent ? item.agent_phone : item.owner_phone;
-            const stage = isAgentEvent ? null : item.kanban_stage;
+            const isBuyerEvent = item.buyer_id != null;
+            const isAgentEvent = !isBuyerEvent && item.agent_id != null;
+            const title = isBuyerEvent
+              ? (item.buyer_name || 'Buyer Follow-up')
+              : isAgentEvent
+                ? item.agent_name
+                : item.address;
+            const phone = isBuyerEvent
+              ? item.buyer_phone
+              : isAgentEvent
+                ? item.agent_phone
+                : item.owner_phone;
+            const stage = isBuyerEvent || isAgentEvent ? null : item.kanban_stage;
+            const ownerId = isBuyerEvent ? item.buyer_id : isAgentEvent ? item.agent_id : item.lead_id;
             const time = formatTime(item.event_time);
 
             // Lifecycle styling: defensive `?? 'Pending'` for older payloads
@@ -129,11 +140,11 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                       Clicking the prospect/agent opens its full details
                       (lead detail page or agent details modal). */}
                   <CardTitle size="base">
-                    {(item.lead_id || item.agent_id) && onViewDetails && (
+                    {ownerId && onViewDetails && (
                       <button
                         type="button"
                         class="group inline-flex items-center gap-1 w-full text-left cursor-pointer hover:text-primary transition-colors"
-                        aria-label={`View ${isAgentEvent ? 'agent' : 'prospect'} details`}
+                        aria-label={`View ${isBuyerEvent ? 'buyer' : isAgentEvent ? 'agent' : 'prospect'} details`}
                         data-testid={`event-view-details-${item.id}`}
                         onClick={() => onViewDetails(item)}
                       >
@@ -149,7 +160,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         </svg>
                       </button>
                     )}
-                    {!((item.lead_id || item.agent_id) && onViewDetails) && (
+                    {!(ownerId && onViewDetails) && (
                       <span
                         class={`${isCanceled ? 'line-through text-base-content/50' : ''} ${
                           isCompleted ? 'text-base-content/60' : ''
@@ -164,6 +175,15 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                   <p class={`text-sm text-base-content/70 ${isCanceled ? 'line-through' : ''}`}>
                     {time}
                   </p>
+
+                  {/* Buyer-specific info */}
+                  {isBuyerEvent && (
+                    <div>
+                      <Badge variant="secondary" size="sm" testId={`event-buyer-badge-${item.id}`}>
+                        Buyer Follow-up
+                      </Badge>
+                    </div>
+                  )}
 
                   {/* Agent-specific info */}
                   {isAgentEvent && (
@@ -187,7 +207,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                   )}
 
                   {/* Lead-specific info */}
-                  {!isAgentEvent && stage && (
+                  {!isAgentEvent && !isBuyerEvent && stage && (
                     <div>
                       <Badge variant="outline" size="sm">
                         {stage}
@@ -215,7 +235,13 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         label="Call Now"
                         size="sm"
                         className="w-full sm:flex-1"
-                        metadata={isAgentEvent ? { agentId: item.agent_id } : { leadId: item.lead_id || item.id }}
+                        metadata={
+                          isBuyerEvent
+                            ? { buyerId: item.buyer_id }
+                            : isAgentEvent
+                              ? { agentId: item.agent_id }
+                              : { leadId: item.lead_id || item.id }
+                        }
                       />
                     )}
                     {onSendOffer && !isCanceled && (item.lead_id || item.agent_id) && (

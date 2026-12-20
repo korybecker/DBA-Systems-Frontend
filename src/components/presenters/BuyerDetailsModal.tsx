@@ -7,7 +7,10 @@
  * so an operator can play recordings. Admins get an Edit button that turns the
  * profile fields (name, phone, email, type, reach, markets, Facebook URL) into
  * an inline editor persisted through PATCH /api/buyers/{id}; dialer operators
- * get the read-only profile. Pure props-only UI built on the ui/ primitives.
+ * get the read-only profile. Includes the buyer Follow-ups section (Task 0.6)
+ * showing events attached via buyer_id with schedule/reschedule/complete/
+ * cancel/trash/stop-recurring actions delegated to the hook. Pure props-only
+ * UI built on the ui/ primitives.
  */
 
 import { useEffect, useState } from 'preact/hooks';
@@ -18,6 +21,7 @@ import {
   FormField,
   Modal,
   SelectInput,
+  Spinner,
   TextArea,
   TextInput,
   type BadgeVariant,
@@ -31,8 +35,8 @@ import {
   marketProvenanceLabel,
 } from '../../lib/geography';
 import { buyerProviderLabel, buyerSourceLabel } from '../../hooks/useBuyers';
-import type { Buyer, BuyerPayload } from '../../lib/types';
-import type { CallLog } from '../../api/client';
+import type { Buyer, BuyerPayload, EventStatus } from '../../lib/types';
+import type { CallLog, EventRecord } from '../../api/client';
 
 interface BuyerDetailsModalProps {
   isOpen: boolean;
@@ -50,6 +54,15 @@ interface BuyerDetailsModalProps {
     buyerId?: string | null;
   }) => Promise<CallLog[]>;
   createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
+  /** Buyer follow-ups (Task 0.6): events attached to this buyer via buyer_id. */
+  events?: EventRecord[];
+  eventsLoading?: boolean;
+  followUpError?: string | null;
+  onScheduleFollowUp?: (buyerId: string) => void;
+  onRescheduleFollowUp?: (event: EventRecord) => void;
+  onSetFollowUpStatus?: (eventId: string, status: EventStatus) => void;
+  onDeleteFollowUp?: (eventId: string) => void;
+  onStopRecurringFollowUp?: (recurrenceId: string) => void;
 }
 
 const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
@@ -97,6 +110,14 @@ export function BuyerDetailsModal({
   listName,
   loadCallLogs,
   createRecordingAudioUrl,
+  events = [],
+  eventsLoading = false,
+  followUpError = null,
+  onScheduleFollowUp,
+  onRescheduleFollowUp,
+  onSetFollowUpStatus,
+  onDeleteFollowUp,
+  onStopRecurringFollowUp,
 }: BuyerDetailsModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState({
@@ -597,6 +618,154 @@ export function BuyerDetailsModal({
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Updated</span>
               <p class="font-medium">{formatDateTime(buyer.updated_at)}</p>
             </div>
+          </div>
+        )}
+
+        {/* Buyer follow-ups — scheduled callbacks / recurring reminders on
+            the shared events calendar keyed by buyer_id. Reuses FollowUpModal
+            for create/reschedule and the same lifecycle actions as the
+            calendar day modal. */}
+        {onScheduleFollowUp && (
+          <div class="mt-6 border-t border-base-300 pt-4" data-testid="buyer-followups-section">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 class="font-semibold">Follow-ups</h3>
+              <Button
+                variant="warning"
+                size="sm"
+                outline
+                data-testid="buyer-schedule-followup-button"
+                onClick={() => onScheduleFollowUp(buyer.id)}
+              >
+                + Schedule Follow-up
+              </Button>
+            </div>
+
+            {followUpError && (
+              <Alert variant="error" className="text-sm py-2 mb-2">
+                {followUpError}
+              </Alert>
+            )}
+
+            {eventsLoading ? (
+              <div class="flex justify-center py-3">
+                <Spinner size="sm" />
+              </div>
+            ) : events.length === 0 ? (
+              <p
+                class="text-sm text-base-content/50 italic"
+                data-testid="buyer-followups-empty"
+              >
+                No follow-ups scheduled.
+              </p>
+            ) : (
+              <div class="space-y-2" data-testid="buyer-followups-list">
+                {events.map((ev) => {
+                  const status = ev.status ?? 'Pending';
+                  const isCompleted = status === 'Completed';
+                  const isCanceled = status === 'Canceled';
+                  return (
+                    <div
+                      key={ev.id}
+                      class={`rounded-box border border-base-300 p-3 ${
+                        isCompleted ? 'bg-base-200/50' : ''
+                      } ${isCanceled ? 'opacity-70' : ''}`}
+                      data-testid={`buyer-followup-${ev.id}`}
+                    >
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-sm font-medium">{formatDateTime(ev.event_time)}</span>
+                        <div class="flex items-center gap-1">
+                          {isCompleted && (
+                            <Badge variant="success" size="sm">✓ Completed</Badge>
+                          )}
+                          {isCanceled && (
+                            <Badge variant="error" size="sm">Canceled</Badge>
+                          )}
+                          {!isCompleted && !isCanceled && (
+                            <Badge variant="warning" size="sm">Pending</Badge>
+                          )}
+                          {ev.recurrence_id != null && (
+                            <Badge variant="info" size="sm">
+                              {ev.recurrence_canceled_at != null ? '↻ Series canceled' : '↻ Recurring'}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                      {ev.notes && (
+                        <p class="text-sm italic mt-1 whitespace-pre-wrap break-words">
+                          {ev.notes}
+                        </p>
+                      )}
+                      <div class="flex flex-wrap gap-2 mt-2">
+                        {!isCompleted && !isCanceled && onSetFollowUpStatus && (
+                          <>
+                            <Button
+                              variant="success"
+                              size="xs"
+                              outline
+                              data-testid={`buyer-followup-complete-${ev.id}`}
+                              onClick={() => onSetFollowUpStatus(ev.id, 'Completed')}
+                            >
+                              ✓ Complete
+                            </Button>
+                            <Button
+                              variant="warning"
+                              size="xs"
+                              outline
+                              data-testid={`buyer-followup-cancel-${ev.id}`}
+                              onClick={() => onSetFollowUpStatus(ev.id, 'Canceled')}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        )}
+                        {isCanceled && onSetFollowUpStatus && (
+                          <Button
+                            variant="info"
+                            size="xs"
+                            outline
+                            data-testid={`buyer-followup-restore-${ev.id}`}
+                            onClick={() => onSetFollowUpStatus(ev.id, 'Pending')}
+                          >
+                            Restore
+                          </Button>
+                        )}
+                        {onRescheduleFollowUp && (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            data-testid={`buyer-followup-reschedule-${ev.id}`}
+                            onClick={() => onRescheduleFollowUp(ev)}
+                          >
+                            Reschedule
+                          </Button>
+                        )}
+                        {ev.recurrence_id && !ev.recurrence_canceled_at && !isCompleted && onStopRecurringFollowUp && (
+                          <Button
+                            variant="error"
+                            size="xs"
+                            outline
+                            data-testid={`buyer-followup-stop-${ev.id}`}
+                            onClick={() => onStopRecurringFollowUp(ev.recurrence_id!)}
+                          >
+                            Stop Recurring
+                          </Button>
+                        )}
+                        {onDeleteFollowUp && (
+                          <Button
+                            variant="error"
+                            size="xs"
+                            data-testid={`buyer-followup-delete-${ev.id}`}
+                            onClick={() => onDeleteFollowUp(ev.id)}
+                          >
+                            Trash
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

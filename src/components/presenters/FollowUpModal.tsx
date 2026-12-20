@@ -21,6 +21,7 @@ export interface FollowUpModalProps {
   isOpen: boolean;
   leadId: string | null;
   agentId?: string | null;
+  buyerId?: string | null;
   initialDate?: string;
   initialTime?: string;
   initialNotes?: string;
@@ -35,6 +36,7 @@ export interface FollowUpModalProps {
   onSchedule: (
     leadId: string | null,
     agentId: string | null,
+    buyerId: string | null,
     datetime: string,
     notes: string,
     recurrence: RecurrenceConfig | null,
@@ -42,7 +44,7 @@ export interface FollowUpModalProps {
 }
 
 export function FollowUpModal(props: FollowUpModalProps) {
-  const { isOpen, leadId, agentId, initialDate = '', initialTime = '', initialNotes = '', editingEventId = null, allowRecurring = true, onClose, onSchedule } = props;
+  const { isOpen, leadId, agentId, buyerId = null, initialDate = '', initialTime = '', initialNotes = '', editingEventId = null, allowRecurring = true, onClose, onSchedule } = props;
 
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState(initialTime);
@@ -70,7 +72,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
     notesValRef.current = initialNotes;
   }, [isOpen, initialDate, initialTime, initialNotes]);
 
-  if (!isOpen || (!leadId && !agentId)) {
+  if (!isOpen || (!leadId && !agentId && !buyerId)) {
     return null;
   }
 
@@ -94,14 +96,14 @@ export function FollowUpModal(props: FollowUpModalProps) {
         setFormError('Select at least one weekday with a time for the recurring follow-up.');
         return;
       }
-      onSchedule(leadId || null, agentId || null, followUpAt, finalNotes, recurrence);
+      onSchedule(leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, recurrence);
       return;
     }
 
     const finalTime = timeValRef.current;
     const followUpAt = finalDate && finalTime ? `${finalDate}T${finalTime}:00` : '';
     if (followUpAt) {
-      onSchedule(leadId || null, agentId || null, followUpAt, finalNotes, null);
+      onSchedule(leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, null);
     }
   };
 
@@ -226,6 +228,9 @@ export function FollowUpModal(props: FollowUpModalProps) {
                   return (
                     <li key={ev.id} class="bg-base-100 p-2 rounded border border-base-300 text-xs">
                       <span class="font-bold text-primary mr-2">{formatTime(ev.event_time)}</span>
+                      {ev.buyer_id != null && (
+                        <span class="badge badge-outline badge-xs mr-1">Buyer</span>
+                      )}
                       <span class="text-base-content/80">{ev.notes || 'Follow-up'}</span>
                     </li>
                   );
