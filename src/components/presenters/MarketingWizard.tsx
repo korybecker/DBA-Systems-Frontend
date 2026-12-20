@@ -33,6 +33,7 @@ import {
   validateParams,
   type ParamField,
 } from '../../lib/marketingParams';
+import { agentEmailDisplay } from '../../lib/email';
 import { useAgentSearch } from '../../hooks/useAgentSearch';
 import { useLeadSearch } from '../../hooks/useLeadSearch';
 import { MARKETING_KINDS } from '../../hooks/useMarketing';
@@ -319,7 +320,7 @@ export function MarketingWizard({
                             }}
                           >
                             <span class="font-semibold">{a.full_name}</span>
-                            <span class="text-base-content/60"> · {a.email}</span>
+                            <span class="text-base-content/60"> · {agentEmailDisplay(a.email)}</span>
                           </button>
                         </li>
                       ))}

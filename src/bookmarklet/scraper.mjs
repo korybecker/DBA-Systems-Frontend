@@ -93,14 +93,17 @@ function phoneFromText(text) {
   return '';
 }
 
-function generatePlaceholderEmail(name, phone) {
-  const slug =
-    cleanText(name)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '.')
-      .replace(/^\.+|\.+$/g, '') || 'agent';
-  const digits = digitsOnly(phone).slice(-10);
-  return digits ? `${slug}.${digits}@scraped.com` : `${slug}@scraped.com`;
+const SYNTHETIC_EMAIL_DOMAIN = 'scraped.com';
+
+function isSyntheticEmail(value) {
+  const cleaned = cleanText(value).toLowerCase();
+  const at = cleaned.lastIndexOf('@');
+  return at >= 0 && cleaned.slice(at + 1) === SYNTHETIC_EMAIL_DOMAIN;
+}
+
+function realEmailOrEmpty(value) {
+  const cleaned = cleanText(value).toLowerCase();
+  return cleaned && !isSyntheticEmail(cleaned) ? cleaned : '';
 }
 
 function hostMatches(hostname, domain) {
@@ -940,12 +943,9 @@ function validateScrapedPayload(payload) {
   if (!payload.agent_phone && !payload.agent_broker_phone) {
     return 'no agent or broker phone found';
   }
-  if (!payload.agent_email) {
-    payload.agent_email = generatePlaceholderEmail(
-      payload.agent_name,
-      payload.agent_phone || payload.agent_broker_phone,
-    );
-  }
+  // Never fabricate an email. Missing (or legacy synthetic) addresses are sent
+  // as absent; the backend stores email=NULL with email_status='unknown'.
+  payload.agent_email = realEmailOrEmpty(payload.agent_email);
   return null;
 }
 
@@ -965,7 +965,7 @@ function toApiPayload(payload) {
     source: payload.source,
     kanban_stage: 'Agent Listing',
     agent_name: payload.agent_name,
-    agent_email: payload.agent_email,
+    agent_email: realEmailOrEmpty(payload.agent_email) || null,
     agent_phone: payload.agent_phone || null,
     agent_broker_phone: payload.agent_broker_phone || null,
     agent_broker: payload.agent_broker || null,
@@ -1023,7 +1023,7 @@ async function postDirectoryAgentsToApi(directory, apiKey) {
         name: agent.name,
         phone: agent.phone || null,
         phone_secondary: agent.phone_secondary || null,
-        email: agent.email || null,
+        email: realEmailOrEmpty(agent.email) || null,
         brokerage: agent.brokerage || null,
         license: agent.license || null,
         profile_url: agent.profile_url || null,
@@ -1117,7 +1117,8 @@ export {
   validateScrapedPayload,
   formatIngestResult,
   toApiPayload,
-  generatePlaceholderEmail,
+  isSyntheticEmail,
+  realEmailOrEmpty,
   toE164,
   runScraper,
   extractRealtorFromDoc,

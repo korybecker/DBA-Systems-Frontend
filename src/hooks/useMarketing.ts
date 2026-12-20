@@ -40,6 +40,7 @@ import { useApiData } from './useApiData';
 import { useDebounce } from './useDebounce';
 import { useMarketingContracts, type UseMarketingContractsResult } from './useMarketingContracts';
 import { offerSubject, offerSubjectForDocuments, streetFromAddress } from '../lib/marketingEmail';
+import { usableAgentEmail } from '../lib/email';
 
 const ENTRIES_PER_PAGE = 10;
 
@@ -50,6 +51,8 @@ const MARKETING_SKIP_REASON_LABEL: Record<string, string> = {
   campaign_restricted: 'campaign restricted',
   consent_revoked: 'consent revoked',
   no_email: 'no email',
+  invalid_email: 'invalid email',
+  bounced: 'bounced',
   not_found: 'not found',
 };
 
@@ -502,7 +505,7 @@ export function useMarketing(): UseMarketingResult {
       // Default to the audience's configured test address, or the entry's agent.
       setTestRecipient(
         entry.kind === 'agent_offer'
-          ? entry.agent_email || testAgentEmail || ''
+          ? usableAgentEmail(entry.agent_email) || usableAgentEmail(testAgentEmail) || ''
           : testBuyerEmail || '',
       );
       setIsTestOpen(true);

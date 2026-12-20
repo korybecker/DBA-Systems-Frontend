@@ -28,6 +28,7 @@ import {
   apiEmptyEventsTrash,
 } from '../api/client';
 import type { Lead, Agent, TrashEvent } from '../lib/types';
+import { agentEmailDisplay, usableAgentEmail } from '../lib/email';
 import { formatPrice } from '../lib/format';
 import { formatDateTime } from '../lib/format';
 import { useTrashSection, type TrashSectionConfig } from '../hooks/useTrashSection';
@@ -235,7 +236,11 @@ function TrashedLeads({ isProspect }: { isProspect: boolean }) {
 
 const agentColumns: ColumnDef<Agent>[] = [
   { header: 'Name', className: 'font-medium', render: (agent) => agent.full_name },
-  { header: 'Email', render: (agent) => agent.email },
+  { header: 'Email', render: (agent) => (
+    <span class={usableAgentEmail(agent.email) ? '' : 'text-base-content/50 italic'}>
+      {agentEmailDisplay(agent.email)}
+    </span>
+  ) },
   { header: 'Phone', render: (agent) => agent.phone },
 ];
 

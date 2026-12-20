@@ -153,6 +153,8 @@ export interface CalendarResponse {
   day_counts: Record<string, number>;
 }
 
+export type AgentEmailStatus = 'unknown' | 'unverified' | 'verified' | 'bounced';
+
 export interface Agent {
   id: string;
   full_name: string;
@@ -160,7 +162,8 @@ export interface Agent {
   phone_secondary?: string | null;
   phone_type?: string | null;
   brokerage?: string | null;
-  email: string;
+  email: string | null;
+  email_status?: AgentEmailStatus | null;
   state_licensed: boolean;
   license_number: string | null;
   licensed_city?: string | null;

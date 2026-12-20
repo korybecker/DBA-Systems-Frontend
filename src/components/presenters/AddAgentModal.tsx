@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { Alert, Button, FormField, Modal, SelectInput, TextInput } from '../ui';
+import { validateAgentEmailInput } from '../../lib/email';
 
 export const AGENT_SOURCES = [
   'Facebook',
@@ -24,7 +25,7 @@ export const AGENT_SOURCES = [
 
 export interface NewAgentData {
   full_name: string;
-  email: string;
+  email: string | null;
   phone: string;
   source: string;
 }
@@ -56,14 +57,19 @@ export function AddAgentModal({ isOpen, onClose, onSubmit }: AddAgentModalProps)
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim() || !phone.trim()) return;
+    if (!fullName.trim() || !phone.trim()) return;
+    const emailError = validateAgentEmailInput(email);
+    if (emailError) {
+      setError(emailError);
+      return;
+    }
     setSubmitting(true);
     setError(null);
 
     try {
       await onSubmit({
         full_name: fullName.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase() || null,
         phone: phone.trim(),
         source,
       });
@@ -75,7 +81,7 @@ export function AddAgentModal({ isOpen, onClose, onSubmit }: AddAgentModalProps)
     }
   };
 
-  const isValid = fullName.trim() && email.trim() && phone.trim();
+  const isValid = !!(fullName.trim() && phone.trim());
 
   return (
     <Modal
@@ -120,13 +126,12 @@ export function AddAgentModal({ isOpen, onClose, onSubmit }: AddAgentModalProps)
           />
         </FormField>
 
-        <FormField label="Email *" className="mb-3">
+        <FormField label="Email (optional)" className="mb-3">
           <TextInput
             type="email"
             placeholder="jane@realty.com"
             value={email}
             onInput={(e: any) => setEmail(e.currentTarget.value)}
-            required
             data-testid="agent-email-input"
           />
         </FormField>

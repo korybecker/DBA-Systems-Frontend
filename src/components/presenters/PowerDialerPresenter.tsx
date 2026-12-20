@@ -433,6 +433,11 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                       <h1 class="text-xl md:text-2xl font-bold leading-tight" data-testid="dialer-address">{currentLead.address}</h1>
                       <div class="mt-2 max-w-md">
                         <FormField label="Agent Email" className="text-left">
+                          {!agentEmail?.trim() && (
+                            <p class="text-xs text-base-content/60 mb-1" data-testid="agent-email-not-provided">
+                              Email not provided — add a real address below.
+                            </p>
+                          )}
                           <div class="flex gap-2">
                             <TextInput
                               type="email"

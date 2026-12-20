@@ -12,6 +12,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { apiSearchAgents, apiSearchLeads } from '../api/client';
+import { usableAgentEmail } from '../lib/email';
 
 export type EntityKind = 'lead' | 'agent';
 
@@ -79,9 +80,9 @@ export function useEntityPicker(): UseEntityPickerResult {
             agents.map((a) => ({
               id: a.id,
               kind: 'agent' as const,
-              label: a.full_name || a.email || a.id,
+              label: a.full_name || usableAgentEmail(a.email) || a.id,
               agentName: a.full_name || undefined,
-              agentEmail: a.email || undefined,
+              agentEmail: usableAgentEmail(a.email) ?? undefined,
             })),
           );
         }
