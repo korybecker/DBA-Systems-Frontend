@@ -255,6 +255,48 @@ describe('BuyersPresenter', () => {
     expect(screen.queryByTestId('buyer-details-edit-button')).toBeNull();
   });
 
+  it('separates mailing address from provenance-labeled investment markets and observed evidence', () => {
+    const props = makeProps({
+      isDetailsOpen: true,
+      detailsBuyer: makeBuyer({
+        mailing_address: '1 Sunset Blvd',
+        mailing_city: 'Los Angeles',
+        mailing_state: 'CA',
+        mailing_zip: '90028',
+        markets: [
+          { id: 'm-1', city: 'Nashville', state: 'TN', provenance: 'campaign_import' },
+        ],
+        observed_markets: [{ city: 'Macon', state: 'GA' }],
+        market_observations: [{
+          id: 'o-1', city: 'Macon', state: 'GA', provenance: 'historical_transaction',
+        }],
+      }),
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    expect(screen.getByTestId('buyer-mailing-address').textContent).toContain('1 Sunset Blvd');
+    expect(screen.getByTestId('buyer-mailing-address').textContent).toContain('Los Angeles, CA');
+    expect(screen.getByTestId('buyer-mailing-address').textContent).toContain('90028');
+    const marketBadge = screen.getByTestId('buyer-market-m-1');
+    expect(marketBadge.textContent).toContain('Nashville, TN');
+    expect(marketBadge.textContent).toContain('Campaign import');
+    const observed = screen.getByTestId('buyer-observed-markets');
+    expect(observed.textContent).toContain('Macon, GA');
+    expect(observed.textContent).toContain('not used to authorize contact');
+  });
+
+  it('shows unclassified status when a buyer has no confirmed markets', () => {
+    const props = makeProps({
+      isDetailsOpen: true,
+      detailsBuyer: makeBuyer({ markets: [] }),
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    expect(screen.getByTestId('buyer-markets-unclassified').textContent).toContain(
+      'Unclassified',
+    );
+  });
+
   it('links to the buyer-mode CSV import from the header', () => {
     render(<BuyersPresenter {...makeProps()} isAdmin />);
 

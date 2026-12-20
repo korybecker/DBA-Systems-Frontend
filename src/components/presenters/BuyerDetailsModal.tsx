@@ -25,6 +25,11 @@ import {
 import { CallHistory } from '../common/CallHistory';
 import { FacebookIcon } from '../common/FacebookIcon';
 import { formatBuyerMarket, formatDateTime, formatPrice } from '../../lib/format';
+import {
+  US_STATES,
+  isLegacyMarketProvenance,
+  marketProvenanceLabel,
+} from '../../lib/geography';
 import { buyerProviderLabel, buyerSourceLabel } from '../../hooks/useBuyers';
 import type { Buyer, BuyerPayload } from '../../lib/types';
 import type { CallLog } from '../../api/client';
@@ -54,14 +59,6 @@ const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
   facebook: 'info',
   import: 'neutral',
 };
-
-const US_STATES = [
-  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
-  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
-  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
-  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
-  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
-];
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -110,6 +107,10 @@ export function BuyerDetailsModal({
     is_nationwide: false,
     facebook_url: '',
     notes: '',
+    mailing_address: '',
+    mailing_city: '',
+    mailing_state: '',
+    mailing_zip: '',
   });
   const [markets, setMarkets] = useState<MarketRowState[]>([
     { city: '', state: 'TN', entireState: false },
@@ -152,6 +153,10 @@ export function BuyerDetailsModal({
       is_nationwide: !!buyer.is_nationwide,
       facebook_url: buyer.facebook_url || '',
       notes: buyer.notes || '',
+      mailing_address: buyer.mailing_address || '',
+      mailing_city: buyer.mailing_city || '',
+      mailing_state: buyer.mailing_state || '',
+      mailing_zip: buyer.mailing_zip || '',
     });
     setMarkets(
       buyer.markets.length > 0
@@ -190,10 +195,6 @@ export function BuyerDetailsModal({
         city: m.entireState ? null : (m.city.trim() || null),
         state: m.state.trim().toUpperCase(),
       }));
-    if (!draft.is_nationwide && cleanMarkets.length === 0) {
-      setEditError('Add at least one market, or mark the buyer as Nationwide.');
-      return;
-    }
     setIsSaving(true);
     setEditError(null);
     try {
@@ -204,6 +205,10 @@ export function BuyerDetailsModal({
         buyer_type: draft.buyer_type,
         is_nationwide: draft.is_nationwide,
         markets: draft.is_nationwide ? [] : cleanMarkets,
+        mailing_address: draft.mailing_address.trim() || null,
+        mailing_city: draft.mailing_city.trim() || null,
+        mailing_state: draft.mailing_state.trim() || null,
+        mailing_zip: draft.mailing_zip.trim() || null,
         facebook_url: draft.facebook_url.trim() || null,
         notes: draft.notes.trim() || null,
       });
@@ -285,6 +290,45 @@ export function BuyerDetailsModal({
             </div>
 
             <FormField
+              label="Mailing address"
+              hint="Stored separately from investment markets and never used to classify where the buyer invests."
+            >
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <TextInput
+                  type="text"
+                  value={draft.mailing_address}
+                  onInput={(e: any) => updateDraft({ mailing_address: e.currentTarget.value })}
+                  placeholder="Street address"
+                  data-testid="buyer-edit-mailing-address"
+                />
+                <TextInput
+                  type="text"
+                  value={draft.mailing_city}
+                  onInput={(e: any) => updateDraft({ mailing_city: e.currentTarget.value })}
+                  placeholder="City"
+                  data-testid="buyer-edit-mailing-city"
+                />
+                <SelectInput
+                  value={draft.mailing_state}
+                  onChange={(e: any) => updateDraft({ mailing_state: e.currentTarget.value })}
+                  data-testid="buyer-edit-mailing-state"
+                >
+                  <option value="">State</option>
+                  {US_STATES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </SelectInput>
+                <TextInput
+                  type="text"
+                  value={draft.mailing_zip}
+                  onInput={(e: any) => updateDraft({ mailing_zip: e.currentTarget.value })}
+                  placeholder="ZIP"
+                  data-testid="buyer-edit-mailing-zip"
+                />
+              </div>
+            </FormField>
+
+            <FormField
               label="Facebook URL"
               hint="Optional — a buyer with a profile link is tagged as a Facebook source."
             >
@@ -326,7 +370,7 @@ export function BuyerDetailsModal({
               hint={
                 draft.is_nationwide
                   ? 'Nationwide buyers cover every market; the picker is disabled.'
-                  : "A buyer can have multiple markets; 'All' covers every city in that state."
+                  : "Confirmed investment markets. A buyer can have several; 'All' covers every city in that state. Leave empty to keep the buyer unclassified."
               }
             >
               <div class="space-y-2">
@@ -433,23 +477,71 @@ export function BuyerDetailsModal({
               <p class="font-medium">{buyer.is_nationwide ? 'Nationwide' : 'Selected markets'}</p>
             </div>
             <div class="sm:col-span-2">
-              <span class="text-xs text-base-content/60 uppercase tracking-wider">Markets</span>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Mailing address</span>
+              <p class="font-medium mt-1" data-testid="buyer-mailing-address">
+                {[
+                  buyer.mailing_address,
+                  [buyer.mailing_city, buyer.mailing_state].filter(Boolean).join(', '),
+                  buyer.mailing_zip,
+                ].filter(Boolean).join(' · ') || '—'}
+              </p>
+              <p class="text-xs text-base-content/50">
+                Reference only — mailing location is not used to determine investment markets.
+              </p>
+            </div>
+            <div class="sm:col-span-2">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Investment markets</span>
               <div class="mt-1">
                 {buyer.is_nationwide ? (
                   <Badge variant="warning" size="sm">Nationwide</Badge>
                 ) : buyer.markets.length === 0 ? (
-                  <span class="text-base-content/50 italic">No markets</span>
+                  <span class="text-base-content/50 italic" data-testid="buyer-markets-unclassified">
+                    Unclassified — no confirmed investment markets
+                  </span>
                 ) : (
                   <div class="flex flex-wrap gap-1">
                     {buyer.markets.map((market) => (
-                      <Badge key={market.id} variant="info" size="sm">
+                      <Badge
+                        key={market.id}
+                        variant={isLegacyMarketProvenance(market.provenance) ? 'warning' : 'info'}
+                        size="sm"
+                        testId={`buyer-market-${market.id}`}
+                        title={`Attribution: ${marketProvenanceLabel(market.provenance)}`}
+                      >
                         {formatBuyerMarket(market)}
+                        <span class="opacity-70 ml-1">
+                          ({marketProvenanceLabel(market.provenance)})
+                        </span>
                       </Badge>
                     ))}
                   </div>
                 )}
               </div>
             </div>
+            {((buyer.observed_markets && buyer.observed_markets.length > 0) ||
+              (buyer.market_observations && buyer.market_observations.length > 0)) && (
+              <div class="sm:col-span-2" data-testid="buyer-observed-markets">
+                <span class="text-xs text-base-content/60 uppercase tracking-wider">
+                  Historically observed markets
+                </span>
+                <div class="mt-1 flex flex-wrap gap-1">
+                  {(buyer.observed_markets && buyer.observed_markets.length > 0
+                    ? buyer.observed_markets
+                    : (buyer.market_observations ?? []).map((obs) => ({
+                        city: obs.city,
+                        state: obs.state,
+                      }))
+                  ).map((obs, index) => (
+                    <Badge key={`${obs.state}-${obs.city ?? ''}-${index}`} variant="neutral" size="sm">
+                      {formatBuyerMarket(obs)}
+                    </Badge>
+                  ))}
+                </div>
+                <p class="text-xs text-base-content/50 mt-1">
+                  Transaction evidence only — not confirmed preferences and not used to authorize contact.
+                </p>
+              </div>
+            )}
             <div class="sm:col-span-2">
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Notes</span>
               {buyer.notes ? (

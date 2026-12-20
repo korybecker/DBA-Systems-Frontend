@@ -176,4 +176,41 @@ describe('useLeadImport hardening', () => {
     expect(result.current.importResult).toBeNull();
     expect(statusRequests).toEqual([]);
   });
+
+  it('sends explicit investment_markets for buyer imports, including whole-state selections', async () => {
+    const { result } = renderHook(() => useLeadImport({ buyerMode: true }));
+    await parseFile(result);
+
+    act(() => {
+      result.current.onAddInvestmentMarket();
+      result.current.onUpdateInvestmentMarket(0, { city: 'Nashville', state: 'TN' });
+      result.current.onAddInvestmentMarket();
+      result.current.onUpdateInvestmentMarket(1, { entireState: true, state: 'AL' });
+      result.current.onAddInvestmentMarket();
+      // Blank row without a city or whole-state flag is not submitted.
+      result.current.onUpdateInvestmentMarket(2, { city: '', state: 'GA' });
+    });
+
+    await act(async () => {
+      await result.current.onImport();
+    });
+
+    expect(importBodies).toHaveLength(1);
+    expect(importBodies[0].investment_markets).toEqual([
+      { city: 'Nashville', state: 'TN' },
+      { city: null, state: 'AL' },
+    ]);
+  });
+
+  it('omits investment_markets when none were selected so buyers stay unclassified', async () => {
+    const { result } = renderHook(() => useLeadImport({ buyerMode: true }));
+    await parseFile(result);
+
+    await act(async () => {
+      await result.current.onImport();
+    });
+
+    expect(importBodies).toHaveLength(1);
+    expect(importBodies[0].investment_markets).toBeUndefined();
+  });
 });

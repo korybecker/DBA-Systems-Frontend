@@ -229,6 +229,45 @@ export interface BuyerMarket {
   id: string;
   city: string | null;
   state: string;
+  /**
+   * Attribution provenance (Task 0.4): manual_confirmation,
+   * buyer_self_registration, campaign_import, historical_transaction, or
+   * legacy_inference for pre-migration rows needing review.
+   */
+  provenance?: BuyerMarketProvenance | string;
+  campaign_list_id?: string | null;
+  created_at?: string | null;
+}
+
+/** Mirrors backend VALID_MARKET_PROVENANCES. */
+export type BuyerMarketProvenance =
+  | 'manual_confirmation'
+  | 'buyer_self_registration'
+  | 'campaign_import'
+  | 'historical_transaction'
+  | 'legacy_inference';
+
+/**
+ * Historically observed transaction location (evidence only, never consent
+ * to contact). Mirrors BuyerMarketObservationResponse.
+ */
+export interface BuyerMarketObservation {
+  id: string;
+  city: string | null;
+  state: string;
+  postal_code?: string | null;
+  address?: string | null;
+  county?: string | null;
+  observed_at?: string | null;
+  source?: string;
+  source_detail?: string | null;
+  provenance?: BuyerMarketProvenance | string;
+}
+
+/** Explicit investment-market selection (CSV import / profile forms). */
+export interface InvestmentMarketSelection {
+  city?: string | null;
+  state: string;
 }
 
 /**
@@ -280,7 +319,16 @@ export interface Buyer {
   last_inbound_call_at: string | null;
   call_count: number;
   answered_count: number;
+  /** Mailing location — reference only, never used to match investment markets. */
+  mailing_address?: string | null;
+  mailing_city?: string | null;
+  mailing_state?: string | null;
+  mailing_zip?: string | null;
   markets: BuyerMarket[];
+  /** Transaction-location observations (evidence, not contact authorization). */
+  market_observations?: BuyerMarketObservation[];
+  /** Deduped historically observed investment markets. */
+  observed_markets?: BuyerMarketOption[];
   /** Vendor observations keyed by provider; older/legacy rows may omit this. */
   intelligence?: BuyerIntelligence[];
   created_at: string;
@@ -303,7 +351,8 @@ export interface BuyerMarketOption {
 
 /** Payload for creating a buyer (admin) or the public signup form.
  *  Email is optional — a buyer qualified from a buyer list may have only a
- *  name and phone. Markets must be non-empty unless is_nationwide is set. */
+ *  name and phone. Markets are optional explicit investment preferences: an
+ *  empty list leaves the buyer unclassified (never inferred from mailing). */
 export interface BuyerPayload {
   full_name: string;
   phone: string;
@@ -311,6 +360,11 @@ export interface BuyerPayload {
   buyer_type: 'buyer' | 'developer';
   is_nationwide: boolean;
   markets: Array<{ city?: string | null; state: string }>;
+  /** Mailing location — stored separately from investment markets. */
+  mailing_address?: string | null;
+  mailing_city?: string | null;
+  mailing_state?: string | null;
+  mailing_zip?: string | null;
   /** Facebook profile URL; when set the buyer's source becomes 'facebook'. */
   facebook_url?: string | null;
   /** Operator notes (buyer dialer drafts + admin edit, migration 075). */

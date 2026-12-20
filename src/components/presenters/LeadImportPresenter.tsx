@@ -20,7 +20,8 @@ import {
   TextInput,
   Toggle,
 } from '../ui';
-import type { ImportResult } from '../../hooks/useLeadImport';
+import type { ImportResult, InvestmentMarketRow } from '../../hooks/useLeadImport';
+import { US_STATES } from '../../lib/geography';
 
 interface CsvColumn {
   name: string;
@@ -37,6 +38,8 @@ interface LeadImportPresenterProps {
   fileName: string | null;
   parsedColumns: CsvColumn[];
   parsedRowCount: number;
+  /** Optional explicit investment markets for a buyer import (Task 0.4). */
+  investmentMarkets?: InvestmentMarketRow[];
   isImporting: boolean;
   importResult: ImportResult | null;
   pendingNotice?: string | null;
@@ -46,6 +49,9 @@ interface LeadImportPresenterProps {
   onListNameChange: (value: string) => void;
   onBuyerListChange: (value: boolean) => void;
   onDefaultSourceChange: (value: string) => void;
+  onAddInvestmentMarket?: () => void;
+  onUpdateInvestmentMarket?: (index: number, patch: Partial<InvestmentMarketRow>) => void;
+  onRemoveInvestmentMarket?: (index: number) => void;
   onFileSelect: (file: File) => void;
   onImport: () => void;
 }
@@ -59,6 +65,7 @@ export function LeadImportPresenter({
   fileName,
   parsedColumns,
   parsedRowCount,
+  investmentMarkets = [],
   isImporting,
   importResult,
   pendingNotice,
@@ -68,6 +75,9 @@ export function LeadImportPresenter({
   onListNameChange,
   onBuyerListChange,
   onDefaultSourceChange,
+  onAddInvestmentMarket,
+  onUpdateInvestmentMarket,
+  onRemoveInvestmentMarket,
   onFileSelect,
   onImport,
 }: LeadImportPresenterProps) {
@@ -106,7 +116,8 @@ export function LeadImportPresenter({
           <strong>Buyer import mode.</strong> These contacts are created directly
           on the Buyers page for the buyer power dialer. Propwire cash-buyer
           exports (Buyer First/Last Name, Mailing Address, Phone 1–3, Email) are
-          detected and mapped automatically.
+          detected and mapped automatically. Mailing addresses are stored
+          separately and never inferred as investment markets.
         </Alert>
       )}
 
@@ -139,6 +150,85 @@ export function LeadImportPresenter({
             : 'Creates a buyer list on the Buyers page and sends these contacts straight into the buyer power dialer.'
         }
       />
+
+      {/* Optional explicit investment markets — never inferred from mailing. */}
+      {isBuyerList && (
+        <FormField
+          label="Investment markets (optional)"
+          hint="Choose where these buyers invest. Leave empty to keep buyers unclassified; mailing addresses are stored separately."
+        >
+          <div class="space-y-2" data-testid="investment-markets-picker">
+            {investmentMarkets.length === 0 && (
+              <p class="text-sm text-base-content/60" data-testid="investment-markets-empty">
+                No investment markets selected — imported buyers will stay unclassified until a market is assigned.
+              </p>
+            )}
+            {investmentMarkets.map((market, index) => (
+              <div key={index} class="grid grid-cols-[1fr_6rem_auto] gap-2 items-center">
+                <TextInput
+                  value={market.city}
+                  disabled={market.entireState}
+                  onInput={(e: Event) =>
+                    onUpdateInvestmentMarket?.(index, {
+                      city: (e.target as HTMLInputElement).value,
+                    })
+                  }
+                  placeholder={market.entireState ? 'Entire state' : 'City (e.g. Nashville)'}
+                  data-testid={`investment-market-city-${index}`}
+                />
+                <SelectInput
+                  value={market.state}
+                  onChange={(e: Event) =>
+                    onUpdateInvestmentMarket?.(index, {
+                      state: (e.target as HTMLSelectElement).value,
+                    })
+                  }
+                  data-testid={`investment-market-state-${index}`}
+                >
+                  {US_STATES.map((state) => (
+                    <option key={state} value={state}>{state}</option>
+                  ))}
+                </SelectInput>
+                <div class="flex items-center gap-1">
+                  <label class="flex items-center gap-1 text-xs text-base-content/70 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-xs"
+                      checked={market.entireState}
+                      onChange={(e: Event) =>
+                        onUpdateInvestmentMarket?.(index, {
+                          entireState: (e.target as HTMLInputElement).checked,
+                        })
+                      }
+                      data-testid={`investment-market-all-${index}`}
+                    />
+                    All
+                  </label>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => onRemoveInvestmentMarket?.(index)}
+                    data-testid={`investment-market-remove-${index}`}
+                  >
+                    ✕
+                  </Button>
+                </div>
+              </div>
+            ))}
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              outline
+              onClick={() => onAddInvestmentMarket?.()}
+              data-testid="add-investment-market"
+            >
+              + Add Investment Market
+            </Button>
+          </div>
+        </FormField>
+      )}
 
       {/* Default source — required attribution for rows that don't carry their own
           `lead_source` column. */}

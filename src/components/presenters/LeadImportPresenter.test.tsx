@@ -110,3 +110,51 @@ describe('LeadImportPresenter buyer import mode', () => {
     expect(counts).toContain('4 invalid or skipped rows');
   });
 });
+
+describe('LeadImportPresenter investment market selection (Task 0.4)', () => {
+  it('shows the optional investment-market picker only for buyer-list imports', () => {
+    renderPresenter({ isBuyerList: true, isBuyerMode: true });
+    expect(screen.getByTestId('investment-markets-picker')).toBeInTheDocument();
+    expect(screen.getByTestId('investment-markets-empty').textContent).toContain(
+      'unclassified',
+    );
+    expect(screen.getByTestId('add-investment-market')).toBeInTheDocument();
+  });
+
+  it('does not show the investment-market picker for seller lead imports', () => {
+    renderPresenter({ isBuyerList: false, isBuyerMode: false });
+    expect(screen.queryByTestId('investment-markets-picker')).toBeNull();
+  });
+
+  it('edits multiple markets and supports whole-state selection', () => {
+    const onAddInvestmentMarket = vi.fn();
+    const onUpdateInvestmentMarket = vi.fn();
+    const onRemoveInvestmentMarket = vi.fn();
+    renderPresenter({
+      isBuyerList: true,
+      isBuyerMode: true,
+      investmentMarkets: [
+        { city: 'Nashville', state: 'TN', entireState: false },
+        { city: '', state: 'AL', entireState: true },
+      ],
+      onAddInvestmentMarket,
+      onUpdateInvestmentMarket,
+      onRemoveInvestmentMarket,
+    });
+
+    expect((screen.getByTestId('investment-market-city-0') as HTMLInputElement).value).toBe(
+      'Nashville',
+    );
+    expect((screen.getByTestId('investment-market-all-1') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByTestId('investment-market-city-1') as HTMLInputElement).disabled).toBe(true);
+
+    fireEvent.input(screen.getByTestId('investment-market-city-0'), {
+      target: { value: 'Macon' },
+    });
+    expect(onUpdateInvestmentMarket).toHaveBeenCalledWith(0, { city: 'Macon' });
+    fireEvent.click(screen.getByTestId('investment-market-remove-1'));
+    expect(onRemoveInvestmentMarket).toHaveBeenCalledWith(1);
+    fireEvent.click(screen.getByTestId('add-investment-market'));
+    expect(onAddInvestmentMarket).toHaveBeenCalledTimes(1);
+  });
+});
