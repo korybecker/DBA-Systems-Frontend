@@ -939,7 +939,7 @@ export async function apiSearchLeads(search: string): Promise<Lead[]> {
 export async function apiCreateAgent(data: {
   full_name: string;
   phone: string;
-  email: string;
+  email?: string | null;
   source?: string | null;
   state_licensed?: boolean;
   license_number?: string | null;

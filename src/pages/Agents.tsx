@@ -15,6 +15,7 @@ import { AddAgentModal } from '../components/presenters/AddAgentModal';
 import { OfferModal } from '../components/presenters/OfferModal';
 import { Alert } from '../components/ui';
 import { canCustomizeDocuments } from '../lib/auth';
+import { usableAgentEmail } from '../lib/email';
 import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
 import { useAgents } from '../hooks/useAgents';
 import { apiGetCallLogs, apiCreateRecordingAudioUrl } from '../api/client';
@@ -102,10 +103,10 @@ export function Agents() {
       ? {
           id: selectedAgent.id,
           source: 'agents',
-          email: selectedAgent.email,
+          email: usableAgentEmail(selectedAgent.email),
           sellerName: selectedAgent.full_name,
           agentName: selectedAgent.full_name,
-          agentEmail: selectedAgent.email,
+          agentEmail: usableAgentEmail(selectedAgent.email),
         }
       : null,
   );

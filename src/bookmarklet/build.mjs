@@ -112,6 +112,7 @@ ${bookmarklet}
    - Prompt for your DBA API key once per portal origin per tab session
    - POST the lead and agent to the API, attributed to your organization
    - Tell you whether the agent was **new** or **already in the database**, and whether a phone/email was stored
+   - If the listing has no real email address, no placeholder is invented — the agent is saved with **Email not provided** and can be updated later
 6. Homes.com Directory imports land in the **Directory** section of the Agents sidebar, separate from confirmed Campaign Lists. They can be claimed and power-dialed like any campaign list; the section disappears automatically when all directory lists are emptied.
 
 ## Requirements

@@ -18,9 +18,15 @@
  * Built on the unified ui/ design-system primitives (theme-safe colors only).
  */
 
-import type { AgentStatusAction, Lead } from '../../lib/types';
+import type { AgentEmailStatus, AgentStatusAction, Lead } from '../../lib/types';
 import type { CampaignList } from '../../api/client';
 import { formatDateTimeShort, formatPrice } from '../../lib/format';
+import {
+  AGENT_EMAIL_STATUS_LABELS,
+  resolveAgentEmailStatus,
+  usableAgentEmail,
+  validateAgentEmailInput,
+} from '../../lib/email';
 import { Link } from 'wouter-preact';
 import { CallButton } from '../common/CallButton';
 import { CallHistory } from '../common/CallHistory';
@@ -38,7 +44,8 @@ interface Agent {
   phone_secondary?: string | null;
   phone_type?: string | null;
   brokerage?: string | null;
-  email: string;
+  email: string | null;
+  email_status?: AgentEmailStatus | null;
   state_licensed: boolean;
   license_number: string | null;
   licensed_city?: string | null;
@@ -100,10 +107,6 @@ interface AgentDetailsModalProps {
 }
 
 const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals'];
-
-// Pragmatic email shape check (mirrors the backend's lower/strip
-// normalization — the server remains the source of truth on uniqueness).
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // The API client surfaces RFC 7807 bodies as raw JSON inside the APIError
 // message; parse out the human-readable detail when present so 409
@@ -227,6 +230,10 @@ export function AgentDetailsModal({
   if (!isOpen || !agent) return null;
 
   const currentStatus = getAgentStatus(agent);
+  const displayEmail = usableAgentEmail(agent.email);
+  const emailStatus = resolveAgentEmailStatus(agent);
+  const emailStatusVariant: BadgeVariant =
+    emailStatus === 'verified' ? 'success' : emailStatus === 'bounced' ? 'error' : 'ghost';
 
   // Await the save so a failed PATCH keeps the editor open with the draft
   // intact and shows the server's message (parent re-throws on failure).
@@ -262,7 +269,7 @@ export function AgentDetailsModal({
       full_name: agent.full_name || '',
       phone: agent.phone || '',
       brokerage: agent.brokerage || '',
-      email: agent.email || '',
+      email: usableAgentEmail(agent.email) || '',
       state_licensed: !!agent.state_licensed,
       license_number: agent.license_number || '',
       licensed_city: agent.licensed_city || '',
@@ -277,16 +284,20 @@ export function AgentDetailsModal({
   const handleSaveProfile = async () => {
     const fullName = profileDraft.full_name.trim();
     const phone = profileDraft.phone.trim();
-    const email = profileDraft.email.trim().toLowerCase();
+    const emailInput = profileDraft.email.trim().toLowerCase();
     const licensedState = profileDraft.licensed_state.trim().toUpperCase();
     if (!fullName || !phone) {
       setProfileError('Name and phone are required.');
       return;
     }
-    if (!email || !EMAIL_PATTERN.test(email)) {
-      setProfileError('Please enter a valid email address.');
+    const emailError = validateAgentEmailInput(emailInput);
+    if (emailError) {
+      setProfileError(emailError);
       return;
     }
+    // Blank clears the address on the server (status -> unknown); a genuine
+    // address is recorded against the existing agent id (never duplicated).
+    const email = emailInput || null;
     if (licensedState && licensedState.length !== 2) {
       setProfileError('Licensed state must be a 2-letter abbreviation.');
       return;
@@ -444,7 +455,7 @@ export function AgentDetailsModal({
                   data-testid="agent-edit-brokerage"
                 />
               </FormField>
-              <FormField label="Email">
+              <FormField label="Email (optional)">
                 <TextInput
                   type="email"
                   value={profileDraft.email}
@@ -557,7 +568,32 @@ export function AgentDetailsModal({
             </div>
             <div>
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Email</span>
-              <p class="font-medium break-words">{agent.email || '-'}</p>
+              <p class="font-medium break-words flex items-center gap-2 flex-wrap">
+                {displayEmail ? (
+                  <>
+                    <span>{displayEmail}</span>
+                    <Badge variant={emailStatusVariant} size="xs">
+                      {AGENT_EMAIL_STATUS_LABELS[emailStatus]}
+                    </Badge>
+                  </>
+                ) : (
+                  <>
+                    <span class="text-base-content/60 font-normal" data-testid="agent-email-not-provided">
+                      Email not provided
+                    </span>
+                    {onSaveAgent && (
+                      <button
+                        type="button"
+                        class="btn btn-ghost btn-xs"
+                        onClick={startProfileEdit}
+                        data-testid="agent-add-email-btn"
+                      >
+                        Add email
+                      </button>
+                    )}
+                  </>
+                )}
+              </p>
             </div>
             <div>
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed</span>

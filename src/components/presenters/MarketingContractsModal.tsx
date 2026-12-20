@@ -24,6 +24,7 @@ import {
   Toggle,
 } from '../ui';
 import { formatCurrency, formatDateTime } from '../../lib/format';
+import { agentEmailDisplay } from '../../lib/email';
 import type { UseMarketingContractsResult } from '../../hooks/useMarketingContracts';
 import type { MarketingContractOptions } from '../../lib/types';
 
@@ -128,7 +129,7 @@ export function MarketingContractsModal({
       </p>
       <p class="text-xs text-base-content/60 mb-3">
         Offer type: <strong>{entry.offer_type || 'Cash'}</strong>
-        {entry.agent_email ? ` · ${entry.agent_email}` : ''}
+        {` · ${agentEmailDisplay(entry.agent_email)}`}
       </p>
 
       {/* ── Contract-language toggles ────────────────────────────────── */}

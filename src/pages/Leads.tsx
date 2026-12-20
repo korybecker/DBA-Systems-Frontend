@@ -12,6 +12,7 @@ import { apiCreateLead } from '../api/client';
 import type { BoardLead } from '../lib/types';
 import { formatPrice } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
+import { agentEmailDisplay } from '../lib/email';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
 import type { BoardAgentGroup } from '../hooks/useLeads';
 import { useAgentSearch } from '../hooks/useAgentSearch';
@@ -333,7 +334,9 @@ function AddLeadModal({
           <FormField label="Search Agent" className="mb-3">
             {selectedAgent ? (
               <div class="flex items-center gap-2 p-2 bg-base-200 rounded-box">
-                <span class="flex-1">{selectedAgent.full_name} ({selectedAgent.email})</span>
+                <span class="flex-1">
+                  {selectedAgent.full_name} ({agentEmailDisplay(selectedAgent.email)})
+                </span>
                 <Button variant="ghost" size="xs" onClick={() => selectAgent(null)}>
                   Clear
                 </Button>
@@ -365,7 +368,9 @@ function AddLeadModal({
                           onMouseDown={() => selectAgent(agent)}
                         >
                           {agent.full_name}
-                          <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
+                          <span class="text-xs text-base-content/60 ml-2">
+                            {agentEmailDisplay(agent.email)}
+                          </span>
                         </button>
                       </li>
                     ))}

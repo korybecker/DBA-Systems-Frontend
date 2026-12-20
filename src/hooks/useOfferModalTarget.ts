@@ -15,6 +15,7 @@
  */
 
 import { useMemo } from 'preact/hooks';
+import { usableAgentEmail } from '../lib/email';
 
 /** Normalized offer target. All fields optional/nullable — a missing entity
  * yields the prospect-flow blanks that OfferModal treats as "nothing". */
@@ -48,10 +49,10 @@ export function useOfferModalTarget(entity: OfferModalTargetEntity | null): Offe
     () => ({
       prospectOrLeadId: entity?.id ?? undefined,
       dialerSource: entity?.source ?? 'prospects',
-      defaultEmail: entity?.email ?? '',
+      defaultEmail: usableAgentEmail(entity?.email) ?? '',
       defaultSellerName: entity?.sellerName ?? '',
       defaultAgentName: entity?.agentName ?? '',
-      defaultAgentEmail: entity?.agentEmail ?? '',
+      defaultAgentEmail: usableAgentEmail(entity?.agentEmail) ?? '',
     }),
     // Primitive deps: call sites build the entity literal inline each render.
     [

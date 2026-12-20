@@ -14,9 +14,10 @@ import {
   extractRealtorFromDoc,
   formatDirectoryResult,
   formatIngestResult,
-  generatePlaceholderEmail,
   homesDirectoryContext,
   isHomesDirectoryPage,
+  isSyntheticEmail,
+  realEmailOrEmpty,
   toApiPayload,
   toE164,
   validateScrapedPayload,
@@ -54,11 +55,27 @@ describe('bookmarklet platform detection', () => {
 
 describe('bookmarklet shared validation', () => {
   it('accepts a qualified active single-family listing with a direct phone', () => {
-    expect(validateScrapedPayload(payload())).toBeNull();
+    const missingEmail = payload();
+    expect(validateScrapedPayload(missingEmail)).toBeNull();
     expect(toE164('(314) 555-1234')).toBe('+13145551234');
-    expect(generatePlaceholderEmail('Jane Doe', '314-555-1234')).toBe(
-      'jane.doe.3145551234@scraped.com',
-    );
+    // Task 0.7: never fabricate a placeholder address; missing email stays empty.
+    expect(missingEmail.agent_email).toBe('');
+    expect(toApiPayload(missingEmail).agent_email).toBeNull();
+  });
+
+  it('keeps real emails and clears legacy scraped.com placeholders', () => {
+    const real = payload({ agent_email: 'Jane.Doe@Example.com' });
+    expect(validateScrapedPayload(real)).toBeNull();
+    expect(real.agent_email).toBe('jane.doe@example.com');
+    expect(toApiPayload(real).agent_email).toBe('jane.doe@example.com');
+
+    const legacyPlaceholder = payload({ agent_email: 'jane.doe.3145551234@scraped.com' });
+    expect(validateScrapedPayload(legacyPlaceholder)).toBeNull();
+    expect(legacyPlaceholder.agent_email).toBe('');
+    expect(toApiPayload(legacyPlaceholder).agent_email).toBeNull();
+    expect(isSyntheticEmail('jane.doe.3145551234@scraped.com')).toBe(true);
+    expect(isSyntheticEmail('jane@example.com')).toBe(false);
+    expect(realEmailOrEmpty('jane@example.com')).toBe('jane@example.com');
   });
 
   it('rejects new construction', () => {

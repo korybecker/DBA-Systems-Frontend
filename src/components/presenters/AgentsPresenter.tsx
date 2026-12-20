@@ -25,6 +25,7 @@ import { ListClaimControls } from '../common/ListClaimControls';
 import { CampaignListPicker } from '../common/CampaignListPicker';
 import { customAgentLists, directoryAgentLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import { formatDateTimeShort } from '../../lib/format';
+import { agentEmailDisplay, usableAgentEmail } from '../../lib/email';
 
 interface AgentsPresenterProps {
   campaignLists: CampaignList[];
@@ -250,7 +251,9 @@ export function AgentsPresenter({
                         onMouseDown={() => onSearchSelectAgent(agent)}
                       >
                         {agent.full_name}
-                        <span class="text-xs text-base-content/60 ml-2">{agent.email}</span>
+                        <span class={`text-xs ml-2 ${usableAgentEmail(agent.email) ? 'text-base-content/60' : 'text-base-content/50 italic'}`}>
+                          {agentEmailDisplay(agent.email)}
+                        </span>
                       </button>
                     </li>
                   ))}
@@ -305,7 +308,9 @@ export function AgentsPresenter({
                   class="cursor-pointer hover:bg-base-200 transition-colors"
                 >
                   <td class="font-medium">{agent.full_name}</td>
-                  <td>{agent.email}</td>
+                  <td class={usableAgentEmail(agent.email) ? '' : 'text-base-content/50 italic'}>
+                    {agentEmailDisplay(agent.email)}
+                  </td>
                   <td>{agent.phone}</td>
                   <td>
                     <Badge variant={getStatusBadgeVariant(agent.connection_status)}>

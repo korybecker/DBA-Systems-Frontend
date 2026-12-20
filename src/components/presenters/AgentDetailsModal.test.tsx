@@ -179,3 +179,85 @@ describe('AgentDetailsModal Submit Offer', () => {
     expect(screen.queryByTestId('agent-submit-offer-btn')).toBeNull();
   });
 });
+
+
+describe('AgentDetailsModal email states', () => {
+  it('shows Email not provided with an Add email action for missing email', () => {
+    const onSaveAgent = vi.fn();
+    renderModal({
+      agent: { ...AGENT, email: null, email_status: 'unknown' },
+      onSaveAgent,
+    });
+
+    expect(screen.getByTestId('agent-email-not-provided')).toHaveTextContent(
+      'Email not provided',
+    );
+    expect(screen.queryByText('pat@example.com')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('agent-add-email-btn'));
+    expect((screen.getByTestId('agent-edit-email') as HTMLInputElement).value).toBe('');
+  });
+
+  it('treats legacy synthetic scraped.com email as not provided and never prefills it', () => {
+    renderModal({
+      agent: {
+        ...AGENT,
+        email: 'pat.broker.3145559999@scraped.com',
+        email_status: 'unverified',
+      },
+      onSaveAgent: vi.fn(),
+    });
+
+    expect(screen.queryByText(/scraped\.com/)).toBeNull();
+    expect(screen.getByTestId('agent-email-not-provided')).toHaveTextContent(
+      'Email not provided',
+    );
+
+    fireEvent.click(screen.getByTestId('agent-add-email-btn'));
+    expect((screen.getByTestId('agent-edit-email') as HTMLInputElement).value).toBe('');
+  });
+
+  it('records a genuine email on the existing agent without duplicating it', async () => {
+    const onSaveAgent = vi.fn();
+    renderModal({
+      agent: { ...AGENT, email: null, email_status: 'unknown' },
+      onSaveAgent,
+    });
+
+    fireEvent.click(screen.getByTestId('agent-add-email-btn'));
+    fireEvent.input(screen.getByTestId('agent-edit-email'), {
+      target: { value: 'Patricia@Example.com' },
+    });
+    fireEvent.click(screen.getByTestId('agent-profile-save-btn'));
+
+    await waitFor(() =>
+      expect(onSaveAgent).toHaveBeenCalledWith(
+        'agent-1',
+        expect.objectContaining({ email: 'patricia@example.com' }),
+      ),
+    );
+  });
+
+  it('rejects a synthetic placeholder entered in the edit form', async () => {
+    const onSaveAgent = vi.fn();
+    renderModal({ onSaveAgent });
+
+    fireEvent.click(screen.getByTestId('agent-profile-edit-btn'));
+    fireEvent.input(screen.getByTestId('agent-edit-email'), {
+      target: { value: 'pat.broker.3145559999@scraped.com' },
+    });
+    fireEvent.click(screen.getByTestId('agent-profile-save-btn'));
+
+    await waitFor(() =>
+      expect(screen.getByText(/placeholder/i)).toBeInTheDocument(),
+    );
+    expect(onSaveAgent).not.toHaveBeenCalled();
+  });
+
+  it('shows the verification state badge for a real email', () => {
+    renderModal({
+      agent: { ...AGENT, email: 'pat@example.com', email_status: 'verified' },
+    });
+    expect(screen.getByText('Verified')).toBeInTheDocument();
+  });
+});

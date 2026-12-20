@@ -55,6 +55,7 @@ import { canUseOfferTools, isAdmin } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../../lib/campaignLists';
 import { centsToDollars, formatPrice } from '../../lib/format';
+import { agentEmailDisplay, usableAgentEmail } from '../../lib/email';
 import { Alert } from '../ui';
 
 export interface PowerDialerContainerProps {
@@ -528,7 +529,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     const currentEntity = queue[queueIndex];
     if (currentEntity) {
       setNotesDraft(isAgentList ? (currentEntity.description || '') : (currentEntity.notes || ''));
-      setEmailDraft(isAgentList ? (currentEntity.email || '') : '');
+      setEmailDraft(isAgentList ? (usableAgentEmail(currentEntity.email) || '') : '');
     } else {
       setNotesDraft('');
       setEmailDraft('');
@@ -1447,11 +1448,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setQueue((prevQueue) =>
         prevQueue.map(item =>
           item.id === entityId
-            ? { ...item, email: updated.email }
+            ? { ...item, email: updated.email, email_status: (updated as any).email_status ?? item.email_status }
             : item
         )
       );
-      setEmailDraft(updated.email);
+      setEmailDraft(usableAgentEmail(updated.email) || '');
       setEmailSaveMessage('Email saved.');
     } catch (err) {
       setEmailSaveError(true);
@@ -1528,7 +1529,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
       const propertyContext = rawEntity.property_address
         ? `📍 Listed Property: ${rawEntity.property_address}${formattedPrice}`
-        : `Email: ${rawEntity.email}`;
+        : `Email: ${agentEmailDisplay(rawEntity.email)}`;
 
       currentLead = {
         id: rawEntity.id,
@@ -1569,7 +1570,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           email: selectedAgentProperty?.owner_email,
           sellerName: selectedAgentProperty?.owner_name,
           agentName: rawEntity?.full_name,
-          agentEmail: rawEntity?.email,
+          agentEmail: usableAgentEmail(rawEntity?.email),
         }
       : {
           id: rawEntity?.id,

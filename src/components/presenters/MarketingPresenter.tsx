@@ -38,6 +38,7 @@ import type {
   MarketingEntryKind,
   MarketingRecipient,
 } from '../../lib/types';
+import { usableAgentEmail } from '../../lib/email';
 import {
   MARKETING_KINDS,
   MARKETING_STATUSES,
@@ -159,7 +160,9 @@ export function SendModal({
         {isAgent ? (
           <>
             Will be emailed to <strong>{entry.agent_name || entry.agent_id}</strong>
-            {entry.agent_email ? ` <${entry.agent_email}>` : ''} with subject{' '}
+            {usableAgentEmail(entry.agent_email)
+              ? ` <${usableAgentEmail(entry.agent_email)}>`
+              : ' (Email not provided)'} with subject{' '}
             <code>{subjectText}</code>.
           </>
         ) : (
@@ -632,7 +635,10 @@ export function MarketingPresenter({
                     </div>
                     {entry.kind === 'agent_offer' && (
                       <div class="text-xs text-base-content/60 truncate">
-                        {entry.agent_name || 'No agent'}{entry.agent_email ? ` · ${entry.agent_email}` : ''}
+                          {entry.agent_name || 'No agent'}
+                          {usableAgentEmail(entry.agent_email)
+                            ? ` · ${usableAgentEmail(entry.agent_email)}`
+                            : ' · Email not provided'}
                       </div>
                     )}
                   </td>
@@ -694,7 +700,10 @@ export function MarketingPresenter({
                       <div class="font-semibold mt-1 break-words">{entry.title || '—'}</div>
                       {entry.kind === 'agent_offer' && (
                         <div class="text-xs text-base-content/60 break-words">
-                          {entry.agent_name || 'No agent'}{entry.agent_email ? ` · ${entry.agent_email}` : ''}
+                        {entry.agent_name || 'No agent'}
+                        {usableAgentEmail(entry.agent_email)
+                          ? ` · ${usableAgentEmail(entry.agent_email)}`
+                          : ' · Email not provided'}
                         </div>
                       )}
                     </div>

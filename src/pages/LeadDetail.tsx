@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatPrice, formatDateTime } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
+import { usableAgentEmail } from '../lib/email';
 import { canCustomizeDocuments } from '../lib/auth';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
@@ -279,7 +280,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
           email: lead.owner_email,
           sellerName: lead.owner_name,
           agentName: agent?.full_name,
-          agentEmail: agent?.email,
+          agentEmail: usableAgentEmail(agent?.email),
         }
       : null,
   );
@@ -306,7 +307,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
 
   // A draft is an email: the listing agent receives it when the lead has one,
   // and the seller receives it on an off-market lead with no agent.
-  const hasOfferRecipient = !!(agent?.email || lead.owner_email);
+  const hasOfferRecipient = !!(usableAgentEmail(agent?.email) || lead.owner_email);
 
   return (
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
