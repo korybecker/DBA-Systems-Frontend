@@ -62,6 +62,24 @@ type AudienceKind = 'prospect' | 'agent' | 'buyer';
 
 const LIST_FETCH_PAGE = 100;
 
+/** Safe explanation for a skipped recipient reason (never includes PII). */
+export function skipReasonExplanation(reason: string): string {
+  switch (reason) {
+    case 'dnc':
+      return 'opted out — texting and calling are blocked';
+    case 'suppressed':
+      return 'suppressed or on the do-not-contact list';
+    case 'no_phone':
+      return 'no valid phone number on file';
+    case 'not_found':
+      return 'contact not available to your organization';
+    case 'scope':
+      return 'outside your dialer scope';
+    default:
+      return 'not eligible for this campaign';
+  }
+}
+
 export function SmsBatchComposer({
   open,
   onClose,
@@ -475,7 +493,7 @@ export function SmsBatchComposer({
                 <ul class="list-disc ml-5 text-xs">
                   {result.skipped.map((s) => (
                     <li key={`${s.kind}:${s.entity_id}`}>
-                      {s.kind}: {s.entity_id} — {s.reason}
+                      {s.kind}: {s.entity_id} — {s.reason} ({skipReasonExplanation(s.reason)})
                     </li>
                   ))}
                 </ul>

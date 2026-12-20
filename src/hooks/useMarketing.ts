@@ -43,6 +43,29 @@ import { offerSubject, offerSubjectForDocuments, streetFromAddress } from '../li
 
 const ENTRIES_PER_PAGE = 10;
 
+const MARKETING_SKIP_REASON_LABEL: Record<string, string> = {
+  do_not_contact: 'do not contact',
+  unsubscribed: 'unsubscribed',
+  suppressed: 'suppressed',
+  campaign_restricted: 'campaign restricted',
+  consent_revoked: 'consent revoked',
+  no_email: 'no email',
+  not_found: 'not found',
+};
+
+/** Summarize skipped recipients by reason without exposing addresses. */
+function summarizeMarketingSkips(skipped: { reason: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const item of skipped) {
+    const label = MARKETING_SKIP_REASON_LABEL[item.reason] ?? 'not eligible';
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  if (counts.size === 0) return 'not eligible';
+  return Array.from(counts.entries())
+    .map(([label, count]) => `${count} ${label}`)
+    .join(', ');
+}
+
 // Vocabulary mirrors backend marketing/schemas.py + migration 047 CHECKs.
 export const MARKETING_KINDS: MarketingEntryKind[] = ['buyer_broadcast', 'agent_offer'];
 export const MARKETING_STATUSES = ['active', 'paused', 'closed'] as const;
@@ -440,7 +463,9 @@ export function useMarketing(): UseMarketingResult {
         );
         setSendNotice(
           `Queued ${result.queued_count} email(s)` +
-            (result.skipped_count ? ` — ${result.skipped_count} skipped.` : '.'),
+            (result.skipped_count
+              ? ` — ${result.skipped_count} skipped (${summarizeMarketingSkips(result.skipped)}).`
+              : '.'),
         );
         setIsSendOpen(false);
         setSendEntry(null);

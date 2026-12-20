@@ -2842,6 +2842,7 @@ export interface SmsBatchSkipped {
 export interface SmsBatchResult {
   queued_count: number;
   skipped_count: number;
+  suppressed_count?: number;
   skipped: SmsBatchSkipped[];
 }
 
@@ -2957,6 +2958,43 @@ export async function apiSendSmsBatch(
     await handleProblemDetail(response, 'Failed to queue batch');
   }
   return response.json() as Promise<SmsBatchResult>;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// COMMUNICATION ELIGIBILITY (central suppression / consent / DNC)
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface CommunicationEligibilityInput {
+  channel: 'email' | 'sms' | 'call';
+  purpose?: 'promotional' | 'transactional' | 'internal';
+  entity_type?: 'lead' | 'prospect' | 'agent' | 'buyer';
+  entity_id?: string;
+  email?: string;
+  phone?: string;
+  is_test?: boolean;
+}
+
+export interface CommunicationEligibilityResult {
+  eligible: boolean;
+  reason: string;
+  /** Safe explanation (never contains contact PII). */
+  message: string;
+}
+
+/**
+ * Preflight eligibility check.
+ * POST /api/communications/eligibility
+ * The server re-checks eligibility again at actual dispatch; this is for
+ * explaining why an action is unavailable in the UI.
+ */
+export async function apiCheckCommunicationEligibility(
+  input: CommunicationEligibilityInput,
+): Promise<CommunicationEligibilityResult> {
+  return postWithProblemDetail<CommunicationEligibilityResult>(
+    '/api/communications/eligibility',
+    input,
+    'Failed to check communication eligibility',
+  );
 }
 
 /**

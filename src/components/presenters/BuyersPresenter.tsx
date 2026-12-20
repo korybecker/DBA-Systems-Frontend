@@ -473,6 +473,7 @@ export function BuyersPresenter({
                   <th>Status</th>
                   <th>Recipients</th>
                   <th>Sent</th>
+                  <th>Suppressed</th>
                   <th>Started</th>
                   <th>Completed</th>
                   <th></th>
@@ -480,9 +481,9 @@ export function BuyersPresenter({
               }
             >
               {blastLoading ? (
-                <TableLoadingRow colSpan={7} />
+                <TableLoadingRow colSpan={8} />
               ) : blasts.length === 0 ? (
-                <TableEmptyRow colSpan={7} message="No blasts yet — a signed contract queues a blast here for approval." />
+                <TableEmptyRow colSpan={8} message="No blasts yet — a signed contract queues a blast here for approval." />
               ) : (
                 blasts.map((blast) => (
                   <tr key={blast.id}>
@@ -503,6 +504,17 @@ export function BuyersPresenter({
                       )}
                     </td>
                     <td>{blast.sent_count}</td>
+                    <td
+                      title="Recipients skipped at dispatch because they opted out or are on the do-not-contact/suppression list."
+                    >
+                      {blast.suppressed_count ? (
+                        <Badge variant="warning" size="sm">
+                          {blast.suppressed_count}
+                        </Badge>
+                      ) : (
+                        '0'
+                      )}
+                    </td>
                     <td class="whitespace-nowrap">{blast.started_at ? formatDateTime(blast.started_at) : '—'}</td>
                     <td class="whitespace-nowrap">{blast.completed_at ? formatDateTime(blast.completed_at) : '—'}</td>
                     <td class="text-right">
