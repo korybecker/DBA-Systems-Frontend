@@ -9,8 +9,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 
-import { BlastApprovalModal } from './BlastApprovalModal';
-import type { BlastApprovalPreview } from '../../lib/types';
+import { BlastApprovalModal, type BlastApprovalModalProps } from './BlastApprovalModal';
+import type { BlastApprovalPreview, BuyerDistributionPayload } from '../../lib/types';
 
 function makePreview(overrides: Partial<BlastApprovalPreview> = {}): BlastApprovalPreview {
   return {
@@ -70,7 +70,7 @@ function makePreview(overrides: Partial<BlastApprovalPreview> = {}): BlastApprov
   };
 }
 
-function baseProps(overrides: Record<string, unknown> = {}) {
+function baseProps(overrides: Partial<BlastApprovalModalProps> = {}): BlastApprovalModalProps {
   return {
     preview: makePreview(),
     loading: false,
@@ -78,7 +78,7 @@ function baseProps(overrides: Record<string, unknown> = {}) {
     saving: false,
     approving: false,
     onClose: vi.fn(),
-    onSaveDistribution: vi.fn(async () => {}),
+    onSaveDistribution: vi.fn(async (_leadId: string, _payload: BuyerDistributionPayload) => {}),
     onConfirmApprove: vi.fn(async () => {}),
     ...overrides,
   };
@@ -116,7 +116,10 @@ describe('BlastApprovalModal', () => {
         version: 1,
       },
     });
-    const props = baseProps({ preview });
+    const onSaveDistribution = vi.fn(
+      async (_leadId: string, _payload: BuyerDistributionPayload) => {},
+    );
+    const props = baseProps({ preview, onSaveDistribution });
     render(<BlastApprovalModal {...props} />);
 
     expect(screen.getByTestId('blast-preview-missing').textContent)
@@ -129,8 +132,8 @@ describe('BlastApprovalModal', () => {
     expect(screen.getByTestId('blast-approve-confirm')).toBeDisabled();
 
     fireEvent.click(screen.getByTestId('blast-distribution-save'));
-    await waitFor(() => expect(props.onSaveDistribution).toHaveBeenCalledTimes(1));
-    const [leadId, payload] = props.onSaveDistribution.mock.calls[0];
+    await waitFor(() => expect(onSaveDistribution).toHaveBeenCalledTimes(1));
+    const [leadId, payload] = onSaveDistribution.mock.calls[0];
     expect(leadId).toBe('lead-1');
     expect(payload).toMatchObject({
       buyer_asking_price: 160000,
@@ -155,7 +158,10 @@ describe('BlastApprovalModal', () => {
         approved_documents: [],
       },
     });
-    const props = baseProps({ preview });
+    const onSaveDistribution = vi.fn(
+      async (_leadId: string, _payload: BuyerDistributionPayload) => {},
+    );
+    const props = baseProps({ preview, onSaveDistribution });
     render(<BlastApprovalModal {...props} />);
 
     const sensitive = screen.getByTestId('blast-doc-doc-signed') as HTMLInputElement;
@@ -167,8 +173,8 @@ describe('BlastApprovalModal', () => {
     fireEvent.click(screen.getByTestId('blast-allow-sensitive'));
     expect(screen.getByTestId('blast-distribution-save')).not.toBeDisabled();
     fireEvent.click(screen.getByTestId('blast-distribution-save'));
-    await waitFor(() => expect(props.onSaveDistribution).toHaveBeenCalledTimes(1));
-    const [, payload] = props.onSaveDistribution.mock.calls[0];
+    await waitFor(() => expect(onSaveDistribution).toHaveBeenCalledTimes(1));
+    const [, payload] = onSaveDistribution.mock.calls[0];
     expect(payload.approved_document_ids).toEqual(['doc-signed']);
     expect(payload.allow_sensitive_documents).toBe(true);
   });
