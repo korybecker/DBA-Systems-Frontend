@@ -47,6 +47,13 @@ export interface ImportResult {
   skipped_count?: number;
 }
 
+/** Draft investment market row for the buyer CSV import (Task 0.4). */
+export interface InvestmentMarketRow {
+  city: string;
+  state: string;
+  entireState: boolean;
+}
+
 export interface UseLeadImportOptions {
   /** Buyer import launched from the Buyers page; locks the buyer-list flag. */
   buyerMode?: boolean;
@@ -129,6 +136,7 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
   const [parsedColumns, setParsedColumns] = useState<CsvColumn[]>([]);
   const [parsedRowCount, setParsedRowCount] = useState(0);
   const [parsedRows, setParsedRows] = useState<Record<string, string>[]>([]);
+  const [investmentMarkets, setInvestmentMarkets] = useState<InvestmentMarketRow[]>([]);
   const [isImporting, setIsImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
@@ -152,6 +160,26 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
       if (value) return current || BUYER_IMPORT_SOURCE;
       return current === BUYER_IMPORT_SOURCE ? '' : current;
     });
+  }, []);
+
+  const addInvestmentMarket = useCallback(() => {
+    setInvestmentMarkets((prev) => [
+      ...prev,
+      { city: '', state: 'TN', entireState: false },
+    ]);
+  }, []);
+
+  const updateInvestmentMarket = useCallback(
+    (index: number, patch: Partial<InvestmentMarketRow>) => {
+      setInvestmentMarkets((prev) =>
+        prev.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+      );
+    },
+    [],
+  );
+
+  const removeInvestmentMarket = useCallback((index: number) => {
+    setInvestmentMarkets((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
   const handleFileSelect = useCallback((selectedFile: File) => {
@@ -201,7 +229,20 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
         raw_description: row['raw_description'] || null,
       }));
 
-      const result = await apiImportLeads(listName, leads, { isBuyerList, requestId });
+      const investmentMarketPayload = isBuyerList
+        ? investmentMarkets
+            .filter((m) => m.state.trim() && (m.entireState || m.city.trim()))
+            .map((m) => ({
+              city: m.entireState ? null : m.city.trim() || null,
+              state: m.state.trim().toUpperCase(),
+            }))
+        : [];
+
+      const result = await apiImportLeads(listName, leads, {
+        isBuyerList,
+        requestId,
+        investmentMarkets: investmentMarketPayload,
+      });
       setImportResult(toImportResult(result));
     } catch (err) {
       if (isAmbiguousImportFailure(err)) {
@@ -221,7 +262,7 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
     } finally {
       setIsImporting(false);
     }
-  }, [listName, parsedRows, isBuyerList, defaultSource]);
+  }, [listName, parsedRows, isBuyerList, defaultSource, investmentMarkets]);
 
   return {
     listName,
@@ -232,6 +273,7 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
     fileName,
     parsedColumns,
     parsedRowCount,
+    investmentMarkets,
     isImporting,
     importResult,
     pendingNotice,
@@ -241,6 +283,9 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
     onListNameChange: setListName,
     onBuyerListChange: handleBuyerListChange,
     onDefaultSourceChange: setDefaultSource,
+    onAddInvestmentMarket: addInvestmentMarket,
+    onUpdateInvestmentMarket: updateInvestmentMarket,
+    onRemoveInvestmentMarket: removeInvestmentMarket,
     onFileSelect: handleFileSelect,
     onImport: handleImport,
   };

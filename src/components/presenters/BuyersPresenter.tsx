@@ -56,16 +56,7 @@ import {
   type UseBuyersResult,
 } from '../../hooks/useBuyers';
 import { formatBuyerMarket, formatDateTime, formatDateTimeShort } from '../../lib/format';
-
-/** US state display list for the market picker (backend validates 2-letter
- *  uppercase states; the markets API may not cover every state). */
-const US_STATES = [
-  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'FL', 'GA',
-  'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD',
-  'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ',
-  'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI', 'SC',
-  'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY',
-];
+import { US_STATES } from '../../lib/geography';
 
 const SOURCE_BADGE_VARIANT: Record<Buyer['source'], 'success' | 'primary' | 'neutral' | 'info'> = {
   manual: 'neutral',
@@ -101,6 +92,10 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
   );
   const [isNationwide, setIsNationwide] = useState(buyer?.is_nationwide ?? false);
   const [facebookUrl, setFacebookUrl] = useState(buyer?.facebook_url ?? '');
+  const [mailingAddress, setMailingAddress] = useState(buyer?.mailing_address ?? '');
+  const [mailingCity, setMailingCity] = useState(buyer?.mailing_city ?? '');
+  const [mailingState, setMailingState] = useState(buyer?.mailing_state ?? '');
+  const [mailingZip, setMailingZip] = useState(buyer?.mailing_zip ?? '');
   const [markets, setMarkets] = useState<MarketRowState[]>(
     buyer && buyer.markets.length > 0
       ? buyer.markets.map((m) => ({
@@ -136,12 +131,6 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
       setFormError('Name and phone are required.');
       return;
     }
-    // A nationwide buyer covers every market, so markets are not required (and
-    // are cleared) while the checkbox is on.
-    if (!isNationwide && cleanMarkets.length === 0) {
-      setFormError('Add at least one market, or mark the buyer as Nationwide.');
-      return;
-    }
     setFormError(null);
     await onSave({
       full_name: fullName.trim(),
@@ -150,6 +139,10 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
       buyer_type: buyerType,
       is_nationwide: isNationwide,
       markets: isNationwide ? [] : cleanMarkets,
+      mailing_address: mailingAddress.trim() || null,
+      mailing_city: mailingCity.trim() || null,
+      mailing_state: mailingState.trim() || null,
+      mailing_zip: mailingZip.trim() || null,
       facebook_url: facebookUrl.trim() || null,
     });
   };
@@ -180,6 +173,42 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
       </FormField>
 
       <FormField
+        label="Mailing address"
+        hint="Stored separately from investment markets and never used to classify where the buyer invests."
+      >
+        <div class="grid grid-cols-2 gap-2">
+          <TextInput
+            value={mailingAddress}
+            onInput={(e: any) => setMailingAddress(e.target.value)}
+            placeholder="Street address"
+            data-testid="buyer-mailing-address-input"
+          />
+          <TextInput
+            value={mailingCity}
+            onInput={(e: any) => setMailingCity(e.target.value)}
+            placeholder="City"
+            data-testid="buyer-mailing-city-input"
+          />
+          <SelectInput
+            value={mailingState}
+            onChange={(e: any) => setMailingState(e.target.value)}
+            data-testid="buyer-mailing-state-input"
+          >
+            <option value="">State</option>
+            {US_STATES.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </SelectInput>
+          <TextInput
+            value={mailingZip}
+            onInput={(e: any) => setMailingZip(e.target.value)}
+            placeholder="ZIP"
+            data-testid="buyer-mailing-zip-input"
+          />
+        </div>
+      </FormField>
+
+      <FormField
         label="Facebook URL"
         hint="Optional — a buyer with a profile link is tagged as a Facebook source."
       >
@@ -207,7 +236,7 @@ function BuyerForm({ buyer, isSaving, saveError, onSave, onClose }: BuyerFormPro
         hint={
           isNationwide
             ? 'Nationwide buyers cover every market; the picker is disabled.'
-            : "A buyer can have multiple markets; 'Entire state' covers every city in it."
+            : "Confirmed investment markets. A buyer can have several; 'All' covers every city in that state. Leave empty to keep the buyer unclassified."
         }
       >
         <div class="space-y-2">

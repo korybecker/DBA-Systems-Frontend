@@ -504,7 +504,12 @@ export interface BulkImportStatusResponse {
 export async function apiImportLeads(
   listName: string,
   leads: Record<string, unknown>[],
-  options?: { isBuyerList?: boolean; requestId?: string },
+  options?: {
+    isBuyerList?: boolean;
+    requestId?: string;
+    /** Explicit investment markets for a buyer campaign import (never inferred from mailing). */
+    investmentMarkets?: Array<{ city?: string | null; state: string }>;
+  },
 ): Promise<BulkImportResponse> {
   return postWithProblemDetail<BulkImportResponse>(
     '/api/leads/import',
@@ -513,6 +518,9 @@ export async function apiImportLeads(
       is_buyer_list: options?.isBuyerList ?? false,
       leads,
       ...(options?.requestId ? { request_id: options.requestId } : {}),
+      ...(options?.investmentMarkets && options.investmentMarkets.length > 0
+        ? { investment_markets: options.investmentMarkets }
+        : {}),
     },
     'Import failed',
   );
