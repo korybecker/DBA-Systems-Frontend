@@ -10,9 +10,12 @@
 
 import type {
   Agent,
+  BlastApprovalPreview,
   BlastHistoryResponse,
   BlastResponse,
   Buyer,
+  BuyerDistribution,
+  BuyerDistributionPayload,
   BuyerListResponse,
   BuyerMarketOption,
   BuyerPayload,
@@ -229,6 +232,19 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
 async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     method: 'PATCH',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    await handleProblemDetail(response, fallback);
+  }
+  return response.json() as Promise<T>;
+}
+
+/** PUT helper preserving RFC 7807 problem detail (same contract as PATCH/POST). */
+async function putWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: 'PUT',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
@@ -2462,14 +2478,59 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
 /**
  * Approve a queued buyer blast (ADMIN only). 202 Accepted — this is the human
  * gate that lets the background task email the recipients. 409 when the blast
- * is no longer awaiting approval or matched zero buyers.
+ * is no longer awaiting approval, matched zero buyers, buyer-facing pricing is
+ * missing, or the supplied preview_hash is stale.
  * POST /api/buyers/blasts/{blastId}/approve
  */
-export async function apiApproveBlast(blastId: string): Promise<BlastResponse> {
+export async function apiApproveBlast(
+  blastId: string,
+  previewHash?: string | null,
+): Promise<BlastResponse> {
   return postWithProblemDetail<BlastResponse>(
     `/api/buyers/blasts/${encodeURIComponent(blastId)}/approve`,
-    undefined,
+    previewHash ? { preview_hash: previewHash } : undefined,
     'Failed to approve the buyer blast.',
+  );
+}
+
+/**
+ * Exact approval preview for a buyer blast: subject, rendered email body,
+ * buyer-facing price, recipient count, selected attachments, missing required
+ * information, and the preview hash to echo back on approval.
+ * GET /api/buyers/blasts/{blastId}/preview
+ */
+export async function apiGetBlastPreview(blastId: string): Promise<BlastApprovalPreview> {
+  return get<BlastApprovalPreview>(
+    `/api/buyers/blasts/${encodeURIComponent(blastId)}/preview`,
+  );
+}
+
+/**
+ * Buyer-facing distribution terms for a lead (ADMIN only); null until saved.
+ * GET /api/buyers/distributions/{leadId}
+ */
+export async function apiGetBuyerDistribution(
+  leadId: string,
+): Promise<BuyerDistribution | null> {
+  return get<BuyerDistribution | null>(
+    `/api/buyers/distributions/${encodeURIComponent(leadId)}`,
+  );
+}
+
+/**
+ * Save buyer-facing distribution terms (ADMIN only). Monetary values are
+ * dollars on the wire (integer cents in storage); material edits invalidate
+ * active blast approvals so the preview must be reviewed again.
+ * PUT /api/buyers/distributions/{leadId}
+ */
+export async function apiUpdateBuyerDistribution(
+  leadId: string,
+  payload: BuyerDistributionPayload,
+): Promise<BuyerDistribution> {
+  return putWithProblemDetail<BuyerDistribution>(
+    `/api/buyers/distributions/${encodeURIComponent(leadId)}`,
+    payload,
+    'Failed to save buyer-facing terms.',
   );
 }
 

@@ -36,6 +36,7 @@ import {
 import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { FacebookIcon } from '../common/FacebookIcon';
 import { CampaignListPicker } from '../common/CampaignListPicker';
+import { BlastApprovalModal } from './BlastApprovalModal';
 import { ListClaimControls } from '../common/ListClaimControls';
 import { BuyerDetailsModal } from './BuyerDetailsModal';
 import type { Buyer, BuyerPayload } from '../../lib/types';
@@ -314,11 +315,21 @@ export function BuyersPresenter({
   resendBlast,
   resendingBlastId,
   approveBlast,
+  previewBlast,
   approvingBlastId,
   cancelBlast,
   cancellingBlastId,
   blastNotice,
   blastActionError,
+  isBlastPreviewOpen,
+  blastPreview,
+  blastPreviewLoading,
+  blastPreviewError,
+  closeBlastPreview,
+  saveBlastDistribution,
+  savingBlastDistribution,
+  confirmApproveBlast,
+  confirmingBlastApproval,
   markets,
   isBatchTextOpen,
   setIsBatchTextOpen,
@@ -446,7 +457,8 @@ export function BuyersPresenter({
             <CardTitle>Buyer Blast History</CardTitle>
             <p class="text-sm text-base-content/50 mb-3">
               A signed contract queues its market's buyers here and waits for
-              approval — nothing is emailed automatically. Approve to send, or
+              approval — nothing is emailed automatically. Review the buyer-facing
+              price, email content, recipients, and attachments before approving;
               cancel to dismiss the queued blast.
             </p>
             {blastNotice && <Alert variant="info">{blastNotice}</Alert>}
@@ -505,11 +517,11 @@ export function BuyersPresenter({
                               title={
                                 blast.recipient_count === 0
                                   ? 'No buyers match this market — add buyer markets before sending.'
-                                  : 'Approve and email the signed contract to the matched buyers.'
+                                  : 'Review buyer-facing terms and preview the email before approving.'
                               }
                               onClick={() => approveBlast(blast)}
                             >
-                              Approve &amp; Send
+                              Review &amp; Approve
                             </Button>
                             <Button
                               size="xs"
@@ -526,16 +538,28 @@ export function BuyersPresenter({
                           && blast.status !== 'awaiting_approval'
                           && blast.status !== 'pending'
                           && blast.status !== 'in_progress' && (
-                          <Button
-                            size="xs"
-                            variant="secondary"
-                            outline
-                            loading={resendingBlastId === blast.id}
-                            title="Queue a fresh blast for this lead; it will wait for approval."
-                            onClick={() => resendBlast(blast)}
-                          >
-                            Requeue
-                          </Button>
+                          <>
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              outline
+                              loading={approvingBlastId === blast.id}
+                              title="Preview the exact content that was or will be emailed."
+                              onClick={() => previewBlast(blast)}
+                            >
+                              Preview
+                            </Button>
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              outline
+                              loading={resendingBlastId === blast.id}
+                              title="Queue a fresh blast for this lead; it will wait for approval."
+                              onClick={() => resendBlast(blast)}
+                            >
+                              Requeue
+                            </Button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -1002,6 +1026,19 @@ export function BuyersPresenter({
         error={batchTextError}
         prefill={{ audience: 'buyer' }}
       />
+
+      {isBlastPreviewOpen && (
+        <BlastApprovalModal
+          preview={blastPreview}
+          loading={blastPreviewLoading}
+          error={blastPreviewError}
+          saving={savingBlastDistribution}
+          approving={confirmingBlastApproval}
+          onClose={closeBlastPreview}
+          onSaveDistribution={saveBlastDistribution}
+          onConfirmApprove={confirmApproveBlast}
+        />
+      )}
     </div>
   );
 }

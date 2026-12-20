@@ -23,6 +23,7 @@ import {
   apiCreateBuyer,
   apiCreateRecordingAudioUrl,
   apiDeleteBuyer,
+  apiGetBlastPreview,
   apiGetBuyers,
   apiGetBlastHistory,
   apiGetBuyerMarkets,
@@ -30,11 +31,14 @@ import {
   apiSendSmsBatch,
   apiTriggerBlast,
   apiUpdateBuyer,
+  apiUpdateBuyerDistribution,
   type CallLog,
 } from '../api/client';
 import type {
+  BlastApprovalPreview,
   BlastHistoryItem,
   Buyer,
+  BuyerDistributionPayload,
   BuyerListResponse,
   BuyerMarketOption,
   BuyerPayload,
@@ -54,6 +58,9 @@ const BLASTS_PER_PAGE = 10;
 // (buyers/schemas.py) and the DB CHECK constraints — change all copies together.
 export const BUYER_TYPES = ['buyer', 'developer'] as const;
 export const BUYER_SOURCES = ['manual', 'public_form', 'dialer', 'facebook', 'import'] as const;
+// Mirrors backend VALID_SALE_BASES (buyers/schemas.py) and the
+// buyer_distributions.sale_basis DB CHECK — change all copies together.
+export const BUYER_SALE_BASES = ['assignable_contract', 'owned_property'] as const;
 export type BuyerTypeFilter = (typeof BUYER_TYPES)[number] | 'all';
 export type BuyerSourceFilter = (typeof BUYER_SOURCES)[number] | 'all';
 
@@ -129,11 +136,22 @@ export interface UseBuyersResult {
   resendBlast: (blast: BlastHistoryItem) => Promise<void>;
   resendingBlastId: string | null;
   approveBlast: (blast: BlastHistoryItem) => Promise<void>;
+  previewBlast: (blast: BlastHistoryItem) => Promise<void>;
   approvingBlastId: string | null;
   cancelBlast: (blast: BlastHistoryItem) => Promise<void>;
   cancellingBlastId: string | null;
   blastNotice: string | null;
   blastActionError: string | null;
+  // Buyer-facing distribution approval preview (Task 0.1)
+  isBlastPreviewOpen: boolean;
+  blastPreview: BlastApprovalPreview | null;
+  blastPreviewLoading: boolean;
+  blastPreviewError: string | null;
+  closeBlastPreview: () => void;
+  saveBlastDistribution: (leadId: string, payload: BuyerDistributionPayload) => Promise<void>;
+  savingBlastDistribution: boolean;
+  confirmApproveBlast: () => Promise<void>;
+  confirmingBlastApproval: boolean;
   // Market picker data for the editor form
   markets: BuyerMarketOption[];
   marketsError: string | null;
@@ -366,6 +384,31 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const [cancellingBlastId, setCancellingBlastId] = useState<string | null>(null);
   const [blastNotice, setBlastNotice] = useState<string | null>(null);
   const [blastActionError, setBlastActionError] = useState<string | null>(null);
+  const [isBlastPreviewOpen, setIsBlastPreviewOpen] = useState(false);
+  const [blastPreview, setBlastPreview] = useState<BlastApprovalPreview | null>(null);
+  const [blastPreviewLoading, setBlastPreviewLoading] = useState(false);
+  const [blastPreviewError, setBlastPreviewError] = useState<string | null>(null);
+  const [savingBlastDistribution, setSavingBlastDistribution] = useState(false);
+  const [confirmingBlastApproval, setConfirmingBlastApproval] = useState(false);
+
+  const loadBlastPreview = useCallback(async (blast: BlastHistoryItem) => {
+    setApprovingBlastId(blast.id);
+    setBlastPreview(null);
+    setBlastPreviewError(null);
+    setBlastPreviewLoading(true);
+    setIsBlastPreviewOpen(true);
+    setBlastNotice(null);
+    setBlastActionError(null);
+    try {
+      const preview = await apiGetBlastPreview(blast.id);
+      setBlastPreview(preview);
+    } catch (err) {
+      setBlastPreviewError(err instanceof Error ? err.message : 'Failed to load blast preview');
+    } finally {
+      setBlastPreviewLoading(false);
+      setApprovingBlastId(null);
+    }
+  }, []);
 
   const resendBlast = useCallback(
     async (blast: BlastHistoryItem) => {
@@ -399,28 +442,87 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
 
   const approveBlast = useCallback(
     async (blast: BlastHistoryItem) => {
-      if (!window.confirm(
-        `Send this contract to ${blast.recipient_count} buyer(s) now?`,
-      )) {
-        return;
-      }
-      setApprovingBlastId(blast.id);
-      setBlastNotice(null);
+      // The approval button now opens the review preview instead of sending
+      // immediately: buyer-facing price, content, recipients, and attachments
+      // must be explicitly reviewed before confirmation.
+      await loadBlastPreview(blast);
+    },
+    [loadBlastPreview],
+  );
+
+  const previewBlast = useCallback(
+    async (blast: BlastHistoryItem) => {
+      await loadBlastPreview(blast);
+    },
+    [loadBlastPreview],
+  );
+
+  const closeBlastPreview = useCallback(() => {
+    setIsBlastPreviewOpen(false);
+    setBlastPreview(null);
+    setBlastPreviewError(null);
+    setBlastPreviewLoading(false);
+  }, []);
+
+  const saveBlastDistribution = useCallback(
+    async (leadId: string, payload: BuyerDistributionPayload) => {
+      setSavingBlastDistribution(true);
+      setBlastPreviewError(null);
       setBlastActionError(null);
       try {
-        await apiApproveBlast(blast.id);
+        await apiUpdateBuyerDistribution(leadId, payload);
+        if (blastPreview?.blast_id) {
+          const refreshed = await apiGetBlastPreview(blastPreview.blast_id);
+          setBlastPreview(refreshed);
+        }
         setBlastNotice(
-          `Blast approved — emails to ${blast.recipient_count} buyer(s) are being sent.`,
+          'Buyer-facing terms saved — review the refreshed preview before approving.',
         );
         await refetchBlasts();
       } catch (err) {
-        setBlastActionError(err instanceof Error ? err.message : 'Failed to approve blast');
+        setBlastPreviewError(
+          err instanceof Error ? err.message : 'Failed to save buyer-facing terms',
+        );
       } finally {
-        setApprovingBlastId(null);
+        setSavingBlastDistribution(false);
       }
     },
-    [refetchBlasts],
+    [blastPreview, refetchBlasts],
   );
+
+  const confirmApproveBlast = useCallback(async () => {
+    if (!blastPreview) return;
+    const blastId = blastPreview.blast_id;
+    const recipientCount = blastPreview.recipient_count;
+    setConfirmingBlastApproval(true);
+    setApprovingBlastId(blastId);
+    setBlastPreviewError(null);
+    setBlastActionError(null);
+    try {
+      await apiApproveBlast(blastId, blastPreview.preview_hash);
+      setBlastNotice(
+        `Blast approved — emails to ${recipientCount} buyer(s) are being sent.`,
+      );
+      setIsBlastPreviewOpen(false);
+      setBlastPreview(null);
+      await refetchBlasts();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to approve blast';
+      setBlastPreviewError(message);
+      setBlastActionError(message);
+      // Terms may have changed since the preview was generated; refresh it so
+      // the admin reviews the current content before trying again.
+      try {
+        const refreshed = await apiGetBlastPreview(blastId);
+        setBlastPreview(refreshed);
+      } catch {
+        // Keep the original error and current preview visible.
+      }
+    } finally {
+      setConfirmingBlastApproval(false);
+      setApprovingBlastId(null);
+    }
+  }, [blastPreview, refetchBlasts]);
 
   const cancelBlast = useCallback(
     async (blast: BlastHistoryItem) => {
@@ -497,11 +599,21 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     resendBlast,
     resendingBlastId,
     approveBlast,
+    previewBlast,
     approvingBlastId,
     cancelBlast,
     cancellingBlastId,
     blastNotice,
     blastActionError,
+    isBlastPreviewOpen,
+    blastPreview,
+    blastPreviewLoading,
+    blastPreviewError,
+    closeBlastPreview,
+    saveBlastDistribution,
+    savingBlastDistribution,
+    confirmApproveBlast,
+    confirmingBlastApproval,
     markets: markets ?? [],
     marketsError,
     isBatchTextOpen,

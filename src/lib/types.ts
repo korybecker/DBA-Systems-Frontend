@@ -337,6 +337,103 @@ export interface BlastHistoryResponse {
   pages: number;
 }
 
+// ── Buyer-facing distribution (migration 076) ───────────────────────────────
+// Buyer-facing terms are separate from the acquisition offer price: the
+// backend stores integer cents and exposes dollars on the wire; optional
+// fields are nullable. `sale_basis` mirrors the backend
+// `buyer_distributions.sale_basis` CHECK and VALID_SALE_BASES — change both
+// copies (and BUYER_SALE_BASES in hooks/useBuyers.ts) together.
+
+export type BuyerSaleBasis = 'assignable_contract' | 'owned_property';
+
+export interface BuyerDistributionDocument {
+  id: string;
+  document_id: string | null;
+  title: string | null;
+  filename: string;
+  is_sensitive: boolean;
+  approved_by?: string | null;
+  approved_at?: string | null;
+}
+
+export interface BuyerAvailableDocument {
+  id: string;
+  title: string | null;
+  kind: string | null;
+  template_key: string | null;
+  status: string | null;
+  has_pdf: boolean;
+  sensitive: boolean;
+}
+
+export interface BuyerDistribution {
+  id: string;
+  organization_id: string | null;
+  lead_id: string;
+  lead_ids: string[];
+  contract_document_id: string | null;
+  contract_key: string;
+  buyer_asking_price: number | null;
+  property_description: string | null;
+  estimated_arv: number | null;
+  estimated_renovation_cost: number | null;
+  buyer_earnest_money: number | null;
+  closing_deadline: string | null;
+  property_information: string | null;
+  additional_terms: string | null;
+  sale_basis: BuyerSaleBasis;
+  disclosure_text: string | null;
+  effective_disclosure: string;
+  version: number;
+  missing_required_fields: string[];
+  approved_documents: BuyerDistributionDocument[];
+  available_documents: BuyerAvailableDocument[];
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface BuyerDistributionPayload {
+  buyer_asking_price?: number | null;
+  property_description?: string | null;
+  estimated_arv?: number | null;
+  estimated_renovation_cost?: number | null;
+  buyer_earnest_money?: number | null;
+  closing_deadline?: string | null;
+  property_information?: string | null;
+  additional_terms?: string | null;
+  sale_basis?: BuyerSaleBasis;
+  disclosure_text?: string | null;
+  contract_document_id?: string | null;
+  lead_ids?: string[];
+  approved_document_ids?: string[];
+  allow_sensitive_documents?: boolean;
+}
+
+export interface BlastAttachmentPreview {
+  document_id: string | null;
+  title: string | null;
+  filename: string;
+  is_sensitive: boolean;
+}
+
+export interface BlastApprovalPreview {
+  blast_id: string;
+  lead_id: string | null;
+  lead_addresses: string[];
+  status: BlastStatus;
+  recipient_count: number;
+  subject: string;
+  html_body: string;
+  buyer_asking_price: number | null;
+  buyer_asking_price_display: string;
+  selected_attachments: BlastAttachmentPreview[];
+  missing_required_fields: string[];
+  can_approve: boolean;
+  preview_hash: string | null;
+  distribution: BuyerDistribution | null;
+  available_documents: BuyerAvailableDocument[];
+}
+
 export interface TrashEvent {
   id: string;
   lead_id: string | null;
