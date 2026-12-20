@@ -151,6 +151,9 @@ export interface Agent {
   id: string;
   full_name: string;
   phone: string;
+  phone_secondary?: string | null;
+  phone_type?: string | null;
+  brokerage?: string | null;
   email: string;
   state_licensed: boolean;
   license_number: string | null;
@@ -190,12 +193,20 @@ export interface Agent {
  */
 export type AgentStatusAction = 'Cold' | 'Nurture' | 'Active Deals';
 
+export interface MarketPlatformOverride {
+  search_url?: string;
+  region_id?: string;
+}
+
+export type MarketPlatformConfig = Record<string, MarketPlatformOverride>;
+
 export interface Market {
   id: string;
   city: string;
   state: string;
   median_price: number;
   is_active: boolean;
+  platform_config?: MarketPlatformConfig | null;
 }
 
 /**
@@ -207,6 +218,7 @@ export interface MarketPayload {
   state: string;
   median_price: number;
   is_active: boolean;
+  platform_config?: MarketPlatformConfig | null;
 }
 
 /**
@@ -228,13 +240,23 @@ export interface Buyer {
   full_name: string;
   phone: string;
   email: string | null;
-  source: 'manual' | 'public_form' | 'dialer' | 'facebook';
+  source: 'manual' | 'public_form' | 'dialer' | 'facebook' | 'import';
   /** 'buyer' or 'developer' (migration 042). Mirrors VALID_BUYER_TYPES. */
   buyer_type: 'buyer' | 'developer';
   /** Receives every blast regardless of market (markets is then empty). */
   is_nationwide: boolean;
   /** Facebook profile URL when source='facebook' (migration 046). */
   facebook_url: string | null;
+  /** Buyer dialer queue membership (migration 073). */
+  list_id: string | null;
+  /** Operator call notes persisted from the buyer dialer (migration 075). */
+  notes?: string | null;
+  /** Monotonic No Answer counter gating the buyer No Answer action. */
+  no_answer_count: number;
+  last_contacted_at: string | null;
+  last_inbound_call_at: string | null;
+  call_count: number;
+  answered_count: number;
   markets: BuyerMarket[];
   created_at: string;
   updated_at: string;
@@ -246,6 +268,12 @@ export interface BuyerListResponse {
   page: number;
   per_page: number;
   pages: number;
+}
+
+/** Distinct market option for the Buyers page filter picker. */
+export interface BuyerMarketOption {
+  city: string | null;
+  state: string;
 }
 
 /** Payload for creating a buyer (admin) or the public signup form.
@@ -260,6 +288,8 @@ export interface BuyerPayload {
   markets: Array<{ city?: string | null; state: string }>;
   /** Facebook profile URL; when set the buyer's source becomes 'facebook'. */
   facebook_url?: string | null;
+  /** Operator notes (buyer dialer drafts + admin edit, migration 075). */
+  notes?: string | null;
 }
 
 /**

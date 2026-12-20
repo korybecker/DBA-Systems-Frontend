@@ -45,7 +45,7 @@ export interface UseListPageConfig<
   P extends { items: T[]; total: number; pages: number },
 > {
   /** Backend list_type filter for the campaign-list sidebar. */
-  listType: 'PROSPECT' | 'AGENT';
+  listType: 'PROSPECT' | 'AGENT' | 'BUYER';
   /** Well-known system list IDs mapped to display names. */
   systemLists: Record<string, string>;
   /** Optional list_type stamped onto synthesized system lists (agents). */

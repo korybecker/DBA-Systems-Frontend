@@ -1,10 +1,10 @@
 /**
  * frontend/src/pages/Buyers.tsx
  *
- * ADMIN-only Buyers page (/admin/buyers): buyer management (manual add,
- * edit, soft-delete), the public signup intake, and the buyer blast approval
- * queue (approve/cancel/requeue). Thin route entry — delegates to
- * BuyersContainer.
+ * Buyers dialer page (/buyers, prospect-scoped). Buyer queues and power
+ * dialing live here; Blast History (the buyer blast approval queue) is a page
+ * tab. /admin/buyers redirects here for existing bookmarks. Thin route entry —
+ * delegates to BuyersContainer.
  */
 
 import { BuyersContainer } from '../components/containers/BuyersContainer';

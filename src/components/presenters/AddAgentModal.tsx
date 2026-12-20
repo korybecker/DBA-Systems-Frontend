@@ -13,6 +13,10 @@ import { Alert, Button, FormField, Modal, SelectInput, TextInput } from '../ui';
 export const AGENT_SOURCES = [
   'Facebook',
   'Zillow',
+  'Realtor.com',
+  'Homes.com',
+  'Trulia',
+  'Redfin',
   'Referral',
   'Google',
   'Other',

@@ -100,8 +100,8 @@ export function LiveCallMonitor({
                         <div class="flex flex-wrap items-center gap-2">
                           <Badge variant="error" size="sm">Live</Badge>
                           <span class="font-semibold">{call.operator_name}</span>
-                          <Badge variant={call.lead_type === 'agent' ? 'info' : 'neutral'} size="sm">
-                            {call.lead_type === 'agent' ? 'Agent' : 'Prospect'}
+                          <Badge variant={call.lead_type === 'agent' ? 'info' : call.lead_type === 'buyer' ? 'warning' : 'neutral'} size="sm">
+                            {call.lead_type === 'agent' ? 'Agent' : call.lead_type === 'buyer' ? 'Buyer' : 'Prospect'}
                           </Badge>
                           <span class="font-mono text-sm text-base-content/70">
                             {formatDuration(elapsed(call))}

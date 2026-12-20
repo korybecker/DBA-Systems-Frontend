@@ -6,7 +6,7 @@
  * Built on the unified ui/ design-system primitives.
  */
 
-import { LEAD_SOURCES } from '../../hooks/useLeads';
+import { Link } from 'wouter-preact';
 import {
   Alert,
   Button,
@@ -29,13 +29,19 @@ interface CsvColumn {
 interface LeadImportPresenterProps {
   listName: string;
   isBuyerList: boolean;
+  /** Buyer import launched from the Buyers page; buyer flag is locked on. */
+  isBuyerMode: boolean;
+  sourceOptions: readonly string[];
   defaultSource: string;
   fileName: string | null;
   parsedColumns: CsvColumn[];
   parsedRowCount: number;
   isImporting: boolean;
-  importResult: { imported_count: number } | null;
+  importResult: { imported_count: number; skipped_count?: number } | null;
+  pendingNotice?: string | null;
   error: string | null;
+  backHref: string;
+  backLabel: string;
   onListNameChange: (value: string) => void;
   onBuyerListChange: (value: boolean) => void;
   onDefaultSourceChange: (value: string) => void;
@@ -46,13 +52,18 @@ interface LeadImportPresenterProps {
 export function LeadImportPresenter({
   listName,
   isBuyerList,
+  isBuyerMode,
+  sourceOptions,
   defaultSource,
   fileName,
   parsedColumns,
   parsedRowCount,
   isImporting,
   importResult,
+  pendingNotice,
   error,
+  backHref,
+  backLabel,
   onListNameChange,
   onBuyerListChange,
   onDefaultSourceChange,
@@ -69,34 +80,63 @@ export function LeadImportPresenter({
   return (
     <form data-testid="import-form" onSubmit={(e) => { e.preventDefault(); onImport(); }}>
       <div class="p-4 max-w-3xl mx-auto space-y-6">
-      <PageHeader title="Bulk Lead Import" />
+      <PageHeader
+        title={isBuyerMode ? 'Bulk Buyer Import' : 'Bulk Lead Import'}
+        actions={
+          <Link href={backHref} class="btn btn-ghost btn-sm">
+            ← {backLabel}
+          </Link>
+        }
+      />
+
+      {isBuyerMode && (
+        <Alert variant="info" role="status">
+          <strong>Buyer import mode.</strong> These contacts are created directly
+          on the Buyers page for the buyer power dialer. Propwire cash-buyer
+          exports (Buyer First/Last Name, Mailing Address, Phone 1–3, Email) are
+          detected and mapped automatically.
+        </Alert>
+      )}
 
       {/* Campaign List Name */}
-      <FormField label="Campaign List Name">
+      <FormField label={isBuyerMode ? 'Buyer List Name' : 'Campaign List Name'}>
         <TextInput
           type="text"
           name="list_name"
-          placeholder="e.g., Propwire Denver Jan 2026"
+          placeholder={
+            isBuyerMode
+              ? 'e.g., Propwire Nashville Buyers Feb 2026'
+              : 'e.g., Propwire Denver Jan 2026'
+          }
           value={listName}
           onInput={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
           onChange={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
         />
       </FormField>
 
-      {/* Buyer list flag */}
+      {/* Buyer list flag — locked when the Buyers page launched this flow. */}
       <Toggle
         label="These are prospective buyers"
         checked={isBuyerList}
         onChange={onBuyerListChange}
+        disabled={isBuyerMode}
         testId="buyer-list-toggle"
-        hint="Shows 'Qualify to Buyer' in the power dialer, adding serious buyers to the Buyers page."
+        hint={
+          isBuyerMode
+            ? 'Locked on: this import always creates a buyer list on the Buyers page.'
+            : 'Creates a buyer list on the Buyers page and sends these contacts straight into the buyer power dialer.'
+        }
       />
 
       {/* Default source — required attribution for rows that don't carry their own
           `lead_source` column. */}
       <FormField
-        label="Default Lead Source *"
-        hint="Applied to every row without its own lead_source value. Required so imports never land in an unattributed bucket."
+        label={isBuyerMode ? 'Default Buyer Source *' : 'Default Lead Source *'}
+        hint={
+          isBuyerMode
+            ? 'Applied to every row without its own lead_source. Propwire Buyer is the cash-buyers export source.'
+            : 'Applied to every row without its own lead_source value. Required so imports never land in an unattributed bucket.'
+        }
       >
         <SelectInput
           name="default_source"
@@ -106,7 +146,7 @@ export function LeadImportPresenter({
           onChange={(e: Event) => onDefaultSourceChange((e.target as HTMLSelectElement).value)}
         >
           <option value="">Select source...</option>
-          {LEAD_SOURCES.map((src) => (
+          {sourceOptions.map((src) => (
             <option key={src} value={src}>{src}</option>
           ))}
         </SelectInput>
@@ -178,13 +218,37 @@ export function LeadImportPresenter({
         loading={isImporting}
         disabled={!listName || !defaultSource || parsedColumns.length === 0}
       >
-        {isImporting ? 'Submitting...' : 'Submit'}
+        {isImporting ? 'Submitting...' : isBuyerMode ? 'Import Buyers' : 'Submit'}
       </Button>
 
       {/* Success Message */}
       {importResult && (
         <Alert variant="success" role="alert">
-          Successfully imported {importResult.imported_count} leads!
+          Successfully imported {importResult.imported_count}{' '}
+          {isBuyerList ? (
+            <>
+              buyers —{' '}
+              <Link href="/buyers" class="link link-hover font-semibold">
+                open the Buyers page
+              </Link>{' '}
+              to dial them.
+            </>
+          ) : (
+            'leads!'
+          )}
+          {importResult.skipped_count ? (
+            <span class="block text-sm opacity-80">
+              {importResult.skipped_count} rows were skipped (duplicates or missing
+              phone/address).
+            </span>
+          ) : null}
+        </Alert>
+      )}
+
+      {/* Still-processing notice (ambiguous failure, server has not committed yet) */}
+      {pendingNotice && (
+        <Alert variant="info" role="status">
+          {pendingNotice}
         </Alert>
       )}
 

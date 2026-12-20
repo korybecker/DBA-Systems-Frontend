@@ -2,8 +2,9 @@
  * frontend/src/components/presenters/AgentDetailsModal.tsx
  *
  * Pure UI DaisyUI modal component that acts as the primary agent profile view.
- * Displays full agent metadata (name, phone, editable email, licensing),
- * inline notes, upcoming-meeting alert, action buttons
+ * Displays full agent metadata (editable inline name, phone, brokerage, email,
+ * licensed flag, license number, and licensed-in location via a single Edit
+ * button), inline notes, upcoming-meeting alert, action buttons
  * (Call/Text/Schedule/Nurture/Call Again/Submit Offer/Trash), call history, and
  * the agent's Agent Listing properties with a Zillow source link (same pattern
  * as the Power Dialer). Agent status changes via a select: moving an agent to
@@ -26,7 +27,7 @@ import { CallHistory } from '../common/CallHistory';
 import { AGENT_CALL_AGAIN_LIST_ID } from '../../api/client';
 import { CampaignListPicker } from '../common/CampaignListPicker';
 import { customAgentLists } from '../../lib/campaignLists';
-import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, type BadgeVariant } from '../ui';
+import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle, type BadgeVariant } from '../ui';
 
 import { useState, useEffect } from 'preact/hooks';
 
@@ -34,6 +35,9 @@ interface Agent {
   id: string;
   full_name: string;
   phone: string;
+  phone_secondary?: string | null;
+  phone_type?: string | null;
+  brokerage?: string | null;
   email: string;
   state_licensed: boolean;
   license_number: string | null;
@@ -75,8 +79,8 @@ interface AgentDetailsModalProps {
    */
   onSubmitOffer?: (agentId: string) => void;
   /**
-   * Persist agent field updates (description, email) via PATCH. Async
-   * handlers are awaited — throw/reject to keep the inline editor open
+   * Persist agent field updates (profile fields, description) via PATCH.
+   * Async handlers are awaited — throw/reject to keep the inline editor open
    * with the draft intact and surface the failure.
    */
   onSaveAgent?: (agentId: string, updates: any) => void | Promise<void>;
@@ -163,11 +167,20 @@ export function AgentDetailsModal({
   const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
 
-  // ── Inline email edit state ───────────────────────────────
-  const [isEditingEmail, setIsEditingEmail] = useState(false);
-  const [emailDraft, setEmailDraft] = useState('');
-  const [isSavingEmail, setIsSavingEmail] = useState(false);
-  const [emailError, setEmailError] = useState<string | null>(null);
+  // ── Inline profile edit state ─────────────────────────────
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState({
+    full_name: '',
+    phone: '',
+    brokerage: '',
+    email: '',
+    state_licensed: false,
+    license_number: '',
+    licensed_city: '',
+    licensed_state: '',
+  });
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   // ── Status-change state ───────────────────────────────────
   const [isChangingStatus, setIsChangingStatus] = useState(false);
@@ -190,15 +203,14 @@ export function AgentDetailsModal({
   useEffect(() => {
     if (agent) {
       setNotesDraft(agent.description || '');
-      setEmailDraft(agent.email || '');
     }
     setIsEditingNotes(false);
     setIsSavingNotes(false);
     setNotesError(null);
-    // Reset the email editor whenever a different agent is opened.
-    setIsEditingEmail(false);
-    setIsSavingEmail(false);
-    setEmailError(null);
+    // Reset the profile editor whenever a different agent is opened.
+    setIsEditingProfile(false);
+    setIsSavingProfile(false);
+    setProfileError(null);
     // Reset the add-listing form whenever a different agent is opened.
     setIsAddingListing(false);
     setNewListingAddress('');
@@ -242,35 +254,72 @@ export function AgentDetailsModal({
     setNotesError(null);
   };
 
-  // Normalize to lower/strip before sending so the local state matches what
-  // the backend stores (AgentUpdateRequest lowercases emails server-side).
-  const handleSaveEmail = async () => {
-    const email = emailDraft.trim().toLowerCase();
+  const updateProfileDraft = (patch: Partial<typeof profileDraft>) =>
+    setProfileDraft((prev) => ({ ...prev, ...patch }));
+
+  const startProfileEdit = () => {
+    setProfileDraft({
+      full_name: agent.full_name || '',
+      phone: agent.phone || '',
+      brokerage: agent.brokerage || '',
+      email: agent.email || '',
+      state_licensed: !!agent.state_licensed,
+      license_number: agent.license_number || '',
+      licensed_city: agent.licensed_city || '',
+      licensed_state: agent.licensed_state || '',
+    });
+    setProfileError(null);
+    setIsEditingProfile(true);
+  };
+
+  // Normalize to lower/strip before sending so local state matches what the
+  // backend stores (AgentUpdateRequest lowercases emails server-side).
+  const handleSaveProfile = async () => {
+    const fullName = profileDraft.full_name.trim();
+    const phone = profileDraft.phone.trim();
+    const email = profileDraft.email.trim().toLowerCase();
+    const licensedState = profileDraft.licensed_state.trim().toUpperCase();
+    if (!fullName || !phone) {
+      setProfileError('Name and phone are required.');
+      return;
+    }
     if (!email || !EMAIL_PATTERN.test(email)) {
-      setEmailError('Please enter a valid email address.');
+      setProfileError('Please enter a valid email address.');
+      return;
+    }
+    if (licensedState && licensedState.length !== 2) {
+      setProfileError('Licensed state must be a 2-letter abbreviation.');
       return;
     }
     if (!onSaveAgent) {
-      setIsEditingEmail(false);
+      setIsEditingProfile(false);
       return;
     }
-    setIsSavingEmail(true);
-    setEmailError(null);
+    setIsSavingProfile(true);
+    setProfileError(null);
     try {
-      await onSaveAgent(agent.id, { email });
-      setIsEditingEmail(false);
+      await onSaveAgent(agent.id, {
+        full_name: fullName,
+        phone,
+        brokerage: profileDraft.brokerage.trim() || null,
+        email,
+        state_licensed: profileDraft.state_licensed,
+        license_number: profileDraft.license_number.trim() || null,
+        licensed_city: profileDraft.licensed_city.trim() || null,
+        licensed_state: licensedState || null,
+      });
+      setIsEditingProfile(false);
     } catch (err) {
-      setEmailError(getErrorMessage(err));
+      setProfileError(getErrorMessage(err));
     } finally {
-      setIsSavingEmail(false);
+      setIsSavingProfile(false);
     }
   };
 
-  const handleCancelEmailEdit = () => {
-    if (isSavingEmail) return;
-    setEmailDraft(agent.email || '');
-    setIsEditingEmail(false);
-    setEmailError(null);
+  const handleCancelProfileEdit = () => {
+    if (isSavingProfile) return;
+    setIsEditingProfile(false);
+    setProfileError(null);
   };
 
   // Fire the status change immediately; keep the select disabled until the
@@ -350,96 +399,194 @@ export function AgentDetailsModal({
           <span class="truncate" title={agent.full_name}>{agent.full_name}</span>
           <Badge variant={getStatusBadgeVariant(currentStatus)} className="shrink-0">{currentStatus}</Badge>
         </h2>
-        <p class="text-xs text-base-content/60 uppercase tracking-wider mb-4">Agent Profile</p>
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <p class="text-xs text-base-content/60 uppercase tracking-wider">Agent Profile</p>
+          {onSaveAgent && !isEditingProfile && (
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              onClick={startProfileEdit}
+              data-testid="agent-profile-edit-btn"
+            >
+              Edit
+            </button>
+          )}
+        </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+        {isEditingProfile ? (
           <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Phone</span>
-            <p class="font-medium">{agent.phone || '-'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider flex items-center justify-between gap-2">
-              <span>Email</span>
-              {!isEditingEmail && (
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  onClick={() => {
-                    setEmailDraft(agent.email || '');
-                    setEmailError(null);
-                    setIsEditingEmail(true);
-                  }}
-                >
-                  Edit
-                </button>
-              )}
-            </span>
-            {isEditingEmail ? (
-              <div class="mt-1">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+              <FormField label="Full Name">
+                <TextInput
+                  type="text"
+                  value={profileDraft.full_name}
+                  onInput={(e: any) => updateProfileDraft({ full_name: e.currentTarget.value })}
+                  placeholder="Jane Smith"
+                  autoFocus
+                  data-testid="agent-edit-name"
+                />
+              </FormField>
+              <FormField label="Phone">
+                <TextInput
+                  type="tel"
+                  value={profileDraft.phone}
+                  onInput={(e: any) => updateProfileDraft({ phone: e.currentTarget.value })}
+                  placeholder="(615) 555-0123"
+                  data-testid="agent-edit-phone"
+                />
+              </FormField>
+              <FormField label="Brokerage">
+                <TextInput
+                  type="text"
+                  value={profileDraft.brokerage}
+                  onInput={(e: any) => updateProfileDraft({ brokerage: e.currentTarget.value })}
+                  placeholder="Brokerage name"
+                  data-testid="agent-edit-brokerage"
+                />
+              </FormField>
+              <FormField label="Email">
                 <TextInput
                   type="email"
-                  value={emailDraft}
-                  error={!!emailError}
-                  onInput={(e: any) => setEmailDraft(e.target.value)}
+                  value={profileDraft.email}
+                  onInput={(e: any) => updateProfileDraft({ email: e.currentTarget.value })}
                   onKeyDown={(e: any) => {
-                    if (e.key === 'Enter') handleSaveEmail();
-                    if (e.key === 'Escape') handleCancelEmailEdit();
+                    if (e.key === 'Enter') handleSaveProfile();
+                    if (e.key === 'Escape') handleCancelProfileEdit();
                   }}
-                  autoFocus
                   placeholder="agent@example.com"
+                  data-testid="agent-edit-email"
                 />
-                {emailError && <p class="text-error text-xs mt-1">{emailError}</p>}
-                <div class="flex gap-2 mt-2">
-                  <Button
-                    variant="success"
-                    size="xs"
-                    loading={isSavingEmail}
-                    disabled={!emailDraft.trim()}
-                    onClick={handleSaveEmail}
-                  >
-                    Save
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={handleCancelEmailEdit}
-                    disabled={isSavingEmail}
-                  >
-                    Cancel
-                  </Button>
+              </FormField>
+              <FormField label="License #">
+                <TextInput
+                  type="text"
+                  value={profileDraft.license_number}
+                  onInput={(e: any) => updateProfileDraft({ license_number: e.currentTarget.value })}
+                  placeholder="License number"
+                  data-testid="agent-edit-license-number"
+                />
+              </FormField>
+              <FormField label="Licensed In">
+                <div class="grid grid-cols-[1fr_5rem] gap-2">
+                  <TextInput
+                    type="text"
+                    value={profileDraft.licensed_city}
+                    onInput={(e: any) => updateProfileDraft({ licensed_city: e.currentTarget.value })}
+                    placeholder="City"
+                    data-testid="agent-edit-licensed-city"
+                  />
+                  <TextInput
+                    type="text"
+                    value={profileDraft.licensed_state}
+                    onInput={(e: any) =>
+                      updateProfileDraft({ licensed_state: e.currentTarget.value.toUpperCase() })
+                    }
+                    placeholder="ST"
+                    maxLength={2}
+                    data-testid="agent-edit-licensed-state"
+                  />
                 </div>
+              </FormField>
+              <div class="sm:col-span-2">
+                <Toggle
+                  label="Licensed"
+                  checked={profileDraft.state_licensed}
+                  onChange={(checked) => updateProfileDraft({ state_licensed: checked })}
+                  size="sm"
+                  testId="agent-edit-licensed"
+                />
               </div>
-            ) : (
+            </div>
+            {profileError && <Alert variant="error" className="mt-3">{profileError}</Alert>}
+            <div class="flex gap-2 mt-3">
+              <Button
+                variant="success"
+                size="xs"
+                loading={isSavingProfile}
+                disabled={isSavingProfile}
+                onClick={handleSaveProfile}
+                data-testid="agent-profile-save-btn"
+              >
+                Save
+              </Button>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={handleCancelProfileEdit}
+                disabled={isSavingProfile}
+                data-testid="agent-profile-cancel-btn"
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Phone</span>
+              <p class="font-medium flex items-center gap-2">
+                <span>{agent.phone || '-'}</span>
+                {agent.phone_type && (
+                  <Badge
+                    variant={
+                      agent.phone_type === 'broker'
+                        ? 'warning'
+                        : agent.phone_type === 'directory'
+                          ? 'info'
+                          : 'ghost'
+                    }
+                    size="xs"
+                  >
+                    {agent.phone_type === 'broker'
+                      ? 'Broker'
+                      : agent.phone_type === 'directory'
+                        ? 'Directory'
+                        : 'Direct'}
+                  </Badge>
+                )}
+              </p>
+              {agent.phone_secondary && (
+                <p class="text-xs text-base-content/60 mt-1">
+                  Alt: {agent.phone_secondary}
+                </p>
+              )}
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Brokerage</span>
+              <p class="font-medium">{agent.brokerage || '-'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Email</span>
               <p class="font-medium break-words">{agent.email || '-'}</p>
-            )}
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed</span>
+              <p class="font-medium">{agent.state_licensed ? 'Yes' : 'No'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">License #</span>
+              <p class="font-medium">{agent.license_number || '-'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed In</span>
+              <p class="font-medium">
+                {agent.licensed_city || agent.licensed_state
+                  ? [agent.licensed_city, agent.licensed_state].filter(Boolean).join(', ')
+                  : '-'}
+              </p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Last Contacted</span>
+              <p class="font-medium">
+                {agent.last_contacted_at ? formatLocalDate(agent.last_contacted_at) : '-'}
+              </p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Created At</span>
+              <p class="font-medium">{formatLocalDate(agent.created_at)}</p>
+            </div>
           </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed</span>
-            <p class="font-medium">{agent.state_licensed ? 'Yes' : 'No'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">License #</span>
-            <p class="font-medium">{agent.license_number || '-'}</p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Licensed In</span>
-            <p class="font-medium">
-              {agent.licensed_city || agent.licensed_state
-                ? [agent.licensed_city, agent.licensed_state].filter(Boolean).join(', ')
-                : '-'}
-            </p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Last Contacted</span>
-            <p class="font-medium">
-              {agent.last_contacted_at ? formatLocalDate(agent.last_contacted_at) : '-'}
-            </p>
-          </div>
-          <div>
-            <span class="text-xs text-base-content/60 uppercase tracking-wider">Created At</span>
-            <p class="font-medium">{formatLocalDate(agent.created_at)}</p>
-          </div>
-        </div>
+        )}
 
         {/* Status change — convenient pipeline move from the profile view */}
         <div class="mt-4 flex flex-col sm:flex-row sm:items-end gap-3">

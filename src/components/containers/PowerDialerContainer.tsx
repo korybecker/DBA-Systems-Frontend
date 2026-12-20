@@ -23,12 +23,21 @@ import {
   apiCreateLead,
   apiGetAgents,
   apiGetAgentEvents,
+  apiGetBuyers,
   apiGetLeadsFiltered,
   apiUpdateAgent,
   apiRecordAgentNoAnswer,
+  apiRecordBuyerNoAnswer,
+  apiMoveBuyer,
+  apiDeleteBuyer,
   apiRecordVerbalOffer,
   apiQualifyBuyerFromLead,
   AGENT_CALL_AGAIN_LIST_ID,
+  AGENT_NURTURE_LIST_ID,
+  BUYER_ACTIVE_DEALS_LIST_ID,
+  BUYER_CALL_AGAIN_LIST_ID,
+  BUYER_NO_ANSWER_LIST_ID,
+  BUYER_NURTURE_LIST_ID,
   PROSPECT_NURTURE_LIST_ID,
   PROSPECT_CALL_AGAIN_LIST_ID,
   NO_ANSWER_LIST_ID,
@@ -36,21 +45,38 @@ import {
   FACEBOOK_NO_ANSWER_LIST_ID,
   type CampaignList,
 } from '../../api/client';
-import type { Lead } from '../../lib/types';
+import type { Buyer, Lead } from '../../lib/types';
 import type { RecurrenceConfig } from '../../lib/recurrence';
 import { useVoice } from '../../hooks/useVoice';
 import { useDisclosure } from '../../hooks/useDisclosure';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
-import { canUseOfferTools } from '../../lib/auth';
-import { LEAD_SOURCES } from '../../hooks/useLeads';
+import { canUseOfferTools, isAdmin } from '../../lib/auth';
+import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
+import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../../lib/campaignLists';
 import { centsToDollars, formatPrice } from '../../lib/format';
 import { Alert } from '../ui';
 
 export interface PowerDialerContainerProps {
   listId: string;
   isAgentList?: boolean;
-  /** Buyer-list queue: offer "Qualify to Buyer" (adds to the Buyers page). */
+  /** Legacy buyer-intent lead queue: offer "Qualify to Buyer". */
   isBuyerList?: boolean;
+  /** First-class buyer queue (buyers table). */
+  isBuyerEntity?: boolean;
+  /** Optional "City, ST" market scope for the queue. */
+  market?: string | null;
+  /**
+   * Filtered/ad-hoc queue launched from an "All" view. The queue is built
+   * from page filters instead of a campaign list; No Answer/Call Again are
+   * hidden and dispositions never move a contact out of an existing list.
+   */
+  adHoc?: boolean;
+  /** Buyer search filter carried into an ad-hoc buyer queue. */
+  search?: string | null;
+  /** Buyer type filter carried into an ad-hoc buyer queue. */
+  buyerType?: string | null;
+  /** Buyer source filter carried into an ad-hoc buyer queue. */
+  buyerSource?: string | null;
 }
 
 /**
@@ -116,6 +142,65 @@ const isActiveCallStatus = (status: string | undefined) =>
   ['dialing', 'ringing', 'connected'].includes(status || '');
 
 /**
+ * Adapter: the dialer presenter is Lead-shaped. Buyers are first-class records
+ * with no lead fields, so project a buyer into the view model the presenter
+ * needs (name as the title, markets/email as the subtitle, dial stats/counts).
+ */
+function buyerToDialerEntity(buyer: Buyer): Lead {
+  const marketLabel = buyer.is_nationwide
+    ? 'Nationwide buyer'
+    : buyer.markets
+        .map((m) => (m.city ? `${m.city}, ${m.state}` : `${m.state} (statewide)`))
+        .join(' · ');
+  return {
+    id: buyer.id,
+    source_url: buyer.facebook_url,
+    address: buyer.full_name,
+    listed_price: null,
+    arv_override: null,
+    owner_name: marketLabel || null,
+    owner_phone: buyer.phone,
+    owner_email: buyer.email,
+    lead_source: buyer.source,
+    agent_id: null,
+    list_id: buyer.list_id,
+    facebook_ad_id: null,
+    facebook_adset_id: null,
+    facebook_adset_name: null,
+    facebook_ad_name: null,
+    ad_creative_media_type: null,
+    ad_creative_label: null,
+    beds: null,
+    baths: null,
+    sqft: null,
+    year_built: null,
+    dom: null,
+    price_cuts: null,
+    raw_description: null,
+    notes: buyer.notes ?? null,
+    kanban_stage: 'Buyer',
+    estimated_repairs: null,
+    hvac_condition: null,
+    roof_condition: null,
+    motivation_level: null,
+    offer_type: null,
+    loi_pdf_path: null,
+    offer_submitted_at: null,
+    contract_signed_at: null,
+    verbal_offer_given_at: null,
+    verbal_offer_given_by: null,
+    next_follow_up_at: null,
+    potential_contacts: null,
+    last_inbound_call_at: buyer.last_inbound_call_at,
+    call_count: buyer.call_count,
+    answered_count: buyer.answered_count,
+    no_answer_count: buyer.no_answer_count,
+    created_at: buyer.created_at,
+    updated_at: buyer.updated_at,
+  };
+}
+
+/**
  * One recorded forward move in the dialer queue. Going backward pops the last
  * entry and rewinds the index to view the previous entity — history is
  * navigation-only, never an undo of the action that advanced the queue.
@@ -126,7 +211,17 @@ interface DialerHistoryEntry {
 }
 
 export function PowerDialerContainer(props: PowerDialerContainerProps) {
-  const { listId, isAgentList = false, isBuyerList = false } = props;
+  const {
+    listId,
+    isAgentList = false,
+    isBuyerList = false,
+    isBuyerEntity = false,
+    market = null,
+    adHoc = false,
+    search = null,
+    buyerType = null,
+    buyerSource = null,
+  } = props;
 
   const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits, clearSentDigits } = useVoice();
 
@@ -134,6 +229,15 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [queueIndex, setQueueIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Paged queue loading: the endpoints clamp per_page to 100, so All-view
+  // ad-hoc queues (and large lists) fetch the next page as the operator
+  // approaches the end instead of silently stopping at the first 100.
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMorePages, setHasMorePages] = useState(false);
+  const nextPageRef = useRef(2);
+  const hasMorePagesRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const fetchGenerationRef = useRef(0);
 
   // Custom agent campaign lists for the dialer's pick/create control. Loaded
   // only in agent mode; the dialer itself is scoped to the URL's list.
@@ -332,11 +436,22 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (!targetPhone) return;
 
     if (isAgentList) {
-      makeCall(targetPhone, { agentId: currentEntity.id });
+      makeCall(targetPhone, {
+        agentId: currentEntity.id,
+        ...(adHoc ? { dialMode: 'adhoc' as const } : {}),
+      });
+    } else if (isBuyerEntity) {
+      makeCall(targetPhone, {
+        buyerId: currentEntity.id,
+        ...(adHoc ? { dialMode: 'adhoc' as const } : {}),
+      });
     } else {
-      makeCall(targetPhone, { leadId: currentEntity.id });
+      makeCall(targetPhone, {
+        leadId: currentEntity.id,
+        ...(adHoc ? { dialMode: 'adhoc' as const } : {}),
+      });
     }
-  }, [queue, queueIndex, isAgentList, makeCall]);
+  }, [queue, queueIndex, isAgentList, isBuyerEntity, adHoc, makeCall]);
 
   // 👈 FIX: Auto-Dial Effect with Synchronous Guard & Duplicate Protection
   useEffect(() => {
@@ -393,53 +508,175 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setEmailSaveError(false);
   }, [queue, queueIndex, isAgentList]);
 
-  // ── Fetch leads or agents on mount / listId change ─────────
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchData() {
-      setLoading(true);
-      setError(null);
-      setQueueIndex(0);
-      lastDialedIndexRef.current = null;
-      // New list = fresh navigation history (old entries reference stale data)
-      historyRef.current = [];
-      setCanGoBack(false);
-
-      try {
-        const data = isAgentList
-          ? await apiGetAgents({
-              list_id: listId,
-              per_page: 100,
-              ...(listId.startsWith('agent-') ? {} : { status: 'Cold' }),
-            })
-          : await apiGetLeadsFiltered({
+  // ── Fetch the queue (page 1, then incrementally on demand) ─────────
+  const fetchQueuePage = useCallback(
+    async (page: number): Promise<{ items: any[]; pages: number }> => {
+      if (isBuyerEntity) {
+        const data = await apiGetBuyers({
+          page,
+          per_page: 100,
+          ...(adHoc
+            ? {
+                market: market || undefined,
+                search: search || undefined,
+                buyer_type: buyerType || undefined,
+                source: buyerSource || undefined,
+                // Stable page order; dialing stamps last_contacted_at.
+                queue_order: true,
+              }
+            : { list_id: listId, market: market || undefined }),
+        });
+        return {
+          items: (data.items || []).map((buyer) => buyerToDialerEntity(buyer as Buyer)),
+          pages: data.pages ?? 1,
+        };
+      }
+      if (isAgentList) {
+        const data = await apiGetAgents({
+          page,
+          per_page: 100,
+          ...(adHoc
+            ? {
+                market: market || undefined,
+                // Non-destructive global view: never re-dial the freshly
+                // scraped City/State queues (auto_prune market lists).
+                exclude_market_lists: true,
+                // Stable page order; dialing stamps last_contacted_at.
+                queue_order: true,
+              }
+            : {
+                list_id: listId,
+                ...(listId.startsWith('agent-') ? {} : { status: 'Cold' }),
+              }),
+        });
+        return { items: data.items || [], pages: data.pages ?? 1 };
+      }
+      const data = await apiGetLeadsFiltered({
+        page,
+        per_page: 100,
+        ...(adHoc
+          ? {
+              // Ad-hoc prospect queues mirror the All Prospects view: seller
+              // prospects in the Prospect stage, optionally scoped by market.
+              stage: 'Prospect',
+              buyer_intent: false,
+              market: market || undefined,
+            }
+          : {
               // A-series decision 1 (Option 1): the Facebook queues carry raw
               // inbound leads in kanban_stage 'Ingested', so the prospect-only
               // stage filter would leave the speed-to-lead queue empty. These
               // lists never hold later-pipeline stages, so no leak is possible.
               ...(FACEBOOK_DIAL_LISTS.has(listId) ? {} : { stage: 'Prospect' }),
+              buyer_intent: false,
               list_id: listId,
-            });
+            }),
+      });
+      return { items: data.items || [], pages: data.pages ?? 1 };
+    },
+    [
+      listId,
+      isAgentList,
+      isBuyerEntity,
+      adHoc,
+      market,
+      search,
+      buyerType,
+      buyerSource,
+    ],
+  );
 
-        if (!cancelled) {
-          setQueue(data.items || []);
-          setLoading(false);
-        }
+  useEffect(() => {
+    let cancelled = false;
+    const generation = ++fetchGenerationRef.current;
+
+    async function fetchFirstPage() {
+      setLoading(true);
+      setError(null);
+      setQueue([]);
+      setQueueIndex(0);
+      lastDialedIndexRef.current = null;
+      nextPageRef.current = 2;
+      hasMorePagesRef.current = false;
+      loadingMoreRef.current = false;
+      setHasMorePages(false);
+      setLoadingMore(false);
+      // New list = fresh navigation history (old entries reference stale data)
+      historyRef.current = [];
+      setCanGoBack(false);
+
+      // Decision: a filtered All queue needs at least one real filter. This is
+      // also enforced by hiding Start Dialing on the source pages; the guard
+      // here blocks hand-typed /dialer/all URLs from queueing the whole DB.
+      if (adHoc && !market && !search && !buyerType && !buyerSource) {
+        setError(
+          'Select at least one filter on the All view before starting an ad-hoc dialing session.',
+        );
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const { items, pages } = await fetchQueuePage(1);
+        if (cancelled || generation !== fetchGenerationRef.current) return;
+        setQueue(items);
+        const more = pages > 1;
+        hasMorePagesRef.current = more;
+        setHasMorePages(more);
+        setLoading(false);
       } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unknown error');
-          setLoading(false);
-        }
+        if (cancelled || generation !== fetchGenerationRef.current) return;
+        setError(err instanceof Error ? err.message : 'Unknown error');
+        setLoading(false);
       }
     }
 
-    fetchData();
+    fetchFirstPage();
 
     return () => {
       cancelled = true;
     };
-  }, [listId, isAgentList]);
+  }, [fetchQueuePage]);
+
+  const loadMoreQueue = useCallback(async () => {
+    if (!hasMorePagesRef.current || loadingMoreRef.current) return;
+    const generation = fetchGenerationRef.current;
+    const page = nextPageRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const { items, pages } = await fetchQueuePage(page);
+      if (generation !== fetchGenerationRef.current) return;
+      setQueue((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...items.filter((item) => !seen.has(item.id))];
+      });
+      nextPageRef.current = page + 1;
+      const more = page < pages;
+      hasMorePagesRef.current = more;
+      setHasMorePages(more);
+    } catch (err) {
+      if (generation !== fetchGenerationRef.current) return;
+      // Keep the already-loaded queue usable; stop paging rather than retrying
+      // in a loop against an endpoint that just failed.
+      console.error('Failed to load the next dialer page:', err);
+      hasMorePagesRef.current = false;
+      setHasMorePages(false);
+    } finally {
+      if (generation === fetchGenerationRef.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [fetchQueuePage]);
+
+  // Prefetch a few rows before the end so Next/auto-dial never hits a gap.
+  useEffect(() => {
+    if (queue.length === 0) return;
+    if (queueIndex >= queue.length - 3) {
+      void loadMoreQueue();
+    }
+  }, [queue.length, queueIndex, loadMoreQueue]);
 
   // ── Fetch custom campaign lists (agent mode picker) ────────
   useEffect(() => {
@@ -508,6 +745,35 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     };
   }, [queueIndex, queue, isAgentList]);
 
+  // ── Active Deals preservation ──────────────────────────────
+  // Decision: an entity already in Active Deals is never demoted to Nurture
+  // by a follow-up/Nurture action, in any dialer mode. The event (or notes)
+  // still gets created; only list/status membership is left alone.
+  const isEntityInActiveDeals = useCallback(
+    (entity: any): boolean => {
+      if (!entity) return false;
+      if (isAgentList) {
+        return isAgentInActiveDeals(entity);
+      }
+      if (isBuyerEntity) {
+        return isBuyerInActiveDeals(entity);
+      }
+      // Leads have no Active Deals list; "in Active Deals" means the lead has
+      // advanced into the acquisition board (KANBAN_STAGES excludes the
+      // pre-pipeline Prospect / Agent Listing stages).
+      return (
+        typeof entity.kanban_stage === 'string' &&
+        (KANBAN_STAGES as readonly string[]).includes(entity.kanban_stage)
+      );
+    },
+    [isAgentList, isBuyerEntity],
+  );
+
+  const findQueueEntity = useCallback(
+    (entityId: string) => queue.find((item) => item.id === entityId) || null,
+    [queue],
+  );
+
   // ── Disposition handler ────────────────────────────────────
   const handleDisposition = useCallback(async (entityId: string, newStage: string) => {
     autoHangup();
@@ -550,28 +816,65 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (isAgentList && agentHasUpcomingEvent) return;
     tagDisposition('Answered');
     clearTimer();
+    const preserveActiveDeal = isEntityInActiveDeals(findQueueEntity(entityId));
     try {
       if (isAgentList) {
-        const updated = await apiUpdateAgent(entityId, {
-          connection_status: 'Nurture',
-          list_id: 'agent-nurture-list',
-          description: notesDraft,
-          last_contacted_at: new Date().toISOString(),
-        });
-        updateQueueEntity(entityId, {
-          connection_status: 'Nurture',
-          list_id: updated.list_id ?? 'agent-nurture-list',
-          description: notesDraft,
-        });
+        if (preserveActiveDeal) {
+          // Already in Active Deals: save the notes but do not change the
+          // pipeline list/status. The generic success message is replaced
+          // below so the operator sees why nothing moved.
+          await apiUpdateAgent(entityId, { description: notesDraft });
+          updateQueueEntity(entityId, { description: notesDraft });
+        } else {
+          const updated = await apiUpdateAgent(entityId, {
+            connection_status: 'Nurture',
+            list_id: AGENT_NURTURE_LIST_ID,
+            description: notesDraft,
+            last_contacted_at: new Date().toISOString(),
+          });
+          updateQueueEntity(entityId, {
+            connection_status: 'Nurture',
+            list_id: updated.list_id ?? AGENT_NURTURE_LIST_ID,
+            description: notesDraft,
+          });
+        }
+      } else if (isBuyerEntity) {
+        if (preserveActiveDeal) {
+          // Already in Active Deals: keep the list while persisting notes.
+          const updated = await apiMoveBuyer(
+            entityId, BUYER_ACTIVE_DEALS_LIST_ID, notesDraft,
+          );
+          updateQueueEntity(entityId, {
+            notes: updated.notes ?? notesDraft,
+            last_contacted_at: updated.last_contacted_at,
+          });
+        } else {
+          const updated = await apiMoveBuyer(entityId, BUYER_NURTURE_LIST_ID, notesDraft);
+          updateQueueEntity(entityId, {
+            list_id: updated.list_id ?? BUYER_NURTURE_LIST_ID,
+            notes: updated.notes ?? notesDraft,
+            last_contacted_at: updated.last_contacted_at,
+          });
+        }
       } else {
-        const updated = await apiUpdateLead(entityId, {
-          list_id: PROSPECT_NURTURE_LIST_ID,
-          notes: notesDraft,
-        });
-        updateQueueEntity(entityId, {
-          list_id: updated.list_id ?? PROSPECT_NURTURE_LIST_ID,
-          notes: notesDraft,
-        });
+        if (preserveActiveDeal) {
+          await apiUpdateLead(entityId, { notes: notesDraft });
+          updateQueueEntity(entityId, { notes: notesDraft });
+        } else {
+          const updated = await apiUpdateLead(entityId, {
+            list_id: PROSPECT_NURTURE_LIST_ID,
+            notes: notesDraft,
+          });
+          updateQueueEntity(entityId, {
+            list_id: updated.list_id ?? PROSPECT_NURTURE_LIST_ID,
+            notes: notesDraft,
+          });
+        }
+      }
+      if (preserveActiveDeal) {
+        setActionSuccessMessage(
+          'Already in Active Deals — notes saved, list left unchanged.',
+        );
       }
       pushHistory({ index: queueIndex });
       setQueueIndex((prev) => prev + 1);
@@ -579,8 +882,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to move to Nurture');
     }
   }, [
-    isAgentList, agentHasUpcomingEvent, tagDisposition, clearTimer, notesDraft,
-    updateQueueEntity, pushHistory, queueIndex,
+    isAgentList, isBuyerEntity, agentHasUpcomingEvent, tagDisposition, clearTimer, notesDraft,
+    updateQueueEntity, pushHistory, queueIndex, isEntityInActiveDeals, findQueueEntity,
   ]);
 
   // ── Call Again ─────────────────────────────────────────────
@@ -600,6 +903,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           list_id: updated.list_id ?? AGENT_CALL_AGAIN_LIST_ID,
           description: notesDraft,
         });
+      } else if (isBuyerEntity) {
+        const updated = await apiMoveBuyer(entityId, BUYER_CALL_AGAIN_LIST_ID, notesDraft);
+        updateQueueEntity(entityId, {
+          list_id: updated.list_id ?? BUYER_CALL_AGAIN_LIST_ID,
+          notes: updated.notes ?? notesDraft,
+          last_contacted_at: updated.last_contacted_at,
+        });
       } else {
         const updated = await apiUpdateLead(entityId, {
           list_id: PROSPECT_CALL_AGAIN_LIST_ID,
@@ -615,7 +925,26 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to move to Call Again');
     }
-  }, [isAgentList, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
+  }, [isAgentList, isBuyerEntity, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
+
+  // ── Send buyer to Active Deals (qualified pool) ────────────
+  // Explicit qualification action in the buyer power dialer: moves the buyer
+  // to the buyer Active Deals queue and persists the dialer notes draft. The
+  // entity stays on screen with a success message (same pattern as offer /
+  // campaign-list moves) so the operator can confirm, then hit Next Lead.
+  const handleSendBuyerToActiveDeals = useCallback(async (buyerId: string) => {
+    try {
+      const updated = await apiMoveBuyer(buyerId, BUYER_ACTIVE_DEALS_LIST_ID, notesDraft);
+      updateQueueEntity(buyerId, {
+        list_id: updated.list_id ?? BUYER_ACTIVE_DEALS_LIST_ID,
+        notes: updated.notes ?? notesDraft,
+        last_contacted_at: updated.last_contacted_at,
+      });
+      setActionSuccessMessage('Buyer sent to Active Deals.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send buyer to Active Deals');
+    }
+  }, [notesDraft, updateQueueEntity]);
 
   // ── Custom campaign-list move (agent mode) ─────────────────
   // Assigning a custom list replaces the agent's current pipeline list (the
@@ -768,6 +1097,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     try {
       const targetId = isAgentList ? agentId : leadId;
       if (!targetId) return;
+      const preserveActiveDeal = isEntityInActiveDeals(findQueueEntity(targetId));
 
       if (isAgentList) {
         await apiCreateEvent({
@@ -784,17 +1114,24 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
             : {}),
         });
 
-        await apiUpdateAgent(targetId, {
-          connection_status: 'Nurture',
-          list_id: 'agent-nurture-list',
-          description: notesDraft,
-          last_contacted_at: new Date().toISOString(),
-        });
-        updateQueueEntity(targetId, {
-          connection_status: 'Nurture',
-          list_id: 'agent-nurture-list',
-          description: notesDraft,
-        });
+        if (preserveActiveDeal) {
+          // Active Deals is protected: create the event and save notes, but
+          // leave the agent's pipeline list/status untouched.
+          await apiUpdateAgent(targetId, { description: notesDraft });
+          updateQueueEntity(targetId, { description: notesDraft });
+        } else {
+          const updated = await apiUpdateAgent(targetId, {
+            connection_status: 'Nurture',
+            list_id: AGENT_NURTURE_LIST_ID,
+            description: notesDraft,
+            last_contacted_at: new Date().toISOString(),
+          });
+          updateQueueEntity(targetId, {
+            connection_status: 'Nurture',
+            list_id: updated.list_id ?? AGENT_NURTURE_LIST_ID,
+            description: notesDraft,
+          });
+        }
         // The new Pending event is the partner's follow-up; the Nurture
         // (no follow-up) action must stay disabled for this agent.
         setAgentHasUpcomingEvent(true);
@@ -802,14 +1139,21 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         // Match the agent behavior: a scheduled follow-up parks the prospect
         // in Nurture so the source queue cannot dial them again before the
         // event. buyer_intent survives this move (migration 067).
-        const updated = await apiUpdateLead(targetId, {
-          notes: notesDraft,
-          list_id: PROSPECT_NURTURE_LIST_ID,
-        });
-        updateQueueEntity(targetId, {
-          notes: notesDraft,
-          list_id: updated.list_id ?? PROSPECT_NURTURE_LIST_ID,
-        });
+        // Active-pipeline leads are exempt: the event and next_follow_up_at
+        // are recorded without demoting the lead into the prospect queue.
+        if (preserveActiveDeal) {
+          await apiUpdateLead(targetId, { notes: notesDraft });
+          updateQueueEntity(targetId, { notes: notesDraft });
+        } else {
+          const updated = await apiUpdateLead(targetId, {
+            notes: notesDraft,
+            list_id: PROSPECT_NURTURE_LIST_ID,
+          });
+          updateQueueEntity(targetId, {
+            notes: notesDraft,
+            list_id: updated.list_id ?? PROSPECT_NURTURE_LIST_ID,
+          });
+        }
 
         if (recurrence) {
           // Recurring series: the backend materializes the instances and
@@ -846,7 +1190,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to schedule follow-up');
     }
-  }, [isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex]);
+  }, [
+    isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity,
+    queueIndex, isEntityInActiveDeals, findQueueEntity,
+  ]);
 
   // ── Add Pocket Listing Handler ──────────────────────────────
   const handleAddPocketListing = useCallback(async () => {
@@ -932,6 +1279,22 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         return;
       }
 
+      if (isBuyerEntity) {
+        // Same contract as agents, scoped to buyers. The market is not part of
+        // the counter write; it scopes the queue floor when the No Answer list
+        // is re-entered from the Buyers page.
+        const updated = await apiRecordBuyerNoAnswer(entityId, market, notesDraft);
+        updateQueueEntity(entityId, {
+          list_id: updated.list_id ?? BUYER_NO_ANSWER_LIST_ID,
+          no_answer_count: updated.no_answer_count ?? 0,
+          notes: updated.notes ?? notesDraft,
+          last_contacted_at: updated.last_contacted_at,
+        });
+        pushHistory({ index: queueIndex });
+        setQueueIndex((prev) => prev + 1);
+        return;
+      }
+
       // Option B (A-series decision 1): Facebook inbound leads keep a DIALABLE
       // no-answer list so they are reworked after the main list finishes; all
       // other prospect lists keep the generic batch-text-only No Answer list.
@@ -947,7 +1310,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reassign No Answer');
     }
-  }, [isAgentList, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex, queue]);
+  }, [isAgentList, isBuyerEntity, market, notesDraft, tagDisposition, clearTimer, pushHistory, updateQueueEntity, queueIndex, queue]);
 
   // ── Dead (trash) handler ──────────────────────────────────
   // 'Dead' is not a disposition — the VALID_DISPOSITIONS registry dropped it
@@ -955,12 +1318,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // soft-deletes the entity into the trash page instead of tagging the call.
   // The confirm() gate mirrors the leads/agents pages' trash pattern.
   const handleDead = useCallback(async (entityId: string) => {
-    if (!confirm(isAgentList ? 'Move this agent to trash?' : 'Move this lead to trash?')) return;
+    if (!confirm(isAgentList ? 'Move this agent to trash?' : isBuyerEntity ? 'Move this buyer to trash?' : 'Move this lead to trash?')) return;
     autoHangup();
     clearTimer();
     try {
       if (isAgentList) {
         await apiDeleteAgent(entityId);
+      } else if (isBuyerEntity) {
+        await apiDeleteBuyer(entityId);
       } else {
         await apiDeleteLead(entityId);
       }
@@ -969,7 +1334,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to move to trash');
     }
-  }, [isAgentList, autoHangup, clearTimer, pushHistory, queueIndex]);
+  }, [isAgentList, isBuyerEntity, autoHangup, clearTimer, pushHistory, queueIndex]);
 
   // ── Verify Contact handler ──────────────────────────────
   const handleVerifyContact = useCallback(async (entityId: string, name: string, phone: string) => {
@@ -1038,10 +1403,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const handleBack = useCallback(() => {
     if (isAgentList) {
       window.location.href = '/agents';
+    } else if (isBuyerEntity) {
+      window.location.href = '/buyers';
     } else {
       window.location.href = '/prospects';
     }
-  }, [isAgentList]);
+  }, [isAgentList, isBuyerEntity]);
 
   // ── Compute derived values and Map Entity to Lead interface ──
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;
@@ -1053,6 +1420,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // offers Qualify to Buyer.
   const currentIsBuyerLead =
     !isAgentList &&
+    !isBuyerEntity &&
     Boolean((rawEntity as Lead | null)?.buyer_intent || isBuyerList);
 
   const progressPercent = queueLength > 0
@@ -1142,11 +1510,15 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         currentIndex={currentIndex}
         progressPercent={progressPercent}
         loading={loading}
+        isLoadingMore={loadingMore}
+        hasMorePages={hasMorePages}
+        adHoc={adHoc}
         notesDraft={notesDraft}
         onNotesChange={setNotesDraft}
         onDisposition={handleDisposition}
         isBuyerList={currentIsBuyerLead}
-        onQualifyBuyer={handleQualifyBuyer}
+        isBuyerEntity={isBuyerEntity}
+        onQualifyBuyer={isBuyerEntity ? undefined : handleQualifyBuyer}
         onQualifyToLead={handleQualifyToLead}
         onBack={handleBack}
         onOpenFollowUpModal={handleOpenFollowUpModal}
@@ -1154,11 +1526,19 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         onDead={handleDead}
         onNurture={handleNurture}
         onCallAgain={handleCallAgain}
+        onSendBuyerToActiveDeals={
+          isBuyerEntity ? handleSendBuyerToActiveDeals : undefined
+        }
+        isBuyerInActiveDeals={
+          isBuyerEntity && currentLead ? isBuyerInActiveDeals(currentLead) : false
+        }
         hasUpcomingEvent={agentHasUpcomingEvent}
         onVerifyContact={handleVerifyContact}
         onOpenOfferModal={offerModal.open}
         onRecordVerbalOffer={handleRecordVerbalOffer}
-        showOfferTools={canUseOfferTools.value}
+        showOfferTools={canUseOfferTools.value && !isBuyerEntity}
+        showFollowUp={!isBuyerEntity}
+        showDead={!isBuyerEntity || isAdmin.value}
         isRecordingVerbalOffer={isRecordingVerbalOffer}
         callStatus={callStatus}
         isMuted={isMuted}

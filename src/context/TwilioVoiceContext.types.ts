@@ -10,8 +10,11 @@ export type CallStatus =
 export interface CallOptions {
   leadId?: string;
   agentId?: string;
+  buyerId?: string;
   conferenceRoom?: string; // For Listen/Whisper/Barge
   role?: 'agent' | 'whisper' | 'barge'; // Conference role
+  /** Ad-hoc filtered queue: AMD must not rewrite list membership. */
+  dialMode?: 'queue' | 'adhoc';
 }
 
 export type CallDisposition =

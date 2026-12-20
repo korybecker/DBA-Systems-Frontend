@@ -1,38 +1,142 @@
 /**
  * frontend/src/hooks/useLeadImport.ts
  *
- * State and side effects for the Off-Market CSV bulk import page:
+ * State and side effects for the CSV bulk import page:
  * file reading/parsing, column preview, and the import POST itself.
+ *
+ * The same page serves two intake flows:
+ * - seller/prospect imports (default `/import`)
+ * - buyer imports launched from the Buyers page (`/import?mode=buyers`).
+ *   Buyer mode is locked to `is_buyer_list=true` and defaults the source to
+ *   Propwire Buyer, which is the cash-buyers export format.
+ *
+ * Reliability contract (import hardening, migration 075):
+ * every import carries a client-generated request_id. If the POST fails with
+ * an ambiguous error (network abort or a 408/502/503/504 from the Vercel
+ * proxy after its response timeout — while the backend may still commit), the
+ * hook polls GET /api/leads/import/status until the list shows up and shows
+ * the success state instead of a false "Import failed". The same request_id
+ * also makes a manual retry idempotent on the backend.
  */
 
-import { useState, useCallback } from 'preact/hooks';
-import { apiImportLeads } from '../api/client';
+import { useState, useCallback, useMemo } from 'preact/hooks';
+import {
+  APIError,
+  apiGetImportStatus,
+  apiImportLeads,
+  type BulkImportResponse,
+} from '../api/client';
 import { parseCsv } from '../lib/csv';
+import { LEAD_SOURCES } from './useLeads';
+
+export const BUYER_IMPORT_SOURCE = 'Propwire Buyer';
 
 export interface CsvColumn {
   name: string;
   sample: string;
 }
 
-export function useLeadImport() {
+export interface ImportResult {
+  list_id?: string;
+  list_name?: string;
+  imported_count: number;
+  skipped_count?: number;
+}
+
+export interface UseLeadImportOptions {
+  /** Buyer import launched from the Buyers page; locks the buyer-list flag. */
+  buyerMode?: boolean;
+}
+
+// Reconciling a gateway timeout: poll the status endpoint for up to 60s
+// (the backend finishes the big transaction well within that window).
+const RECONCILE_ATTEMPTS = 30;
+const RECONCILE_DELAY_MS = 2000;
+
+function generateImportRequestId(): string {
+  const cryptoObj = globalThis.crypto as Crypto | undefined;
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
+    return cryptoObj.randomUUID();
+  }
+  return `imp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function isAmbiguousImportFailure(err: unknown): boolean {
+  // fetch() network failures reject with TypeError, not APIError.
+  if (!(err instanceof APIError)) return true;
+  return [408, 502, 503, 504].includes(err.status);
+}
+
+async function reconcileImport(requestId: string): Promise<BulkImportResponse | null> {
+  for (let attempt = 0; attempt < RECONCILE_ATTEMPTS; attempt++) {
+    if (attempt > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, RECONCILE_DELAY_MS));
+    }
+    try {
+      const status = await apiGetImportStatus(requestId);
+      if (status.status === 'completed') {
+        return {
+          list_id: status.list_id ?? '',
+          list_name: status.list_name ?? '',
+          imported_count: status.imported_count ?? 0,
+          lead_ids: [],
+          request_id: requestId,
+          skipped_count: 0,
+        };
+      }
+    } catch (err) {
+      // 401 already redirected; 403 means this user cannot see the import.
+      if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
+        return null;
+      }
+      // Transient poll failure: keep trying until the attempt budget runs out.
+    }
+  }
+  return null;
+}
+
+export function useLeadImport(options: UseLeadImportOptions = {}) {
+  const buyerMode = options.buyerMode ?? false;
   const [listName, setListName] = useState('');
-  const [isBuyerList, setIsBuyerList] = useState(false);
-  // Required default source: a CSV without a `lead_source` column used to
-  // import NULL rows that later surfaced as "Unknown" in Source ROI. The
-  // operator now attributes the list once and every unattributed row inherits
-  // it.
-  const [defaultSource, setDefaultSource] = useState('');
+  const [isBuyerList, setIsBuyerList] = useState(buyerMode);
+  // Buyer imports default to the Propwire cash-buyers source so a buyer CSV
+  // never lands unattributed (and the backend buyer adapter keeps it).
+  const [defaultSource, setDefaultSource] = useState(
+    buyerMode ? BUYER_IMPORT_SOURCE : '',
+  );
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsedColumns, setParsedColumns] = useState<CsvColumn[]>([]);
   const [parsedRowCount, setParsedRowCount] = useState(0);
   const [parsedRows, setParsedRows] = useState<Record<string, string>[]>([]);
   const [isImporting, setIsImporting] = useState(false);
-  const [importResult, setImportResult] = useState<{ imported_count: number } | null>(null);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Seller sources stay canonical; the buyer export value is only offered when
+  // the buyer flag is on, because it is not a generic seller source.
+  const sourceOptions = useMemo<readonly string[]>(
+    () =>
+      isBuyerList && !(LEAD_SOURCES as readonly string[]).includes(BUYER_IMPORT_SOURCE)
+        ? [...LEAD_SOURCES, BUYER_IMPORT_SOURCE]
+        : LEAD_SOURCES,
+    [isBuyerList],
+  );
+
+  const handleBuyerListChange = useCallback((value: boolean) => {
+    setIsBuyerList(value);
+    // Switching into buyer mode should not leave the required source blank;
+    // switching out must not keep a buyer-only option selected.
+    setDefaultSource((current) => {
+      if (value) return current || BUYER_IMPORT_SOURCE;
+      return current === BUYER_IMPORT_SOURCE ? '' : current;
+    });
+  }, []);
 
   const handleFileSelect = useCallback((selectedFile: File) => {
     setFileName(selectedFile.name);
     setImportResult(null);
+    setPendingNotice(null);
     setError(null);
 
     const reader = new FileReader();
@@ -55,7 +159,9 @@ export function useLeadImport() {
 
     setIsImporting(true);
     setError(null);
+    setPendingNotice(null);
     setImportResult(null);
+    const requestId = generateImportRequestId();
 
     try {
       const leads = parsedRows.map((row) => ({
@@ -74,10 +180,33 @@ export function useLeadImport() {
         raw_description: row['raw_description'] || null,
       }));
 
-      const result = await apiImportLeads(listName, leads, { isBuyerList });
-      setImportResult({ imported_count: result.imported_count });
+      const result = await apiImportLeads(listName, leads, { isBuyerList, requestId });
+      setImportResult({
+        list_id: result.list_id,
+        list_name: result.list_name,
+        imported_count: result.imported_count,
+        skipped_count: result.skipped_count ?? 0,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An unexpected error occurred');
+      if (isAmbiguousImportFailure(err)) {
+        // The proxy may have timed out while the backend committed — verify
+        // against the server before reporting failure.
+        const reconciled = await reconcileImport(requestId);
+        if (reconciled) {
+          setImportResult({
+            list_id: reconciled.list_id,
+            list_name: reconciled.list_name,
+            imported_count: reconciled.imported_count,
+            skipped_count: reconciled.skipped_count ?? 0,
+          });
+        } else {
+          setPendingNotice(
+            'The import is still processing on the server. Check Campaign Lists in a moment before retrying.',
+          );
+        }
+      } else {
+        setError(err instanceof Error ? err.message : 'An unexpected error occurred');
+      }
     } finally {
       setIsImporting(false);
     }
@@ -86,15 +215,20 @@ export function useLeadImport() {
   return {
     listName,
     isBuyerList,
+    isBuyerMode: buyerMode,
+    sourceOptions,
     defaultSource,
     fileName,
     parsedColumns,
     parsedRowCount,
     isImporting,
     importResult,
+    pendingNotice,
     error,
+    backHref: buyerMode ? '/buyers' : '/prospects',
+    backLabel: buyerMode ? 'Back to Buyers' : 'Back to Prospects',
     onListNameChange: setListName,
-    onBuyerListChange: setIsBuyerList,
+    onBuyerListChange: handleBuyerListChange,
     onDefaultSourceChange: setDefaultSource,
     onFileSelect: handleFileSelect,
     onImport: handleImport,

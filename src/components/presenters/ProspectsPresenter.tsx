@@ -23,7 +23,8 @@ import { SmsBatchComposer } from '../common/SmsBatchComposer';
 import { SourceProspectsModal, type SourceProspectsModalProps } from './SourceProspectsModal';
 import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import { FACEBOOK_NO_ANSWER_LIST_ID } from '../../api/client';
-import type { Lead, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
+import { AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
+import type { Lead, Market, SmsBatchRecipient, SmsBatchResult, SmsTemplateKey } from '../../lib/types';
 
 interface CampaignList {
   id: string;
@@ -70,6 +71,10 @@ interface ProspectLead {
 interface ProspectsPresenterProps {
   campaignLists: CampaignList[];
   activeListId: string | null;
+  markets: Market[];
+  selectedMarket: string | null;
+  onMarketChange: (market: string | null) => void;
+  showMarketFilter: boolean;
   leads: ProspectLead[];
   openTabs: CampaignList[];
   totalCount: number;
@@ -126,6 +131,10 @@ interface ProspectsPresenterProps {
 export function ProspectsPresenter({
   campaignLists,
   activeListId,
+  markets,
+  selectedMarket,
+  onMarketChange,
+  showMarketFilter,
   leads,
   openTabs,
   totalCount,
@@ -170,6 +179,14 @@ export function ProspectsPresenter({
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
+
+  // Decision: the All view is dialable only with a market filter. The queue is
+  // scoped by the persisted lead city/state, not by list membership, so it
+  // includes prospects already sitting in Nurture/Call Again/etc.
+  const adHocDialerHref =
+    !activeListId && selectedMarket && leads.length > 0
+      ? `/dialer/${AD_HOC_DIALER_LIST_ID}?market=${encodeURIComponent(selectedMarket)}`
+      : null;
 
   // Callbacks views add a "Last Callback" column (most recent missed inbound
   // call) so callers don't have to open each lead to see when they called.
@@ -261,6 +278,11 @@ export function ProspectsPresenter({
                 (no list selected), not next to an open campaign list. */}
             {!activeListId && (
               <>
+                {adHocDialerHref && (
+                  <Link href={adHocDialerHref} class="btn btn-success btn-sm">
+                    📞 Start Dialing
+                  </Link>
+                )}
                 <Link href="/import" class="btn btn-secondary btn-sm">
                   Import CSV
                 </Link>
@@ -285,43 +307,66 @@ export function ProspectsPresenter({
           {/* Prospect Search Bar with debounced autocomplete — mirrors the
               Agents page search and searches across ALL prospects, not just
               the open list. Selecting a result opens that lead's detail page. */}
-          <div class="relative w-full max-w-md mb-4" data-testid="prospect-search-bar">
-            <TextInput
-              type="text"
-              placeholder="🔍 Search prospects by name or address..."
-              value={leadSearch}
-              onInput={(e: any) => onLeadSearchChange(e.currentTarget.value)}
-              onFocus={() => {
-                if (leadResults.length > 0) onShowLeadDropdown(true);
-              }}
-              onBlur={() => {
-                setTimeout(() => onShowLeadDropdown(false), 200);
-              }}
-              data-testid="prospect-search-input"
-            />
-            {leadSearching && (
-              <Spinner size="sm" className="absolute right-3 top-3" />
-            )}
-            {showLeadDropdown && leadResults.length > 0 && (
-              <ul
-                class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
-                data-testid="prospect-search-dropdown"
-              >
-                {leadResults.map((lead) => (
-                  <li key={lead.id}>
-                    <button
-                      type="button"
-                      class="text-left"
-                      onMouseDown={() => onSearchSelectLead(lead)}
-                    >
-                      {lead.address}
-                      <span class="text-xs text-base-content/60 ml-2">
-                        {lead.owner_name || 'No owner'}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          <div class="flex flex-wrap items-start gap-3 mb-4">
+            <div class="relative w-full max-w-md" data-testid="prospect-search-bar">
+              <TextInput
+                type="text"
+                placeholder="🔍 Search prospects by name or address..."
+                value={leadSearch}
+                onInput={(e: any) => onLeadSearchChange(e.currentTarget.value)}
+                onFocus={() => {
+                  if (leadResults.length > 0) onShowLeadDropdown(true);
+                }}
+                onBlur={() => {
+                  setTimeout(() => onShowLeadDropdown(false), 200);
+                }}
+                data-testid="prospect-search-input"
+              />
+              {leadSearching && (
+                <Spinner size="sm" className="absolute right-3 top-3" />
+              )}
+              {showLeadDropdown && leadResults.length > 0 && (
+                <ul
+                  class="menu bg-base-100 rounded-box mt-1 max-h-60 overflow-y-auto absolute w-full z-30 shadow-lg border border-base-300"
+                  data-testid="prospect-search-dropdown"
+                >
+                  {leadResults.map((lead) => (
+                    <li key={lead.id}>
+                      <button
+                        type="button"
+                        class="text-left"
+                        onMouseDown={() => onSearchSelectLead(lead)}
+                      >
+                        {lead.address}
+                        <span class="text-xs text-base-content/60 ml-2">
+                          {lead.owner_name || 'No owner'}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {showMarketFilter && (
+              <label class="flex items-center gap-2 text-sm text-base-content/70 mt-1">
+                <span class="whitespace-nowrap">Market:</span>
+                <select
+                  class="select select-bordered select-sm min-w-44"
+                  value={selectedMarket ?? ''}
+                  onChange={(e: any) => onMarketChange(e.currentTarget.value || null)}
+                  data-testid="prospect-market-filter"
+                >
+                  <option value="">All Markets</option>
+                  {[...markets]
+                    .sort((a, b) => a.city.localeCompare(b.city))
+                    .map((m) => (
+                      <option key={m.id} value={`${m.city}, ${m.state}`}>
+                        {m.city}, {m.state}
+                      </option>
+                    ))}
+                </select>
+              </label>
             )}
           </div>
 

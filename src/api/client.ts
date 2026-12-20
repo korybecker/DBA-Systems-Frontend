@@ -14,6 +14,7 @@ import type {
   BlastResponse,
   Buyer,
   BuyerListResponse,
+  BuyerMarketOption,
   BuyerPayload,
   CalendarResponse,
   EventStatus,
@@ -46,6 +47,15 @@ export const NO_ANSWER_LIST_ID = 'prospect-no-answer-list';
 /** Facebook inbound-lead queue (speed-to-lead default drop point). */
 export const FACEBOOK_LIST_ID = 'prospect-facebook-list';
 
+/** Buyer dialer queues (migration 073) — mirror backend db/system_lists.py. */
+export const BUYER_ACTIVE_DEALS_LIST_ID = 'buyer-active-deals-list';
+export const BUYER_NURTURE_LIST_ID = 'buyer-nurture-list';
+export const BUYER_NO_ANSWER_LIST_ID = 'buyer-no-answer-list';
+export const BUYER_CALL_AGAIN_LIST_ID = 'buyer-call-again-list';
+export const BUYER_TEXTED_BACK_LIST_ID = 'buyer-texted-back-list';
+export const BUYER_CALLBACKS_LIST_ID = 'buyer-callbacks-list';
+export const BUYER_NO_ANSWER_COUNT_CAP = 2;
+
 /** Dialable Facebook no-answer redial queue. */
 export const FACEBOOK_NO_ANSWER_LIST_ID = 'prospect-facebook-no-answer-list';
 
@@ -60,6 +70,10 @@ export const FACEBOOK_DIAL_LISTS = new Set([FACEBOOK_LIST_ID, FACEBOOK_NO_ANSWER
 
 /** Agent No-Answer redial queue (min-count rotation; power dialer only). */
 export const AGENT_NO_ANSWER_LIST_ID = 'agent-no-answer-list';
+
+/** Agent pipeline queues used by the "do not demote an active deal" guard. */
+export const AGENT_ACTIVE_DEALS_LIST_ID = 'agent-active-deals-list';
+export const AGENT_NURTURE_LIST_ID = 'agent-nurture-list';
 
 /** Engaged cohort: agents who reply by text leave the No-Answer queue here. */
 export const AGENT_TEXTED_BACK_LIST_ID = 'agent-texted-back-list';
@@ -361,7 +375,9 @@ export async function apiGetLeadsFiltered(params: {
   agent_id?: string;
   search?: string;
   lead_source?: string;
+  market?: string;
   pipeline_only?: boolean;
+  buyer_intent?: boolean;
   sort_by?: string;
   sort_dir?: string;
   page?: number;
@@ -451,17 +467,45 @@ export interface BulkImportResponse {
   list_name: string;
   imported_count: number;
   lead_ids: string[];
+  request_id?: string | null;
+  skipped_count?: number;
+}
+
+/** GET /api/leads/import/status — reconciles a timed-out import. */
+export interface BulkImportStatusResponse {
+  status: 'completed' | 'pending';
+  request_id: string;
+  list_id: string | null;
+  list_name: string | null;
+  imported_count: number;
+  is_buyer_list: boolean;
 }
 
 export async function apiImportLeads(
   listName: string,
   leads: Record<string, unknown>[],
-  options?: { isBuyerList?: boolean },
+  options?: { isBuyerList?: boolean; requestId?: string },
 ): Promise<BulkImportResponse> {
   return postWithProblemDetail<BulkImportResponse>(
     '/api/leads/import',
-    { list_name: listName, is_buyer_list: options?.isBuyerList ?? false, leads },
+    {
+      list_name: listName,
+      is_buyer_list: options?.isBuyerList ?? false,
+      leads,
+      ...(options?.requestId ? { request_id: options.requestId } : {}),
+    },
     'Import failed',
+  );
+}
+
+/**
+ * Look up whether an import with the given client request_id committed.
+ * Used by the import hook to reconcile a gateway-timeout/network error so a
+ * slow-but-successful import is shown as success, not "Import failed".
+ */
+export async function apiGetImportStatus(requestId: string): Promise<BulkImportStatusResponse> {
+  return get<BulkImportStatusResponse>(
+    `/api/leads/import/status?request_id=${encodeURIComponent(requestId)}`,
   );
 }
 
@@ -473,8 +517,12 @@ export interface CampaignList {
   id: string;
   name: string;
   list_type?: string;
-  /** Buyer list (migration 037): the dialer offers "Qualify to Buyer". */
+  /** Buyer list flag. Buyer lists are now list_type='BUYER' (migration 073). */
   is_buyer_list?: boolean;
+  /** Directory list flag (migration 074): unconfirmed directory agents. */
+  is_directory?: boolean;
+  market_city?: string | null;
+  market_state?: string | null;
   created_at: string;
   claimed_by_user_id?: string | null;
   claimed_by_name?: string | null;
@@ -487,7 +535,7 @@ export interface CampaignList {
  * Fetch campaign lists for the IDE-style list sidebars.
  * GET /api/prospects/lists?list_type=PROSPECT|AGENT
  */
-export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promise<CampaignList[]> {
+export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT' | 'BUYER'): Promise<CampaignList[]> {
   return unwrapItems<CampaignList>(await get(`/api/prospects/lists?list_type=${listType}`));
 }
 
@@ -499,7 +547,7 @@ export async function apiGetCampaignLists(listType: 'PROSPECT' | 'AGENT'): Promi
  */
 export async function apiCreateCampaignList(
   name: string,
-  listType: 'AGENT' | 'PROSPECT' = 'AGENT',
+  listType: 'AGENT' | 'PROSPECT' | 'BUYER' = 'AGENT',
 ): Promise<CampaignList> {
   return postWithProblemDetail<CampaignList>(
     '/api/lists',
@@ -518,6 +566,7 @@ export interface DeleteListResponse {
   list_name: string;
   trashed_prospects: number;
   trashed_agents: number;
+  trashed_buyers?: number;
   message: string;
 }
 
@@ -822,12 +871,14 @@ export async function apiGetAgent(id: string): Promise<Agent> {
 
 /**
  * Fetch agents with optional list/market filter and pagination.
- * GET /api/agents?list_id=&market=&status=&page=&per_page=
+ * GET /api/agents?list_id=&market=&status=&exclude_market_lists=&page=&per_page=
  */
 export async function apiGetAgents(params: {
   list_id?: string;
   status?: string;
   market?: string;
+  exclude_market_lists?: boolean;
+  queue_order?: boolean;
   page?: number;
   per_page?: number;
 }): Promise<AgentListResponse> {
@@ -1158,10 +1209,12 @@ export async function apiGetTwilioToken(): Promise<{ token: string; expires_in?:
 export async function apiPostMockCall(
   leadId: string | null,
   agentId: string | null,
+  buyerId: string | null = null,
 ): Promise<{ call_sid: string; id: string }> {
   return post<{ call_sid: string; id: string }>('/api/twilio/mock-call', {
     lead_id: leadId,
     agent_id: agentId,
+    buyer_id: buyerId,
   });
 }
 
@@ -1185,10 +1238,12 @@ export async function apiAttachInboundCallOperator(callSid: string): Promise<{
  * Fetch call history logs for a lead or agent.
  * GET /api/twilio/call-logs?lead_id=|agent_id=
  */
-export async function apiGetCallLogs(params: { leadId?: string | null; agentId?: string | null }): Promise<CallLog[]> {
+export async function apiGetCallLogs(params: { leadId?: string | null; agentId?: string | null; buyerId?: string | null }): Promise<CallLog[]> {
   const query = params.leadId
     ? `lead_id=${encodeURIComponent(params.leadId)}`
-    : `agent_id=${encodeURIComponent(params.agentId ?? '')}`;
+    : params.buyerId
+      ? `buyer_id=${encodeURIComponent(params.buyerId)}`
+      : `agent_id=${encodeURIComponent(params.agentId ?? '')}`;
   return get<CallLog[]>(`/api/twilio/call-logs?${query}`);
 }
 
@@ -1279,7 +1334,7 @@ export interface ActiveCall {
   operator_name: string;
   lead_name: string | null;
   lead_phone: string | null;
-  lead_type: 'prospect' | 'agent';
+  lead_type: 'prospect' | 'agent' | 'buyer';
   duration_seconds: number;
 }
 
@@ -2297,8 +2352,55 @@ export async function apiGetBuyers(params?: {
   buyer_type?: string;
   source?: string;
   market?: string;
+  list_id?: string;
+  queue_order?: boolean;
 }): Promise<BuyerListResponse> {
   return get<BuyerListResponse>(`/api/buyers${toQuery(params ?? {})}`);
+}
+
+/**
+ * Fetch one buyer (prospect scope) — used by the dialer drawer/refresh paths.
+ * GET /api/buyers/{buyerId}
+ */
+export async function apiGetBuyer(buyerId: string): Promise<Buyer> {
+  return get<Buyer>(`/api/buyers/${encodeURIComponent(buyerId)}`);
+}
+
+/** Distinct buyer markets for the Buyers page filter picker. */
+export async function apiGetBuyerMarkets(): Promise<BuyerMarketOption[]> {
+  return get<BuyerMarketOption[]>('/api/buyers/markets');
+}
+
+/**
+ * Move a buyer to a buyer list (power-dialer Nurture / Call Again / custom).
+ * POST /api/buyers/{buyerId}/list
+ */
+export async function apiMoveBuyer(
+  buyerId: string,
+  listId: string,
+  notes?: string | null,
+): Promise<Buyer> {
+  return postWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/list`,
+    { list_id: listId, ...(notes !== undefined ? { notes } : {}) },
+    'Failed to move buyer.',
+  );
+}
+
+/**
+ * Record a No Answer disposition: increments the buyer's attempt counter and
+ * parks them on the buyer No-Answer queue. POST /api/buyers/{buyerId}/no-answer
+ */
+export async function apiRecordBuyerNoAnswer(
+  buyerId: string,
+  market?: string | null,
+  notes?: string | null,
+): Promise<Buyer> {
+  return postWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/no-answer`,
+    { market: market ?? null, ...(notes !== undefined ? { notes } : {}) },
+    'Failed to record No Answer.',
+  );
 }
 
 /**
