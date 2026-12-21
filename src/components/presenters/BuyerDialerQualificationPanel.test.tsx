@@ -56,6 +56,15 @@ describe('BuyerDialerQualificationPanel', () => {
     expect(screen.getByTestId('dialer-buyer-qualification')).toBeInTheDocument();
     expect(screen.getByTestId('dialer-buyer-saved-status')).toHaveTextContent('Contacted');
     expect(screen.getByTestId('dialer-buyer-saved-availability')).toHaveTextContent('Unknown');
+    const toggle = screen.getByTestId('dialer-buyer-qualification-toggle');
+    expect(toggle).toHaveTextContent('Show');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('dialer-qualification-status')).toBeNull();
+    expect(screen.queryByTestId('dialer-qualification-availability')).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveTextContent('Hide');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('dialer-qualification-status')).toBeInTheDocument();
     expect(screen.getByTestId('dialer-qualification-availability')).toBeInTheDocument();
 
@@ -77,6 +86,7 @@ describe('BuyerDialerQualificationPanel', () => {
       />,
     );
 
+    fireEvent.click(screen.getByTestId('dialer-buyer-qualification-toggle'));
     fireEvent.change(screen.getByTestId('dialer-qualification-status'), {
       target: { value: 'qualified' },
     });
@@ -118,6 +128,7 @@ describe('BuyerDialerQualificationPanel', () => {
       />,
     );
 
+    fireEvent.click(screen.getByTestId('dialer-buyer-qualification-toggle'));
     fireEvent.click(screen.getByTestId('dialer-qualification-verify'));
     expect(confirmSpy).toHaveBeenCalled();
     expect(onVerify).not.toHaveBeenCalled();
@@ -142,6 +153,7 @@ describe('BuyerDialerQualificationPanel', () => {
         onVerify={vi.fn(async () => {})}
       />,
     );
+    fireEvent.click(screen.getByTestId('dialer-buyer-qualification-toggle'));
     fireEvent.click(screen.getByTestId('dialer-qualification-save'));
     expect(await screen.findByTestId('dialer-qualification-error')).toHaveTextContent(
       'Verification requires the explicit authorized verification action.',

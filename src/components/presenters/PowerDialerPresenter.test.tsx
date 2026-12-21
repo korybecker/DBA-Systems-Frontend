@@ -516,6 +516,11 @@ describe('PowerDialerPresenter buyer investor intelligence', () => {
       'href',
       '/buyers/lead-1',
     );
+    const toggle = screen.getByTestId('dialer-buyer-qualification-toggle');
+    expect(toggle).toHaveTextContent('Show');
+    expect(screen.queryByTestId('dialer-qualification-status')).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveTextContent('Hide');
     expect(screen.getByTestId('dialer-qualification-status')).toBeInTheDocument();
     unmount();
 
