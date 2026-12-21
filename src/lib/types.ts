@@ -303,6 +303,94 @@ export interface BuyerIntelligence {
 }
 
 /**
+ * Structured investor profile vocabulary (Task 1.1, migration 084).
+ * Every union mirrors backend buyers/schemas.py constants, the DB CHECK
+ * constraints and hooks/useBuyers.ts — change all copies together.
+ */
+export type BuyerQualificationStatus =
+  | 'unqualified'
+  | 'contacted'
+  | 'qualified'
+  | 'verified'
+  | 'disqualified';
+
+/** Purchasing availability is independent of qualification status. */
+export type BuyerPurchasingAvailability =
+  | 'unknown'
+  | 'actively_buying'
+  | 'selectively_buying'
+  | 'temporarily_paused'
+  | 'no_longer_buying';
+
+export type BuyerInvestmentStrategy =
+  | 'fix_and_flip'
+  | 'buy_and_hold'
+  | 'brrrr'
+  | 'developer'
+  | 'homebuilder'
+  | 'institutional_investor'
+  | 'wholesaler_intermediary'
+  | 'other';
+
+export type BuyerFundingMethod =
+  | 'cash'
+  | 'hard_money'
+  | 'private_money'
+  | 'conventional_financing'
+  | 'seller_financing'
+  | 'private_equity'
+  | 'syndication'
+  | 'other';
+
+export type BuyerCommunicationMethod = 'phone' | 'sms' | 'email' | 'mail' | 'other';
+
+export type BuyerClosingTimeframe =
+  | 'within_7_days'
+  | 'within_14_days'
+  | 'within_30_days'
+  | 'within_60_days'
+  | 'over_60_days'
+  | 'flexible';
+
+export type BuyerPurchaseFrequency =
+  | 'first_purchase'
+  | 'occasional'
+  | 'one_to_two_per_year'
+  | 'three_to_five_per_year'
+  | 'six_to_ten_per_year'
+  | 'more_than_ten_per_year';
+
+export type BuyerProofOfFundsStatus =
+  | 'unknown'
+  | 'not_submitted'
+  | 'pending'
+  | 'verified'
+  | 'rejected';
+
+/** Active operator option for relationship-representative assignment/filter. */
+export interface BuyerRepresentative {
+  id: string;
+  display_name: string;
+  username: string;
+  role: string;
+}
+
+/** One auditable qualification/profile change (GET /api/buyers/{id}/qualification-history). */
+export interface BuyerQualificationHistoryEntry {
+  id: string;
+  buyer_id: string;
+  organization_id?: string | null;
+  actor_operator_id?: string | null;
+  actor_username?: string | null;
+  actor_display_name?: string | null;
+  action: 'profile_updated' | 'qualification_updated' | 'verification_recorded' | string;
+  changes: Record<string, { from?: unknown; to?: unknown }>;
+  summary: string;
+  note?: string | null;
+  created_at: string;
+}
+
+/**
  * Buyer record with their markets. Mirrors backend BuyerResponse.
  */
 export interface Buyer {
@@ -335,7 +423,37 @@ export interface Buyer {
   mailing_zip?: string | null;
   /** First explicit qualification event (migration 080); NULL = contact only. */
   qualified_at?: string | null;
-  qualification_source?: 'dialer' | 'manual' | 'public_form' | 'facebook' | 'active_deals_move' | null;
+  qualification_source?:
+    | 'dialer'
+    | 'manual'
+    | 'public_form'
+    | 'facebook'
+    | 'active_deals_move'
+    | 'qualification_update'
+    | 'verification'
+    | null;
+  // ── Structured investor profile (Task 1.1, migration 084) ──────────────
+  /** Independent from dialer queue membership. Defaults to 'unqualified'. */
+  qualification_status?: BuyerQualificationStatus;
+  /** Independent from qualification; defaults to 'unknown'. */
+  purchasing_availability?: BuyerPurchasingAvailability;
+  investment_strategies?: BuyerInvestmentStrategy[];
+  funding_methods?: BuyerFundingMethod[];
+  company_name?: string | null;
+  primary_decision_maker?: string | null;
+  preferred_communication_method?: BuyerCommunicationMethod | null;
+  assigned_representative_id?: string | null;
+  assigned_representative_name?: string | null;
+  typical_closing_timeframe?: BuyerClosingTimeframe | null;
+  purchase_frequency?: BuyerPurchaseFrequency | null;
+  last_confirmed_acquisition_date?: string | null;
+  last_qualification_date?: string | null;
+  expected_capital_availability_date?: string | null;
+  /** 'unknown' = not assessed; only explicit verification sets 'verified'. */
+  proof_of_funds_status?: BuyerProofOfFundsStatus;
+  proof_of_funds_verified_at?: string | null;
+  qualification_notes?: string | null;
+  status_reason?: string | null;
   markets: BuyerMarket[];
   /** Transaction-location observations (evidence, not contact authorization). */
   market_observations?: BuyerMarketObservation[];
@@ -381,6 +499,25 @@ export interface BuyerPayload {
   facebook_url?: string | null;
   /** Operator notes (buyer dialer drafts + admin edit, migration 075). */
   notes?: string | null;
+  // ── Structured investor relationship/qualification fields (Task 1.1) ────
+  // All optional: existing buyers stay accessible without re-entry, and
+  // omitted/null values remain explicitly unknown.
+  company_name?: string | null;
+  primary_decision_maker?: string | null;
+  preferred_communication_method?: BuyerCommunicationMethod | null;
+  assigned_representative_id?: string | null;
+  typical_closing_timeframe?: BuyerClosingTimeframe | null;
+  purchase_frequency?: BuyerPurchaseFrequency | null;
+  last_confirmed_acquisition_date?: string | null;
+  last_qualification_date?: string | null;
+  expected_capital_availability_date?: string | null;
+  proof_of_funds_status?: BuyerProofOfFundsStatus;
+  qualification_notes?: string | null;
+  status_reason?: string | null;
+  qualification_status?: BuyerQualificationStatus;
+  purchasing_availability?: BuyerPurchasingAvailability;
+  investment_strategies?: BuyerInvestmentStrategy[];
+  funding_methods?: BuyerFundingMethod[];
 }
 
 /**

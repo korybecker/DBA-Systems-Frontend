@@ -44,15 +44,30 @@ import type { Buyer, BuyerPayload } from '../../lib/types';
 import { customBuyerLists, AD_HOC_DIALER_LIST_ID } from '../../lib/campaignLists';
 import {
   BUYER_INTEL_SORT_OPTIONS,
+  BUYER_INVESTMENT_STRATEGIES,
+  BUYER_FUNDING_METHODS,
+  BUYER_PURCHASING_AVAILABILITIES,
+  BUYER_QUALIFICATION_STATUSES,
   BUYER_SOURCES,
   BUYER_SYSTEM_LISTS,
   BUYER_TYPES,
+  buyerFundingMethodLabel,
   buyerIntelligenceHighlights,
+  buyerInvestmentStrategyLabel,
   buyerProviderLabel,
+  buyerPurchasingAvailability,
+  buyerPurchasingAvailabilityLabel,
+  buyerQualificationStatus,
+  buyerQualificationStatusBadgeVariant,
+  buyerQualificationStatusLabel,
   buyerSourceLabel,
   latestBuyerIntelligence,
+  type BuyerAvailabilityFilter,
+  type BuyerFundingFilter,
   type BuyerIntelSortOption,
+  type BuyerQualificationFilter,
   type BuyerSourceFilter,
+  type BuyerStrategyFilter,
   type BuyerTypeFilter,
   type UseBuyersResult,
 } from '../../hooks/useBuyers';
@@ -328,6 +343,17 @@ export function BuyersPresenter({
   setSourceFilter,
   marketFilter,
   setMarketFilter,
+  qualificationFilter,
+  setQualificationFilter,
+  availabilityFilter,
+  setAvailabilityFilter,
+  strategyFilter,
+  setStrategyFilter,
+  fundingFilter,
+  setFundingFilter,
+  representativeFilter,
+  setRepresentativeFilter,
+  representatives,
   minTransactions,
   setMinTransactions,
   maxTransactions,
@@ -447,7 +473,9 @@ export function BuyersPresenter({
   // No Answer adds an attempt-count column; the market filter is the queue
   // scope (floor is computed server-side inside that market).
   const isNoAnswerView = activeListId === 'buyer-no-answer-list';
-  const colSpan = 8 + (isNoAnswerView ? 1 : 0);
+  // Full Name, Phone, Email, Qualification, Investor Intel, Markets, Source,
+  // Last Contacted, actions (+ No Answer attempt count on that queue).
+  const colSpan = 9 + (isNoAnswerView ? 1 : 0);
 
   // A real list keeps its existing queue URL. The All view becomes dialable
   // only once at least one server-side filter is active (decision: no
@@ -458,6 +486,11 @@ export function BuyersPresenter({
   if (typeFilter !== 'all') adHocParams.set('buyer_type', typeFilter);
   if (sourceFilter !== 'all') adHocParams.set('source', sourceFilter);
   if (marketFilter) adHocParams.set('market', marketFilter);
+  if (qualificationFilter !== 'all') adHocParams.set('qualification_status', qualificationFilter);
+  if (availabilityFilter !== 'all') adHocParams.set('purchasing_availability', availabilityFilter);
+  if (strategyFilter !== 'all') adHocParams.set('investment_strategy', strategyFilter);
+  if (fundingFilter !== 'all') adHocParams.set('funding_method', fundingFilter);
+  if (representativeFilter) adHocParams.set('assigned_representative_id', representativeFilter);
   if (minTransactions.trim()) adHocParams.set('min_transactions', minTransactions.trim());
   if (maxTransactions.trim()) adHocParams.set('max_transactions', maxTransactions.trim());
   if (minPropertiesOwned.trim()) adHocParams.set('min_properties_owned', minPropertiesOwned.trim());
@@ -796,6 +829,100 @@ export function BuyersPresenter({
                   </select>
                 </label>
 
+                {/* Structured investor qualification filters (Task 1.1) */}
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Qualification:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={qualificationFilter}
+                    onChange={(e: any) =>
+                      setQualificationFilter(e.currentTarget.value as BuyerQualificationFilter)
+                    }
+                    data-testid="buyer-qualification-filter"
+                  >
+                    <option value="all">All</option>
+                    {BUYER_QUALIFICATION_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {buyerQualificationStatusLabel(status)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Availability:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={availabilityFilter}
+                    onChange={(e: any) =>
+                      setAvailabilityFilter(e.currentTarget.value as BuyerAvailabilityFilter)
+                    }
+                    data-testid="buyer-availability-filter"
+                  >
+                    <option value="all">All</option>
+                    {BUYER_PURCHASING_AVAILABILITIES.map((availability) => (
+                      <option key={availability} value={availability}>
+                        {buyerPurchasingAvailabilityLabel(availability)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Strategy:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={strategyFilter}
+                    onChange={(e: any) =>
+                      setStrategyFilter(e.currentTarget.value as BuyerStrategyFilter)
+                    }
+                    data-testid="buyer-strategy-filter"
+                  >
+                    <option value="all">All Strategies</option>
+                    {BUYER_INVESTMENT_STRATEGIES.map((strategy) => (
+                      <option key={strategy} value={strategy}>
+                        {buyerInvestmentStrategyLabel(strategy)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Funding:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={fundingFilter}
+                    onChange={(e: any) =>
+                      setFundingFilter(e.currentTarget.value as BuyerFundingFilter)
+                    }
+                    data-testid="buyer-funding-filter"
+                  >
+                    <option value="all">All Funding</option>
+                    {BUYER_FUNDING_METHODS.map((method) => (
+                      <option key={method} value={method}>
+                        {buyerFundingMethodLabel(method)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Rep:</span>
+                  <select
+                    class="select select-bordered select-sm max-w-44"
+                    value={representativeFilter}
+                    onChange={(e: any) => setRepresentativeFilter(e.currentTarget.value)}
+                    data-testid="buyer-representative-filter"
+                  >
+                    <option value="">All Reps</option>
+                    {representatives.map((rep) => (
+                      <option key={rep.id} value={rep.id}>
+                        {rep.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 {/* Investment intelligence numeric bounds (latest vendor observation) */}
                 <label class="flex items-center gap-1 text-sm text-base-content/70">
                   <span class="whitespace-nowrap">Min Tx:</span>
@@ -906,6 +1033,7 @@ export function BuyersPresenter({
                     <th>Full Name</th>
                     <th>Phone</th>
                     <th>Email</th>
+                    <th>Qualification</th>
                     <th>Investor Intel</th>
                     <th>Markets</th>
                     <th>Source</th>
@@ -932,6 +1060,19 @@ export function BuyersPresenter({
                       <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
                       <td class="whitespace-nowrap">{buyer.phone}</td>
                       <td class="whitespace-nowrap">{buyer.email || '—'}</td>
+                      <td class="whitespace-nowrap" data-testid={`buyer-status-${buyer.id}`}>
+                        <div class="flex flex-col gap-0.5 items-start">
+                          <Badge
+                            variant={buyerQualificationStatusBadgeVariant(buyerQualificationStatus(buyer))}
+                            size="sm"
+                          >
+                            {buyerQualificationStatusLabel(buyerQualificationStatus(buyer))}
+                          </Badge>
+                          <span class="text-xs text-base-content/60">
+                            {buyerPurchasingAvailabilityLabel(buyerPurchasingAvailability(buyer))}
+                          </span>
+                        </div>
+                      </td>
                       <td class="text-sm whitespace-nowrap" data-testid={`buyer-intel-${buyer.id}`}>
                         {intel && (intel.source_buyer_type || highlights.length > 0) ? (
                           <div
@@ -991,6 +1132,14 @@ export function BuyersPresenter({
                         <td class="text-sm text-base-content/60">{buyer.no_answer_count}</td>
                       )}
                       <td class="text-right whitespace-nowrap">
+                        <Link
+                          href={`/buyers/${buyer.id}`}
+                          class="btn btn-ghost btn-xs"
+                          onClick={(e: any) => e.stopPropagation()}
+                          data-testid="buyer-profile-link"
+                        >
+                          Profile
+                        </Link>
                         <Button
                           size="xs"
                           variant="ghost"

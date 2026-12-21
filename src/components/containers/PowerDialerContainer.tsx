@@ -26,6 +26,8 @@ import {
   apiGetBuyers,
   apiGetLeadsFiltered,
   apiUpdateAgent,
+  apiUpdateBuyer,
+  apiVerifyBuyer,
   apiRecordAgentNoAnswer,
   apiRecordBuyerNoAnswer,
   apiMoveBuyer,
@@ -45,7 +47,18 @@ import {
   FACEBOOK_NO_ANSWER_LIST_ID,
   type CampaignList,
 } from '../../api/client';
-import type { Buyer, BuyerIntelligence, Lead } from '../../lib/types';
+import type {
+  Buyer,
+  BuyerFundingMethod,
+  BuyerIntelligence,
+  BuyerInvestmentStrategy,
+  BuyerPayload,
+  BuyerProofOfFundsStatus,
+  BuyerPurchasingAvailability,
+  BuyerQualificationStatus,
+  Lead,
+} from '../../lib/types';
+import type { BuyerQualificationDraft } from '../presenters/BuyerQualificationForm';
 import type { RecurrenceConfig } from '../../lib/recurrence';
 import { useVoice } from '../../hooks/useVoice';
 import { useDisclosure } from '../../hooks/useDisclosure';
@@ -79,6 +92,12 @@ export interface PowerDialerContainerProps {
   buyerType?: string | null;
   /** Buyer source filter carried into an ad-hoc buyer queue. */
   buyerSource?: string | null;
+  /** Structured investor profile filters carried into an ad-hoc buyer queue. */
+  qualificationStatus?: string | null;
+  purchasingAvailability?: string | null;
+  investmentStrategy?: string | null;
+  fundingMethod?: string | null;
+  assignedRepresentativeId?: string | null;
   /** Investment intelligence numeric filters carried into an ad-hoc queue. */
   minTransactions?: string | null;
   maxTransactions?: string | null;
@@ -159,7 +178,18 @@ const isActiveCallStatus = (status: string | undefined) =>
  * The latest vendor intelligence observation rides along for the compact
  * unverified-investor summary in the buyer dialer.
  */
-type BuyerDialerEntity = Lead & { buyer_intelligence?: BuyerIntelligence | null };
+type BuyerDialerEntity = Lead & {
+  buyer_intelligence?: BuyerIntelligence | null;
+  // Structured investor profile fields carried on the queue entity so the
+  // compact dialer qualification panel can save without losing call state.
+  qualification_status?: BuyerQualificationStatus;
+  purchasing_availability?: BuyerPurchasingAvailability;
+  investment_strategies?: BuyerInvestmentStrategy[];
+  funding_methods?: BuyerFundingMethod[];
+  qualification_notes?: string | null;
+  status_reason?: string | null;
+  proof_of_funds_status?: BuyerProofOfFundsStatus;
+};
 
 function parseDialerNumber(value: string | null | undefined): number | undefined {
   if (!value) return undefined;
@@ -175,6 +205,13 @@ function buyerToDialerEntity(buyer: Buyer): BuyerDialerEntity {
         .join(' · ');
   return {
     buyer_intelligence: latestBuyerIntelligence(buyer),
+    qualification_status: buyer.qualification_status ?? 'unqualified',
+    purchasing_availability: buyer.purchasing_availability ?? 'unknown',
+    investment_strategies: buyer.investment_strategies ?? [],
+    funding_methods: buyer.funding_methods ?? [],
+    qualification_notes: buyer.qualification_notes ?? null,
+    status_reason: buyer.status_reason ?? null,
+    proof_of_funds_status: buyer.proof_of_funds_status ?? 'unknown',
     id: buyer.id,
     source_url: buyer.facebook_url,
     address: buyer.full_name,
@@ -243,6 +280,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     search = null,
     buyerType = null,
     buyerSource = null,
+    qualificationStatus = null,
+    purchasingAvailability = null,
+    investmentStrategy = null,
+    fundingMethod = null,
+    assignedRepresentativeId = null,
     minTransactions = null,
     maxTransactions = null,
     minPropertiesOwned = null,
@@ -551,6 +593,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
                 search: search || undefined,
                 buyer_type: buyerType || undefined,
                 source: buyerSource || undefined,
+                qualification_status: qualificationStatus || undefined,
+                purchasing_availability: purchasingAvailability || undefined,
+                investment_strategy: investmentStrategy || undefined,
+                funding_method: fundingMethod || undefined,
+                assigned_representative_id: assignedRepresentativeId || undefined,
                 min_transactions: parseDialerNumber(minTransactions),
                 max_transactions: parseDialerNumber(maxTransactions),
                 min_properties_owned: parseDialerNumber(minPropertiesOwned),
@@ -623,6 +670,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       search,
       buyerType,
       buyerSource,
+      qualificationStatus,
+      purchasingAvailability,
+      investmentStrategy,
+      fundingMethod,
+      assignedRepresentativeId,
       minTransactions,
       maxTransactions,
       minPropertiesOwned,
@@ -660,7 +712,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         minTransactions || maxTransactions || minPropertiesOwned ||
         maxPropertiesOwned || minAvgSalePrice || maxAvgSalePrice || sortBy,
       );
-      if (adHoc && !market && !search && !buyerType && !buyerSource && !hasIntelFilter) {
+      const hasProfileFilter = Boolean(
+        qualificationStatus || purchasingAvailability || investmentStrategy ||
+        fundingMethod || assignedRepresentativeId,
+      );
+      if (
+        adHoc && !market && !search && !buyerType && !buyerSource && !hasIntelFilter &&
+        !hasProfileFilter
+      ) {
         setError(
           'Select at least one filter on the All view before starting an ad-hoc dialing session.',
         );
@@ -997,6 +1056,44 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       setError(err instanceof Error ? err.message : 'Failed to send buyer to Active Deals');
     }
   }, [notesDraft, updateQueueEntity]);
+
+  // ── Compact in-call investor qualification (Task 1.1) ──────
+  // Updates the buyer record in place and syncs the queue entity fields
+  // without touching queueIndex, call status, timer, or notes draft.
+  const handleSaveBuyerQualification = useCallback(
+    async (buyerId: string, updates: Partial<BuyerPayload>) => {
+      const updated = await apiUpdateBuyer(buyerId, updates);
+      updateQueueEntity(buyerId, {
+        qualification_status: updated.qualification_status,
+        purchasing_availability: updated.purchasing_availability,
+        investment_strategies: updated.investment_strategies ?? [],
+        funding_methods: updated.funding_methods ?? [],
+        qualification_notes: updated.qualification_notes ?? null,
+        status_reason: updated.status_reason ?? null,
+        proof_of_funds_status: updated.proof_of_funds_status,
+      });
+      setActionSuccessMessage('Investor qualification saved.');
+    },
+    [updateQueueEntity],
+  );
+
+  // Explicit authorized verification action during a buyer dialing session.
+  const handleVerifyBuyer = useCallback(
+    async (buyerId: string, note?: string) => {
+      const updated = await apiVerifyBuyer(buyerId, { note: note?.trim() || null });
+      updateQueueEntity(buyerId, {
+        qualification_status: updated.qualification_status,
+        purchasing_availability: updated.purchasing_availability,
+        investment_strategies: updated.investment_strategies ?? [],
+        funding_methods: updated.funding_methods ?? [],
+        qualification_notes: updated.qualification_notes ?? null,
+        status_reason: updated.status_reason ?? null,
+        proof_of_funds_status: updated.proof_of_funds_status,
+      });
+      setActionSuccessMessage('Investor verified — proof of funds recorded.');
+    },
+    [updateQueueEntity],
+  );
 
   // ── Custom campaign-list move (agent mode) ─────────────────
   // Assigning a custom list replaces the agent's current pipeline list (the
@@ -1501,6 +1598,25 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const currentBuyerIntelligence = isBuyerEntity
     ? ((rawEntity as BuyerDialerEntity | null)?.buyer_intelligence ?? null)
     : null;
+  const buyerEntity = isBuyerEntity
+    ? (rawEntity as BuyerDialerEntity | null)
+    : null;
+  const currentBuyerProfile: BuyerQualificationDraft | null = buyerEntity
+    ? {
+        qualification_status: buyerEntity.qualification_status ?? 'unqualified',
+        purchasing_availability: buyerEntity.purchasing_availability ?? 'unknown',
+        investment_strategies: buyerEntity.investment_strategies ?? [],
+        funding_methods: buyerEntity.funding_methods ?? [],
+        typical_closing_timeframe: '',
+        purchase_frequency: '',
+        proof_of_funds_status: buyerEntity.proof_of_funds_status ?? 'unknown',
+        last_confirmed_acquisition_date: '',
+        last_qualification_date: '',
+        expected_capital_availability_date: '',
+        qualification_notes: buyerEntity.qualification_notes ?? '',
+        status_reason: buyerEntity.status_reason ?? '',
+      }
+    : null;
   const queueLength = queue.length;
   const currentIndex = queueIndex;
   // Buyer intent belongs to the contact, not the current list: No Answer,
@@ -1596,6 +1712,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       <PowerDialerPresenter
         currentLead={currentLead}
         buyerIntelligence={currentBuyerIntelligence}
+        buyerProfile={currentBuyerProfile}
+        onSaveBuyerQualification={
+          isBuyerEntity ? handleSaveBuyerQualification : undefined
+        }
+        onVerifyBuyer={isBuyerEntity ? handleVerifyBuyer : undefined}
         queueLength={queueLength}
         currentIndex={currentIndex}
         progressPercent={progressPercent}
