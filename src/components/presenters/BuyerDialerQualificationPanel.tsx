@@ -50,7 +50,7 @@ export function BuyerDialerQualificationPanel({
   onSave,
   onVerify,
 }: BuyerDialerQualificationPanelProps) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<BuyerQualificationDraft>(profile);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -152,7 +152,7 @@ export function BuyerDialerQualificationPanel({
             aria-expanded={expanded}
             data-testid="dialer-buyer-qualification-toggle"
           >
-            {expanded ? 'Hide' : 'Qualify'}
+            {expanded ? 'Hide' : 'Show'}
           </Button>
         </div>
       </div>
