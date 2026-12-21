@@ -50,7 +50,7 @@ const NAV_GROUPS: NavGroup[] = [
     id: 'system',
     label: 'System',
     items: [
-      { href: '/trash', label: 'Trash', isActive: (loc) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value },
+      { href: '/trash', label: 'Trash', isActive: (loc) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
       { href: '/admin/team', label: 'Team', isActive: (loc) => loc.startsWith('/admin/team'), show: () => isAdmin.value },
       { href: '/admin/billing', label: 'Billing', isActive: (loc) => loc.startsWith('/admin/billing'), show: () => isAdmin.value },
     ],

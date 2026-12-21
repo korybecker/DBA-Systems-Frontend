@@ -6,13 +6,14 @@
  *
  * Unauthenticated visitors get the public surface: the landing page at `/`
  * and the login page at `/login`. Authenticated operators get the CRM shell,
- * with `/admin/*` gated to the admin role and the prospect/agent surfaces
+ * with `/admin/*` gated to the admin role and the prospect/agent/buyer surfaces
  * (`/leads`, `/prospects`, `/buyers`, `/import`, `/agents`, `/dialer`,
  * `/trash`) gated
  * to the operator's domain scopes (admins bypass — mirrors the backend
- * require_prospect_access / require_agent_access dependencies). Any other
- * path renders the custom NotFound page — standalone for unauthenticated
- * visitors, inside the Layout shell for authenticated operators.
+ * require_prospect_access / require_agent_access / require_buyer_access
+ * dependencies). Any other path renders the custom NotFound page — standalone
+ * for unauthenticated visitors, inside the Layout shell for authenticated
+ * operators.
  */
 
 import { useEffect, useState } from 'preact/hooks';
@@ -155,10 +156,10 @@ export function App() {
           <Route path="/calendar"><CalendarPage /></Route>
           <Route path="/analytics"><Analytics /></Route>
           <Route path="/documents"><Documents /></Route>
-          {/* Trash mixes both domains — visible with either scope; the page
+          {/* Trash mixes all three domains — visible with any scope; the page
               itself filters its sections by scope. */}
           <Route path="/trash">
-            {canAccessProspects.value || canAccessAgents.value ? <Trash /> : <Redirect to="/dashboard" />}
+            {canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value ? <Trash /> : <Redirect to="/dashboard" />}
           </Route>
           {/* Messages mixes all domains; the kind tabs are filtered inside
               by the caller's scopes (and the backend filters threads). */}
