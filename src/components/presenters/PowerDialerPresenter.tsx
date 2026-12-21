@@ -12,8 +12,9 @@ import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
 import { buyerIntelligenceHighlights, buyerProviderLabel } from '../../hooks/useBuyers';
 import { BuyerDialerQualificationPanel } from './BuyerDialerQualificationPanel';
+import { BuyerDialerBuyBoxPanel } from './BuyerDialerBuyBoxPanel';
 import type { BuyerQualificationDraft } from './BuyerQualificationForm';
-import type { BuyerPayload } from '../../lib/types';
+import type { BuyerPayload, BuyerBuyBox, BuyerBuyBoxPayload } from '../../lib/types';
 import { AGENT_NO_ANSWER_COUNT_CAP, BUYER_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import { CampaignListPicker } from '../common/CampaignListPicker';
@@ -106,6 +107,16 @@ export interface PowerDialerPresenterProps {
   onSaveBuyerQualification?: (buyerId: string, updates: Partial<BuyerPayload>) => Promise<void>;
   /** Explicit authorized verification action during the call. */
   onVerifyBuyer?: (buyerId: string, note?: string) => Promise<void>;
+  /** Compact structured buy boxes for the current buyer (Task 1.2). */
+  buyBoxes?: BuyerBuyBox[];
+  buyBoxesLoading?: boolean;
+  buyBoxesError?: string | null;
+  isSavingBuyBox?: boolean;
+  buyBoxActionError?: string | null;
+  onClearBuyBoxActionError?: () => void;
+  onCreateBuyBox?: (payload: BuyerBuyBoxPayload) => Promise<BuyerBuyBox>;
+  onDeactivateBuyBox?: (boxId: string) => Promise<BuyerBuyBox>;
+  onReactivateBuyBox?: (boxId: string) => Promise<BuyerBuyBox>;
   /** Hide the notes textarea (legacy callers without a notes column). */
   hideNotes?: boolean;
   /** Buyer dialer: send the current buyer to the Active Deals (qualified) queue. */
@@ -201,7 +212,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -753,6 +764,20 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               profile={buyerProfile}
               onSave={(updates) => onSaveBuyerQualification(currentLead.id, updates)}
               onVerify={(note) => onVerifyBuyer(currentLead.id, note)}
+            />
+          )}
+
+          {isBuyerEntity && onCreateBuyBox && onDeactivateBuyBox && onReactivateBuyBox && (
+            <BuyerDialerBuyBoxPanel
+              buyBoxes={buyBoxes}
+              loading={buyBoxesLoading}
+              error={buyBoxesError}
+              isSaving={isSavingBuyBox}
+              actionError={buyBoxActionError}
+              onClearActionError={onClearBuyBoxActionError || (() => {})}
+              onCreate={onCreateBuyBox}
+              onDeactivate={onDeactivateBuyBox}
+              onReactivate={onReactivateBuyBox}
             />
           )}
 

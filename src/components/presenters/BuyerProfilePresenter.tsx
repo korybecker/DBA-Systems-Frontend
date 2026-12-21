@@ -2,9 +2,11 @@
  * frontend/src/components/presenters/BuyerProfilePresenter.tsx
  *
  * Dedicated buyer profile page presenter (/buyers/:id, Task 1.1). Organized
- * into Overview, Investment criteria, Contact information, Activity timeline,
- * Follow-ups, Source intelligence and Notes. Pure props-only UI: all state and
- * API interaction comes from hooks/useBuyerProfile.ts via BuyerProfileContainer.
+ * into Overview, Investment criteria, Buy boxes, Contact information, Activity
+ * timeline, Follow-ups, Source intelligence and Notes. Pure props-only UI: all
+ * state and API interaction comes from hooks/useBuyerProfile.ts via
+ * BuyerProfileContainer. Buy boxes (Task 1.2) are managed in their own tab by
+ * BuyerProfileBuyBoxes.
  *
  * Vendor-derived intelligence is displayed in the Source intelligence tab with
  * explicit unverified framing and never shown as confirmed relationship data.
@@ -29,6 +31,7 @@ import {
   type BadgeVariant,
 } from '../ui';
 import { FollowUpModal } from './FollowUpModal';
+import { BuyerProfileBuyBoxes } from './BuyerProfileBuyBoxes';
 import {
   BuyerQualificationForm,
   buyerQualificationDraftFromBuyer,
@@ -70,6 +73,7 @@ import type { CallLog, EventRecord } from '../../api/client';
 const PROFILE_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'criteria', label: 'Investment criteria' },
+  { id: 'buyboxes', label: 'Buy boxes' },
   { id: 'contact', label: 'Contact information' },
   { id: 'timeline', label: 'Activity timeline' },
   { id: 'followups', label: 'Follow-ups' },
@@ -616,6 +620,22 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
     callLogs,
     callLogsLoading,
     representatives,
+    buyBoxes,
+    buyBoxesLoading,
+    buyBoxesError,
+    buyBoxHistory,
+    buyBoxHistoryLoading,
+    marketAttribution,
+    marketAttributionLoading,
+    isSavingBuyBox,
+    buyBoxActionError,
+    clearBuyBoxActionError,
+    createBuyBox,
+    updateBuyBox,
+    duplicateBuyBox,
+    deactivateBuyBox,
+    reactivateBuyBox,
+    archiveBuyBox,
     isSavingProfile,
     profileError,
     clearProfileError,
@@ -1421,6 +1441,30 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
             )}
           </CardBody>
         </Card>
+      )}
+
+      {/* ── Buy boxes ────────────────────────────────────────────────────── */}
+      {activeTab === 'buyboxes' && (
+        <div data-testid="buyer-profile-section-buyboxes">
+          <BuyerProfileBuyBoxes
+            buyBoxes={buyBoxes}
+            loading={buyBoxesLoading}
+            error={buyBoxesError}
+            isSaving={isSavingBuyBox}
+            actionError={buyBoxActionError}
+            onClearActionError={clearBuyBoxActionError}
+            onCreate={createBuyBox}
+            onUpdate={updateBuyBox}
+            onDuplicate={duplicateBuyBox}
+            onDeactivate={deactivateBuyBox}
+            onReactivate={reactivateBuyBox}
+            onArchive={archiveBuyBox}
+            marketAttribution={marketAttribution}
+            marketAttributionLoading={marketAttributionLoading}
+            history={buyBoxHistory}
+            historyLoading={buyBoxHistoryLoading}
+          />
+        </div>
       )}
 
       {/* ── Notes ────────────────────────────────────────────────────────── */}
