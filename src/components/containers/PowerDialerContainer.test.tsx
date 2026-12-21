@@ -111,6 +111,7 @@ let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
 let buyerMovePosts: Array<{ path: string; body: any }> = [];
 let noAnswerPosts: Array<{ path: string; body: any }> = [];
+let personalPhonePosts: Array<{ path: string; body: any }> = [];
 let eventPosts: any[] = [];
 
 function makeAgent(overrides: Record<string, any> = {}) {
@@ -222,6 +223,17 @@ const server = setupServer(
       description: body.description,
     });
   }),
+  http.post('/api/agents/:id/personal-phone', async ({ request, params }) => {
+    const body: any = await request.json();
+    personalPhonePosts.push({ path: `/api/agents/${params.id}/personal-phone`, body });
+    const a = agents.find((x) => x.id === params.id) ?? {};
+    return HttpResponse.json({
+      ...a,
+      phone: body.phone,
+      phone_type: 'direct',
+      phone_secondary: a.phone_secondary ?? a.phone ?? null,
+    });
+  }),
   http.post('/api/buyers/:id/list', async ({ request, params }) => {
     const body: any = await request.json();
     buyerMovePosts.push({ path: `/api/buyers/${params.id}/list`, body });
@@ -264,6 +276,7 @@ afterEach(() => {
   buyerPosts = [];
   buyerMovePosts = [];
   noAnswerPosts = [];
+  personalPhonePosts = [];
   eventPosts = [];
   voice.status = 'ready';
   voice.sentDigits = [];
@@ -651,6 +664,99 @@ describe('PowerDialerContainer agent custom campaign list', () => {
       ).toBe(true),
     );
     expect(await screen.findByText(/Moved to Follow Ups/)).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerContainer directory agent personal phone', () => {
+  it('saves a directory agent personal phone and switches the dial target', async () => {
+    server.use(
+      http.get('/api/prospects/lists', () =>
+        HttpResponse.json([
+          {
+            id: 'dir-list-1',
+            name: 'Nashville, TN',
+            list_type: 'AGENT',
+            is_directory: true,
+            created_at: '2026-10-01T00:00:00.000Z',
+          },
+        ]),
+      ),
+    );
+    agents = [
+      makeAgent({
+        id: 'agent-dir-1',
+        full_name: 'Dana Directory',
+        phone: '+13145550000',
+        phone_type: 'directory',
+        list_id: 'dir-list-1',
+      }),
+    ];
+    render(<PowerDialerContainer listId="dir-list-1" isAgentList={true} />);
+
+    const input = await screen.findByTestId('agent-personal-phone-input');
+    // Flush the queue draft-sync effect so typing is not overwritten by the
+    // initial directory-agent phoneDraft reset.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    fireEvent.input(input, { target: { value: '(615) 555-0199' } });
+    await waitFor(() => expect((input as HTMLInputElement).value).toBe('(615) 555-0199'));
+    fireEvent.click(screen.getByTestId('save-personal-phone-button'));
+
+    await waitFor(() => expect(personalPhonePosts.length).toBe(1));
+    expect(personalPhonePosts[0]).toEqual({
+      path: '/api/agents/agent-dir-1/personal-phone',
+      body: { phone: '(615) 555-0199' },
+    });
+    expect(await screen.findByTestId('personal-phone-save-message')).toHaveTextContent(
+      'Personal phone saved.',
+    );
+    // The queue entity is patched so the dial button uses the personal number.
+    expect(
+      screen.getByRole('button', { name: /Call \(615\) 555-0199/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the personal phone editor when the agent belongs to a directory list', async () => {
+    server.use(
+      http.get('/api/prospects/lists', () =>
+        HttpResponse.json([
+          {
+            id: 'dir-list-2',
+            name: 'Saint Louis, MO',
+            list_type: 'AGENT',
+            is_directory: true,
+            created_at: '2026-10-01T00:00:00.000Z',
+          },
+        ]),
+      ),
+    );
+    agents = [
+      makeAgent({
+        id: 'agent-dir-2',
+        phone: '+13145550000',
+        phone_type: null,
+        list_id: 'dir-list-2',
+      }),
+    ];
+    render(<PowerDialerContainer listId="dir-list-2" isAgentList={true} />);
+
+    expect(await screen.findByTestId('agent-personal-phone-input')).toBeInTheDocument();
+  });
+
+  it('hides the personal phone editor for regular agents', async () => {
+    agents = [
+      makeAgent({
+        id: 'agent-reg-1',
+        phone_type: 'direct',
+        list_id: 'agent-custom-list',
+      }),
+    ];
+    render(<PowerDialerContainer listId="agent-custom-list" isAgentList={true} />);
+
+    await screen.findByTestId('dialer-address');
+    await screen.findByRole('option', { name: 'Follow Ups' });
+    expect(screen.queryByTestId('agent-personal-phone-input')).toBeNull();
   });
 });
 

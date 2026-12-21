@@ -59,6 +59,21 @@ export function directoryAgentLists(lists: CampaignList[]): CampaignList[] {
 }
 
 /**
+ * True when an agent came from a directory import: either the importer's
+ * phone_type='directory' marker (durable across list moves) or membership in
+ * an is_directory campaign list. Mirrors AgentService._is_directory_agent so
+ * the dialer and API agree on who may record a personal phone number.
+ */
+export function isDirectoryAgent(
+  agent: { phone_type?: string | null; list_id?: string | null },
+  lists: CampaignList[],
+): boolean {
+  if ((agent.phone_type || '').toLowerCase() === 'directory') return true;
+  if (!agent.list_id) return false;
+  return lists.some((list) => list.id === agent.list_id && Boolean(list.is_directory));
+}
+
+/**
  * Active Deals is protected from follow-up/Nurture demotion. Agents carry a
  * parallel connection_status, so either signal counts: a manually status-set
  * agent whose list was later replaced still belongs to Active Deals.

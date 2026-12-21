@@ -185,6 +185,16 @@ export interface PowerDialerPresenterProps {
   emailSaveMessage?: string | null;
   emailSaveError?: boolean;
 
+  // ── Agent personal phone editing (directory agents only) ───
+  /** True when the dialed agent came from a directory import. */
+  isDirectoryAgent?: boolean;
+  agentPersonalPhone?: string;
+  onAgentPersonalPhoneChange?: (phone: string) => void;
+  onSaveAgentPersonalPhone?: (agentId: string, phone: string) => void;
+  isSavingPersonalPhone?: boolean;
+  personalPhoneSaveMessage?: string | null;
+  personalPhoneSaveError?: boolean;
+
   // ── Custom campaign list (agent lists only) ────────────────
   /** Custom agent lists offered by the picker (system lists filtered inside). */
   campaignLists?: CampaignList[];
@@ -212,7 +222,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -486,6 +496,50 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                           >
                             {emailSaveMessage}
                           </p>
+                        )}
+                        {isDirectoryAgent && onSaveAgentPersonalPhone && (
+                          <FormField label="Personal Phone" className="text-left mt-3">
+                            <p class="text-xs text-base-content/60 mb-1" data-testid="agent-personal-phone-hint">
+                              Directory listings often show an office number. Set the personal
+                              number to use it as the primary for calls and texts; the directory
+                              number is kept as the alternate.
+                            </p>
+                            <div class="flex gap-2">
+                              <TextInput
+                                type="tel"
+                                placeholder="(314) 555-0123"
+                                value={agentPersonalPhone || ''}
+                                onInput={(e: any) => onAgentPersonalPhoneChange?.(e.target.value)}
+                                onKeyDown={(e: any) => {
+                                  if (e.key === 'Enter') {
+                                    onSaveAgentPersonalPhone(currentLead.id, agentPersonalPhone || '');
+                                  }
+                                }}
+                                className="input-sm"
+                                data-testid="agent-personal-phone-input"
+                              />
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() =>
+                                  onSaveAgentPersonalPhone(currentLead.id, agentPersonalPhone || '')
+                                }
+                                loading={!!isSavingPersonalPhone}
+                                disabled={!agentPersonalPhone?.trim()}
+                                data-testid="save-personal-phone-button"
+                              >
+                                Save
+                              </Button>
+                            </div>
+                            {personalPhoneSaveMessage && (
+                              <p
+                                class={`text-xs mt-1 ${personalPhoneSaveError ? 'text-error' : 'text-success'}`}
+                                data-testid="personal-phone-save-message"
+                              >
+                                {personalPhoneSaveMessage}
+                              </p>
+                            )}
+                          </FormField>
                         )}
                       </div>
                     </div>
