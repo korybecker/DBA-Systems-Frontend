@@ -6,6 +6,8 @@
  */
 
 import { useBuyerProfile } from '../../hooks/useBuyerProfile';
+import { useOrgOperators } from '../../hooks/useOrgOperators';
+import { authState } from '../../lib/auth';
 import { BuyerProfilePresenter } from '../presenters/BuyerProfilePresenter';
 
 export interface BuyerProfileContainerProps {
@@ -14,5 +16,12 @@ export interface BuyerProfileContainerProps {
 
 export function BuyerProfileContainer({ buyerId }: BuyerProfileContainerProps) {
   const profile = useBuyerProfile(buyerId);
-  return <BuyerProfilePresenter {...profile} />;
+  const { operators } = useOrgOperators();
+  return (
+    <BuyerProfilePresenter
+      {...profile}
+      orgOperators={operators}
+      currentOperatorId={authState.value.profile?.id ?? null}
+    />
+  );
 }

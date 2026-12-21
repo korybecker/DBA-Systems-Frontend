@@ -66,7 +66,8 @@ import { useDisclosure } from '../../hooks/useDisclosure';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
 import { latestBuyerIntelligence } from '../../hooks/useBuyers';
 import { useBuyerBuyBoxes } from '../../hooks/useBuyerBuyBoxes';
-import { canUseOfferTools, isAdmin } from '../../lib/auth';
+import { useOrgOperators } from '../../hooks/useOrgOperators';
+import { authState, canUseOfferTools, isAdmin } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isAgentInActiveDeals, isBuyerInActiveDeals, isDirectoryAgent } from '../../lib/campaignLists';
 import { centsToDollars, formatPrice } from '../../lib/format';
@@ -298,6 +299,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   } = props;
 
   const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits, clearSentDigits } = useVoice();
+  const { operators: orgOperators } = useOrgOperators();
+  const currentOperatorId = authState.value.profile?.id ?? null;
 
   const [queue, setQueue] = useState<any[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
@@ -1272,7 +1275,15 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setModalEntityId(null);
   }, []);
 
-  const handleScheduleFollowUp = useCallback(async (leadId: string | null, agentId: string | null, buyerId: string | null, followUpAt: string, notes: string, recurrence: RecurrenceConfig | null = null) => {
+  const handleScheduleFollowUp = useCallback(async (
+    leadId: string | null,
+    agentId: string | null,
+    buyerId: string | null,
+    followUpAt: string,
+    notes: string,
+    recurrence: RecurrenceConfig | null = null,
+    assignedOperatorId: string | null = null,
+  ) => {
     tagDisposition('Follow-up');
     clearTimer();
     try {
@@ -1292,6 +1303,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           buyer_id: targetId,
           event_time: followUpAt,
           notes,
+          assigned_operator_id: assignedOperatorId,
           ...(recurrence
             ? {
                 recurrence_weekdays: recurrence.weekdays,
@@ -1317,6 +1329,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           agent_id: targetId,
           event_time: followUpAt,
           notes,
+          assigned_operator_id: assignedOperatorId,
           ...(recurrence
             ? {
                 recurrence_weekdays: recurrence.weekdays,
@@ -1376,6 +1389,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
             agent_id: null,
             event_time: followUpAt,
             notes,
+            assigned_operator_id: assignedOperatorId,
             recurrence_weekdays: recurrence.weekdays,
             recurrence_times: recurrence.times,
             recurrence_until: recurrence.until,
@@ -1390,6 +1404,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
             agent_id: null,
             event_time: followUpAt,
             notes,
+            assigned_operator_id: assignedOperatorId,
           });
         }
       }
@@ -1892,6 +1907,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         leadId={isAgentList || isBuyerEntity ? null : modalEntityId}
         agentId={isAgentList ? modalEntityId : null}
         buyerId={isBuyerEntity ? modalEntityId : null}
+        assignees={orgOperators}
+        defaultAssigneeId={currentOperatorId}
         onClose={handleCloseModal}
         onSchedule={handleScheduleFollowUp}
       />

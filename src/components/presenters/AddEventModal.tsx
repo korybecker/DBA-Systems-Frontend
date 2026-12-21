@@ -11,9 +11,10 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import type { Lead, Agent, Buyer } from '../../lib/types';
+import type { OrgOperator } from '../../api/client';
 import { useSearchOptions, type UseSearchOptionsResult } from '../../hooks/useSearchOptions';
 import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
-import { Alert, Badge, Button, ButtonGroup, FormField, Modal, Spinner, TextArea, TextInput, Toggle } from '../ui';
+import { Alert, Badge, Button, ButtonGroup, FormField, Modal, SelectInput, Spinner, TextArea, TextInput, Toggle } from '../ui';
 import { RecurringSchedulePicker } from './RecurringSchedulePicker';
 
 export interface AddEventModalProps {
@@ -32,6 +33,10 @@ export interface AddEventModalProps {
    * = all three (legacy callers/tests). Mirrors backend event domain scoping.
    */
   allowedOwnerTypes?: EventOwnerType[];
+  /** Active organization operators for the "Appointment for" picker. */
+  assignees?: OrgOperator[];
+  /** Default assignee for new events (the current operator). */
+  defaultAssigneeId?: string | null;
   onClose: () => void;
   onSubmit: (
     leadId: string | null,
@@ -40,6 +45,7 @@ export interface AddEventModalProps {
     eventTime: string,
     notes: string,
     recurrence: RecurrenceConfig | null,
+    assignedOperatorId: string | null,
   ) => Promise<boolean>;
 }
 
@@ -135,7 +141,10 @@ function SearchableOwnerField<T extends { id: string }>(props: {
 }
 
 export function AddEventModal(props: AddEventModalProps) {
-  const { isOpen, date, searchLeads, searchAgents, searchBuyers, onClose, onSubmit, allowedOwnerTypes } = props;
+  const {
+    isOpen, date, searchLeads, searchAgents, searchBuyers, onClose, onSubmit,
+    allowedOwnerTypes, assignees = [], defaultAssigneeId = null,
+  } = props;
 
   const ownerTypes: EventOwnerType[] = allowedOwnerTypes && allowedOwnerTypes.length > 0
     ? allowedOwnerTypes
@@ -150,6 +159,7 @@ export function AddEventModal(props: AddEventModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
+  const [assigneeId, setAssigneeId] = useState<string>(defaultAssigneeId ?? '');
 
   const leadSearch = useSearchOptions<Lead>(
     (q) => searchLeads(q),
@@ -174,12 +184,13 @@ export function AddEventModal(props: AddEventModalProps) {
       setSubmitError(null);
       setIsRecurring(false);
       setRecurrence({ weekdays: [], times: {}, until: null });
+      setAssigneeId(defaultAssigneeId ?? '');
       leadSearch.reset();
       agentSearch.reset();
       buyerSearch.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, date]);
+  }, [isOpen, date, defaultAssigneeId]);
 
   if (!isOpen) return null;
 
@@ -235,6 +246,7 @@ export function AddEventModal(props: AddEventModalProps) {
       eventTimeValue,
       notes,
       isRecurring ? recurrence : null,
+      assigneeId || defaultAssigneeId || null,
     );
     setIsSubmitting(false);
     if (!ok) {
@@ -291,6 +303,25 @@ export function AddEventModal(props: AddEventModalProps) {
           onChange={setIsRecurring}
           testId="add-event-recurring-toggle"
         />
+
+        {assignees.length > 0 && (
+          <FormField label="Appointment for">
+            <SelectInput
+              data-testid="add-event-assignee-select"
+              value={assigneeId || defaultAssigneeId || ''}
+              onChange={(e: any) => setAssigneeId(e.currentTarget.value)}
+            >
+              {!(assigneeId || defaultAssigneeId) && (
+                <option value="" disabled>Select operator...</option>
+              )}
+              {assignees.map((op) => (
+                <option key={op.id} value={op.id}>
+                  {op.display_name}
+                </option>
+              ))}
+            </SelectInput>
+          </FormField>
+        )}
 
         <FormField
           label={ownerType === 'lead' ? 'Lead' : ownerType === 'agent' ? 'Agent' : 'Buyer'}

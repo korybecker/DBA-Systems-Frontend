@@ -31,10 +31,14 @@ interface DayLeadsModalProps {
   onAddEvent?: () => void;
   /** Open the lead/prospect detail page or the agent's details modal. */
   onViewDetails?: (item: CalendarDayItem) => void;
+  /** Viewing operator (assignee flag shows "You" for their own appointments). */
+  currentOperatorId?: string | null;
+  /** Viewing operator's username (creator attribution: "Set by you"). */
+  currentUsername?: string | null;
 }
 
 export function DayLeadsModal(props: DayLeadsModalProps) {
-  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onCancelRecurring, onSendOffer, onAddEvent, onViewDetails } = props;
+  const { date, leads, onClose, onReschedule, onDeleteEvent, onSetEventStatus, onCancelRecurring, onSendOffer, onAddEvent, onViewDetails, currentOperatorId = null, currentUsername = null } = props;
 
   if (!leads || leads.length === 0) return null;
 
@@ -112,6 +116,22 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             const isRecurring = item.recurrence_id != null;
             const isSeriesCanceled = isRecurring && item.recurrence_canceled_at != null;
 
+            // Assignee flag (migration 086): every appointment identifies who
+            // it is for; legacy rows have no assignee. "Set by you" separates
+            // appointments an employee booked for someone else from their own.
+            const isOwnAppointment =
+              !!item.assigned_operator_id &&
+              !!currentOperatorId &&
+              item.assigned_operator_id === currentOperatorId;
+            const assigneeName = item.assigned_operator_name
+              ? (isOwnAppointment ? 'You' : item.assigned_operator_name)
+              : (item.assigned_operator_id ? 'Assigned' : 'Unassigned');
+            const isSetByMeForOther =
+              !!currentUsername &&
+              item.operator_id === currentUsername &&
+              !!item.assigned_operator_id &&
+              !isOwnAppointment;
+
             return (
               <Card
                 key={item.id}
@@ -175,6 +195,26 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                   <p class={`text-sm text-base-content/70 ${isCanceled ? 'line-through' : ''}`}>
                     {time}
                   </p>
+
+                  {/* Assignee flag — who the appointment is for */}
+                  <div class="flex flex-wrap items-center gap-1">
+                    <Badge
+                      variant={isOwnAppointment ? 'primary' : 'outline'}
+                      size="sm"
+                      testId={`event-assignee-${item.id}`}
+                    >
+                      ⚑ {assigneeName}
+                    </Badge>
+                    {isSetByMeForOther && (
+                      <Badge
+                        variant="ghost"
+                        size="sm"
+                        testId={`event-set-by-you-${item.id}`}
+                      >
+                        Set by you
+                      </Badge>
+                    )}
+                  </div>
 
                   {/* Buyer-specific info */}
                   {isBuyerEvent && (

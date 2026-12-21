@@ -196,6 +196,7 @@ const server = setupServer(
     return HttpResponse.json({ ...agent, ...body });
   }),
   http.get('/api/events', () => HttpResponse.json({ items: agentEvents })),
+  http.get('/api/auth/operators', () => HttpResponse.json([])),
   http.post('/api/events', async ({ request }) => {
     eventPosts.push(await request.json());
     return HttpResponse.json({ id: 'event-1' }, { status: 201 });
@@ -1075,6 +1076,7 @@ describe('PowerDialerContainer buyer follow-ups (Task 0.6)', () => {
       buyer_id: 'buyer-11',
       event_time: '2026-12-25T10:30:00',
       notes: 'Buyer callback notes',
+      assigned_operator_id: null,
     });
 
     // Dialer notes draft persisted and buyer parked in Nurture (follow-up

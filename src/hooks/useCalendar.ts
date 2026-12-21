@@ -6,7 +6,7 @@
  * deletion, and the send-offer modal flow.
  */
 
-import { useState, useEffect, useCallback } from 'preact/hooks';
+import { useState, useEffect, useCallback, useMemo } from 'preact/hooks';
 import {
   apiGetAgent,
   apiGetBuyer,
@@ -22,12 +22,60 @@ import {
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
 import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../lib/campaignLists';
+import { authState } from '../lib/auth';
+import { useOrgOperators } from './useOrgOperators';
+
+export interface CalendarViewOption {
+  value: string;
+  label: string;
+}
 
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
+
+  // ── Appointment visibility filter (admin/manager) ───────────────
+  // Default view is always the caller's own appointments (server-side:
+  // assigned to me or created by me, plus legacy unassigned rows). Admins may
+  // select any org operator or toggle All appointments; managers may select a
+  // direct report or toggle All team appointments. The backend enforces scope.
+  const profile = authState.value.profile;
+  const currentOperatorId = profile?.id ?? null;
+  const currentUsername = profile?.username ?? authState.value.username ?? null;
+  const { operators: orgOperators } = useOrgOperators();
+  const [viewValue, setViewValue] = useState<string>('mine');
+  const canFilterCalendar = profile?.role === 'admin' || profile?.role === 'manager';
+
+  const calendarViewOptions = useMemo<CalendarViewOption[]>(() => {
+    if (!canFilterCalendar) return [];
+    const options: CalendarViewOption[] = [
+      { value: 'mine', label: 'My appointments' },
+      {
+        value: 'all',
+        label: profile?.role === 'admin' ? 'All appointments' : 'All team appointments',
+      },
+    ];
+    const members = profile?.role === 'admin'
+      ? orgOperators.filter((op) => op.id !== currentOperatorId)
+      : orgOperators.filter((op) => !!currentOperatorId && op.manager_id === currentOperatorId);
+    for (const member of members) {
+      options.push({ value: `member:${member.id}`, label: member.display_name });
+    }
+    return options;
+  }, [canFilterCalendar, orgOperators, currentOperatorId, profile?.role]);
+
+  // If a selected member disappears from the directory, fall back to own view.
+  useEffect(() => {
+    if (
+      viewValue !== 'mine' &&
+      viewValue !== 'all' &&
+      !calendarViewOptions.some((option) => option.value === viewValue)
+    ) {
+      setViewValue('mine');
+    }
+  }, [calendarViewOptions, viewValue]);
 
   // ── Add Event modal state (create a new lead/agent/buyer event) ──
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
@@ -40,6 +88,8 @@ export function useCalendar() {
   const [followUpInitialDate, setFollowUpInitialDate] = useState('');
   const [followUpInitialTime, setFollowUpInitialTime] = useState('');
   const [followUpInitialNotes, setFollowUpInitialNotes] = useState('');
+  const [followUpAssignedOperatorId, setFollowUpAssignedOperatorId] = useState<string | null>(null);
+  const [followUpAssignedOperatorName, setFollowUpAssignedOperatorName] = useState<string | null>(null);
 
   // ── Offer modal state (send draft/official offer straight from a day event) ──
   const [offerTarget, setOfferTarget] = useState<CalendarDayItem | null>(null);
@@ -67,10 +117,18 @@ export function useCalendar() {
     return () => clearTimeout(t);
   }, [actionError]);
 
-  // Fetch calendar data whenever year/month changes
+  // Fetch calendar data whenever year/month/visibility filter changes
+  const fetchCalendar = useCallback(() => {
+    if (viewValue === 'all') return apiGetCalendar(year, month, { scope: 'all' });
+    if (viewValue.startsWith('member:')) {
+      return apiGetCalendar(year, month, { assigneeId: viewValue.slice('member:'.length) });
+    }
+    return apiGetCalendar(year, month);
+  }, [year, month, viewValue]);
+
   useEffect(() => {
     let cancelled = false;
-    apiGetCalendar(year, month)
+    fetchCalendar()
       .then((res) => {
         if (!cancelled) {
           setData(res);
@@ -85,10 +143,10 @@ export function useCalendar() {
     return () => {
       cancelled = true;
     };
-  }, [year, month]);
+  }, [fetchCalendar]);
 
-  const refresh = useCallback(() => {
-    apiGetCalendar(year, month)
+  const reloadCalendar = useCallback(() => {
+    fetchCalendar()
       .then((res) => {
         setData(res);
         setError(null);
@@ -96,7 +154,9 @@ export function useCalendar() {
       .catch((err) =>
         setError(err instanceof Error ? err.message : 'Failed to refresh the calendar'),
       );
-  }, [year, month]);
+  }, [fetchCalendar]);
+
+  const refresh = reloadCalendar;
 
   const onPrevMonth = useCallback(() => {
     setMonth((prev) => {
@@ -189,6 +249,7 @@ export function useCalendar() {
       eventTime: string,
       notes: string,
       recurrence: RecurrenceConfig | null = null,
+      assignedOperatorId: string | null = null,
     ): Promise<boolean> => {
       try {
         await apiCreateEvent({
@@ -197,6 +258,7 @@ export function useCalendar() {
           buyer_id: buyerId,
           event_time: eventTime,
           notes,
+          assigned_operator_id: assignedOperatorId,
           ...(recurrence
             ? {
                 recurrence_weekdays: recurrence.weekdays,
@@ -208,14 +270,14 @@ export function useCalendar() {
         if (agentId) await parkAgentInNurture(agentId);
         if (buyerId) await parkBuyerInNurture(buyerId);
         setAddEventDate(null);
-        apiGetCalendar(year, month).then(setData);
+        reloadCalendar();
         return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to add the event.');
         return false;
       }
     },
-    [year, month, parkAgentInNurture, parkBuyerInNurture],
+    [parkAgentInNurture, parkBuyerInNurture, reloadCalendar],
   );
 
   // Stop a whole recurring follow-up series from a day-modal instance.
@@ -233,12 +295,12 @@ export function useCalendar() {
       }
       try {
         await apiStopRecurringEvents(recurrenceId);
-        apiGetCalendar(year, month).then(setData);
+        reloadCalendar();
       } catch {
         setActionError('Failed to stop the recurring follow-up. Please try again.');
       }
     },
-    [year, month],
+    [reloadCalendar],
   );
 
   const handleReschedule = useCallback((eventItem: any) => {
@@ -256,6 +318,8 @@ export function useCalendar() {
     setFollowUpEventId(eventItem.id);
     setFollowUpAgentId(eventItem.agent_id ? String(eventItem.agent_id) : null);
     setFollowUpBuyerId(eventItem.buyer_id ? String(eventItem.buyer_id) : null);
+    setFollowUpAssignedOperatorId(eventItem.assigned_operator_id ?? null);
+    setFollowUpAssignedOperatorName(eventItem.assigned_operator_name ?? null);
   }, []);
 
   const handleFollowUpSchedule = useCallback(
@@ -266,10 +330,12 @@ export function useCalendar() {
       followUpAt: string,
       notes: string,
       _recurrence: RecurrenceConfig | null = null,
+      _assignedOperatorId: string | null = null,
     ) => {
       try {
         if (followUpEventId) {
-          // Send PATCH request to update the event time AND notes
+          // Assignee is immutable after creation; rescheduling only moves the
+          // time and notes.
           await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
           // Rescheduling is still a partner-owned follow-up; make sure the
           // owner is in Nurture even if the original event predates the move.
@@ -282,15 +348,19 @@ export function useCalendar() {
       setFollowUpEventId(null);
       setFollowUpAgentId(null);
       setFollowUpBuyerId(null);
-      apiGetCalendar(year, month).then(setData);
+      setFollowUpAssignedOperatorId(null);
+      setFollowUpAssignedOperatorName(null);
+      reloadCalendar();
     },
-    [year, month, followUpEventId, followUpAgentId, followUpBuyerId, parkAgentInNurture, parkBuyerInNurture],
+    [followUpEventId, followUpAgentId, followUpBuyerId, parkAgentInNurture, parkBuyerInNurture, reloadCalendar],
   );
 
   const handleFollowUpClose = useCallback(() => {
     setFollowUpEventId(null);
     setFollowUpAgentId(null);
     setFollowUpBuyerId(null);
+    setFollowUpAssignedOperatorId(null);
+    setFollowUpAssignedOperatorName(null);
   }, []);
 
   const handleDeleteEvent = useCallback(
@@ -299,12 +369,12 @@ export function useCalendar() {
       try {
         await apiDeleteEvent(eventId);
         // Refresh calendar data
-        apiGetCalendar(year, month).then(setData);
+        reloadCalendar();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to delete the event.');
       }
     },
-    [year, month],
+    [reloadCalendar],
   );
 
   // Explicit lifecycle transition (DIAGRAMS.md 6c): mark a finished meeting
@@ -314,12 +384,12 @@ export function useCalendar() {
     async (eventId: string, status: EventStatus) => {
       try {
         await apiUpdateEvent(eventId, { status });
-        apiGetCalendar(year, month).then(setData);
+        reloadCalendar();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to update the event status.');
       }
     },
-    [year, month],
+    [reloadCalendar],
   );
 
   const handleOfferSuccess = useCallback((message?: string) => {
@@ -346,6 +416,15 @@ export function useCalendar() {
     followUpInitialDate,
     followUpInitialTime,
     followUpInitialNotes,
+    followUpAssignedOperatorId,
+    followUpAssignedOperatorName,
+    orgOperators,
+    currentOperatorId,
+    currentUsername,
+    viewValue,
+    setViewValue,
+    canFilterCalendar,
+    calendarViewOptions,
     offerTarget,
     setOfferTarget,
     offerSuccessMessage,

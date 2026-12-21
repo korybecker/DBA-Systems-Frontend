@@ -237,6 +237,7 @@ export function useAgents() {
       datetime: string,
       notes: string,
       recurrence: RecurrenceConfig | null = null,
+      assignedOperatorId: string | null = null,
     ) => {
       try {
         if (recurrence) {
@@ -248,16 +249,23 @@ export function useAgents() {
             agent_id: agentId,
             event_time: datetime,
             notes,
+            assigned_operator_id: assignedOperatorId,
             recurrence_weekdays: recurrence.weekdays,
             recurrence_times: recurrence.times,
             recurrence_until: recurrence.until,
           });
         } else if (agentEvent) {
-          // Reschedule (PATCH existing event)
+          // Reschedule (PATCH existing event; assignee is immutable)
           await apiUpdateEvent(agentEvent.id, { event_time: datetime, notes });
         } else {
           // Schedule (POST new event)
-          await apiCreateEvent({ lead_id: null, agent_id: agentId, event_time: datetime, notes });
+          await apiCreateEvent({
+            lead_id: null,
+            agent_id: agentId,
+            event_time: datetime,
+            notes,
+            assigned_operator_id: assignedOperatorId,
+          });
         }
 
         // Scheduling a follow-up parks the agent in Nurture — the partner owns

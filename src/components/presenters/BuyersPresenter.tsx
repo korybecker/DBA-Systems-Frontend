@@ -71,6 +71,7 @@ import {
   type BuyerTypeFilter,
   type UseBuyersResult,
 } from '../../hooks/useBuyers';
+import type { OrgOperator } from '../../api/client';
 import { formatBuyerMarket, formatDateTime, formatDateTimeShort } from '../../lib/format';
 import { US_STATES } from '../../lib/geography';
 
@@ -327,11 +328,17 @@ export interface BuyersPresenterProps extends UseBuyersResult {
    * the details modal (defaults to the admin flag for legacy callers).
    */
   canEditProfile?: boolean;
+  /** Organization operators for the follow-up assignee picker (optional). */
+  orgOperators?: OrgOperator[];
+  /** Viewing operator id — default assignee for new follow-ups. */
+  currentOperatorId?: string | null;
 }
 
 export function BuyersPresenter({
   isAdmin,
   canEditProfile = isAdmin,
+  orgOperators = [],
+  currentOperatorId = null,
   activeTab,
   setActiveTab,
   list,
@@ -1397,6 +1404,10 @@ export function BuyersPresenter({
         initialNotes={buyerFollowUpInitialNotes}
         editingEventId={buyerFollowUpEditingEvent?.id ?? null}
         allowRecurring={buyerFollowUpEditingEvent === null}
+        assignees={orgOperators}
+        defaultAssigneeId={currentOperatorId}
+        initialAssigneeId={buyerFollowUpEditingEvent?.assigned_operator_id ?? null}
+        initialAssigneeName={buyerFollowUpEditingEvent?.assigned_operator_name ?? null}
         onClose={closeBuyerFollowUpModal}
         onSchedule={scheduleBuyerFollowUp}
       />

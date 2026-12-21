@@ -1,11 +1,17 @@
 /**
  * frontend/src/components/presenters/CalendarPresenter.tsx
  *
- * Pure UI: DaisyUI calendar grid, month navigator, day-cell badges.
+ * Pure UI: DaisyUI calendar grid, month navigator, day-cell badges, and the
+ * admin/manager appointment-visibility filter (My / All / individual member).
  * Built on the unified ui/ design-system primitives.
  */
 
-import { Badge, Button, EmptyState } from '../ui';
+import { Badge, Button, EmptyState, SelectInput } from '../ui';
+
+export interface CalendarViewOption {
+  value: string;
+  label: string;
+}
 
 interface CalendarPresenterProps {
   year: number;
@@ -15,6 +21,11 @@ interface CalendarPresenterProps {
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onDayClick: (day: number) => void;
+  /** Visibility filter (admin/manager only; employees see only their own). */
+  canFilter?: boolean;
+  viewValue?: string;
+  viewOptions?: CalendarViewOption[];
+  onViewChange?: (value: string) => void;
 }
 
 const MONTH_NAMES = [
@@ -40,7 +51,10 @@ function firstDayOfMonth(year: number, month: number): number {
 }
 
 export function CalendarPresenter(props: CalendarPresenterProps) {
-  const { year, month, totalCount, dayCounts, onPrevMonth, onNextMonth, onDayClick } = props;
+  const {
+    year, month, totalCount, dayCounts, onPrevMonth, onNextMonth, onDayClick,
+    canFilter = false, viewValue = 'mine', viewOptions = [], onViewChange,
+  } = props;
 
   const numDays = daysInMonth(year, month);
   const startDay = firstDayOfMonth(year, month);
@@ -97,6 +111,29 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
           </svg>
         </Button>
       </div>
+
+      {/* Appointment visibility filter (admins: all + any operator; managers:
+          all team + direct reports; employees default to their own) */}
+      {canFilter && viewOptions.length > 0 && onViewChange && (
+        <div class="flex items-center justify-end gap-2 mb-3">
+          <label class="text-sm text-base-content/70" for="calendar-view-filter">
+            Viewing
+          </label>
+          <SelectInput
+            id="calendar-view-filter"
+            data-testid="calendar-view-filter"
+            value={viewValue}
+            onChange={(e: any) => onViewChange(e.currentTarget.value)}
+            className="max-w-xs"
+          >
+            {viewOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </SelectInput>
+        </div>
+      )}
 
       {/* Calendar Grid */}
       <div

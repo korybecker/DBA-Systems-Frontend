@@ -34,6 +34,15 @@ export function CalendarContainer() {
     followUpInitialDate,
     followUpInitialTime,
     followUpInitialNotes,
+    followUpAssignedOperatorId,
+    followUpAssignedOperatorName,
+    orgOperators,
+    currentOperatorId,
+    currentUsername,
+    viewValue,
+    setViewValue,
+    canFilterCalendar,
+    calendarViewOptions,
     offerTarget,
     setOfferTarget,
     offerSuccessMessage,
@@ -100,6 +109,10 @@ export function CalendarContainer() {
         onPrevMonth={onPrevMonth}
         onNextMonth={onNextMonth}
         onDayClick={onDayClick}
+        canFilter={canFilterCalendar}
+        viewValue={viewValue}
+        viewOptions={calendarViewOptions}
+        onViewChange={setViewValue}
       />
 
       {selectedDayLeads.length > 0 && (
@@ -114,6 +127,8 @@ export function CalendarContainer() {
           onSendOffer={setOfferTarget}
           onAddEvent={() => handleOpenAddEvent(selectedDayDate!)}
           onViewDetails={handleViewDetails}
+          currentOperatorId={currentOperatorId}
+          currentUsername={currentUsername}
         />
       )}
 
@@ -128,13 +143,16 @@ export function CalendarContainer() {
           ...(canAccessAgents.value ? (['agent'] as EventOwnerType[]) : []),
           ...(canAccessBuyers.value ? (['buyer'] as EventOwnerType[]) : []),
         ]}
+        assignees={orgOperators}
+        defaultAssigneeId={currentOperatorId}
         onClose={handleCloseAddEvent}
         onSubmit={handleAddEvent}
       />
 
       {/* Rescheduling edits one existing occurrence — weekly recurrence is not
           offered here (the per-instance reschedule becomes an exception to the
-          series pattern; whole-series cancel lives in the day modal). */}
+          series pattern; whole-series cancel lives in the day modal). The
+          assignee is immutable after creation (shown read-only). */}
       <FollowUpModal
         isOpen={followUpEventId !== null}
         leadId={followUpBuyerId || followUpAgentId ? null : followUpEventId}
@@ -145,6 +163,10 @@ export function CalendarContainer() {
         initialNotes={followUpInitialNotes}
         editingEventId={followUpEventId}
         allowRecurring={false}
+        assignees={orgOperators}
+        defaultAssigneeId={currentOperatorId}
+        initialAssigneeId={followUpAssignedOperatorId}
+        initialAssigneeName={followUpAssignedOperatorName}
         onClose={handleFollowUpClose}
         onSchedule={handleFollowUpSchedule}
       />

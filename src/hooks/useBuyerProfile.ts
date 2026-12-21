@@ -246,6 +246,7 @@ export function useBuyerProfile(buyerId: string): UseBuyerProfileResult {
       datetime: string,
       notes: string,
       recurrence: RecurrenceConfig | null,
+      assignedOperatorId: string | null = null,
     ) => {
       const id = targetBuyerId ?? buyerId;
       if (!id) return;
@@ -260,6 +261,7 @@ export function useBuyerProfile(buyerId: string): UseBuyerProfileResult {
             buyer_id: id,
             event_time: datetime,
             notes,
+            assigned_operator_id: assignedOperatorId,
             ...(recurrence
               ? {
                   recurrence_weekdays: recurrence.weekdays,

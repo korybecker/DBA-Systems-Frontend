@@ -47,7 +47,7 @@ import type {
   TrashEvent,
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
-import type { OperatorProfile, TokenResponse } from '../lib/auth';
+import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -340,6 +340,27 @@ export async function apiLogin(username: string, password: string): Promise<Toke
  */
 export async function apiGetMe(): Promise<OperatorProfile> {
   return get<OperatorProfile>('/api/auth/me');
+}
+
+/**
+ * One active operator in the caller's organization. Powers the appointment
+ * assignee picker (every caller may assign to anyone in the org) and the
+ * admin/manager calendar team filter (direct reports keyed by manager_id).
+ */
+export interface OrgOperator {
+  id: string;
+  username: string;
+  display_name: string;
+  role: OperatorRole;
+  manager_id: string | null;
+}
+
+/**
+ * Fetch active operators in the caller's organization.
+ * GET /api/auth/operators
+ */
+export async function apiGetOrgOperators(): Promise<OrgOperator[]> {
+  return get<OrgOperator[]>('/api/auth/operators');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1020,6 +1041,11 @@ export interface EventRecord {
   // Optional at the boundary: older payloads may omit it — treat missing as 'Pending'.
   status?: EventStatus;
   created_at?: string;
+  // Attribution + assignee (migration 086). `operator_id` is the creator's
+  // username; assignee fields are absent on legacy unassigned rows.
+  operator_id?: string | null;
+  assigned_operator_id?: string | null;
+  assigned_operator_name?: string | null;
   // Recurring-series fields (migration 025): set on every instance of a
   // weekly recurring follow-up, null/absent on plain one-off events.
   recurrence_id?: string | null;
@@ -1055,6 +1081,8 @@ export async function apiCreateEvent(params: {
   buyer_id?: string | null;
   event_time: string;
   notes: string;
+  /** Operator the appointment is for (operators.id). Omitted = caller. */
+  assigned_operator_id?: string | null;
   recurrence_weekdays?: number[];
   recurrence_times?: Record<string, string>;
   recurrence_until?: string | null;
@@ -1966,9 +1994,29 @@ export async function apiGetTeamMetrics(days: number = 30): Promise<TeamMetricsR
 /**
  * Fetch calendar data for a given year/month.
  * Returns the CalendarResponse with day_counts for badge indicators.
+ *
+ * Visibility (migration 086): with no options the backend defaults to the
+ * caller's own appointments (assigned to them or created by them) plus legacy
+ * unassigned rows. Pass `assigneeId` to view one team member's appointments
+ * (admin: anyone; manager: self + direct reports) or `scope: 'all'` for every
+ * appointment the caller may view (admin: organization; manager: team).
  */
-export async function apiGetCalendar(year: number, month: number): Promise<CalendarResponse> {
-  return get<CalendarResponse>(`/api/calendar?year=${year}&month=${month}`);
+export async function apiGetCalendar(
+  year: number,
+  month: number,
+  options?: {
+    assigneeId?: string | null;
+    scope?: 'all' | null;
+  },
+): Promise<CalendarResponse> {
+  return get<CalendarResponse>(
+    `/api/calendar${toQuery({
+      year,
+      month,
+      assignee_id: options?.assigneeId,
+      scope: options?.scope,
+    })}`,
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
