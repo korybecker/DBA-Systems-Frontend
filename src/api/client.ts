@@ -19,6 +19,8 @@ import type {
   BuyerListResponse,
   BuyerMarketOption,
   BuyerPayload,
+  BuyerQualificationHistoryEntry,
+  BuyerRepresentative,
   CalendarResponse,
   EventStatus,
   Lead,
@@ -2442,8 +2444,10 @@ export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
 }
 
 /**
- * List buyers with pagination and optional filters (ADMIN only).
- * GET /api/buyers?page=&per_page=&search=&buyer_type=&source=&market=
+ * List buyers with pagination and optional filters (buyer scope).
+ * GET /api/buyers?page=&per_page=&search=&buyer_type=&source=&market=&
+ *     qualification_status=&purchasing_availability=&investment_strategy=&
+ *     funding_method=&assigned_representative_id=
  */
 export async function apiGetBuyers(params?: {
   page?: number;
@@ -2454,6 +2458,12 @@ export async function apiGetBuyers(params?: {
   market?: string;
   list_id?: string;
   queue_order?: boolean;
+  /** Structured investor profile filters (Task 1.1). */
+  qualification_status?: string;
+  purchasing_availability?: string;
+  investment_strategy?: string;
+  funding_method?: string;
+  assigned_representative_id?: string;
   /** Investment intelligence numeric bounds (latest vendor observation). */
   min_transactions?: number;
   max_transactions?: number;
@@ -2466,6 +2476,41 @@ export async function apiGetBuyers(params?: {
   sort_dir?: 'asc' | 'desc';
 }): Promise<BuyerListResponse> {
   return get<BuyerListResponse>(`/api/buyers${toQuery(params ?? {})}`);
+}
+
+/**
+ * Relationship-representative options (active operators, buyer scope).
+ * GET /api/buyers/representatives
+ */
+export async function apiGetBuyerRepresentatives(): Promise<BuyerRepresentative[]> {
+  return get<BuyerRepresentative[]>('/api/buyers/representatives');
+}
+
+/**
+ * Auditable qualification/profile change history for a buyer (newest first).
+ * GET /api/buyers/{buyerId}/qualification-history
+ */
+export async function apiGetBuyerQualificationHistory(
+  buyerId: string,
+): Promise<BuyerQualificationHistoryEntry[]> {
+  return get<BuyerQualificationHistoryEntry[]>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/qualification-history`,
+  );
+}
+
+/**
+ * Explicit authorized verification action (proof of funds + qualification).
+ * POST /api/buyers/{buyerId}/verify — never inferred from vendor data.
+ */
+export async function apiVerifyBuyer(
+  buyerId: string,
+  body?: { note?: string | null },
+): Promise<Buyer> {
+  return postWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/verify`,
+    body ?? {},
+    'Failed to verify investor.',
+  );
 }
 
 /**
@@ -2522,11 +2567,15 @@ export async function apiCreateBuyer(body: BuyerPayload): Promise<Buyer> {
 }
 
 /**
- * Update a buyer's contact fields and/or markets (ADMIN only).
- * PATCH /api/buyers/{buyerId}
+ * Update a buyer's relationship/qualification fields (buyer scope; `markets`
+ * stays administrator-only). PATCH /api/buyers/{buyerId}
  */
 export async function apiUpdateBuyer(buyerId: string, body: Partial<BuyerPayload>): Promise<Buyer> {
-  return patch<Buyer>(`/api/buyers/${encodeURIComponent(buyerId)}`, body);
+  return patchWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}`,
+    body,
+    'Failed to update buyer.',
+  );
 }
 
 /**

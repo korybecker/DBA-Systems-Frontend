@@ -414,4 +414,47 @@ describe('PowerDialerPresenter buyer investor intelligence', () => {
     expect(summary.textContent).not.toContain('0 props');
     expect(summary.textContent).not.toContain('$0');
   });
+
+  it('renders the compact qualification panel for buyer dialing sessions only', () => {
+    const onSaveBuyerQualification = vi.fn(async () => {});
+    const onVerifyBuyer = vi.fn(async () => {});
+    const { unmount } = render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isBuyerEntity: true,
+          buyerProfile: {
+            qualification_status: 'qualified',
+            purchasing_availability: 'temporarily_paused',
+            investment_strategies: ['fix_and_flip'],
+            funding_methods: [],
+            typical_closing_timeframe: '',
+            purchase_frequency: '',
+            proof_of_funds_status: 'unknown',
+            last_confirmed_acquisition_date: '',
+            last_qualification_date: '',
+            expected_capital_availability_date: '',
+            qualification_notes: '',
+            status_reason: 'Traveling',
+          },
+          onSaveBuyerQualification,
+          onVerifyBuyer,
+        }) as any)}
+      />,
+    );
+
+    expect(screen.getByTestId('dialer-buyer-qualification')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-buyer-saved-status')).toHaveTextContent('Qualified');
+    expect(screen.getByTestId('dialer-buyer-saved-availability')).toHaveTextContent(
+      'Temporarily paused',
+    );
+    expect(screen.getByTestId('dialer-buyer-profile-link')).toHaveAttribute(
+      'href',
+      '/buyers/lead-1',
+    );
+    expect(screen.getByTestId('dialer-qualification-status')).toBeInTheDocument();
+    unmount();
+
+    render(<PowerDialerPresenter {...(baseProps() as any)} />);
+    expect(screen.queryByTestId('dialer-buyer-qualification')).toBeNull();
+  });
 });

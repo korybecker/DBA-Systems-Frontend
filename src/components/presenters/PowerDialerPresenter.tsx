@@ -11,6 +11,9 @@ import type { CampaignList } from '../../api/client';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
 import { buyerIntelligenceHighlights, buyerProviderLabel } from '../../hooks/useBuyers';
+import { BuyerDialerQualificationPanel } from './BuyerDialerQualificationPanel';
+import type { BuyerQualificationDraft } from './BuyerQualificationForm';
+import type { BuyerPayload } from '../../lib/types';
 import { AGENT_NO_ANSWER_COUNT_CAP, BUYER_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import { CampaignListPicker } from '../common/CampaignListPicker';
@@ -97,6 +100,12 @@ export interface PowerDialerPresenterProps {
   isBuyerEntity?: boolean;
   /** Latest vendor investment observation for the current buyer (unverified). */
   buyerIntelligence?: BuyerIntelligence | null;
+  /** Saved structured qualification snapshot for the buyer dialer (Task 1.1). */
+  buyerProfile?: BuyerQualificationDraft | null;
+  /** Persist compact qualification changes without advancing the queue. */
+  onSaveBuyerQualification?: (buyerId: string, updates: Partial<BuyerPayload>) => Promise<void>;
+  /** Explicit authorized verification action during the call. */
+  onVerifyBuyer?: (buyerId: string, note?: string) => Promise<void>;
   /** Hide the notes textarea (legacy callers without a notes column). */
   hideNotes?: boolean;
   /** Buyer dialer: send the current buyer to the Active Deals (qualified) queue. */
@@ -192,7 +201,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -734,6 +743,18 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
               </section>
             )}
           </div>
+
+          {/* Compact qualification form for first-class buyer dialing (Task 1.1).
+              Saves without losing call or queue state; the profile link opens
+              in a new tab. */}
+          {isBuyerEntity && buyerProfile && onSaveBuyerQualification && onVerifyBuyer && (
+            <BuyerDialerQualificationPanel
+              buyerId={currentLead.id}
+              profile={buyerProfile}
+              onSave={(updates) => onSaveBuyerQualification(currentLead.id, updates)}
+              onVerify={(note) => onVerifyBuyer(currentLead.id, note)}
+            />
+          )}
 
           {actionSuccessMessage ? (
             <div class="flex flex-col gap-2">

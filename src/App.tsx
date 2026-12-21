@@ -43,6 +43,7 @@ import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
 import { Billing } from './pages/Billing';
 import { Buyers } from './pages/Buyers';
+import { BuyerProfile } from './pages/BuyerProfile';
 import { Marketing } from './pages/Marketing';
 import { Unsubscribe } from './pages/Unsubscribe';
 import { AccountSettings } from './pages/AccountSettings';
@@ -127,6 +128,9 @@ export function App() {
               (Task 0.8; mirrors require_buyer_access). */}
           <Route path="/buyers">
             {canAccessBuyers.value ? <Buyers /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/buyers/:id">
+            {(params) => canAccessBuyers.value ? <BuyerProfile params={params!} /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/import">
             {canAccessProspects.value ? <LeadImport /> : <Redirect to="/dashboard" />}

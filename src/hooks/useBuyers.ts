@@ -21,6 +21,12 @@
  * The No-Answer market filter is passed through to GET /api/buyers; the
  * backend computes the min-count floor inside that market so a market-scoped
  * redial queue drains independently of other markets.
+ *
+ * Task 1.1 adds structured investor profile filters (qualification status,
+ * purchasing availability, investment strategy, funding method, relationship
+ * representative) mirroring the backend query params. These filters are
+ * server-side and never alter queue membership or buyer statuses; a filtered
+ * All view carries them into the ad-hoc queue.
  */
 
 import { useCallback, useEffect, useState } from 'preact/hooks';
@@ -38,6 +44,7 @@ import {
   apiGetBuyerEvents,
   apiGetBlastHistory,
   apiGetBuyerMarkets,
+  apiGetBuyerRepresentatives,
   apiGetCallLogs,
   apiSendSmsBatch,
   apiStopRecurringEvents,
@@ -59,6 +66,11 @@ import type {
   BuyerListResponse,
   BuyerMarketOption,
   BuyerPayload,
+  BuyerQualificationStatus,
+  BuyerPurchasingAvailability,
+  BuyerInvestmentStrategy,
+  BuyerFundingMethod,
+  BuyerRepresentative,
   SmsBatchRecipient,
   SmsBatchResult,
   SmsTemplateKey,
@@ -81,6 +93,166 @@ export const BUYER_SOURCES = ['manual', 'public_form', 'dialer', 'facebook', 'im
 export const BUYER_SALE_BASES = ['assignable_contract', 'owned_property'] as const;
 export type BuyerTypeFilter = (typeof BUYER_TYPES)[number] | 'all';
 export type BuyerSourceFilter = (typeof BUYER_SOURCES)[number] | 'all';
+
+// ── Structured investor profile vocabulary (Task 1.1) ─────────────────——
+// Mirrors backend buyers/schemas.py constants + migration 084 CHECK
+// constraints + lib/types.ts unions — change all copies together.
+export const BUYER_QUALIFICATION_STATUSES = [
+  'unqualified', 'contacted', 'qualified', 'verified', 'disqualified',
+] as const;
+export const BUYER_PURCHASING_AVAILABILITIES = [
+  'unknown', 'actively_buying', 'selectively_buying', 'temporarily_paused', 'no_longer_buying',
+] as const;
+export const BUYER_INVESTMENT_STRATEGIES = [
+  'fix_and_flip', 'buy_and_hold', 'brrrr', 'developer',
+  'homebuilder', 'institutional_investor', 'wholesaler_intermediary', 'other',
+] as const;
+export const BUYER_FUNDING_METHODS = [
+  'cash', 'hard_money', 'private_money', 'conventional_financing',
+  'seller_financing', 'private_equity', 'syndication', 'other',
+] as const;
+export const BUYER_COMMUNICATION_METHODS = ['phone', 'sms', 'email', 'mail', 'other'] as const;
+export const BUYER_CLOSING_TIMEFRAMES = [
+  'within_7_days', 'within_14_days', 'within_30_days', 'within_60_days', 'over_60_days', 'flexible',
+] as const;
+export const BUYER_PURCHASE_FREQUENCIES = [
+  'first_purchase', 'occasional', 'one_to_two_per_year',
+  'three_to_five_per_year', 'six_to_ten_per_year', 'more_than_ten_per_year',
+] as const;
+export const BUYER_PROOF_OF_FUNDS_STATUSES = [
+  'unknown', 'not_submitted', 'pending', 'verified', 'rejected',
+] as const;
+
+export type BuyerQualificationFilter = BuyerQualificationStatus | 'all';
+export type BuyerAvailabilityFilter = BuyerPurchasingAvailability | 'all';
+export type BuyerStrategyFilter = BuyerInvestmentStrategy | 'all';
+export type BuyerFundingFilter = BuyerFundingMethod | 'all';
+
+export function buyerQualificationStatusLabel(status: string | null | undefined): string {
+  switch (status) {
+    case 'contacted': return 'Contacted';
+    case 'qualified': return 'Qualified';
+    case 'verified': return 'Verified';
+    case 'disqualified': return 'Disqualified';
+    default: return 'Unqualified';
+  }
+}
+
+export function buyerPurchasingAvailabilityLabel(availability: string | null | undefined): string {
+  switch (availability) {
+    case 'actively_buying': return 'Actively buying';
+    case 'selectively_buying': return 'Selectively buying';
+    case 'temporarily_paused': return 'Temporarily paused';
+    case 'no_longer_buying': return 'No longer buying';
+    default: return 'Unknown';
+  }
+}
+
+export function buyerInvestmentStrategyLabel(strategy: string): string {
+  switch (strategy) {
+    case 'fix_and_flip': return 'Fix and flip';
+    case 'buy_and_hold': return 'Buy and hold';
+    case 'brrrr': return 'BRRRR';
+    case 'developer': return 'Developer';
+    case 'homebuilder': return 'Homebuilder';
+    case 'institutional_investor': return 'Institutional investor';
+    case 'wholesaler_intermediary': return 'Wholesaler / intermediary';
+    case 'other': return 'Other';
+    default: return strategy;
+  }
+}
+
+export function buyerFundingMethodLabel(method: string): string {
+  switch (method) {
+    case 'cash': return 'Cash';
+    case 'hard_money': return 'Hard money';
+    case 'private_money': return 'Private money';
+    case 'conventional_financing': return 'Conventional financing';
+    case 'seller_financing': return 'Seller financing';
+    case 'private_equity': return 'Private equity';
+    case 'syndication': return 'Syndication';
+    case 'other': return 'Other';
+    default: return method;
+  }
+}
+
+export function buyerCommunicationMethodLabel(method: string | null | undefined): string {
+  switch (method) {
+    case 'phone': return 'Phone';
+    case 'sms': return 'SMS / text';
+    case 'email': return 'Email';
+    case 'mail': return 'Mail';
+    case 'other': return 'Other';
+    default: return 'Unknown';
+  }
+}
+
+export function buyerClosingTimeframeLabel(timeframe: string | null | undefined): string {
+  switch (timeframe) {
+    case 'within_7_days': return 'Within 7 days';
+    case 'within_14_days': return 'Within 14 days';
+    case 'within_30_days': return 'Within 30 days';
+    case 'within_60_days': return 'Within 60 days';
+    case 'over_60_days': return 'Over 60 days';
+    case 'flexible': return 'Flexible';
+    default: return 'Unknown';
+  }
+}
+
+export function buyerPurchaseFrequencyLabel(frequency: string | null | undefined): string {
+  switch (frequency) {
+    case 'first_purchase': return 'First purchase';
+    case 'occasional': return 'Occasional';
+    case 'one_to_two_per_year': return '1–2 per year';
+    case 'three_to_five_per_year': return '3–5 per year';
+    case 'six_to_ten_per_year': return '6–10 per year';
+    case 'more_than_ten_per_year': return 'More than 10 per year';
+    default: return 'Unknown';
+  }
+}
+
+export function buyerProofOfFundsLabel(status: string | null | undefined): string {
+  switch (status) {
+    case 'not_submitted': return 'Not submitted';
+    case 'pending': return 'Pending review';
+    case 'verified': return 'Verified';
+    case 'rejected': return 'Rejected';
+    default: return 'Unknown';
+  }
+}
+
+export function buyerQualificationStatusBadgeVariant(
+  status: string | null | undefined,
+): 'neutral' | 'info' | 'success' | 'error' | 'warning' | 'primary' {
+  switch (status) {
+    case 'verified': return 'success';
+    case 'qualified': return 'primary';
+    case 'contacted': return 'info';
+    case 'disqualified': return 'error';
+    default: return 'neutral';
+  }
+}
+
+export function buyerAvailabilityBadgeVariant(
+  availability: string | null | undefined,
+): 'neutral' | 'info' | 'success' | 'error' | 'warning' | 'primary' {
+  switch (availability) {
+    case 'actively_buying': return 'success';
+    case 'selectively_buying': return 'info';
+    case 'temporarily_paused': return 'warning';
+    case 'no_longer_buying': return 'error';
+    default: return 'neutral';
+  }
+}
+
+/** Defaults for legacy buyer rows that predate migration 084. */
+export function buyerQualificationStatus(buyer: Pick<Buyer, 'qualification_status'> | null | undefined): BuyerQualificationStatus {
+  return buyer?.qualification_status ?? 'unqualified';
+}
+
+export function buyerPurchasingAvailability(buyer: Pick<Buyer, 'purchasing_availability'> | null | undefined): BuyerPurchasingAvailability {
+  return buyer?.purchasing_availability ?? 'unknown';
+}
 
 /** Well-known buyer dialer queues (mirror backend db/system_lists.py). */
 export const BUYER_SYSTEM_LISTS = SYSTEM_BUYER_LISTS;
@@ -182,6 +354,18 @@ export interface UseBuyersResult {
   setSourceFilter: (value: BuyerSourceFilter) => void;
   marketFilter: string | null;
   setMarketFilter: (value: string | null) => void;
+  // Structured investor profile filters (Task 1.1)
+  qualificationFilter: BuyerQualificationFilter;
+  setQualificationFilter: (value: BuyerQualificationFilter) => void;
+  availabilityFilter: BuyerAvailabilityFilter;
+  setAvailabilityFilter: (value: BuyerAvailabilityFilter) => void;
+  strategyFilter: BuyerStrategyFilter;
+  setStrategyFilter: (value: BuyerStrategyFilter) => void;
+  fundingFilter: BuyerFundingFilter;
+  setFundingFilter: (value: BuyerFundingFilter) => void;
+  representativeFilter: string;
+  setRepresentativeFilter: (value: string) => void;
+  representatives: BuyerRepresentative[];
   // Investment intelligence numeric filters + sorting (latest vendor data)
   minTransactions: string;
   setMinTransactions: (value: string) => void;
@@ -300,6 +484,13 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const [typeFilter, setTypeFilterValue] = useState<BuyerTypeFilter>('all');
   const [sourceFilter, setSourceFilterValue] = useState<BuyerSourceFilter>('all');
   const [marketFilter, setMarketFilterValue] = useState<string | null>(null);
+  const [qualificationFilter, setQualificationFilterValue] =
+    useState<BuyerQualificationFilter>('all');
+  const [availabilityFilter, setAvailabilityFilterValue] =
+    useState<BuyerAvailabilityFilter>('all');
+  const [strategyFilter, setStrategyFilterValue] = useState<BuyerStrategyFilter>('all');
+  const [fundingFilter, setFundingFilterValue] = useState<BuyerFundingFilter>('all');
+  const [representativeFilter, setRepresentativeFilterValue] = useState('');
   const [minTransactions, setMinTransactions] = useState('');
   const [maxTransactions, setMaxTransactions] = useState('');
   const [minPropertiesOwned, setMinPropertiesOwned] = useState('');
@@ -322,11 +513,31 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const setMarketFilter = useCallback((value: string | null) => {
     setMarketFilterValue(value);
   }, []);
+  const setQualificationFilter = useCallback((value: BuyerQualificationFilter) => {
+    setQualificationFilterValue(value);
+  }, []);
+  const setAvailabilityFilter = useCallback((value: BuyerAvailabilityFilter) => {
+    setAvailabilityFilterValue(value);
+  }, []);
+  const setStrategyFilter = useCallback((value: BuyerStrategyFilter) => {
+    setStrategyFilterValue(value);
+  }, []);
+  const setFundingFilter = useCallback((value: BuyerFundingFilter) => {
+    setFundingFilterValue(value);
+  }, []);
+  const setRepresentativeFilter = useCallback((value: string) => {
+    setRepresentativeFilterValue(value);
+  }, []);
   const clearFilters = useCallback(() => {
     setSearchValue('');
     setTypeFilterValue('all');
     setSourceFilterValue('all');
     setMarketFilterValue(null);
+    setQualificationFilterValue('all');
+    setAvailabilityFilterValue('all');
+    setStrategyFilterValue('all');
+    setFundingFilterValue('all');
+    setRepresentativeFilterValue('');
     setMinTransactions('');
     setMaxTransactions('');
     setMinPropertiesOwned('');
@@ -357,6 +568,13 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
         buyer_type: typeFilter === 'all' ? undefined : typeFilter,
         source: sourceFilter === 'all' ? undefined : sourceFilter,
         market: marketFilter ?? undefined,
+        qualification_status:
+          qualificationFilter === 'all' ? undefined : qualificationFilter,
+        purchasing_availability:
+          availabilityFilter === 'all' ? undefined : availabilityFilter,
+        investment_strategy: strategyFilter === 'all' ? undefined : strategyFilter,
+        funding_method: fundingFilter === 'all' ? undefined : fundingFilter,
+        assigned_representative_id: representativeFilter || undefined,
         min_transactions: parseOptionalNumber(minTransactions),
         max_transactions: parseOptionalNumber(maxTransactions),
         min_properties_owned: parseOptionalNumber(minPropertiesOwned),
@@ -371,6 +589,8 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     },
     pageDeps: () => [
       debouncedSearch, typeFilter, sourceFilter, marketFilter,
+      qualificationFilter, availabilityFilter, strategyFilter, fundingFilter,
+      representativeFilter,
       minTransactions, maxTransactions, minPropertiesOwned, maxPropertiesOwned,
       minAvgSalePrice, maxAvgSalePrice, intelSort,
     ],
@@ -384,9 +604,17 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     debouncedSearch, typeFilter, sourceFilter, marketFilter,
+    qualificationFilter, availabilityFilter, strategyFilter, fundingFilter,
+    representativeFilter,
     minTransactions, maxTransactions, minPropertiesOwned, maxPropertiesOwned,
     minAvgSalePrice, maxAvgSalePrice, intelSort,
   ]);
+
+  // ── Relationship representative options (buyer scope, static) ──────────
+  const { data: representatives } = useApiData<BuyerRepresentative[]>(
+    () => apiGetBuyerRepresentatives(),
+    [],
+  );
 
   // ── Blast history ──────────────────────────────────────────────────────
   const {
@@ -918,6 +1146,11 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     typeFilter !== 'all' ||
     sourceFilter !== 'all' ||
     marketFilter !== null ||
+    qualificationFilter !== 'all' ||
+    availabilityFilter !== 'all' ||
+    strategyFilter !== 'all' ||
+    fundingFilter !== 'all' ||
+    representativeFilter.length > 0 ||
     minTransactions.trim().length > 0 ||
     maxTransactions.trim().length > 0 ||
     minPropertiesOwned.trim().length > 0 ||
@@ -938,6 +1171,17 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setSourceFilter,
     marketFilter,
     setMarketFilter,
+    qualificationFilter,
+    setQualificationFilter,
+    availabilityFilter,
+    setAvailabilityFilter,
+    strategyFilter,
+    setStrategyFilter,
+    fundingFilter,
+    setFundingFilter,
+    representativeFilter,
+    setRepresentativeFilter,
+    representatives: representatives ?? [],
     minTransactions,
     setMinTransactions,
     maxTransactions,

@@ -313,11 +313,14 @@ export function useSmsThreads(): UseSmsThreadsResult {
     (conversation: SmsConversation) => {
       const kind = conversation.entity_kind;
       const entityId = conversation.entity_id;
-      if (!entityId || (kind !== 'prospect' && kind !== 'agent')) return;
+      if (!entityId) return;
       if (kind === 'prospect') {
         setLocation(`/leads/${encodeURIComponent(entityId)}`);
-      } else {
+      } else if (kind === 'agent') {
         setLocation(`/agents?agent=${encodeURIComponent(entityId)}`);
+      } else if (kind === 'buyer') {
+        // Task 1.1: buyer communication views link to the buyer profile page.
+        setLocation(`/buyers/${encodeURIComponent(entityId)}`);
       }
     },
     [setLocation],

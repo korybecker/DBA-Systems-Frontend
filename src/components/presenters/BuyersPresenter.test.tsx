@@ -91,6 +91,17 @@ function makeProps(overrides: Partial<UseBuyersResult> = {}): UseBuyersResult {
     setSourceFilter: vi.fn(),
     marketFilter: null,
     setMarketFilter: vi.fn(),
+    qualificationFilter: 'all',
+    setQualificationFilter: vi.fn(),
+    availabilityFilter: 'all',
+    setAvailabilityFilter: vi.fn(),
+    strategyFilter: 'all',
+    setStrategyFilter: vi.fn(),
+    fundingFilter: 'all',
+    setFundingFilter: vi.fn(),
+    representativeFilter: '',
+    setRepresentativeFilter: vi.fn(),
+    representatives: [],
     minTransactions: '',
     setMinTransactions: vi.fn(),
     maxTransactions: '',
@@ -528,5 +539,87 @@ describe('BuyersPresenter investor intelligence', () => {
     });
     expect(props.setIntelSort).toHaveBeenCalledWith('total_transactions_desc');
     expect(screen.getByText('Investor Intel')).toBeInTheDocument();
+  });
+
+  it('renders structured qualification filters and reports changes', () => {
+    const props = makeProps({
+      representatives: [
+        { id: 'op-1', display_name: 'Rel Rep', username: 'rep@example.com', role: 'employee' },
+      ],
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    expect(screen.getByTestId('buyer-qualification-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-availability-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-strategy-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-funding-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-representative-filter')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('buyer-qualification-filter'), {
+      target: { value: 'qualified' },
+    });
+    expect(props.setQualificationFilter).toHaveBeenCalledWith('qualified');
+
+    fireEvent.change(screen.getByTestId('buyer-availability-filter'), {
+      target: { value: 'temporarily_paused' },
+    });
+    expect(props.setAvailabilityFilter).toHaveBeenCalledWith('temporarily_paused');
+
+    fireEvent.change(screen.getByTestId('buyer-strategy-filter'), {
+      target: { value: 'fix_and_flip' },
+    });
+    expect(props.setStrategyFilter).toHaveBeenCalledWith('fix_and_flip');
+
+    fireEvent.change(screen.getByTestId('buyer-funding-filter'), {
+      target: { value: 'private_money' },
+    });
+    expect(props.setFundingFilter).toHaveBeenCalledWith('private_money');
+
+    fireEvent.change(screen.getByTestId('buyer-representative-filter'), {
+      target: { value: 'op-1' },
+    });
+    expect(props.setRepresentativeFilter).toHaveBeenCalledWith('op-1');
+  });
+
+  it('shows qualification/availability badges and a profile link per directory row', () => {
+    const props = makeProps({
+      list: makeList({
+        items: [
+          makeBuyer({
+            qualification_status: 'qualified',
+            purchasing_availability: 'temporarily_paused',
+            investment_strategies: ['fix_and_flip', 'buy_and_hold'],
+            assigned_representative_name: 'Rel Rep',
+          }),
+        ],
+      }),
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    const statusCell = screen.getByTestId('buyer-status-b-1');
+    expect(statusCell).toHaveTextContent('Qualified');
+    expect(statusCell).toHaveTextContent('Temporarily paused');
+    const profileLink = screen.getByTestId('buyer-profile-link');
+    expect(profileLink).toHaveAttribute('href', '/buyers/b-1');
+  });
+
+  it('carries structured filters into an ad-hoc dialer queue link', () => {
+    const props = makeProps({
+      qualificationFilter: 'qualified',
+      availabilityFilter: 'temporarily_paused',
+      strategyFilter: 'fix_and_flip',
+      fundingFilter: 'cash',
+      representativeFilter: 'op-1',
+      hasActiveFilters: true,
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+    const link = screen.getByText(/Start Dialing/);
+    const href = link.getAttribute('href') || '';
+    expect(href).toContain('type=buyer');
+    expect(href).toContain('qualification_status=qualified');
+    expect(href).toContain('purchasing_availability=temporarily_paused');
+    expect(href).toContain('investment_strategy=fix_and_flip');
+    expect(href).toContain('funding_method=cash');
+    expect(href).toContain('assigned_representative_id=op-1');
   });
 });

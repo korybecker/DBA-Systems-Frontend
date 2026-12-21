@@ -35,7 +35,19 @@ import {
   isLegacyMarketProvenance,
   marketProvenanceLabel,
 } from '../../lib/geography';
-import { buyerProviderLabel, buyerSourceLabel } from '../../hooks/useBuyers';
+import {
+  buyerAvailabilityBadgeVariant,
+  buyerFundingMethodLabel,
+  buyerInvestmentStrategyLabel,
+  buyerProofOfFundsLabel,
+  buyerProviderLabel,
+  buyerPurchasingAvailability,
+  buyerPurchasingAvailabilityLabel,
+  buyerQualificationStatus,
+  buyerQualificationStatusBadgeVariant,
+  buyerQualificationStatusLabel,
+  buyerSourceLabel,
+} from '../../hooks/useBuyers';
 import type { Buyer, BuyerPayload, EventStatus } from '../../lib/types';
 import type { CallLog, EventRecord } from '../../api/client';
 
@@ -263,18 +275,43 @@ export function BuyerDetailsModal({
             {buyerSourceLabel(buyer.source)}
           </Badge>
         </h2>
-        <div class="flex items-center justify-between gap-2 mb-4">
-          <p class="text-xs text-base-content/60 uppercase tracking-wider">Buyer Profile</p>
-          {canEdit && !isEditing && (
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs"
-              onClick={startEdit}
-              data-testid="buyer-details-edit-button"
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div class="flex items-center gap-2 flex-wrap">
+            <p class="text-xs text-base-content/60 uppercase tracking-wider">Buyer Profile</p>
+            <Badge
+              variant={buyerQualificationStatusBadgeVariant(buyerQualificationStatus(buyer))}
+              size="sm"
+              testId="buyer-details-qualification-badge"
             >
-              Edit
-            </button>
-          )}
+              {buyerQualificationStatusLabel(buyerQualificationStatus(buyer))}
+            </Badge>
+            <Badge
+              variant={buyerAvailabilityBadgeVariant(buyerPurchasingAvailability(buyer))}
+              size="sm"
+              testId="buyer-details-availability-badge"
+            >
+              {buyerPurchasingAvailabilityLabel(buyerPurchasingAvailability(buyer))}
+            </Badge>
+          </div>
+          <div class="flex items-center gap-1">
+            <a
+              href={`/buyers/${encodeURIComponent(buyer.id)}`}
+              class="btn btn-primary btn-xs"
+              data-testid="buyer-details-full-profile-link"
+            >
+              Full profile →
+            </a>
+            {canEdit && !isEditing && (
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs"
+                onClick={startEdit}
+                data-testid="buyer-details-edit-button"
+              >
+                Edit
+              </button>
+            )}
+          </div>
         </div>
 
         {isEditing ? (
@@ -510,6 +547,46 @@ export function BuyerDetailsModal({
             <div>
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Reach</span>
               <p class="font-medium">{buyer.is_nationwide ? 'Nationwide' : 'Selected markets'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Company / LLC</span>
+              <p class="font-medium" data-testid="buyer-details-company">{buyer.company_name || '—'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Decision-maker</span>
+              <p class="font-medium">{buyer.primary_decision_maker || '—'}</p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Relationship rep</span>
+              <p class="font-medium">{buyer.assigned_representative_name || 'Unassigned'}</p>
+            </div>
+            <div class="sm:col-span-2" data-testid="buyer-details-qualification">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Investment profile</span>
+              <div class="mt-1 flex flex-wrap gap-1">
+                {(buyer.investment_strategies ?? []).length === 0 ? (
+                  <span class="text-sm text-base-content/50 italic">No confirmed strategies (unknown)</span>
+                ) : (
+                  (buyer.investment_strategies ?? []).map((strategy) => (
+                    <Badge key={strategy} variant="primary" size="sm">
+                      {buyerInvestmentStrategyLabel(strategy)}
+                    </Badge>
+                  ))
+                )}
+              </div>
+              <div class="mt-1 flex flex-wrap gap-1">
+                {(buyer.funding_methods ?? []).map((method) => (
+                  <Badge key={method} variant="info" size="sm">
+                    {buyerFundingMethodLabel(method)}
+                  </Badge>
+                ))}
+              </div>
+              <p class="text-xs text-base-content/60 mt-1">
+                Proof of funds: {buyerProofOfFundsLabel(buyer.proof_of_funds_status)} · Last qualified:{' '}
+                {buyer.last_qualification_date || 'Unknown'}
+              </p>
+              {buyer.status_reason && (
+                <p class="text-xs text-base-content/60 mt-1">Reason: {buyer.status_reason}</p>
+              )}
             </div>
             <div class="sm:col-span-2">
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Mailing address</span>

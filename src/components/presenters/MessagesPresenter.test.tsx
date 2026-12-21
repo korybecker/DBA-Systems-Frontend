@@ -350,10 +350,11 @@ describe('MessagesPresenter contact details', () => {
     expect(window.location.pathname).toBe('/leads/lead-1');
   });
 
-  it('buyer rows carry no details affordance', async () => {
+  it('opens the buyer profile page when a buyer contact is clicked', async () => {
     renderPage();
     await screen.findByText('Mark Investor');
-    expect(screen.queryByTestId('open-contact-conv-3')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('open-contact-conv-3'));
+    expect(window.location.pathname).toBe('/buyers/buyer-1');
   });
 });
 

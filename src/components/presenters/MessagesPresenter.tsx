@@ -228,7 +228,10 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               conversations.map((conversation) => {
                 const kindMeta = smsKindMeta(conversation.entity_kind);
                 const isSelected = conversation.id === selectedConversationId;
-                const canOpenDetails = conversation.entity_kind === 'prospect' || conversation.entity_kind === 'agent';
+                const canOpenDetails =
+                  conversation.entity_kind === 'prospect' ||
+                  conversation.entity_kind === 'agent' ||
+                  conversation.entity_kind === 'buyer';
                 return (
                   <div
                     key={conversation.id}
