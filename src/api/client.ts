@@ -975,6 +975,16 @@ export async function apiUpdateAgent(agentId: string, updates: Record<string, un
 }
 
 /**
+ * Record a directory agent's personal phone number from the agent power
+ * dialer. Promotes the personal number to the dialed primary (phone_type
+ * 'direct') and preserves the old directory number as phone_secondary.
+ * POST /api/agents/{id}/personal-phone
+ */
+export async function apiSetAgentPersonalPhone(agentId: string, phone: string): Promise<Agent> {
+  return post<Agent>(`/api/agents/${agentId}/personal-phone`, { phone });
+}
+
+/**
  * Record a power-dialer No Answer disposition for an agent: increments
  * no_answer_count, reassigns to the No-Answer redial list, and stamps
  * last_contacted_at. This is the ONLY surface that may increment the counter

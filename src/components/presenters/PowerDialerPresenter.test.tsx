@@ -348,6 +348,71 @@ describe('PowerDialerPresenter buyer dialer notes and Active Deals', () => {
   });
 });
 
+describe('PowerDialerPresenter directory agent personal phone', () => {
+  const agentLead = makeLead({
+    id: 'agent-1',
+    address: 'Pat Directory (Agent)',
+    owner_phone: '+13145550000',
+  });
+
+  it('shows the editor for directory agents and saves the personal number', () => {
+    const onAgentPersonalPhoneChange = vi.fn();
+    const onSaveAgentPersonalPhone = vi.fn();
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isAgentList: true,
+          isDirectoryAgent: true,
+          currentLead: agentLead,
+          agentPersonalPhone: '(615) 555-0199',
+          onAgentPersonalPhoneChange,
+          onSaveAgentPersonalPhone,
+        }) as any)}
+      />,
+    );
+
+    const input = screen.getByTestId('agent-personal-phone-input');
+    fireEvent.input(input, { target: { value: '(615) 555-0100' } });
+    expect(onAgentPersonalPhoneChange).toHaveBeenCalledWith('(615) 555-0100');
+
+    fireEvent.click(screen.getByTestId('save-personal-phone-button'));
+    expect(onSaveAgentPersonalPhone).toHaveBeenCalledWith('agent-1', '(615) 555-0199');
+  });
+
+  it('disables Save when no personal phone has been entered', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isAgentList: true,
+          isDirectoryAgent: true,
+          currentLead: agentLead,
+          agentPersonalPhone: '',
+          onAgentPersonalPhoneChange: vi.fn(),
+          onSaveAgentPersonalPhone: vi.fn(),
+        }) as any)}
+      />,
+    );
+
+    expect(screen.getByTestId('save-personal-phone-button')).toBeDisabled();
+  });
+
+  it('hides the personal phone editor for non-directory agents', () => {
+    render(
+      <PowerDialerPresenter
+        {...(baseProps({
+          isAgentList: true,
+          isDirectoryAgent: false,
+          currentLead: agentLead,
+          onAgentPersonalPhoneChange: vi.fn(),
+          onSaveAgentPersonalPhone: vi.fn(),
+        }) as any)}
+      />,
+    );
+
+    expect(screen.queryByTestId('agent-personal-phone-input')).toBeNull();
+  });
+});
+
 describe('PowerDialerPresenter buyer investor intelligence', () => {
   it('renders a compact unverified vendor summary for buyer entities', () => {
     render(

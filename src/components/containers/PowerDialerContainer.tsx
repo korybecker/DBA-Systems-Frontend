@@ -26,6 +26,7 @@ import {
   apiGetBuyers,
   apiGetLeadsFiltered,
   apiUpdateAgent,
+  apiSetAgentPersonalPhone,
   apiUpdateBuyer,
   apiVerifyBuyer,
   apiRecordAgentNoAnswer,
@@ -67,7 +68,7 @@ import { latestBuyerIntelligence } from '../../hooks/useBuyers';
 import { useBuyerBuyBoxes } from '../../hooks/useBuyerBuyBoxes';
 import { canUseOfferTools, isAdmin } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
-import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../../lib/campaignLists';
+import { isAgentInActiveDeals, isBuyerInActiveDeals, isDirectoryAgent } from '../../lib/campaignLists';
 import { centsToDollars, formatPrice } from '../../lib/format';
 import { agentEmailDisplay, usableAgentEmail } from '../../lib/email';
 import { Alert } from '../ui';
@@ -336,6 +337,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const [emailSaveMessage, setEmailSaveMessage] = useState<string | null>(null);
   const [emailSaveError, setEmailSaveError] = useState(false);
 
+  // ── Agent personal phone editing state (directory agents) ──
+  const [phoneDraft, setPhoneDraft] = useState('');
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
+  const [phoneSaveMessage, setPhoneSaveMessage] = useState<string | null>(null);
+  const [phoneSaveError, setPhoneSaveError] = useState(false);
+
   // ── Property Association State ──────────────────────────────
   const [agentProperties, setAgentProperties] = useState<Lead[]>([]);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
@@ -576,18 +583,34 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setActionSuccessMessage(null);
   }, [queueIndex]);
 
+  // Identity of the dialed entity. Draft sync keys off this (not the queue
+  // array) so in-place queue patches — email/phone saves, dispositions — do
+  // not wipe an in-progress notes draft; navigation still re-syncs.
+  const currentEntityId =
+    queueIndex < queue.length ? (queue[queueIndex]?.id ?? null) : null;
+
   useEffect(() => {
     const currentEntity = queue[queueIndex];
     if (currentEntity) {
       setNotesDraft(isAgentList ? (currentEntity.description || '') : (currentEntity.notes || ''));
       setEmailDraft(isAgentList ? (usableAgentEmail(currentEntity.email) || '') : '');
+      // Directory agents start blank (the stored number is the directory line);
+      // once promoted to direct, the saved personal number prefills for edits.
+      setPhoneDraft(
+        isAgentList && currentEntity.phone_type !== 'directory'
+          ? (currentEntity.phone || '')
+          : '',
+      );
     } else {
       setNotesDraft('');
       setEmailDraft('');
+      setPhoneDraft('');
     }
     setEmailSaveMessage(null);
     setEmailSaveError(false);
-  }, [queue, queueIndex, isAgentList]);
+    setPhoneSaveMessage(null);
+    setPhoneSaveError(false);
+  }, [queueIndex, isAgentList, currentEntityId]);
 
   // ── Fetch the queue (page 1, then incrementally on demand) ─────────
   const fetchQueuePage = useCallback(
@@ -1568,6 +1591,48 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [isAgentList]);
 
+  // ── Save Agent Personal Phone handler (directory agents) ──
+  // Promotes the personal number to the dialed primary and patches the queue
+  // entity so the Call button targets it immediately (auto-dial reads the
+  // entity's phone too).
+  const handleSavePersonalPhone = useCallback(async (entityId: string, phone: string) => {
+    if (!isAgentList) return;
+    const trimmedPhone = phone.trim();
+    if (!trimmedPhone) {
+      setPhoneSaveError(true);
+      setPhoneSaveMessage('Enter a phone number.');
+      return;
+    }
+
+    setIsSavingPhone(true);
+    setPhoneSaveMessage(null);
+    setPhoneSaveError(false);
+    try {
+      const updated = await apiSetAgentPersonalPhone(entityId, trimmedPhone);
+      setQueue((prevQueue) =>
+        prevQueue.map((item) =>
+          item.id === entityId
+            ? {
+                ...item,
+                phone: updated.phone ?? trimmedPhone,
+                phone_type: updated.phone_type ?? 'direct',
+                phone_secondary: updated.phone_secondary ?? item.phone_secondary ?? null,
+              }
+            : item
+        )
+      );
+      setPhoneDraft(updated.phone || trimmedPhone);
+      setPhoneSaveMessage('Personal phone saved.');
+    } catch (err) {
+      setPhoneSaveError(true);
+      setPhoneSaveMessage(
+        err instanceof Error ? err.message : 'Failed to save personal phone',
+      );
+    } finally {
+      setIsSavingPhone(false);
+    }
+  }, [isAgentList]);
+
   // ── Back navigation ────────────────────────────────────────
   // View-only: pops the history entry and rewinds the queue index to re-see a
   // previous entity. It never mutates server state — dispositions,
@@ -1601,6 +1666,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // ── Compute derived values and Map Entity to Lead interface ──
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;
+  // Directory agents (Homes.com imports) can have a public directory/brokerage
+  // number; the dialer offers a personal-phone editor only for this cohort.
+  const currentAgentIsDirectory = Boolean(
+    isAgentList && rawEntity && isDirectoryAgent(rawEntity, campaignLists),
+  );
   // Latest vendor-provided investment observation for the current buyer, if
   // this is a first-class buyer queue. Kept out of the manually verified Lead
   // identity fields; the presenter labels it as unverified vendor data.
@@ -1803,6 +1873,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isSavingEmail={isSavingEmail}
         emailSaveMessage={emailSaveMessage}
         emailSaveError={emailSaveError}
+        isDirectoryAgent={currentAgentIsDirectory}
+        agentPersonalPhone={phoneDraft}
+        onAgentPersonalPhoneChange={setPhoneDraft}
+        onSaveAgentPersonalPhone={handleSavePersonalPhone}
+        isSavingPersonalPhone={isSavingPhone}
+        personalPhoneSaveMessage={phoneSaveMessage}
+        personalPhoneSaveError={phoneSaveError}
         onSendDTMF={sendDTMF}
         sentDigits={sentDigits}
         onClearSentDigits={clearSentDigits}

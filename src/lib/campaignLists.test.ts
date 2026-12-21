@@ -13,6 +13,7 @@ import {
   directoryAgentLists,
   isAgentInActiveDeals,
   isBuyerInActiveDeals,
+  isDirectoryAgent,
 } from './campaignLists';
 
 describe('Active Deals guards', () => {
@@ -60,5 +61,12 @@ describe('directory list separation', () => {
 
   it('returns only directory lists for the Directory sidebar section', () => {
     expect(directoryAgentLists(lists).map((list) => list.id)).toEqual(['dir-1']);
+  });
+
+  it('identifies directory agents by phone_type or directory list membership', () => {
+    expect(isDirectoryAgent({ phone_type: 'directory', list_id: null }, lists)).toBe(true);
+    expect(isDirectoryAgent({ phone_type: null, list_id: 'dir-1' }, lists)).toBe(true);
+    expect(isDirectoryAgent({ phone_type: 'direct', list_id: 'custom-1' }, lists)).toBe(false);
+    expect(isDirectoryAgent({ phone_type: null, list_id: null }, lists)).toBe(false);
   });
 });
