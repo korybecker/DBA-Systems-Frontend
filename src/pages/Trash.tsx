@@ -1,18 +1,20 @@
 /**
  * frontend/src/pages/Trash.tsx
  *
- * Trash page with four sections (leads, prospects, agents, events).
+ * Trash page with five sections (leads, prospects, buyers, agents, events).
  * All fetch/selection/bulk-action logic lives in hooks/useTrashSection.ts;
  * each section only declares its API config and table columns.
  *
  * Sections are filtered by the operator's domain scopes (admins bypass):
- * leads/prospects need prospect access, agents need agent access — matching
- * the backend scope gates on /api/leads/trash and /api/agents/trash.
+ * leads/prospects need prospect access, buyers need buyer access, agents need
+ * agent access — matching the backend scope gates on /api/leads/trash,
+ * /api/buyers/trash and /api/agents/trash. The Events section stays visible
+ * for every domain; the backend filters trashed events to the caller's scopes.
  */
 
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { canAccessAgents, canAccessProspects } from '../lib/auth';
+import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../lib/auth';
 import {
   apiGetTrashedLeads,
   apiBulkRestoreLeads,
@@ -22,17 +24,22 @@ import {
   apiBulkRestoreAgents,
   apiBulkPermanentDeleteAgents,
   apiEmptyAgentsTrash,
+  apiGetTrashedBuyers,
+  apiBulkRestoreBuyers,
+  apiBulkPermanentDeleteBuyers,
+  apiEmptyBuyersTrash,
   apiGetTrashedEvents,
   apiBulkRestoreEvents,
   apiBulkPermanentDeleteEvents,
   apiEmptyEventsTrash,
 } from '../api/client';
-import type { Lead, Agent, TrashEvent } from '../lib/types';
+import type { Lead, Agent, Buyer, TrashEvent } from '../lib/types';
 import { agentEmailDisplay, usableAgentEmail } from '../lib/email';
 import { formatPrice } from '../lib/format';
 import { formatDateTime } from '../lib/format';
 import { useTrashSection, type TrashSectionConfig } from '../hooks/useTrashSection';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -44,12 +51,13 @@ import {
   Pagination,
 } from '../components/ui';
 
-type Section = 'leads' | 'prospects' | 'agents' | 'events';
+type Section = 'leads' | 'prospects' | 'buyers' | 'agents' | 'events';
 
-// Events span both domains, so that section stays visible with either scope.
+// Events span all domains, so that section stays visible with any scope.
 const SECTIONS: Array<{ id: Section; label: string; show: () => boolean }> = [
   { id: 'leads', label: 'Leads', show: () => canAccessProspects.value },
   { id: 'prospects', label: 'Prospects', show: () => canAccessProspects.value },
+  { id: 'buyers', label: 'Buyers', show: () => canAccessBuyers.value },
   { id: 'agents', label: 'Agents', show: () => canAccessAgents.value },
   { id: 'events', label: 'Events', show: () => true },
 ];
@@ -86,6 +94,7 @@ export function Trash() {
         <CardBody class="p-0">
           {effectiveSection === 'leads' && <TrashedLeads isProspect={false} />}
           {effectiveSection === 'prospects' && <TrashedLeads isProspect={true} />}
+          {effectiveSection === 'buyers' && <TrashedBuyers />}
           {effectiveSection === 'agents' && <TrashedAgents />}
           {effectiveSection === 'events' && <TrashedEvents />}
         </CardBody>
@@ -163,6 +172,7 @@ function TrashSection<T extends { id: string }>({
     pages,
     selectedIds,
     loading,
+    error,
     fetchPage,
     toggleSelectAll,
     toggleSelect,
@@ -172,6 +182,7 @@ function TrashSection<T extends { id: string }>({
   } = useTrashSection(config, deps);
 
   if (loading) return <LoadingBlock height="py-12" />;
+  if (error) return <Alert variant="error" className="m-4">{error}</Alert>;
   if (total === 0) return <EmptyState className="py-12">Trash is empty.</EmptyState>;
 
   return (
@@ -226,6 +237,38 @@ function TrashedLeads({ isProspect }: { isProspect: boolean }) {
       }}
       columns={leadColumns}
       deps={[isProspect]}
+    />
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Trashed Buyers
+// ─────────────────────────────────────────────────────────────────────────────
+
+const buyerColumns: ColumnDef<Buyer>[] = [
+  { header: 'Name', className: 'font-medium', render: (buyer) => buyer.full_name },
+  { header: 'Email', render: (buyer) => (
+    <span class={buyer.email ? '' : 'text-base-content/50 italic'}>
+      {buyer.email || '—'}
+    </span>
+  ) },
+  { header: 'Phone', render: (buyer) => buyer.phone },
+];
+
+function TrashedBuyers() {
+  return (
+    <TrashSection<Buyer>
+      config={{
+        fetchPage: apiGetTrashedBuyers,
+        bulkRestore: apiBulkRestoreBuyers,
+        bulkPermanentDelete: apiBulkPermanentDeleteBuyers,
+        emptyTrash: apiEmptyBuyersTrash,
+        confirms: {
+          deleteSelected: 'Permanently delete selected buyers? This cannot be undone.',
+          empty: 'Permanently delete ALL trashed buyers? This cannot be undone.',
+        },
+      }}
+      columns={buyerColumns}
     />
   );
 }

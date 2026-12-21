@@ -2,7 +2,7 @@
  * frontend/src/hooks/useTrashSection.ts
  *
  * Generic state management for a Trash page section (leads, prospects,
- * agents, events). Replaces three near-identical copy-pasted implementations
+ * buyers, agents, events). Replaces near-identical copy-pasted implementations
  * in pages/Trash.tsx with a single parameterized hook:
  * paginated fetching, checkbox selection, and bulk restore/delete/empty.
  */

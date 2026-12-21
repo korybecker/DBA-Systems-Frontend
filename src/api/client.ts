@@ -1686,6 +1686,13 @@ export async function apiPermanentDeleteAgent(agentId: string): Promise<void> {
 }
 
 /**
+ * Fetch all trashed buyers.
+ */
+export async function apiGetTrashedBuyers(page: number = 1, perPage: number = 50): Promise<BuyerListResponse> {
+  return get<BuyerListResponse>(`/api/buyers/trash${toQuery({ page, per_page: perPage })}`);
+}
+
+/**
  * Fetch all trashed events.
  */
 export async function apiGetTrashedEvents(page: number = 1, perPage: number = 50): Promise<{ items: TrashEvent[]; total: number; page: number; per_page: number; pages: number }> {
@@ -1731,6 +1738,10 @@ export const apiEmptyLeadsTrash = (isProspect: boolean) => _bulkAction(`/api/lea
 export const apiBulkRestoreAgents = (ids: string[]) => _bulkAction('/api/agents/trash/bulk-restore', { ids });
 export const apiBulkPermanentDeleteAgents = (ids: string[]) => _bulkAction('/api/agents/trash/bulk-permanent-delete', { ids });
 export const apiEmptyAgentsTrash = () => _bulkAction('/api/agents/trash/empty', {});
+
+export const apiBulkRestoreBuyers = (ids: string[]) => _bulkAction('/api/buyers/trash/bulk-restore', { ids });
+export const apiBulkPermanentDeleteBuyers = (ids: string[]) => _bulkAction('/api/buyers/trash/bulk-permanent-delete', { ids });
+export const apiEmptyBuyersTrash = () => _bulkAction('/api/buyers/trash/empty', {});
 
 export const apiBulkRestoreEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-restore', { ids });
 export const apiBulkPermanentDeleteEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-permanent-delete', { ids });
