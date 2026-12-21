@@ -14,9 +14,10 @@ import { FollowUpModal } from '../components/presenters/FollowUpModal';
 import { AddAgentModal } from '../components/presenters/AddAgentModal';
 import { OfferModal } from '../components/presenters/OfferModal';
 import { Alert } from '../components/ui';
-import { canCustomizeDocuments } from '../lib/auth';
+import { authState, canCustomizeDocuments } from '../lib/auth';
 import { usableAgentEmail } from '../lib/email';
 import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
+import { useOrgOperators } from '../hooks/useOrgOperators';
 import { useAgents } from '../hooks/useAgents';
 import { apiGetCallLogs, apiCreateRecordingAudioUrl } from '../api/client';
 
@@ -95,6 +96,9 @@ export function Agents() {
     canAdminRelease,
     error,
   } = useAgents();
+
+  const { operators: orgOperators } = useOrgOperators();
+  const currentOperatorId = authState.value.profile?.id ?? null;
 
   // Shared OfferModal prop-bag (PR 4 §8.4). The Agents flow targets the agent
   // itself and prefills both seller and agent identity from its record.
@@ -199,6 +203,10 @@ export function Agents() {
         leadId={null}
         agentId={selectedAgent?.id || null}
         editingEventId={agentEvent?.id ?? null}
+        assignees={orgOperators}
+        defaultAssigneeId={currentOperatorId}
+        initialAssigneeId={agentEvent?.assigned_operator_id ?? null}
+        initialAssigneeName={agentEvent?.assigned_operator_name ?? null}
         onClose={() => setIsScheduleModalOpen(false)}
         onSchedule={handleScheduleEvent}
       />

@@ -167,6 +167,7 @@ describe('Buyer follow-up surfaces (Task 0.6)', () => {
         '2026-12-21T14:15:00',
         'Buyer callback',
         null,
+        null,
       ),
     );
   });

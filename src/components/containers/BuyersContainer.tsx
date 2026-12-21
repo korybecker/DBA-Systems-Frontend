@@ -10,16 +10,20 @@
 
 import { BuyersPresenter } from '../presenters/BuyersPresenter';
 import { useBuyers } from '../../hooks/useBuyers';
-import { canAccessBuyers, isAdmin } from '../../lib/auth';
+import { useOrgOperators } from '../../hooks/useOrgOperators';
+import { authState, canAccessBuyers, isAdmin } from '../../lib/auth';
 
 export function BuyersContainer() {
   const admin = isAdmin.value;
   const buyers = useBuyers(admin);
+  const { operators } = useOrgOperators();
   return (
     <BuyersPresenter
       {...buyers}
       isAdmin={admin}
       canEditProfile={canAccessBuyers.value}
+      orgOperators={operators}
+      currentOperatorId={authState.value.profile?.id ?? null}
     />
   );
 }

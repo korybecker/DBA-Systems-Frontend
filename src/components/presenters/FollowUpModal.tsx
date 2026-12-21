@@ -14,7 +14,8 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { useFollowUpAgenda } from '../../hooks/useFollowUpAgenda';
 import { formatTime } from '../../lib/format';
 import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
-import { Alert, Button, FormField, Modal, Spinner, TextArea, TextInput, Toggle } from '../ui';
+import type { OrgOperator } from '../../api/client';
+import { Alert, Button, FormField, Modal, SelectInput, Spinner, TextArea, TextInput, Toggle } from '../ui';
 import { RecurringSchedulePicker } from './RecurringSchedulePicker';
 
 export interface FollowUpModalProps {
@@ -32,6 +33,16 @@ export interface FollowUpModalProps {
   editingEventId?: string | null;
   /** Permit creating a weekly recurring series. Disabled when rescheduling. */
   allowRecurring?: boolean;
+  /**
+   * Active organization operators for the "Appointment for" picker (chosen at
+   * creation only; immutable when rescheduling). Omitted = picker hidden.
+   */
+  assignees?: OrgOperator[];
+  /** Default assignee for new appointments (the current operator). */
+  defaultAssigneeId?: string | null;
+  /** Existing assignee of the event being rescheduled (read-only display + agenda scope). */
+  initialAssigneeId?: string | null;
+  initialAssigneeName?: string | null;
   onClose: () => void;
   onSchedule: (
     leadId: string | null,
@@ -40,11 +51,16 @@ export interface FollowUpModalProps {
     datetime: string,
     notes: string,
     recurrence: RecurrenceConfig | null,
+    assignedOperatorId: string | null,
   ) => void;
 }
 
 export function FollowUpModal(props: FollowUpModalProps) {
-  const { isOpen, leadId, agentId, buyerId = null, initialDate = '', initialTime = '', initialNotes = '', editingEventId = null, allowRecurring = true, onClose, onSchedule } = props;
+  const {
+    isOpen, leadId, agentId, buyerId = null, initialDate = '', initialTime = '', initialNotes = '',
+    editingEventId = null, allowRecurring = true, assignees = [], defaultAssigneeId = null,
+    initialAssigneeId = null, initialAssigneeName = null, onClose, onSchedule,
+  } = props;
 
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState(initialTime);
@@ -52,9 +68,18 @@ export function FollowUpModal(props: FollowUpModalProps) {
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
   const [formError, setFormError] = useState<string | null>(null);
+  const [assigneeId, setAssigneeId] = useState<string>(defaultAssigneeId ?? '');
 
-  // Real-time conflict & agenda state (fetch + derivation in the hook)
-  const { dayEvents, conflictWarning, isLoadingAgenda } = useFollowUpAgenda(isOpen, date, time, editingEventId);
+  const selectedAssigneeId = editingEventId
+    ? (initialAssigneeId ?? '')
+    : (assigneeId || defaultAssigneeId || '');
+  const effectiveAssigneeId = selectedAssigneeId || null;
+
+  // Real-time conflict & agenda state (fetch + derivation in the hook). The
+  // agenda/conflict check is scoped to the appointment's assignee.
+  const { dayEvents, conflictWarning, isLoadingAgenda } = useFollowUpAgenda(
+    isOpen, date, time, editingEventId, effectiveAssigneeId,
+  );
 
   const dateValRef = useRef(initialDate);
   const timeValRef = useRef(initialTime);
@@ -67,10 +92,11 @@ export function FollowUpModal(props: FollowUpModalProps) {
     setIsRecurring(false);
     setRecurrence({ weekdays: [], times: {}, until: null });
     setFormError(null);
+    setAssigneeId(editingEventId ? (initialAssigneeId ?? '') : (defaultAssigneeId ?? ''));
     dateValRef.current = initialDate;
     timeValRef.current = initialTime;
     notesValRef.current = initialNotes;
-  }, [isOpen, initialDate, initialTime, initialNotes]);
+  }, [isOpen, initialDate, initialTime, initialNotes, editingEventId, initialAssigneeId, defaultAssigneeId]);
 
   if (!isOpen || (!leadId && !agentId && !buyerId)) {
     return null;
@@ -96,14 +122,20 @@ export function FollowUpModal(props: FollowUpModalProps) {
         setFormError('Select at least one weekday with a time for the recurring follow-up.');
         return;
       }
-      onSchedule(leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, recurrence);
+      onSchedule(
+        leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, recurrence,
+        editingEventId ? null : (selectedAssigneeId || null),
+      );
       return;
     }
 
     const finalTime = timeValRef.current;
     const followUpAt = finalDate && finalTime ? `${finalDate}T${finalTime}:00` : '';
     if (followUpAt) {
-      onSchedule(leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, null);
+      onSchedule(
+        leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, null,
+        editingEventId ? null : (selectedAssigneeId || null),
+      );
     }
   };
 
@@ -145,6 +177,37 @@ export function FollowUpModal(props: FollowUpModalProps) {
               className="mb-3"
               testId="follow-up-recurring-toggle"
             />
+          )}
+
+          {/* Assignee is chosen only at creation; rescheduling shows the
+              existing assignee read-only (decision 3). */}
+          {!editingEventId && assignees.length > 0 && (
+            <FormField label="Appointment for" className="mb-3">
+              <SelectInput
+                data-testid="follow-up-assignee-select"
+                value={selectedAssigneeId}
+                onChange={(e: any) => setAssigneeId(e.currentTarget.value)}
+              >
+                {!selectedAssigneeId && (
+                  <option value="" disabled>Select operator...</option>
+                )}
+                {assignees.map((op) => (
+                  <option key={op.id} value={op.id}>
+                    {op.display_name}
+                  </option>
+                ))}
+              </SelectInput>
+            </FormField>
+          )}
+          {editingEventId && initialAssigneeName && (
+            <FormField label="Appointment for" className="mb-3">
+              <div
+                class="input input-bordered w-full flex items-center gap-1 bg-base-200 text-sm"
+                data-testid="follow-up-assignee-readonly"
+              >
+                <span>⚑ {initialAssigneeName}</span>
+              </div>
+            </FormField>
           )}
 
           <FormField label={isRecurring ? 'Starts on' : 'Date'} className="mb-3">

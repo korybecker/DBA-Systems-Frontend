@@ -28,10 +28,20 @@ export function useFollowUpAgenda(
   date: string,
   time: string,
   excludeEventId: string | null = null,
+  assigneeId: string | null = null,
 ): UseFollowUpAgendaResult {
   const [dayEvents, setDayEvents] = useState<EventRecord[]>([]);
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [isLoadingAgenda, setIsLoadingAgenda] = useState(false);
+
+  // Appointments for other assignees are not conflicts for the selected
+  // operator. Legacy unassigned rows stay visible (and conflict-checked) for
+  // everyone, matching the calendar's legacy visibility rule.
+  const relevantEvents = assigneeId
+    ? dayEvents.filter(
+        (ev) => !ev.assigned_operator_id || ev.assigned_operator_id === assigneeId,
+      )
+    : dayEvents;
 
   // 1. Fetch agenda for selected date
   useEffect(() => {
@@ -62,7 +72,7 @@ export function useFollowUpAgenda(
 
   // 2. Evaluate 30-minute proximity conflicts (local wall-clock minutes)
   useEffect(() => {
-    if (!time || dayEvents.length === 0) {
+    if (!time || relevantEvents.length === 0) {
       setConflictWarning(null);
       return;
     }
@@ -72,7 +82,7 @@ export function useFollowUpAgenda(
 
     let conflict: EventRecord | null = null;
 
-    for (const event of dayEvents) {
+    for (const event of relevantEvents) {
       // Rescheduling an existing event must not flag that same event as a
       // conflict with itself (its current time is still on the agenda).
       if (excludeEventId && event.id === excludeEventId) continue;
@@ -94,7 +104,9 @@ export function useFollowUpAgenda(
     } else {
       setConflictWarning(null);
     }
-  }, [time, dayEvents, excludeEventId]);
+    // relevantEvents is derived from dayEvents + assigneeId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [time, dayEvents, excludeEventId, assigneeId]);
 
-  return { dayEvents, conflictWarning, isLoadingAgenda };
+  return { dayEvents: relevantEvents, conflictWarning, isLoadingAgenda };
 }

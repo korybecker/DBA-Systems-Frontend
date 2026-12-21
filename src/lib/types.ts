@@ -120,6 +120,12 @@ export interface CalendarDayItem {
   agent_id: string | null;
   // Buyer follow-ups (Task 0.6): present on buyer-owned events.
   buyer_id?: string | null;
+  // Operator attribution / appointment assignee (migration 086): creator
+  // username + assignee id/display name. Assignee fields are null on legacy
+  // unassigned rows (visible in every calendar view).
+  operator_id?: string | null;
+  assigned_operator_id?: string | null;
+  assigned_operator_name?: string | null;
   address: string | null;
   kanban_stage: string | null;
   owner_name: string | null;

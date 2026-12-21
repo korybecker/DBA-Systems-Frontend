@@ -68,7 +68,7 @@ import type {
   BuyerRepresentative,
   EventStatus,
 } from '../../lib/types';
-import type { CallLog, EventRecord } from '../../api/client';
+import type { CallLog, EventRecord, OrgOperator } from '../../api/client';
 
 const PROFILE_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -604,10 +604,17 @@ function buildTimeline(
 // Profile presenter
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type BuyerProfilePresenterProps = UseBuyerProfileResult;
+export type BuyerProfilePresenterProps = UseBuyerProfileResult & {
+  /** Organization operators for the follow-up assignee picker (optional). */
+  orgOperators?: OrgOperator[];
+  /** Viewing operator id — default assignee for new follow-ups. */
+  currentOperatorId?: string | null;
+};
 
 export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
   const {
+    orgOperators = [],
+    currentOperatorId = null,
     buyerId,
     buyer,
     buyerLoading,
@@ -1545,6 +1552,10 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
         initialNotes={followUpInitialNotes}
         editingEventId={followUpEditingEvent?.id ?? null}
         allowRecurring={followUpEditingEvent === null}
+        assignees={orgOperators}
+        defaultAssigneeId={currentOperatorId}
+        initialAssigneeId={followUpEditingEvent?.assigned_operator_id ?? null}
+        initialAssigneeName={followUpEditingEvent?.assigned_operator_name ?? null}
         onClose={closeFollowUpModal}
         onSchedule={scheduleFollowUp}
       />

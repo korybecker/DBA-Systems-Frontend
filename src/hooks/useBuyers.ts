@@ -828,6 +828,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
       datetime: string,
       notes: string,
       recurrence: RecurrenceConfig | null,
+      assignedOperatorId: string | null = null,
     ) => {
       const targetBuyerId = buyerId ?? buyerFollowUpTargetId ?? detailsBuyer?.id ?? null;
       if (!targetBuyerId) return;
@@ -845,6 +846,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
             buyer_id: targetBuyerId,
             event_time: datetime,
             notes,
+            assigned_operator_id: assignedOperatorId,
             ...(recurrence
               ? {
                   recurrence_weekdays: recurrence.weekdays,
