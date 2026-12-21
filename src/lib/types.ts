@@ -391,6 +391,213 @@ export interface BuyerQualificationHistoryEntry {
 }
 
 /**
+ * Structured investment buy boxes (Task 1.2, migration 085). Every union
+ * mirrors backend buyers/schemas.py BUY_BOX_* constants, the DB CHECK
+ * constraints and hooks/useBuyers.ts — change all copies together.
+ */
+export type BuyBoxPropertyType =
+  | 'single_family'
+  | 'duplex'
+  | 'triplex'
+  | 'fourplex'
+  | 'multifamily'
+  | 'townhouse'
+  | 'condominium'
+  | 'manufactured_home'
+  | 'vacant_land'
+  | 'other';
+
+export type BuyBoxRenovationSeverity =
+  | 'turnkey'
+  | 'cosmetic'
+  | 'moderate'
+  | 'heavy'
+  | 'full_gut'
+  | 'teardown';
+
+export type BuyBoxCoverageScope = 'local' | 'statewide' | 'nationwide';
+
+export type BuyBoxOccupancyPreference =
+  | 'vacant'
+  | 'occupied'
+  | 'owner_occupied'
+  | 'tenant_occupied';
+
+export type BuyBoxCriterion =
+  | 'geography'
+  | 'investment_strategy'
+  | 'acquisition_price'
+  | 'arv'
+  | 'property_types'
+  | 'bedrooms'
+  | 'bathrooms'
+  | 'square_feet'
+  | 'year_built'
+  | 'lot_size'
+  | 'renovation_budget'
+  | 'renovation_severity'
+  | 'occupancy'
+  | 'funding'
+  | 'max_percent_of_arv'
+  | 'min_projected_profit';
+
+/** Preferred market stored on a buy box (city null = entire state). */
+export interface BuyerBuyBoxMarket {
+  id?: string | null;
+  city: string | null;
+  state: string;
+}
+
+/** County preference stored on a buy box. */
+export interface BuyerBuyBoxCounty {
+  id?: string | null;
+  county: string;
+  state: string;
+}
+
+/**
+ * One independent buy box. Mirrors backend BuyerBuyBoxResponse (money values
+ * are dollars on the wire). Nullable scalars and empty lists mean
+ * "unspecified" — never a default restriction.
+ */
+export interface BuyerBuyBox {
+  id: string;
+  organization_id: string | null;
+  buyer_id: string;
+  name: string;
+  is_active: boolean;
+  is_archived: boolean;
+  archived_at: string | null;
+  investment_strategy: BuyerInvestmentStrategy | null;
+  coverage_scope: BuyBoxCoverageScope;
+  preferred_markets: BuyerBuyBoxMarket[];
+  preferred_zip_codes: string[];
+  excluded_zip_codes: string[];
+  counties: BuyerBuyBoxCounty[];
+  min_acquisition_price: number | null;
+  max_acquisition_price: number | null;
+  min_arv: number | null;
+  max_arv: number | null;
+  max_renovation_budget: number | null;
+  max_percent_of_arv: number | null;
+  min_projected_profit: number | null;
+  min_bedrooms: number | null;
+  max_bedrooms: number | null;
+  min_bathrooms: number | null;
+  max_bathrooms: number | null;
+  min_square_feet: number | null;
+  max_square_feet: number | null;
+  min_year_built: number | null;
+  max_year_built: number | null;
+  min_lot_size_sqft: number | null;
+  max_lot_size_sqft: number | null;
+  property_types: BuyBoxPropertyType[];
+  renovation_severities: BuyBoxRenovationSeverity[];
+  occupancy_preferences: BuyBoxOccupancyPreference[];
+  funding_preferences: BuyerFundingMethod[];
+  additional_notes: string | null;
+  last_confirmed_date: string | null;
+  hard_requirements: BuyBoxCriterion[];
+  preference_criteria: BuyBoxCriterion[];
+  specified_criteria: BuyBoxCriterion[];
+  created_at: string | null;
+  updated_at: string | null;
+  created_by_operator_id: string | null;
+  created_by_username: string | null;
+  updated_by_operator_id: string | null;
+  updated_by_username: string | null;
+}
+
+/** Create/update payload for a buy box (PATCH omits unchanged fields). */
+export interface BuyerBuyBoxPayload {
+  name?: string;
+  is_active?: boolean;
+  investment_strategy?: BuyerInvestmentStrategy | null;
+  coverage_scope?: BuyBoxCoverageScope;
+  preferred_markets?: Array<{ city?: string | null; state: string }>;
+  preferred_zip_codes?: string[];
+  excluded_zip_codes?: string[];
+  counties?: Array<{ county: string; state: string }>;
+  min_acquisition_price?: number | null;
+  max_acquisition_price?: number | null;
+  min_arv?: number | null;
+  max_arv?: number | null;
+  max_renovation_budget?: number | null;
+  max_percent_of_arv?: number | null;
+  min_projected_profit?: number | null;
+  min_bedrooms?: number | null;
+  max_bedrooms?: number | null;
+  min_bathrooms?: number | null;
+  max_bathrooms?: number | null;
+  min_square_feet?: number | null;
+  max_square_feet?: number | null;
+  min_year_built?: number | null;
+  max_year_built?: number | null;
+  min_lot_size_sqft?: number | null;
+  max_lot_size_sqft?: number | null;
+  property_types?: BuyBoxPropertyType[];
+  renovation_severities?: BuyBoxRenovationSeverity[];
+  occupancy_preferences?: BuyBoxOccupancyPreference[];
+  funding_preferences?: BuyerFundingMethod[];
+  additional_notes?: string | null;
+  last_confirmed_date?: string | null;
+  hard_requirements?: BuyBoxCriterion[];
+}
+
+export interface BuyerBuyBoxListResponse {
+  items: BuyerBuyBox[];
+  total: number;
+}
+
+/** One auditable buy box change with actor, timestamp and field diffs. */
+export interface BuyerBuyBoxHistoryEntry {
+  id: string;
+  buyer_id: string;
+  buy_box_id: string | null;
+  organization_id?: string | null;
+  actor_operator_id?: string | null;
+  actor_username?: string | null;
+  actor_display_name?: string | null;
+  action:
+    | 'created'
+    | 'updated'
+    | 'duplicated'
+    | 'deactivated'
+    | 'reactivated'
+    | 'archived'
+    | string;
+  changes: Record<string, { from?: unknown; to?: unknown }>;
+  summary: string;
+  created_at: string;
+}
+
+/** One effective buyer market, with its provenance and source buy box. */
+export interface BuyerMarketAttributionEntry {
+  city: string | null;
+  state: string;
+  provenance: BuyerMarketProvenance | string;
+  buy_box_id?: string | null;
+  buy_box_name?: string | null;
+}
+
+/**
+ * Effective market attribution with manual-buy-box precedence: conflicting
+ * inferred rows stay in `existing_markets` and are reported in
+ * `shadowed_inferred_markets` when displaced by manual buy box geography.
+ */
+export interface BuyerMarketAttribution {
+  buyer_id: string;
+  source: 'manual_buy_box' | 'confirmed_markets' | 'inferred_only' | 'unspecified' | string;
+  nationwide: boolean;
+  markets: BuyerMarketAttributionEntry[];
+  preferred_zip_codes: string[];
+  excluded_zip_codes: string[];
+  counties: BuyerBuyBoxCounty[];
+  existing_markets: BuyerMarket[];
+  shadowed_inferred_markets: BuyerMarket[];
+}
+
+/**
  * Buyer record with their markets. Mirrors backend BuyerResponse.
  */
 export interface Buyer {

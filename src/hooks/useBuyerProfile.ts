@@ -5,6 +5,9 @@
  * Task 1.1. Owns the buyer record, auditable qualification history, buyer
  * follow-up events, call logs (activity timeline), representative options,
  * profile/qualification mutations and the explicit verification action.
+ * Task 1.2 composes useBuyerBuyBoxes so the Buy boxes tab and profile
+ * activity see the same independent-box state, audit history and effective
+ * market attribution as the buyer dialer.
  *
  * Every mutation updates the cached buyer, then silently refetches the
  * qualification history so qualification changes appear in the activity
@@ -13,6 +16,7 @@
 
 import { useCallback, useMemo, useState } from 'preact/hooks';
 import { useApiData } from './useApiData';
+import { useBuyerBuyBoxes } from './useBuyerBuyBoxes';
 import {
   apiCreateEvent,
   apiDeleteEvent,
@@ -31,6 +35,10 @@ import {
 import type { RecurrenceConfig } from '../lib/recurrence';
 import type {
   Buyer,
+  BuyerBuyBox,
+  BuyerBuyBoxHistoryEntry,
+  BuyerBuyBoxPayload,
+  BuyerMarketAttribution,
   BuyerPayload,
   BuyerQualificationHistoryEntry,
   BuyerRepresentative,
@@ -65,6 +73,23 @@ export interface UseBuyerProfileResult {
   callLogs: CallLog[];
   callLogsLoading: boolean;
   representatives: BuyerRepresentative[];
+  // Structured investment buy boxes (Task 1.2, composed from useBuyerBuyBoxes)
+  buyBoxes: BuyerBuyBox[];
+  buyBoxesLoading: boolean;
+  buyBoxesError: string | null;
+  buyBoxHistory: BuyerBuyBoxHistoryEntry[];
+  buyBoxHistoryLoading: boolean;
+  marketAttribution: BuyerMarketAttribution | null;
+  marketAttributionLoading: boolean;
+  isSavingBuyBox: boolean;
+  buyBoxActionError: string | null;
+  clearBuyBoxActionError: () => void;
+  createBuyBox: (payload: BuyerBuyBoxPayload) => Promise<BuyerBuyBox>;
+  updateBuyBox: (boxId: string, payload: BuyerBuyBoxPayload) => Promise<BuyerBuyBox>;
+  duplicateBuyBox: (boxId: string, name?: string) => Promise<BuyerBuyBox>;
+  deactivateBuyBox: (boxId: string) => Promise<BuyerBuyBox>;
+  reactivateBuyBox: (boxId: string) => Promise<BuyerBuyBox>;
+  archiveBuyBox: (boxId: string) => Promise<BuyerBuyBox>;
   // Mutations
   isSavingProfile: boolean;
   profileError: string | null;
@@ -121,6 +146,7 @@ export function useBuyerProfile(buyerId: string): UseBuyerProfileResult {
     () => apiGetBuyerRepresentatives(),
     [],
   );
+  const buyBoxesState = useBuyerBuyBoxes(buyerId);
 
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -315,6 +341,22 @@ export function useBuyerProfile(buyerId: string): UseBuyerProfileResult {
       callLogs: callLogsQuery.data ?? [],
       callLogsLoading: callLogsQuery.isLoading,
       representatives: repsQuery.data ?? [],
+      buyBoxes: buyBoxesState.buyBoxes,
+      buyBoxesLoading: buyBoxesState.buyBoxesLoading,
+      buyBoxesError: buyBoxesState.buyBoxesError,
+      buyBoxHistory: buyBoxesState.buyBoxHistory,
+      buyBoxHistoryLoading: buyBoxesState.buyBoxHistoryLoading,
+      marketAttribution: buyBoxesState.marketAttribution,
+      marketAttributionLoading: buyBoxesState.marketAttributionLoading,
+      isSavingBuyBox: buyBoxesState.isSavingBuyBox,
+      buyBoxActionError: buyBoxesState.buyBoxActionError,
+      clearBuyBoxActionError: buyBoxesState.clearBuyBoxActionError,
+      createBuyBox: buyBoxesState.createBuyBox,
+      updateBuyBox: buyBoxesState.updateBuyBox,
+      duplicateBuyBox: buyBoxesState.duplicateBuyBox,
+      deactivateBuyBox: buyBoxesState.deactivateBuyBox,
+      reactivateBuyBox: buyBoxesState.reactivateBuyBox,
+      archiveBuyBox: buyBoxesState.archiveBuyBox,
       isSavingProfile,
       profileError,
       clearProfileError,
@@ -342,6 +384,7 @@ export function useBuyerProfile(buyerId: string): UseBuyerProfileResult {
     }),
     [
       buyerId, buyerQuery, historyQuery, eventsQuery, callLogsQuery, repsQuery,
+      buyBoxesState,
       isSavingProfile, profileError, clearProfileError, saveProfile,
       isVerifying, verifyError, clearVerifyError, verifyBuyer,
       actionNotice, clearActionNotice,

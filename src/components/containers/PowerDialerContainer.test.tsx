@@ -165,6 +165,23 @@ const server = setupServer(
     buyerRequestUrls.push(url.toString());
     return HttpResponse.json({ items: buyers, total: buyers.length, page: 1, per_page: 50, pages: 1 });
   }),
+  http.get('/api/buyers/:id/buy-boxes', () =>
+    HttpResponse.json({ items: [], total: 0 }),
+  ),
+  http.get('/api/buyers/:id/buy-boxes/history', () => HttpResponse.json([])),
+  http.get('/api/buyers/:id/market-attribution', ({ params }) =>
+    HttpResponse.json({
+      buyer_id: params.id,
+      source: 'unspecified',
+      nationwide: false,
+      markets: [],
+      preferred_zip_codes: [],
+      excluded_zip_codes: [],
+      counties: [],
+      existing_markets: [],
+      shadowed_inferred_markets: [],
+    }),
+  ),
   http.get('/api/prospects/lists', () =>
     HttpResponse.json([
       { id: 'agent-custom-list', name: 'Nashville Investors', list_type: 'AGENT', created_at: '2026-10-01T00:00:00.000Z' },

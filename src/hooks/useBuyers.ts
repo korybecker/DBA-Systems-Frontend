@@ -71,6 +71,7 @@ import type {
   BuyerInvestmentStrategy,
   BuyerFundingMethod,
   BuyerRepresentative,
+  BuyBoxCriterion,
   SmsBatchRecipient,
   SmsBatchResult,
   SmsTemplateKey,
@@ -1264,4 +1265,144 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     batchTextError,
     onBatchText: handleBatchText,
   };
+}
+
+
+// ── Structured investment buy box vocabulary (Task 1.2, migration 085) ────
+// Mirrors backend buyers/schemas.py BUY_BOX_* constants, the migration 085
+// CHECK constraints and lib/types.ts unions — change all copies together.
+export const BUY_BOX_PROPERTY_TYPES = [
+  'single_family',
+  'duplex',
+  'triplex',
+  'fourplex',
+  'multifamily',
+  'townhouse',
+  'condominium',
+  'manufactured_home',
+  'vacant_land',
+  'other',
+] as const;
+
+export const BUY_BOX_RENOVATION_SEVERITIES = [
+  'turnkey',
+  'cosmetic',
+  'moderate',
+  'heavy',
+  'full_gut',
+  'teardown',
+] as const;
+
+export const BUY_BOX_COVERAGE_SCOPES = ['local', 'statewide', 'nationwide'] as const;
+
+export const BUY_BOX_OCCUPANCY_PREFERENCES = [
+  'vacant',
+  'occupied',
+  'owner_occupied',
+  'tenant_occupied',
+] as const;
+
+export const BUY_BOX_CRITERIA = [
+  'geography',
+  'investment_strategy',
+  'acquisition_price',
+  'arv',
+  'property_types',
+  'bedrooms',
+  'bathrooms',
+  'square_feet',
+  'year_built',
+  'lot_size',
+  'renovation_budget',
+  'renovation_severity',
+  'occupancy',
+  'funding',
+  'max_percent_of_arv',
+  'min_projected_profit',
+] as const;
+
+export const DEFAULT_BUY_BOX_HARD_REQUIREMENTS: BuyBoxCriterion[] = [
+  'geography',
+  'investment_strategy',
+  'acquisition_price',
+  'property_types',
+];
+
+export const BUY_BOX_PROPERTY_TYPE_LABELS: Record<string, string> = {
+  single_family: 'Single-family',
+  duplex: 'Duplex',
+  triplex: 'Triplex',
+  fourplex: 'Fourplex',
+  multifamily: 'Multifamily',
+  townhouse: 'Townhouse',
+  condominium: 'Condominium',
+  manufactured_home: 'Manufactured home',
+  vacant_land: 'Vacant land',
+  other: 'Other',
+};
+
+export const BUY_BOX_RENOVATION_SEVERITY_LABELS: Record<string, string> = {
+  turnkey: 'Turnkey',
+  cosmetic: 'Cosmetic',
+  moderate: 'Moderate',
+  heavy: 'Heavy',
+  full_gut: 'Full gut',
+  teardown: 'Teardown',
+};
+
+export const BUY_BOX_COVERAGE_SCOPE_LABELS: Record<string, string> = {
+  local: 'Specific markets / ZIPs / counties',
+  statewide: 'Statewide',
+  nationwide: 'Nationwide',
+};
+
+export const BUY_BOX_OCCUPANCY_PREFERENCE_LABELS: Record<string, string> = {
+  vacant: 'Vacant',
+  occupied: 'Occupied',
+  owner_occupied: 'Owner-occupied',
+  tenant_occupied: 'Tenant-occupied',
+};
+
+export const BUY_BOX_CRITERION_LABELS: Record<string, string> = {
+  geography: 'Geography (markets, ZIPs, counties)',
+  investment_strategy: 'Investment strategy',
+  acquisition_price: 'Acquisition price',
+  arv: 'ARV',
+  property_types: 'Property types',
+  bedrooms: 'Bedrooms',
+  bathrooms: 'Bathrooms',
+  square_feet: 'Square footage',
+  year_built: 'Year built',
+  lot_size: 'Lot size',
+  renovation_budget: 'Renovation budget',
+  renovation_severity: 'Renovation severity',
+  occupancy: 'Occupancy',
+  funding: 'Funding',
+  max_percent_of_arv: 'Maximum % of ARV',
+  min_projected_profit: 'Minimum projected profit',
+};
+
+export function buyBoxPropertyTypeLabel(value: string): string {
+  return BUY_BOX_PROPERTY_TYPE_LABELS[value] ?? value;
+}
+
+export function buyBoxRenovationSeverityLabel(value: string): string {
+  return BUY_BOX_RENOVATION_SEVERITY_LABELS[value] ?? value;
+}
+
+export function buyBoxCoverageScopeLabel(value: string): string {
+  return BUY_BOX_COVERAGE_SCOPE_LABELS[value] ?? value;
+}
+
+export function buyBoxOccupancyPreferenceLabel(value: string): string {
+  return BUY_BOX_OCCUPANCY_PREFERENCE_LABELS[value] ?? value;
+}
+
+export function buyBoxCriterionLabel(value: string): string {
+  return BUY_BOX_CRITERION_LABELS[value] ?? value;
+}
+
+/** Human-readable "City, ST" / "Entire state" label for a buy box market. */
+export function buyBoxMarketLabel(market: { city?: string | null; state: string }): string {
+  return market.city ? `${market.city}, ${market.state}` : `${market.state} (statewide)`;
 }

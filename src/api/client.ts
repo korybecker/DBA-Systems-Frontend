@@ -14,9 +14,14 @@ import type {
   BlastHistoryResponse,
   BlastResponse,
   Buyer,
+  BuyerBuyBox,
+  BuyerBuyBoxHistoryEntry,
+  BuyerBuyBoxListResponse,
+  BuyerBuyBoxPayload,
   BuyerDistribution,
   BuyerDistributionPayload,
   BuyerListResponse,
+  BuyerMarketAttribution,
   BuyerMarketOption,
   BuyerPayload,
   BuyerQualificationHistoryEntry,
@@ -2510,6 +2515,127 @@ export async function apiVerifyBuyer(
     `/api/buyers/${encodeURIComponent(buyerId)}/verify`,
     body ?? {},
     'Failed to verify investor.',
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// STRUCTURED INVESTMENT BUY BOXES (Task 1.2, migration 085)
+// ═════════════════════════════════════════════════════════════════════════════
+
+/** List a buyer's buy boxes. Archived boxes require include_archived=true. */
+export async function apiGetBuyerBuyBoxes(
+  buyerId: string,
+  options?: { include_archived?: boolean },
+): Promise<BuyerBuyBoxListResponse> {
+  const query = toQuery({
+    include_archived: options?.include_archived ? true : undefined,
+  });
+  return get<BuyerBuyBoxListResponse>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes${query}`,
+  );
+}
+
+/** Create a buy box (only `name` is required — progressive disclosure). */
+export async function apiCreateBuyerBuyBox(
+  buyerId: string,
+  body: BuyerBuyBoxPayload,
+): Promise<BuyerBuyBox> {
+  return postWithProblemDetail<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes`,
+    body,
+    'Failed to create buy box.',
+  );
+}
+
+/** Fetch one buy box (archived boxes remain readable by id). */
+export async function apiGetBuyerBuyBox(
+  buyerId: string,
+  boxId: string,
+): Promise<BuyerBuyBox> {
+  return get<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}`,
+  );
+}
+
+/** Edit a buy box: omitted fields stay unchanged, explicit null clears. */
+export async function apiUpdateBuyerBuyBox(
+  buyerId: string,
+  boxId: string,
+  body: BuyerBuyBoxPayload,
+): Promise<BuyerBuyBox> {
+  return patchWithProblemDetail<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}`,
+    body,
+    'Failed to update buy box.',
+  );
+}
+
+/** Duplicate a buy box into a new inactive independent box. */
+export async function apiDuplicateBuyerBuyBox(
+  buyerId: string,
+  boxId: string,
+  body?: { name?: string | null },
+): Promise<BuyerBuyBox> {
+  return postWithProblemDetail<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}/duplicate`,
+    body ?? {},
+    'Failed to duplicate buy box.',
+  );
+}
+
+/** Deactivate a buy box (kept, excluded from active matching). */
+export async function apiDeactivateBuyerBuyBox(
+  buyerId: string,
+  boxId: string,
+): Promise<BuyerBuyBox> {
+  return postWithProblemDetail<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}/deactivate`,
+    {},
+    'Failed to deactivate buy box.',
+  );
+}
+
+/** Reactivate an inactive buy box. */
+export async function apiReactivateBuyerBuyBox(
+  buyerId: string,
+  boxId: string,
+): Promise<BuyerBuyBox> {
+  return postWithProblemDetail<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}/reactivate`,
+    {},
+    'Failed to reactivate buy box.',
+  );
+}
+
+/** Archive a buy box: historical access only, never part of active matching. */
+export async function apiArchiveBuyerBuyBox(
+  buyerId: string,
+  boxId: string,
+): Promise<BuyerBuyBox> {
+  return postWithProblemDetail<BuyerBuyBox>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}/archive`,
+    {},
+    'Failed to archive buy box.',
+  );
+}
+
+/** Auditable buy box change history for a buyer (optionally one box). */
+export async function apiGetBuyerBuyBoxHistory(
+  buyerId: string,
+  boxId?: string,
+): Promise<BuyerBuyBoxHistoryEntry[]> {
+  const path = boxId
+    ? `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/${encodeURIComponent(boxId)}/history`
+    : `/api/buyers/${encodeURIComponent(buyerId)}/buy-boxes/history`;
+  return get<BuyerBuyBoxHistoryEntry[]>(path);
+}
+
+/** Effective market attribution (manual buy boxes override inferred rows). */
+export async function apiGetBuyerMarketAttribution(
+  buyerId: string,
+): Promise<BuyerMarketAttribution> {
+  return get<BuyerMarketAttribution>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/market-attribution`,
   );
 }
 

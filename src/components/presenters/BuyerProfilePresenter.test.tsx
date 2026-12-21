@@ -1,7 +1,7 @@
 /**
  * frontend/src/components/presenters/BuyerProfilePresenter.test.tsx
  *
- * Task 1.1 buyer profile page: seven organized sections, independent
+ * Task 1.1 buyer profile page: eight organized sections, independent
  * qualification/availability, auditable timeline entries, explicit
  * verification modal, edit profile payloads, vendor intelligence separation,
  * and unknown-vs-confirmed display defaults.
@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { BuyerProfilePresenter } from './BuyerProfilePresenter';
 import type { UseBuyerProfileResult } from '../../hooks/useBuyerProfile';
-import type { Buyer, BuyerQualificationHistoryEntry } from '../../lib/types';
+import type { Buyer, BuyerBuyBox, BuyerQualificationHistoryEntry } from '../../lib/types';
 import type { CallLog, EventRecord } from '../../api/client';
 
 function makeBuyer(overrides: Partial<Buyer> = {}): Buyer {
@@ -84,6 +84,60 @@ function makeCallLog(overrides: Partial<CallLog> = {}): CallLog {
   };
 }
 
+function makeBuyBox(overrides: Partial<BuyerBuyBox> = {}): BuyerBuyBox {
+  return {
+    id: 'bb-1',
+    organization_id: 'org-1',
+    buyer_id: 'b-1',
+    name: 'Nashville Fix & Flip',
+    is_active: true,
+    is_archived: false,
+    archived_at: null,
+    investment_strategy: 'fix_and_flip',
+    coverage_scope: 'local',
+    preferred_markets: [{ id: 'bbm-1', city: 'Nashville', state: 'TN' }],
+    preferred_zip_codes: [],
+    excluded_zip_codes: [],
+    counties: [],
+    min_acquisition_price: 150000,
+    max_acquisition_price: 300000,
+    min_arv: null,
+    max_arv: null,
+    max_renovation_budget: null,
+    max_percent_of_arv: null,
+    min_projected_profit: null,
+    min_bedrooms: null,
+    max_bedrooms: null,
+    min_bathrooms: null,
+    max_bathrooms: null,
+    min_square_feet: null,
+    max_square_feet: null,
+    min_year_built: null,
+    max_year_built: null,
+    min_lot_size_sqft: null,
+    max_lot_size_sqft: null,
+    property_types: ['single_family'],
+    renovation_severities: ['moderate', 'heavy'],
+    occupancy_preferences: [],
+    funding_preferences: [],
+    additional_notes: null,
+    last_confirmed_date: null,
+    hard_requirements: ['geography', 'investment_strategy', 'acquisition_price', 'property_types'],
+    preference_criteria: ['renovation_severity'],
+    specified_criteria: [
+      'geography', 'investment_strategy', 'acquisition_price',
+      'property_types', 'renovation_severity',
+    ],
+    created_at: '2026-12-20T12:00:00+00:00',
+    updated_at: '2026-12-20T12:00:00+00:00',
+    created_by_operator_id: 'op-1',
+    created_by_username: 'rep@example.com',
+    updated_by_operator_id: 'op-1',
+    updated_by_username: 'rep@example.com',
+    ...overrides,
+  };
+}
+
 function makeProps(overrides: Partial<UseBuyerProfileResult> = {}): UseBuyerProfileResult {
   return {
     buyerId: 'b-1',
@@ -119,6 +173,22 @@ function makeProps(overrides: Partial<UseBuyerProfileResult> = {}): UseBuyerProf
     representatives: [
       { id: 'op-1', display_name: 'Rel Rep', username: 'rep@example.com', role: 'employee' },
     ],
+    buyBoxes: [],
+    buyBoxesLoading: false,
+    buyBoxesError: null,
+    buyBoxHistory: [],
+    buyBoxHistoryLoading: false,
+    marketAttribution: null,
+    marketAttributionLoading: false,
+    isSavingBuyBox: false,
+    buyBoxActionError: null,
+    clearBuyBoxActionError: vi.fn(),
+    createBuyBox: vi.fn(async () => makeBuyBox()),
+    updateBuyBox: vi.fn(async () => makeBuyBox()),
+    duplicateBuyBox: vi.fn(async () => makeBuyBox({ id: 'bb-2', name: 'Copy' })),
+    deactivateBuyBox: vi.fn(async () => makeBuyBox({ is_active: false })),
+    reactivateBuyBox: vi.fn(async () => makeBuyBox({ is_active: true })),
+    archiveBuyBox: vi.fn(async () => makeBuyBox({ is_archived: true, is_active: false })),
     isSavingProfile: false,
     profileError: null,
     clearProfileError: vi.fn(),
@@ -148,11 +218,12 @@ function makeProps(overrides: Partial<UseBuyerProfileResult> = {}): UseBuyerProf
 }
 
 describe('BuyerProfilePresenter', () => {
-  it('renders all seven profile sections as tabs', () => {
+  it('renders all eight profile sections as tabs', () => {
     render(<BuyerProfilePresenter {...makeProps()} />);
     expect(screen.getByTestId('buyer-profile-page')).toBeInTheDocument();
     for (const tab of [
-      'overview', 'criteria', 'contact', 'timeline', 'followups', 'intelligence', 'notes',
+      'overview', 'criteria', 'buyboxes', 'contact', 'timeline', 'followups',
+      'intelligence', 'notes',
     ]) {
       expect(screen.getByTestId(`buyer-profile-tab-${tab}`)).toBeInTheDocument();
     }

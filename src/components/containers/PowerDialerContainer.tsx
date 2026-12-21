@@ -64,6 +64,7 @@ import { useVoice } from '../../hooks/useVoice';
 import { useDisclosure } from '../../hooks/useDisclosure';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
 import { latestBuyerIntelligence } from '../../hooks/useBuyers';
+import { useBuyerBuyBoxes } from '../../hooks/useBuyerBuyBoxes';
 import { canUseOfferTools, isAdmin } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../../lib/campaignLists';
@@ -355,6 +356,14 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // keyboard mirror (below) is active whenever a call is live.
   const [isKeypadOpen, setIsKeypadOpen] = useState(false);
   const toggleKeypad = useCallback(() => setIsKeypadOpen((prev) => !prev), []);
+
+  // Structured buy boxes for the current buyer (Task 1.2). The hook is
+  // unconditional; it fetches nothing unless a buyer entity is active.
+  const currentBuyerEntityId =
+    isBuyerEntity && queueIndex < queue.length
+      ? (queue[queueIndex]?.id ?? null)
+      : null;
+  const dialerBuyBoxes = useBuyerBuyBoxes(currentBuyerEntityId);
 
   const timerRef = useRef<number | null>(null);
   const prevCallStatusRef = useRef(callStatus);
@@ -1717,6 +1726,15 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           isBuyerEntity ? handleSaveBuyerQualification : undefined
         }
         onVerifyBuyer={isBuyerEntity ? handleVerifyBuyer : undefined}
+        buyBoxes={isBuyerEntity ? dialerBuyBoxes.buyBoxes : []}
+        buyBoxesLoading={isBuyerEntity ? dialerBuyBoxes.buyBoxesLoading : false}
+        buyBoxesError={isBuyerEntity ? dialerBuyBoxes.buyBoxesError : null}
+        isSavingBuyBox={dialerBuyBoxes.isSavingBuyBox}
+        buyBoxActionError={isBuyerEntity ? dialerBuyBoxes.buyBoxActionError : null}
+        onClearBuyBoxActionError={dialerBuyBoxes.clearBuyBoxActionError}
+        onCreateBuyBox={isBuyerEntity ? dialerBuyBoxes.createBuyBox : undefined}
+        onDeactivateBuyBox={isBuyerEntity ? dialerBuyBoxes.deactivateBuyBox : undefined}
+        onReactivateBuyBox={isBuyerEntity ? dialerBuyBoxes.reactivateBuyBox : undefined}
         queueLength={queueLength}
         currentIndex={currentIndex}
         progressPercent={progressPercent}
