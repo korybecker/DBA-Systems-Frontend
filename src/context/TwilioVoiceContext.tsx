@@ -17,7 +17,7 @@ import { Device, Call } from '@twilio/voice-sdk';
 import { CallStatus, CallOptions, CallDisposition, TwilioVoiceContextType } from './TwilioVoiceContext.types';
 import { IncomingCallModal } from '../components/common/IncomingCallModal';
 import { Alert } from '../components/ui';
-import { getOperatorUsername } from '../lib/auth';
+import { getOperatorUsername, isDemo } from '../lib/auth';
 import { apiCheckCommunicationEligibility, apiGetTwilioToken, apiLookupCaller, apiTagDisposition, apiPostMockCall, apiAttachInboundCallOperator, apiSetPresence, apiSetPresenceOnUnload } from '../api/client';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
@@ -244,6 +244,14 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     let cancelled = false;
 
     const boot = async () => {
+      // Read-only demo account: never fetch a Voice token or register
+      // presence. Outbound calling is disabled (backend /api/twilio/token
+      // returns 403 demo-restricted); keep the provider inert.
+      if (isDemo.value) {
+        setStatus('uninitialized');
+        setErrorMessage(null);
+        return;
+      }
       try {
         const { token, mock } = await apiGetTwilioToken();
         if (cancelled) return;
@@ -486,6 +494,12 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
 
   // 2. Outbound Call Trigger
   const makeCall = useCallback(async (phoneNumber: string, options: CallOptions = {}) => {
+    // Demo accounts are read-only: no outbound/inbound Twilio calls. Surface
+    // the restriction instead of a generic "device not ready" error.
+    if (isDemo.value) {
+      setErrorMessage('Calling is disabled in the demo account.');
+      return;
+    }
     // A real device is required EXCEPT in mock mode (no WebRTC device). The
     // old `!deviceRef.current` guard short-circuited the mock branch entirely,
     // so mock/simulated dials silently did nothing and never logged a call.

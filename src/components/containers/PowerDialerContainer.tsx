@@ -67,7 +67,7 @@ import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
 import { latestBuyerIntelligence } from '../../hooks/useBuyers';
 import { useBuyerBuyBoxes } from '../../hooks/useBuyerBuyBoxes';
 import { useOrgOperators } from '../../hooks/useOrgOperators';
-import { authState, canUseOfferTools, isAdmin } from '../../lib/auth';
+import { authState, canUseOfferTools, isAdmin, isDemo } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isAgentInActiveDeals, isBuyerInActiveDeals, isDirectoryAgent } from '../../lib/campaignLists';
 import { centsToDollars, formatPrice } from '../../lib/format';
@@ -493,6 +493,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // Trigger a Twilio WebRTC Call (Auto-promotes unverified DealMachine contacts)
   const handleCall = useCallback(async (phoneNumber?: string) => {
+    // Read-only demo account: do not promote contacts or attempt a call.
+    if (isDemo.value) return;
     const currentEntity = queue[queueIndex];
     if (!currentEntity) return;
 
@@ -1804,6 +1806,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   return (
     <div data-testid="power-dialer-container">
       <PowerDialerPresenter
+        isDemo={isDemo.value}
         currentLead={currentLead}
         buyerIntelligence={currentBuyerIntelligence}
         buyerProfile={currentBuyerProfile}

@@ -36,6 +36,8 @@ export interface AccountSettingsPresenterProps {
   notificationSettings: UseNotificationSettingsResult;
   reportSettings: UseReportSettingsResult;
   smsTemplates: UseSmsTemplatesResult;
+  /** Read-only demo account: API key creation disabled. */
+  isDemo?: boolean;
 }
 
 function ProfileRow({ label, children }: { label: string; children: preact.ComponentChildren }) {
@@ -57,6 +59,7 @@ export function AccountSettingsPresenter({
   notificationSettings,
   reportSettings,
   smsTemplates,
+  isDemo = false,
 }: AccountSettingsPresenterProps) {
   const fullName = profile
     ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() || profile.username
@@ -135,7 +138,7 @@ export function AccountSettingsPresenter({
           </CardBody>
         </Card>
       ) : (
-        <ApiKeysPanel {...apiKeys} />
+        <ApiKeysPanel {...apiKeys} demoMode={isDemo} />
       )}
     </div>
   );

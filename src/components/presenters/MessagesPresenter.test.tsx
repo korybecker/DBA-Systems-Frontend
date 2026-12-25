@@ -243,6 +243,35 @@ function renderPage() {
   return render(<PageHarness />);
 }
 
+// ── 6. demo mode ───────────────────────────────────────────────────────────
+
+describe('MessagesPresenter demo mode', () => {
+  it('hides batch text and locks the thread composer for the read-only demo account', async () => {
+    function DemoHarness() {
+      const hook = useSmsThreads() as UseSmsThreadsResult;
+      return (
+        <MessagesPresenter
+          {...hook}
+          isDemo
+          onReconsent={hook.sendReconsent}
+        />
+      );
+    }
+    render(<DemoHarness />);
+
+    await screen.findByText('John Smith');
+    expect(screen.queryByTestId('open-batch-button')).not.toBeInTheDocument();
+
+    const row = await screen.findByTestId('conversation-conv-1');
+    fireEvent.click(row);
+
+    const locked = await screen.findByTestId('sms-composer-disabled');
+    expect(locked).toHaveTextContent(/disabled in the demo account/i);
+    expect(screen.queryByTestId('sms-composer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('send-button')).not.toBeInTheDocument();
+  });
+});
+
 // ── 1. rail kind labels ────────────────────────────────────────────────────
 
 describe('MessagesPresenter rail', () => {

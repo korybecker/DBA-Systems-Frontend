@@ -126,6 +126,8 @@ interface ProspectsPresenterProps {
   /** "Source Prospects" modal prop-bag from useSourceProspects (optional so
    *  the presenter remains usable in pure-button tests). */
   sourcing?: SourceProspectsModalProps;
+  /** Read-only demo account: hide sourcing + batch text actions. */
+  isDemo?: boolean;
 }
 
 export function ProspectsPresenter({
@@ -173,6 +175,7 @@ export function ProspectsPresenter({
   batchTextError,
   onBatchText,
   sourcing,
+  isDemo = false,
 }: ProspectsPresenterProps) {
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
@@ -251,7 +254,7 @@ export function ProspectsPresenter({
                 list blasts it instead of dialing, and campaign lists (e.g.
                 a freshly CSV-imported Propwire/DealMachine list) can text
                 all numbers on the list. */}
-            {activeListId && leads.length > 0 && !activeListClaimedByOther && (
+            {activeListId && leads.length > 0 && !activeListClaimedByOther && !isDemo && (
               <Button
                 variant="primary"
                 size="sm"
@@ -286,7 +289,7 @@ export function ProspectsPresenter({
                 <Link href="/import" class="btn btn-secondary btn-sm">
                   Import CSV
                 </Link>
-                {sourcing && (
+                {sourcing && !isDemo && (
                   <Button
                     variant="primary"
                     size="sm"
@@ -629,30 +632,32 @@ export function ProspectsPresenter({
       </div>
 
       {/* Batch text modal — prefilled for the active No-Answer list. */}
-      <SmsBatchComposer
-        open={isBatchTextOpen}
-        onClose={() => setIsBatchTextOpen(false)}
-        busy={batchTextSending}
-        error={batchTextError}
-        prefill={{
-          audience: 'prospect',
-          listId: activeListId ?? undefined,
-          // Facebook/Meta no-answer leads get the ad-lead follow-up. Buyer
-          // lists (or a system queue whose current page is entirely buyer
-          // leads) get buyer copy; everything else keeps the homeowner offer.
-          templateKey:
-            activeListId === FACEBOOK_NO_ANSWER_LIST_ID
-              ? 'meta_lead_no_pickup'
-              : activeList?.is_buyer_list ||
-                  (leads.length > 0 && leads.every((lead) => lead.buyer_intent === true))
-                ? 'buyer_outreach'
-                : 'homeowner_offer',
-        }}
-        onSend={onBatchText}
-      />
+      {!isDemo && (
+        <SmsBatchComposer
+          open={isBatchTextOpen}
+          onClose={() => setIsBatchTextOpen(false)}
+          busy={batchTextSending}
+          error={batchTextError}
+          prefill={{
+            audience: 'prospect',
+            listId: activeListId ?? undefined,
+            // Facebook/Meta no-answer leads get the ad-lead follow-up. Buyer
+            // lists (or a system queue whose current page is entirely buyer
+            // leads) get buyer copy; everything else keeps the homeowner offer.
+            templateKey:
+              activeListId === FACEBOOK_NO_ANSWER_LIST_ID
+                ? 'meta_lead_no_pickup'
+                : activeList?.is_buyer_list ||
+                    (leads.length > 0 && leads.every((lead) => lead.buyer_intent === true))
+                  ? 'buyer_outreach'
+                  : 'homeowner_offer',
+          }}
+          onSend={onBatchText}
+        />
+      )}
 
       {/* Source Prospects modal — owned state lives in useSourceProspects. */}
-      {sourcing && <SourceProspectsModal {...sourcing} />}
+      {sourcing && !isDemo && <SourceProspectsModal {...sourcing} />}
     </div>
   );
 }

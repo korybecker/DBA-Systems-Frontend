@@ -76,6 +76,8 @@ export interface MessagesPresenterProps {
   /** Domains visible to the operator (omitted = all, for legacy callers). */
   allowedKinds?: SmsEntityKind[];
   onReconsent?: () => Promise<void>;
+  /** Read-only demo account: hide batch text and lock the thread composer. */
+  isDemo?: boolean;
 }
 
 export function MessagesPresenter(props: MessagesPresenterProps) {
@@ -110,6 +112,7 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     onReconsent,
     pendingContact,
     allowedKinds,
+    isDemo = false,
   } = props;
 
   const batchComposer = useDisclosure();
@@ -168,9 +171,11 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
             {unreadTotal > 0 ? `${unreadTotal} unread` : 'All caught up'}
           </p>
         </div>
-        <Button variant="primary" size="sm" onClick={batchComposer.open} data-testid="open-batch-button">
-          Batch Text
-        </Button>
+        {!isDemo && (
+          <Button variant="primary" size="sm" onClick={batchComposer.open} data-testid="open-batch-button">
+            Batch Text
+          </Button>
+        )}
       </div>
 
       {error && (
@@ -327,7 +332,9 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
         >
           {!threadConversation && !selectedConversationId ? (
             <EmptyState testId="sms-empty-thread">
-              Select a conversation from the rail, or use Batch Text to start a new one.
+              {isDemo
+                ? 'Select a sample conversation from the rail to view it. Sending is disabled in the demo account.'
+                : 'Select a conversation from the rail, or use Batch Text to start a new one.'}
             </EmptyState>
           ) : (
             <SmsThread
@@ -337,7 +344,12 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               sending={sending}
               error={messagesError}
               onSend={sendMessage}
-              onReconsent={onReconsent}
+              onReconsent={isDemo ? undefined : onReconsent}
+              composerDisabledReason={
+                isDemo
+                  ? 'Sending text messages is disabled in the demo account. You can still read sample conversations.'
+                  : null
+              }
               onOpenContact={onOpenContact}
               onBack={closeThread}
             />
@@ -345,12 +357,14 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
         </section>
       </div>
 
-      <SmsBatchComposer
-        open={batchComposer.isOpen}
-        onClose={batchComposer.close}
-        busy={batchSending}
-        onSend={sendBatch}
-      />
+      {!isDemo && (
+        <SmsBatchComposer
+          open={batchComposer.isOpen}
+          onClose={batchComposer.close}
+          busy={batchSending}
+          onSend={sendBatch}
+        />
+      )}
     </div>
   );
 }

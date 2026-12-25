@@ -7,6 +7,7 @@
  */
 
 import { useVoice } from '../../hooks/useVoice';
+import { isDemo } from '../../lib/auth';
 import { Button } from '../ui';
 
 export interface CallButtonProps {
@@ -34,6 +35,23 @@ export function CallButton({
     activeContact?.phone === phoneNumber;
 
   const displayLabel = label || `Call ${phoneNumber}`;
+
+  // Read-only demo account: calling is disabled (backend returns 403 on
+  // /api/twilio/token and /api/twilio/mock-call). Render a muted control so
+  // the UI stays coherent across every surface that embeds CallButton.
+  if (isDemo.value) {
+    return (
+      <Button
+        size={size}
+        className={className}
+        disabled
+        title="Calling is disabled in the demo account."
+        data-testid="call-button-demo-disabled"
+      >
+        📞 Calling disabled
+      </Button>
+    );
+  }
 
   if (isCallActive) {
     if (showFullControls) {

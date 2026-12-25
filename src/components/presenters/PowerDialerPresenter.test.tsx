@@ -528,3 +528,18 @@ describe('PowerDialerPresenter buyer investor intelligence', () => {
     expect(screen.queryByTestId('dialer-buyer-qualification')).toBeNull();
   });
 });
+
+describe('PowerDialerPresenter demo mode', () => {
+  it('shows the demo notice, hides Auto-Dial, and disables the call button', () => {
+    render(<PowerDialerPresenter {...(baseProps({ isDemo: true }) as any)} />);
+
+    expect(screen.getByTestId('dialer-demo-notice')).toHaveTextContent(
+      /Calling is disabled in the demo account/i,
+    );
+    expect(screen.queryByText(/Auto-Dial Next/)).toBeNull();
+    expect(screen.getByTestId('dialer-call-disabled')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Call / })).toBeNull();
+    // Disposition/follow-up controls still work on dummy data.
+    expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
+  });
+});

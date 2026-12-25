@@ -219,10 +219,12 @@ export interface PowerDialerPresenterProps {
   isKeypadOpen?: boolean;
   /** Toggle the keypad open/closed. */
   onToggleKeypad?: () => void;
+  /** Read-only demo account: calling disabled, show notice and muted call UI. */
+  isDemo?: boolean;
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -330,13 +332,15 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           role="progressbar"
         ></progress>
         <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/70 mt-1">
-          <Toggle
-            label="⚡ Auto-Dial Next"
-            size="sm"
-            checked={autoDialEnabled}
-            onChange={onToggleAutoDial}
-            className="min-h-0 py-0"
-          />
+          {!isDemo && (
+            <Toggle
+              label="⚡ Auto-Dial Next"
+              size="sm"
+              checked={autoDialEnabled}
+              onChange={onToggleAutoDial}
+              className="min-h-0 py-0"
+            />
+          )}
 
           {/* Custom campaign list — move the dialed agent without leaving the
               queue. System lists are excluded (they are dispositions). */}
@@ -408,6 +412,12 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
           </div>
         </div>
       </div>
+
+      {isDemo && (
+        <Alert variant="warning" icon={false} className="text-sm" role="status" testId="dialer-demo-notice">
+          Calling is disabled in the demo account. You can still review sample contacts and log dispositions.
+        </Alert>
+      )}
 
       {/* The dialer card is keyed by queue index so the entity-swap flash
           (index.css .dialer-entity-swap) replays on every transition — any
@@ -652,6 +662,18 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                         </Button>
                       )}
                     </div>
+                  ) : isDemo ? (
+                    <Button
+                      variant="ghost"
+                      size="md"
+                      className="w-full lg:w-auto inline-flex items-center justify-center gap-2 leading-none"
+                      disabled
+                      title="Calling is disabled in the demo account."
+                      testId="dialer-call-disabled"
+                    >
+                      <span class="leading-none" aria-hidden="true">📞</span>
+                      <span class="leading-none">Calling disabled</span>
+                    </Button>
                   ) : (
                     <Button
                       variant="success"
