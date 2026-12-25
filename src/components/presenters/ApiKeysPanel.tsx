@@ -44,11 +44,13 @@ export function ApiKeysPanel({
   dismissCreatedKey,
   busyKeyId,
   revokeKey,
-}: UseApiKeysResult) {
+  demoMode = false,
+}: UseApiKeysResult & { demoMode?: boolean }) {
   const [name, setName] = useState('');
   const [copied, setCopied] = useState(false);
 
   const submitCreate = async () => {
+    if (demoMode) return;
     const trimmed = name.trim();
     if (!trimmed) return;
     await createKey(trimmed);
@@ -83,7 +85,13 @@ export function ApiKeysPanel({
               only once at creation and can be revoked at any time.
             </p>
           </div>
-          <Button onClick={openCreateModal}>Create API Key</Button>
+          {demoMode ? (
+            <span class="text-xs text-base-content/60" data-testid="api-keys-demo-note">
+              API key creation is disabled for the demo account.
+            </span>
+          ) : (
+            <Button onClick={openCreateModal}>Create API Key</Button>
+          )}
         </div>
 
         {error && (

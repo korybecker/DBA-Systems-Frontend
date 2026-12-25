@@ -283,6 +283,35 @@ describe('ProspectsPresenter action buttons', () => {
   });
 });
 
+describe('ProspectsPresenter demo mode', () => {
+  it('hides Batch Text on lists for the read-only demo account', () => {
+    render(
+      <ProspectsPresenter
+        {...BASE_PROPS}
+        activeListId="prospect-callbacks-list"
+        isBatchTextList={false}
+        isDemo
+      />,
+    );
+
+    expect(screen.queryByTestId('batch-text-button')).not.toBeInTheDocument();
+    // Dialer remains reachable for browsing sample data (calls disabled there).
+    expect(screen.getByText('📞 Start Dialing')).toBeInTheDocument();
+  });
+
+  it('hides Source Prospects on the All Prospects view for the read-only demo account', () => {
+    const { unmount } = render(
+      <ProspectsPresenter {...BASE_PROPS} activeListId={null} sourcing={SOURCING_PROPS} isDemo />,
+    );
+    expect(screen.queryByTestId('source-prospects-button')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('source-prospects-modal')).not.toBeInTheDocument();
+    unmount();
+
+    render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} sourcing={SOURCING_PROPS} />);
+    expect(screen.getByTestId('source-prospects-button')).toBeInTheDocument();
+  });
+});
+
 describe('ProspectsPresenter prospect search', () => {
   it('renders the debounced search input', () => {
     render(<ProspectsPresenter {...BASE_PROPS} activeListId={null} />);

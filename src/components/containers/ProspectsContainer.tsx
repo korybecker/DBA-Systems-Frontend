@@ -10,6 +10,7 @@
 import { ProspectsPresenter } from '../presenters/ProspectsPresenter';
 import { useProspects } from '../../hooks/useProspects';
 import { useSourceProspects } from '../../hooks/useSourceProspects';
+import { isDemo } from '../../lib/auth';
 
 export function ProspectsContainer() {
   const prospects = useProspects();
@@ -17,5 +18,5 @@ export function ProspectsContainer() {
     onCommitted: prospects.refetchCampaignLists,
   });
 
-  return <ProspectsPresenter {...prospects} sourcing={sourcing} />;
+  return <ProspectsPresenter {...prospects} sourcing={sourcing} isDemo={isDemo.value} />;
 }

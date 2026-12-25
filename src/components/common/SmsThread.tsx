@@ -46,6 +46,9 @@ export interface SmsThreadProps {
   error?: string | null;
   onSend: (body: string, files: File[]) => Promise<void>;
   onReconsent?: () => Promise<void>;
+  /** When set, the composer is locked with this notice instead of rendering
+   *  the input (demo/read-only accounts: outbound SMS disabled). */
+  composerDisabledReason?: string | null;
   /** Opens the contact's detail page (prospect/agent); when omitted the
    *  header name renders as plain text. */
   onOpenContact?: (conversation: SmsConversation) => void;
@@ -62,6 +65,7 @@ export function SmsThread({
   error = null,
   onSend,
   onReconsent,
+  composerDisabledReason = null,
   onOpenContact,
   onBack,
   className = '',
@@ -74,7 +78,7 @@ export function SmsThread({
   const kindMeta = smsKindMeta(conversation?.entity_kind ?? 'unknown');
   // Filter the picker to copy written for this thread's recipient kind.
   const templates = smsTemplatesForAudience(conversation?.entity_kind ?? null);
-  const disabled = isClosed || sending;
+  const disabled = isClosed || sending || !!composerDisabledReason;
   const hasContent = draft.trim().length > 0 || files.length > 0;
 
   const send = () => {
@@ -237,7 +241,11 @@ export function SmsThread({
             {error}
           </Alert>
         )}
-        {isClosed && conversation ? (
+        {composerDisabledReason ? (
+          <Alert variant="warning" className="text-sm" role="alert" testId="sms-composer-disabled">
+            {composerDisabledReason}
+          </Alert>
+        ) : isClosed && conversation ? (
           <div class="flex flex-col gap-2">
             <Alert variant="error" className="text-sm" role="alert" testId="dnc-alert">
               This contact opted out — texting and calling are blocked (reply

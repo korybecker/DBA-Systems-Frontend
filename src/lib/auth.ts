@@ -45,10 +45,14 @@ export interface OperatorProfile {
   agent_dialer_access: boolean;
   /** Independent buyer/disposition scope (Task 0.8; admins bypass). */
   buyer_dialer_access?: boolean;
+  /** Tenant-isolated read-only demo organization: sample data only,
+   *  calling/texting/emailing disabled (mirrors core.deps.require_not_demo). */
+  is_demo?: boolean;
   organization: {
     id: string;
     name: string;
     is_approved: boolean;
+    is_demo?: boolean;
   } | null;
 }
 
@@ -90,6 +94,16 @@ export const canAccessAgents = computed(
 // independent surfaces.
 export const canAccessBuyers = computed(
   () => isAdmin.value || (authState.value.profile?.buyer_dialer_access ?? false),
+);
+
+// Tenant-isolated read-only demo account (backend /api/auth/me is_demo).
+// Drives the demo banner and disables outbound action UI (calls, texts,
+// emails, contract previews/sends, sourcing, API-key creation). Backend
+// require_not_demo remains authoritative and returns 403 demo-restricted.
+export const isDemo = computed(
+  () =>
+    authState.value.profile?.is_demo === true ||
+    authState.value.profile?.organization?.is_demo === true,
 );
 
 // Team-performance surfaces (mirrors core.deps.require_manager_or_admin):

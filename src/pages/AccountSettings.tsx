@@ -18,7 +18,7 @@ import { useFacebookLeadSms } from '../hooks/useFacebookLeadSms';
 import { useNotificationSettings } from '../hooks/useNotificationSettings';
 import { useReportSettings } from '../hooks/useReportSettings';
 import { useSmsTemplates } from '../hooks/useSmsTemplates';
-import { authState } from '../lib/auth';
+import { authState, isDemo } from '../lib/auth';
 
 import { useContractTemplates } from '../hooks/useContractTemplates';
 
@@ -57,6 +57,7 @@ export function AccountSettings() {
       notificationSettings={notificationSettings}
       reportSettings={reportSettings}
       smsTemplates={smsTemplates}
+      isDemo={isDemo.value}
     />
   );
 }

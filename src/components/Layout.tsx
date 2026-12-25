@@ -8,7 +8,7 @@
 
 import { Link, useLocation } from 'wouter-preact';
 import { useEffect } from 'preact/hooks';
-import { authState, logout, isAdmin, canAccessProspects, canAccessAgents, canAccessBuyers, operatorDisplayName } from '../lib/auth';
+import { authState, logout, isAdmin, isDemo, canAccessProspects, canAccessAgents, canAccessBuyers, operatorDisplayName } from '../lib/auth';
 import { NotificationBell } from './common/NotificationBell';
 import { Badge, ThemeMenuList } from './ui';
 import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
@@ -261,6 +261,17 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
           </div>
         </div>
       </div>
+
+      {/* Read-only demo account banner */}
+      {isDemo.value && (
+        <div
+          class="bg-warning text-warning-content text-center text-sm py-2 px-4"
+          role="status"
+          data-testid="demo-mode-banner"
+        >
+          Demo account — you are viewing sample data only. Calling, texting, and email sending are disabled.
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main class="flex-grow p-4 lg:p-8 max-w-7xl mx-auto w-full">
