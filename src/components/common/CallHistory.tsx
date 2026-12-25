@@ -28,9 +28,12 @@ export interface CallHistoryProps {
     leadId?: string | null;
     agentId?: string | null;
     buyerId?: string | null;
+    operatorId?: string | null;
   }) => Promise<CallLog[]>;
   /** Owner-supplied recording resolver → authenticated blob: object URL. */
   createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
+  /** Representatives for the manager/admin activity filter. */
+  operators?: Array<{ id: string; display_name?: string; username?: string }>;
 }
 
 function formatDuration(seconds: number): string {
@@ -97,18 +100,25 @@ export function CallHistory({
   buyerId,
   loadCallLogs,
   createRecordingAudioUrl,
+  operators = [],
 }: CallHistoryProps) {
+  const [operatorFilter, setOperatorFilter] = useState<string>('');
   const { data, isLoading } = useApiData<CallLog[]>(
     () => {
       if (!leadId && !agentId && !buyerId) return Promise.resolve([]);
-      return loadCallLogs({ leadId, agentId, buyerId })
+      return loadCallLogs({
+        leadId,
+        agentId,
+        buyerId,
+        operatorId: operatorFilter || undefined,
+      })
         .then((logs) => logs || [])
         .catch((err) => {
           console.error('Failed to load call logs:', err);
           return [];
         });
     },
-    [leadId, agentId, buyerId],
+    [leadId, agentId, buyerId, operatorFilter],
   );
 
   const logs = data ?? [];
@@ -136,6 +146,27 @@ export function CallHistory({
 
   return (
     <div class="space-y-3">
+      {/* Manager/admin activity filter: narrow call history to one rep. */}
+      {operators.length > 0 && (
+        <label class="flex items-center gap-2 text-xs text-base-content/60">
+          <span>Representative:</span>
+          <select
+            class="select select-bordered select-xs"
+            value={operatorFilter}
+            aria-label="Filter call history by representative"
+            data-testid="call-history-operator-filter"
+            onChange={(e: any) => setOperatorFilter(e.currentTarget.value)}
+          >
+            <option value="">All representatives</option>
+            {operators.map((op) => (
+              <option key={op.id} value={op.id}>
+                {op.display_name || op.username || op.id}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       {/* Touch counter (follow-up counting): total outbound attempts — repeat
           dials included — and how many the contact answered, so a repeated
           follow-up is visible without opening each entry. */}
@@ -161,6 +192,13 @@ export function CallHistory({
           <div class="flex items-center justify-between">
             <span class="text-xs text-base-content/70 font-mono">
               Duration: {formatDuration(log.duration)}
+            </span>
+            <span
+              class="text-xs text-base-content/60"
+              data-testid={`call-operator-${log.id}`}
+              title="Operator who performed this call"
+            >
+              Operator: {log.operator_name || log.operator_id || 'Unattributed'}
             </span>
           </div>
 

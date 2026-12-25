@@ -82,6 +82,13 @@ export function Agents() {
     selectedMarket,
     onMarketChange,
     showMarketFilter,
+    ownerFilter,
+    onOwnerFilterChange,
+    selectedAgentIds,
+    onToggleAgentSelect,
+    onToggleSelectAllAgents,
+    onBulkAssignOwner,
+    onUpdateAgentOwner,
     canDeleteLists,
     onDeleteList,
     listDeleteError,
@@ -157,6 +164,15 @@ export function Agents() {
         onUnclaimList={onUnclaimList}
         isClaimedByMe={isClaimedByMe}
         canAdminRelease={canAdminRelease}
+        operators={orgOperators}
+        ownerFilter={ownerFilter}
+        onOwnerFilterChange={onOwnerFilterChange}
+        selectedAgentIds={selectedAgentIds}
+        onToggleAgentSelect={onToggleAgentSelect}
+        onToggleSelectAllAgents={onToggleSelectAllAgents}
+        onBulkAssignOwner={onBulkAssignOwner}
+        onUpdateAgentOwner={onUpdateAgentOwner}
+        currentOperatorId={currentOperatorId}
       />
 
       <AgentDetailsModal
@@ -177,6 +193,11 @@ export function Agents() {
         onAddPocketListing={handleAddPocketListing}
         loadCallLogs={apiGetCallLogs}
         createRecordingAudioUrl={apiCreateRecordingAudioUrl}
+        operators={orgOperators}
+        currentOperatorId={currentOperatorId}
+        onUpdateOwner={(ownerId) =>
+          selectedAgent ? onUpdateAgentOwner(selectedAgent.id, ownerId) : undefined
+        }
       />
 
       <MarketSearchModal
@@ -207,6 +228,9 @@ export function Agents() {
         defaultAssigneeId={currentOperatorId}
         initialAssigneeId={agentEvent?.assigned_operator_id ?? null}
         initialAssigneeName={agentEvent?.assigned_operator_name ?? null}
+        initialAssignedByName={agentEvent?.assigned_by_operator_name ?? null}
+        initialCreatedByName={agentEvent?.created_by_operator_name ?? null}
+        initialCompletedByName={agentEvent?.completed_by_operator_name ?? null}
         onClose={() => setIsScheduleModalOpen(false)}
         onSchedule={handleScheduleEvent}
       />

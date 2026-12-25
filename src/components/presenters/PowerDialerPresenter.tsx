@@ -81,6 +81,17 @@ export interface PowerDialerPresenterProps {
   adHoc?: boolean;
   notesDraft: string;
 
+  // Ownership-based shared queue (migration 089)
+  queueMode?: 'shared' | 'mine' | 'owner';
+  onQueueModeChange?: (mode: 'shared' | 'mine' | 'owner') => void;
+  ownerQueueOperatorId?: string | null;
+  onOwnerQueueChange?: (operatorId: string | null) => void;
+  queueOperators?: Array<{ id: string; display_name?: string; username?: string }>;
+  canCoverOtherQueues?: boolean;
+  showQueueModeControls?: boolean;
+  /** Relationship owner of the current contact (display-only indicator). */
+  ownerName?: string | null;
+
   autoDialEnabled: boolean;
   onToggleAutoDial: (enabled: boolean) => void;
   countdown: number | null;
@@ -224,7 +235,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, queueMode = 'shared', onQueueModeChange, ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -356,6 +367,45 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 compact
                 testId="dialer-custom-list-picker"
               />
+            </div>
+          )}
+
+          {/* Ownership-based queue mode + relationship-owner indicator */}
+          {showQueueModeControls && onQueueModeChange && (
+            <div class="flex flex-wrap items-center gap-2" data-testid="dialer-queue-mode">
+              <span class="text-xs uppercase tracking-wider text-base-content/50">Queue</span>
+              <select
+                class="select select-bordered select-xs"
+                aria-label="Dialer queue mode"
+                data-testid="dialer-queue-mode-select"
+                value={queueMode}
+                onChange={(e: any) =>
+                  onQueueModeChange(e.currentTarget.value as 'shared' | 'mine' | 'owner')
+                }
+              >
+                <option value="shared">Shared Queue</option>
+                <option value="mine">My Queue</option>
+                {canCoverOtherQueues && <option value="owner">Cover Representative…</option>}
+              </select>
+              {queueMode === 'owner' && (
+                <select
+                  class="select select-bordered select-xs"
+                  aria-label="Representative queue to cover"
+                  data-testid="dialer-owner-queue-select"
+                  value={ownerQueueOperatorId ?? ''}
+                  onChange={(e: any) => onOwnerQueueChange?.(e.currentTarget.value || null)}
+                >
+                  <option value="">Select representative…</option>
+                  {queueOperators.map((op) => (
+                    <option key={op.id} value={op.id}>
+                      {op.display_name || op.username || op.id}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span class="text-xs text-base-content/60" data-testid="dialer-owner-indicator">
+                Owner: {ownerName || 'Unassigned'}
+              </span>
             </div>
           )}
 

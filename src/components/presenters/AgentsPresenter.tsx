@@ -8,6 +8,7 @@
 
 import { Link } from 'wouter-preact';
 import type { Agent, Market } from '../../lib/types';
+import type { OrgOperator } from '../../api/client';
 import type { CampaignList } from '../../api/client';
 import {
   Alert,
@@ -74,6 +75,33 @@ interface AgentsPresenterProps {
   onUnclaimList: (listId: string) => void;
   isClaimedByMe: (claimedByUserId: string | null | undefined) => boolean;
   canAdminRelease: boolean;
+  // Relationship ownership (migration 089)
+  operators?: OrgOperator[];
+  ownerFilter?: string;
+  onOwnerFilterChange?: (value: string) => void;
+  selectedAgentIds?: Set<string>;
+  onToggleAgentSelect?: (agentId: string, checked: boolean) => void;
+  onToggleSelectAllAgents?: (checked: boolean) => void;
+  onBulkAssignOwner?: (ownerOperatorId: string | null) => void;
+  onUpdateAgentOwner?: (agentId: string, ownerOperatorId: string | null) => void;
+  currentOperatorId?: string | null;
+}
+
+function ownerDisplay(
+  ownerId: string | null | undefined,
+  ownerName: string | null | undefined,
+  operators: OrgOperator[],
+): { name: string; initials: string } | null {
+  if (!ownerId) return null;
+  const match = operators.find((op) => op.id === ownerId);
+  const name = ownerName || match?.display_name || match?.username || 'Representative';
+  const initials = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('') || '?';
+  return { name, initials };
 }
 
 function getStatusBadgeVariant(status: string): BadgeVariant {
@@ -125,26 +153,42 @@ export function AgentsPresenter({
   onUnclaimList,
   isClaimedByMe,
   canAdminRelease,
+  operators = [],
+  ownerFilter = '',
+  onOwnerFilterChange,
+  selectedAgentIds,
+  onToggleAgentSelect,
+  onToggleSelectAllAgents,
+  onBulkAssignOwner,
 }: AgentsPresenterProps) {
-  // The power dialer is exclusive to the claiming caller: block launching
-  // into a list another caller has claimed.
+  // List claims remain informational/exclusive for administrative assignment;
+  // concurrent dialing uses backend contact-level reservations, so a claim by
+  // another representative no longer blocks launching the dialer.
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
+  const selectedCount = selectedAgentIds?.size ?? 0;
+  const allSelected = agents.length > 0 && agents.every((a) => selectedAgentIds?.has(a.id));
 
   // Decision: the All view is dialable only when a filter is active. A real
   // list keeps its existing queue URL; the All view uses the synthetic ad-hoc
   // marker plus the selected market so the queue is built from filters.
+  const ownerQueueQuery =
+    ownerFilter === 'mine'
+      ? '&mode=mine'
+      : ownerFilter && ownerFilter !== 'unassigned'
+        ? `&mode=owner&owner=${encodeURIComponent(ownerFilter)}`
+        : '';
   const dialerHref = activeListId
-    ? `/dialer/${activeListId}?type=agent`
+    ? `/dialer/${activeListId}?type=agent${ownerQueueQuery}`
     : selectedMarket && agents.length > 0
-      ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=agent&market=${encodeURIComponent(selectedMarket)}`
+      ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=agent&market=${encodeURIComponent(selectedMarket)}${ownerQueueQuery}`
       : null;
 
   // Callbacks view adds a "Last Callback" column (most recent missed inbound
   // call) so callers don't have to open each agent to see when they called.
   const isCallbacksView = activeListId === 'agent-callbacks-list';
-  const colSpan = isCallbacksView ? 5 : 4;
+  const colSpan = isCallbacksView ? 7 : 6;
 
   return (
     <div class="drawer lg:drawer-open" data-testid="agents-drawer">
@@ -197,7 +241,7 @@ export function AgentsPresenter({
 
           {/* Action Buttons */}
           <div class="flex flex-wrap items-center gap-2">
-            {dialerHref && agents.length > 0 && !activeListClaimedByOther && (
+            {dialerHref && agents.length > 0 && (
               <Link href={dialerHref} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
@@ -261,6 +305,26 @@ export function AgentsPresenter({
               )}
             </div>
 
+            <label class="flex items-center gap-2 text-sm text-base-content/70">
+              <span class="whitespace-nowrap">Owner:</span>
+              <select
+                class="select select-bordered select-sm min-w-40"
+                value={ownerFilter}
+                onChange={(e: any) => onOwnerFilterChange?.(e.currentTarget.value)}
+                data-testid="agent-owner-filter"
+                aria-label="Filter agents by relationship owner"
+              >
+                <option value="">All Owners</option>
+                <option value="mine">Mine</option>
+                <option value="unassigned">Unassigned</option>
+                {operators.map((op) => (
+                  <option key={op.id} value={op.id}>
+                    {op.display_name || op.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             {showMarketFilter && (
               <label class="flex items-center gap-2 text-sm text-base-content/70">
                 <span class="whitespace-nowrap">Market:</span>
@@ -283,15 +347,59 @@ export function AgentsPresenter({
             )}
           </div>
 
+          {selectedCount > 0 && (
+            <div
+              class="flex flex-wrap items-center gap-2 mb-3 p-2 rounded-lg bg-base-100 border border-base-300"
+              data-testid="agents-bulk-owner-bar"
+            >
+              <span class="text-sm font-medium">{selectedCount} selected</span>
+              <select
+                class="select select-bordered select-sm"
+                value=""
+                aria-label="Bulk assign relationship owner"
+                data-testid="agents-bulk-owner-select"
+                onChange={(e: any) => {
+                  if (e.currentTarget.value) onBulkAssignOwner?.(e.currentTarget.value);
+                }}
+              >
+                <option value="">Assign owner…</option>
+                {operators.map((op) => (
+                  <option key={op.id} value={op.id}>
+                    {op.display_name || op.username}
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant="neutral"
+                outline
+                size="sm"
+                onClick={() => onBulkAssignOwner?.(null)}
+                data-testid="agents-bulk-unassign"
+              >
+                Unassign
+              </Button>
+            </div>
+          )}
+
           <DataTable
             framed
             pinRows
             head={
               <>
+                <th class="w-8">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm"
+                    checked={allSelected}
+                    aria-label="Select all agents"
+                    onChange={(e: any) => onToggleSelectAllAgents?.(e.currentTarget.checked)}
+                  />
+                </th>
                 <th>Full Name</th>
                 <th>Email</th>
                 <th>Phone</th>
                 <th>Status</th>
+                <th>Owner</th>
                 {isCallbacksView && <th>Last Callback</th>}
               </>
             }
@@ -301,12 +409,24 @@ export function AgentsPresenter({
             ) : agents.length === 0 ? (
               <TableEmptyRow colSpan={colSpan} message="No agents found in this list." />
             ) : (
-              agents.map((agent) => (
+              agents.map((agent) => {
+                const owner = ownerDisplay(agent.owner_operator_id, agent.owner_name, operators);
+                const isSelected = selectedAgentIds?.has(agent.id) ?? false;
+                return (
                 <tr
                   key={agent.id}
                   onClick={() => onRowClick(agent)}
                   class="cursor-pointer hover:bg-base-200 transition-colors"
                 >
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-sm"
+                      checked={isSelected}
+                      aria-label={`Select ${agent.full_name}`}
+                      onChange={(e: any) => onToggleAgentSelect?.(agent.id, e.currentTarget.checked)}
+                    />
+                  </td>
                   <td class="font-medium">{agent.full_name}</td>
                   <td class={usableAgentEmail(agent.email) ? '' : 'text-base-content/50 italic'}>
                     {agentEmailDisplay(agent.email)}
@@ -317,6 +437,21 @@ export function AgentsPresenter({
                       {agent.connection_status}
                     </Badge>
                   </td>
+                  <td data-testid={`agent-owner-${agent.id}`}>
+                    {owner ? (
+                      <span class="inline-flex items-center gap-1.5">
+                        <span
+                          class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-content text-[10px] font-semibold"
+                          aria-hidden="true"
+                        >
+                          {owner.initials}
+                        </span>
+                        <span class="text-sm whitespace-nowrap">{owner.name}</span>
+                      </span>
+                    ) : (
+                      <span class="text-xs text-base-content/40">Unassigned</span>
+                    )}
+                  </td>
                   {isCallbacksView && (
                     <td class="text-sm text-base-content/60 whitespace-nowrap">
                       {agent.last_inbound_call_at
@@ -325,7 +460,8 @@ export function AgentsPresenter({
                     </td>
                   )}
                 </tr>
-              ))
+                );
+              })
             )}
           </DataTable>
 

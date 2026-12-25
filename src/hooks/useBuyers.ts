@@ -50,6 +50,8 @@ import {
   apiStopRecurringEvents,
   apiTriggerBlast,
   apiUpdateBuyer,
+  apiUpdateBuyerOwner,
+  apiBulkUpdateBuyerOwner,
   apiUpdateBuyerDistribution,
   apiUpdateEvent,
   type CallLog,
@@ -367,6 +369,12 @@ export interface UseBuyersResult {
   representativeFilter: string;
   setRepresentativeFilter: (value: string) => void;
   representatives: BuyerRepresentative[];
+  // Relationship ownership (migration 089)
+  selectedBuyerIds?: Set<string>;
+  toggleBuyerSelection?: (buyerId: string, checked: boolean) => void;
+  toggleSelectAllBuyers?: (checked: boolean) => void;
+  updateBuyerOwner?: (buyerId: string, ownerOperatorId: string | null) => Promise<void>;
+  bulkAssignOwner?: (ownerOperatorId: string | null) => Promise<void>;
   // Investment intelligence numeric filters + sorting (latest vendor data)
   minTransactions: string;
   setMinTransactions: (value: string) => void;
@@ -492,6 +500,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const [strategyFilter, setStrategyFilterValue] = useState<BuyerStrategyFilter>('all');
   const [fundingFilter, setFundingFilterValue] = useState<BuyerFundingFilter>('all');
   const [representativeFilter, setRepresentativeFilterValue] = useState('');
+  const [selectedBuyerIds, setSelectedBuyerIds] = useState<Set<string>>(() => new Set());
   const [minTransactions, setMinTransactions] = useState('');
   const [maxTransactions, setMaxTransactions] = useState('');
   const [minPropertiesOwned, setMinPropertiesOwned] = useState('');
@@ -539,6 +548,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setStrategyFilterValue('all');
     setFundingFilterValue('all');
     setRepresentativeFilterValue('');
+    setSelectedBuyerIds(new Set());
     setMinTransactions('');
     setMaxTransactions('');
     setMinPropertiesOwned('');
@@ -561,6 +571,15 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
       const sortParts = intelSort ? intelSort.split('_') : [];
       const sortDir = sortParts.pop();
       const sortBy = sortParts.join('_');
+      // '' = all, '__mine' = mine, '__unassigned' = unassigned, else rep id.
+      const representativeIsSentinel =
+        representativeFilter === '__mine' || representativeFilter === '__unassigned';
+      const ownerParam =
+        representativeFilter === '__mine'
+          ? 'mine'
+          : representativeFilter === '__unassigned'
+            ? 'unassigned'
+            : representativeFilter || undefined;
       return apiGetBuyers({
         page: currentPage,
         per_page: perPage,
@@ -575,7 +594,11 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
           availabilityFilter === 'all' ? undefined : availabilityFilter,
         investment_strategy: strategyFilter === 'all' ? undefined : strategyFilter,
         funding_method: fundingFilter === 'all' ? undefined : fundingFilter,
-        assigned_representative_id: representativeFilter || undefined,
+        assigned_representative_id:
+          representativeFilter && !representativeIsSentinel
+            ? representativeFilter
+            : undefined,
+        owner: ownerParam,
         min_transactions: parseOptionalNumber(minTransactions),
         max_transactions: parseOptionalNumber(maxTransactions),
         min_properties_owned: parseOptionalNumber(minPropertiesOwned),
@@ -722,6 +745,51 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setIsDetailsOpen(false);
     setDetailsBuyer(null);
   }, []);
+
+  // Relationship ownership handlers (migration 089)
+  const toggleBuyerSelection = useCallback((buyerId: string, checked: boolean) => {
+    setSelectedBuyerIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(buyerId);
+      else next.delete(buyerId);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAllBuyers = useCallback((checked: boolean) => {
+    setSelectedBuyerIds(
+      checked ? new Set(list.items.map((b) => b.id)) : new Set(),
+    );
+  }, [list.items]);
+
+  const updateBuyerOwner = useCallback(
+    async (buyerId: string, ownerOperatorId: string | null) => {
+      const updated = await apiUpdateBuyerOwner(buyerId, ownerOperatorId);
+      list.setPageData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((b) => (b.id === buyerId ? { ...b, ...updated } : b)),
+            }
+          : prev,
+      );
+      setDetailsBuyer((prev) =>
+        prev && prev.id === buyerId ? { ...prev, ...updated } : prev,
+      );
+    },
+    [list.setPageData],
+  );
+
+  const bulkAssignOwner = useCallback(
+    async (ownerOperatorId: string | null) => {
+      const ids = [...selectedBuyerIds];
+      if (ids.length === 0) return;
+      await apiBulkUpdateBuyerOwner(ids, ownerOperatorId);
+      setSelectedBuyerIds(new Set());
+      await list.refetchPage();
+    },
+    [selectedBuyerIds, list.refetchPage],
+  );
 
   // ── Buyer follow-ups (Task 0.6: shared events via buyer_id) ─────────────
   const [detailsEvents, setDetailsEvents] = useState<EventRecord[]>([]);
@@ -1185,6 +1253,11 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     representativeFilter,
     setRepresentativeFilter,
     representatives: representatives ?? [],
+    selectedBuyerIds,
+    toggleBuyerSelection,
+    toggleSelectAllBuyers,
+    updateBuyerOwner,
+    bulkAssignOwner,
     minTransactions,
     setMinTransactions,
     maxTransactions,

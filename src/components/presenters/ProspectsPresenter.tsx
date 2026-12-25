@@ -264,7 +264,9 @@ export function ProspectsPresenter({
                 💬 Batch Text
               </Button>
             )}
-            {activeListId && leads.length > 0 && !activeListClaimedByOther && !isBatchTextList && (
+            {/* Concurrent dialing uses backend contact-level reservations, so
+                another rep's informational list claim never blocks dialing. */}
+            {activeListId && leads.length > 0 && !isBatchTextList && (
               <Link
                 href={`/dialer/${activeListId}${activeList?.is_buyer_list ? '?type=buyer' : ''}`}
                 class="btn btn-success btn-sm"

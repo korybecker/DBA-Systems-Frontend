@@ -261,3 +261,40 @@ describe('AgentDetailsModal email states', () => {
     expect(screen.getByText('Verified')).toBeInTheDocument();
   });
 });
+
+describe('AgentDetailsModal relationship ownership (migration 089)', () => {
+  const operators = [
+    { id: 'op-1', display_name: 'Rita Rep', username: 'rita', role: 'employee' },
+  ] as any;
+
+  it('shows an unassigned owner and lets the caller take ownership', () => {
+    const onUpdateOwner = vi.fn();
+    renderModal({
+      agent: { ...AGENT, owner_operator_id: null, owner_name: null },
+      operators,
+      currentOperatorId: 'op-1',
+      onUpdateOwner,
+    });
+
+    expect(screen.getByTestId('agent-details-owner')).toHaveTextContent('Unassigned');
+    fireEvent.click(screen.getByTestId('agent-take-ownership-btn'));
+    expect(onUpdateOwner).toHaveBeenCalledWith('op-1');
+  });
+
+  it('shows the owner name/initials and notes attribution', () => {
+    renderModal({
+      agent: {
+        ...AGENT,
+        owner_operator_id: 'op-1',
+        owner_name: 'Rita Rep',
+        description: 'Call next week',
+        notes_updated_by_name: 'Bob Rep',
+      },
+      operators,
+      currentOperatorId: 'op-2',
+    });
+
+    expect(screen.getByTestId('agent-details-owner-name')).toHaveTextContent('Rita Rep');
+    expect(screen.getByTestId('agent-notes-attribution')).toHaveTextContent('Last edited by Bob Rep');
+  });
+});

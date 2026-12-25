@@ -35,6 +35,7 @@ import { smsConversationSecondary, smsInitials, smsKindMeta } from '../../lib/sm
 import { smsTemplatesForAudience, type SmsTemplateSource } from '../../lib/smsTemplates';
 import { SmsMessageMedia } from './SmsMessageMedia';
 import type { SmsConversation, SmsMessage } from '../../lib/types';
+import type { OrgOperator } from '../../api/client';
 
 export const SMS_COMPOSER_MAX = SMS_BODY_MAX;
 
@@ -54,6 +55,9 @@ export interface SmsThreadProps {
   onOpenContact?: (conversation: SmsConversation) => void;
   /** Mobile-only back affordance (the rail and thread are separate panes). */
   onBack?: () => void;
+  /** Representatives for conversation responsibility assignment. */
+  assignableOperators?: OrgOperator[];
+  onAssignConversation?: (operatorId: string | null) => void | Promise<void>;
   className?: string;
 }
 
@@ -68,6 +72,8 @@ export function SmsThread({
   composerDisabledReason = null,
   onOpenContact,
   onBack,
+  assignableOperators = [],
+  onAssignConversation,
   className = '',
 }: SmsThreadProps) {
   const [draft, setDraft] = useState('');
@@ -179,6 +185,49 @@ export function SmsThread({
             <p class="text-xs text-base-content/60 truncate">
               {smsConversationSecondary(conversation)}
             </p>
+            <div class="flex flex-wrap items-center gap-1.5 mt-1">
+              <span
+                class={`badge badge-xs ${conversation.assigned_operator_name ? 'badge-ghost' : 'badge-outline text-base-content/40'}`}
+                data-testid="thread-owner-indicator"
+                title={
+                  conversation.assignment_source === 'conversation'
+                    ? 'Conversation responsibility'
+                    : 'Relationship owner'
+                }
+              >
+                {conversation.assigned_operator_name
+                  ? `Owner: ${conversation.assigned_operator_name}`
+                  : 'Unassigned'}
+              </span>
+              {conversation.assignment_source === 'conversation' && (
+                <span class="text-[10px] text-base-content/40">conversation assignment</span>
+              )}
+              {conversation.assignment_source === 'relationship' && (
+                <span class="text-[10px] text-base-content/40">relationship owner</span>
+              )}
+              {onAssignConversation && assignableOperators.length > 0 && (
+                <select
+                  class="select select-bordered select-xs h-6 min-h-0 py-0"
+                  value=""
+                  aria-label="Assign conversation responsibility"
+                  data-testid="conversation-assign-select"
+                  onChange={(e: any) => {
+                    const value = e.currentTarget.value;
+                    if (value === '__clear__') void onAssignConversation(null);
+                    else if (value) void onAssignConversation(value);
+                    e.currentTarget.value = '';
+                  }}
+                >
+                  <option value="">Assign conversation…</option>
+                  {assignableOperators.map((op) => (
+                    <option key={op.id} value={op.id}>
+                      {op.display_name || op.username}
+                    </option>
+                  ))}
+                  <option value="__clear__">Unassigned (relationship owner)</option>
+                </select>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -221,8 +270,13 @@ export function SmsThread({
                       ? 'text-primary-content/70'
                       : 'text-base-content/50'
                   }`}
+                  data-testid={`sms-bubble-meta-${message.id}`}
                 >
-                  {kindMeta.label} · {formatTime(message.created_at)}
+                  {kindMeta.label} ·{' '}
+                  {message.direction === 'outbound'
+                    ? `Sent by ${message.operator_name || message.operator_id || 'Unknown operator'}`
+                    : `From ${conversation?.contact_name || conversation?.contact_phone || 'contact'}`}{' '}
+                  · {formatTime(message.created_at)}
                   {message.direction === 'outbound' &&
                     message.status === 'failed' && (
                       <span class="ml-1 text-error font-semibold">(failed)</span>

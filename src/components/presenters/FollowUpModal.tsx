@@ -43,6 +43,10 @@ export interface FollowUpModalProps {
   /** Existing assignee of the event being rescheduled (read-only display + agenda scope). */
   initialAssigneeId?: string | null;
   initialAssigneeName?: string | null;
+  /** Follow-up attribution for rescheduled events (migration 089). */
+  initialAssignedByName?: string | null;
+  initialCreatedByName?: string | null;
+  initialCompletedByName?: string | null;
   onClose: () => void;
   onSchedule: (
     leadId: string | null,
@@ -59,7 +63,9 @@ export function FollowUpModal(props: FollowUpModalProps) {
   const {
     isOpen, leadId, agentId, buyerId = null, initialDate = '', initialTime = '', initialNotes = '',
     editingEventId = null, allowRecurring = true, assignees = [], defaultAssigneeId = null,
-    initialAssigneeId = null, initialAssigneeName = null, onClose, onSchedule,
+    initialAssigneeId = null, initialAssigneeName = null,
+  initialAssignedByName = null, initialCreatedByName = null, initialCompletedByName = null,
+  onClose, onSchedule,
   } = props;
 
   const [date, setDate] = useState(initialDate);
@@ -208,6 +214,19 @@ export function FollowUpModal(props: FollowUpModalProps) {
                 <span>⚑ {initialAssigneeName}</span>
               </div>
             </FormField>
+          )}
+          {editingEventId && (initialAssignedByName || initialCreatedByName || initialCompletedByName) && (
+            <div class="text-xs text-base-content/60 -mt-2 mb-3 space-y-0.5" data-testid="follow-up-attribution">
+              {initialAssignedByName && (
+                <p data-testid="follow-up-assigned-by">Assigned by {initialAssignedByName}</p>
+              )}
+              {initialCreatedByName && (
+                <p data-testid="follow-up-created-by">Created by {initialCreatedByName}</p>
+              )}
+              {initialCompletedByName && (
+                <p data-testid="follow-up-completed-by">Completed by {initialCompletedByName}</p>
+              )}
+            </div>
           )}
 
           <FormField label={isRecurring ? 'Starts on' : 'Date'} className="mb-3">

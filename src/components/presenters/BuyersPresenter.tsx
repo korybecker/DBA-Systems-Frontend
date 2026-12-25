@@ -361,6 +361,10 @@ export function BuyersPresenter({
   representativeFilter,
   setRepresentativeFilter,
   representatives,
+  selectedBuyerIds,
+  toggleBuyerSelection,
+  toggleSelectAllBuyers,
+  bulkAssignOwner,
   minTransactions,
   setMinTransactions,
   maxTransactions,
@@ -476,13 +480,29 @@ export function BuyersPresenter({
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
   const activeListClaimedByOther =
     !!activeList?.claimed_by_user_id && !isClaimedByMe(activeList.claimed_by_user_id);
+  // Claims remain informational; concurrent dialing uses contact reservations.
+  const selectedCount = selectedBuyerIds?.size ?? 0;
+  const allSelected = buyers.length > 0 && buyers.every((b) => selectedBuyerIds?.has(b.id));
+  const ownerFor = (buyer: Buyer) => {
+    const ownerId = buyer.owner_operator_id ?? buyer.assigned_representative_id;
+    if (!ownerId) return null;
+    const rep = representatives.find((r) => r.id === ownerId);
+    const name = buyer.owner_name || buyer.assigned_representative_name || rep?.display_name || rep?.username || 'Representative';
+    const initials = name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || '?';
+    return { name, initials };
+  };
 
   // No Answer adds an attempt-count column; the market filter is the queue
   // scope (floor is computed server-side inside that market).
   const isNoAnswerView = activeListId === 'buyer-no-answer-list';
-  // Full Name, Phone, Email, Qualification, Investor Intel, Markets, Source,
-  // Last Contacted, actions (+ No Answer attempt count on that queue).
-  const colSpan = 9 + (isNoAnswerView ? 1 : 0);
+  // Checkbox, Full Name, Phone, Email, Qualification, Investor Intel, Markets,
+  // Source, Owner, Last Contacted, actions (+ No Answer attempt count).
+  const colSpan = 11 + (isNoAnswerView ? 1 : 0);
 
   // A real list keeps its existing queue URL. The All view becomes dialable
   // only once at least one server-side filter is active (decision: no
@@ -497,7 +517,16 @@ export function BuyersPresenter({
   if (availabilityFilter !== 'all') adHocParams.set('purchasing_availability', availabilityFilter);
   if (strategyFilter !== 'all') adHocParams.set('investment_strategy', strategyFilter);
   if (fundingFilter !== 'all') adHocParams.set('funding_method', fundingFilter);
-  if (representativeFilter) adHocParams.set('assigned_representative_id', representativeFilter);
+  const adHocOwnerParam =
+    representativeFilter === '__mine'
+      ? 'mine'
+      : representativeFilter === '__unassigned'
+        ? 'unassigned'
+        : representativeFilter || '';
+  if (adHocOwnerParam) adHocParams.set('owner', adHocOwnerParam);
+  if (representativeFilter && !representativeFilter.startsWith('__')) {
+    adHocParams.set('assigned_representative_id', representativeFilter);
+  }
   if (minTransactions.trim()) adHocParams.set('min_transactions', minTransactions.trim());
   if (maxTransactions.trim()) adHocParams.set('max_transactions', maxTransactions.trim());
   if (minPropertiesOwned.trim()) adHocParams.set('min_properties_owned', minPropertiesOwned.trim());
@@ -514,14 +543,20 @@ export function BuyersPresenter({
     }
   }
   const adHocQuery = adHocParams.toString();
+  const ownerQueueQuery =
+    representativeFilter === '__mine'
+      ? 'mode=mine'
+      : representativeFilter && !representativeFilter.startsWith('__')
+        ? `mode=owner&owner=${encodeURIComponent(representativeFilter)}`
+        : 'mode=shared';
 
   const dialerHref =
-    activeListId && buyers.length > 0 && !activeListClaimedByOther
-      ? `/dialer/${activeListId}?type=buyer${
+    activeListId && buyers.length > 0
+      ? `/dialer/${activeListId}?type=buyer&${ownerQueueQuery}${
           marketFilter ? `&market=${encodeURIComponent(marketFilter)}` : ''
         }`
       : !activeListId && hasActiveFilters && buyers.length > 0
-        ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=buyer${adHocQuery ? `&${adHocQuery}` : ''}`
+        ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=buyer&${ownerQueueQuery}${adHocQuery ? `&${adHocQuery}` : ''}`
         : null;
 
   const detailsListName = detailsBuyer?.list_id
@@ -922,6 +957,8 @@ export function BuyersPresenter({
                     data-testid="buyer-representative-filter"
                   >
                     <option value="">All Reps</option>
+                    <option value="__mine">Mine</option>
+                    <option value="__unassigned">Unassigned</option>
                     {representatives.map((rep) => (
                       <option key={rep.id} value={rep.id}>
                         {rep.display_name}
@@ -1031,12 +1068,55 @@ export function BuyersPresenter({
                 </p>
               )}
 
+              {selectedCount > 0 && (
+                <div
+                  class="flex flex-wrap items-center gap-2 mb-3 p-2 rounded-lg bg-base-100 border border-base-300"
+                  data-testid="buyers-bulk-owner-bar"
+                >
+                  <span class="text-sm font-medium">{selectedCount} selected</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value=""
+                    aria-label="Bulk assign buyer relationship owner"
+                    data-testid="buyers-bulk-owner-select"
+                    onChange={(e: any) => {
+                      if (e.currentTarget.value) bulkAssignOwner?.(e.currentTarget.value);
+                    }}
+                  >
+                    <option value="">Assign owner…</option>
+                    {representatives.map((rep) => (
+                      <option key={rep.id} value={rep.id}>
+                        {rep.display_name}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="neutral"
+                    outline
+                    size="sm"
+                    onClick={() => bulkAssignOwner?.(null)}
+                    data-testid="buyers-bulk-unassign"
+                  >
+                    Unassign
+                  </Button>
+                </div>
+              )}
+
               <DataTable
                 framed
                 pinRows
                 className="min-w-[900px]"
                 head={
                   <>
+                    <th class="w-8">
+                      <input
+                        type="checkbox"
+                        class="checkbox checkbox-sm"
+                        checked={allSelected}
+                        aria-label="Select all buyers"
+                        onChange={(e: any) => toggleSelectAllBuyers?.(e.currentTarget.checked)}
+                      />
+                    </th>
                     <th>Full Name</th>
                     <th>Phone</th>
                     <th>Email</th>
@@ -1044,6 +1124,7 @@ export function BuyersPresenter({
                     <th>Investor Intel</th>
                     <th>Markets</th>
                     <th>Source</th>
+                    <th>Owner</th>
                     <th>Last Contacted</th>
                     {isNoAnswerView && <th>No Answer</th>}
                     <th></th>
@@ -1058,12 +1139,22 @@ export function BuyersPresenter({
                   buyers.map((buyer) => {
                     const intel = latestBuyerIntelligence(buyer);
                     const highlights = buyerIntelligenceHighlights(intel);
+                    const owner = ownerFor(buyer);
                     return (
                     <tr
                       key={buyer.id}
                       class="cursor-pointer hover:bg-base-200 transition-colors"
                       onClick={() => openDetailsModal(buyer)}
                     >
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          class="checkbox checkbox-sm"
+                          checked={selectedBuyerIds?.has(buyer.id) ?? false}
+                          aria-label={`Select ${buyer.full_name}`}
+                          onChange={(e: any) => toggleBuyerSelection?.(buyer.id, e.currentTarget.checked)}
+                        />
+                      </td>
                       <td class="font-semibold whitespace-nowrap">{buyer.full_name}</td>
                       <td class="whitespace-nowrap">{buyer.phone}</td>
                       <td class="whitespace-nowrap">{buyer.email || '—'}</td>
@@ -1130,6 +1221,21 @@ export function BuyersPresenter({
                           <Badge variant={SOURCE_BADGE_VARIANT[buyer.source] ?? 'neutral'} size="sm">
                             {buyerSourceLabel(buyer.source)}
                           </Badge>
+                        )}
+                      </td>
+                      <td data-testid={`buyer-owner-${buyer.id}`}>
+                        {owner ? (
+                          <span class="inline-flex items-center gap-1.5">
+                            <span
+                              class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-content text-[10px] font-semibold"
+                              aria-hidden="true"
+                            >
+                              {owner.initials}
+                            </span>
+                            <span class="text-sm whitespace-nowrap">{owner.name}</span>
+                          </span>
+                        ) : (
+                          <span class="text-xs text-base-content/40">Unassigned</span>
                         )}
                       </td>
                       <td class="text-sm text-base-content/60 whitespace-nowrap">
@@ -1408,6 +1514,9 @@ export function BuyersPresenter({
         defaultAssigneeId={currentOperatorId}
         initialAssigneeId={buyerFollowUpEditingEvent?.assigned_operator_id ?? null}
         initialAssigneeName={buyerFollowUpEditingEvent?.assigned_operator_name ?? null}
+        initialAssignedByName={buyerFollowUpEditingEvent?.assigned_by_operator_name ?? null}
+        initialCreatedByName={buyerFollowUpEditingEvent?.created_by_operator_name ?? null}
+        initialCompletedByName={buyerFollowUpEditingEvent?.completed_by_operator_name ?? null}
         onClose={closeBuyerFollowUpModal}
         onSchedule={scheduleBuyerFollowUp}
       />

@@ -25,6 +25,7 @@ import {
 } from '../ui';
 import { formatDateTimeShort } from '../../lib/format';
 import { smsInitials, smsKindMeta } from '../../lib/smsMeta';
+import type { OrgOperator } from '../../api/client';
 import type { SmsDraftContact } from '../../hooks/useSmsThreads';
 import type {
   SmsBatchRecipient,
@@ -45,6 +46,13 @@ export interface MessagesPresenterProps {
   setOnlyUnread: (value: boolean) => void;
   kindFilter: SmsEntityKind | null;
   setKindFilter: (kind: SmsEntityKind | null) => void;
+  inboxFilter?: string;
+  setInboxFilter?: (value: string) => void;
+  assignConversation?: (conversationId: string, operatorId: string | null) => Promise<void>;
+  /** Representatives available for inbox filtering/assignment (authorized). */
+  operators?: OrgOperator[];
+  /** Managers/admins may filter the inbox by a specific representative. */
+  canFilterByRepresentative?: boolean;
   setPage: (page: number) => void;
   selectedConversationId: string | null;
   selectedConversation: SmsConversation | null;
@@ -91,6 +99,11 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
     setOnlyUnread,
     kindFilter,
     setKindFilter,
+    inboxFilter = '',
+    setInboxFilter,
+    assignConversation,
+    operators = [],
+    canFilterByRepresentative = false,
     setPage,
     selectedConversationId,
     selectedConversation,
@@ -207,6 +220,25 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               {conversationTotal} conv.
             </span>
           </div>
+          <div class="px-2 py-1 border-b border-base-300" data-testid="inbox-filter-bar">
+            <select
+              class="select select-bordered select-xs w-full"
+              aria-label="Inbox filter"
+              data-testid="inbox-filter-select"
+              value={inboxFilter}
+              onChange={(e: any) => setInboxFilter?.(e.currentTarget.value)}
+            >
+              <option value="">All Conversations</option>
+              <option value="mine">My Inbox</option>
+              <option value="unassigned">Unassigned</option>
+              {canFilterByRepresentative &&
+                operators.map((op) => (
+                  <option key={op.id} value={op.id}>
+                    {op.display_name || op.username}
+                  </option>
+                ))}
+            </select>
+          </div>
           <div class="px-2 py-1 border-b border-base-300 flex flex-wrap gap-1">
             {kindTabs.map((tab) => (
               <button
@@ -299,6 +331,19 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
                             ? formatDateTimeShort(conversation.last_message_at)
                             : ''}
                         </span>
+                        <span
+                          class={`text-[10px] truncate max-w-[9rem] ${conversation.assigned_operator_name ? 'text-base-content/60' : 'text-base-content/35 italic'}`}
+                          data-testid={`conversation-owner-${conversation.id}`}
+                          title={
+                            conversation.assignment_source === 'conversation'
+                              ? 'Conversation responsibility'
+                              : 'Relationship owner'
+                          }
+                        >
+                          {conversation.assigned_operator_name
+                            ? `Owner: ${conversation.assigned_operator_name}`
+                            : 'Unassigned'}
+                        </span>
                         {conversation.unread_count > 0 && (
                           <Badge variant="primary" size="xs" testId={`unread-${conversation.id}`}>
                             {conversation.unread_count}
@@ -352,6 +397,12 @@ export function MessagesPresenter(props: MessagesPresenterProps) {
               }
               onOpenContact={onOpenContact}
               onBack={closeThread}
+              assignableOperators={operators}
+              onAssignConversation={
+                assignConversation && threadConversation?.id
+                  ? (operatorId) => assignConversation(threadConversation.id, operatorId)
+                  : undefined
+              }
             />
           )}
         </section>

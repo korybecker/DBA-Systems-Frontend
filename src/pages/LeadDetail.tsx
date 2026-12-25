@@ -429,6 +429,16 @@ export function LeadDetail({ params }: LeadDetailProps) {
             <CardBody>
               <CardTitle>Notes</CardTitle>
               <p class="whitespace-pre-wrap text-sm text-base-content/80">{lead.notes}</p>
+              {(lead.notes_updated_by_name || lead.notes_updated_by_operator_id) && (
+                <p class="text-xs text-base-content/50 mt-1" data-testid="lead-notes-attribution">
+                  Last edited by {lead.notes_updated_by_name || lead.notes_updated_by_operator_id}
+                </p>
+              )}
+              {lead.agent_owner_name && (
+                <p class="text-xs text-base-content/50 mt-1" data-testid="lead-agent-owner">
+                  Agent owner: {lead.agent_owner_name}
+                </p>
+              )}
             </CardBody>
           </Card>
         )}

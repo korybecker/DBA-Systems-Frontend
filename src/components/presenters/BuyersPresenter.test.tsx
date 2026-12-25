@@ -623,3 +623,60 @@ describe('BuyersPresenter investor intelligence', () => {
     expect(href).toContain('assigned_representative_id=op-1');
   });
 });
+
+describe('BuyersPresenter relationship ownership (migration 089)', () => {
+  const reps = [
+    { id: 'op-1', display_name: 'Rita Rep', username: 'rita', role: 'employee' },
+  ] as any;
+
+  it('renders an Owner column with names/initials and supports Mine/Unassigned filters', () => {
+    const props = makeProps({
+      representatives: reps,
+      representativeFilter: '',
+      setRepresentativeFilter: vi.fn(),
+      list: makeList({
+        items: [
+          makeBuyer({
+            id: 'b-owned',
+            full_name: 'Owned Buyer',
+            owner_operator_id: 'op-1',
+            owner_name: 'Rita Rep',
+          }),
+          makeBuyer({ id: 'b-free', full_name: 'Free Buyer' }),
+        ],
+      }),
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    expect(screen.getByTestId('buyer-owner-b-owned')).toHaveTextContent('Rita Rep');
+    expect(screen.getByTestId('buyer-owner-b-free')).toHaveTextContent('Unassigned');
+
+    const filter = screen.getByTestId('buyer-representative-filter');
+    expect(filter).toHaveTextContent('Mine');
+    expect(filter).toHaveTextContent('Unassigned');
+    fireEvent.change(filter, { target: { value: '__mine' } });
+    expect(props.setRepresentativeFilter).toHaveBeenCalledWith('__mine');
+    fireEvent.change(filter, { target: { value: '__unassigned' } });
+    expect(props.setRepresentativeFilter).toHaveBeenCalledWith('__unassigned');
+  });
+
+  it('bulk assigns and unassigns selected buyers', () => {
+    const bulkAssignOwner = vi.fn();
+    const props = makeProps({
+      representatives: reps,
+      selectedBuyerIds: new Set(['b-1']),
+      toggleBuyerSelection: vi.fn(),
+      toggleSelectAllBuyers: vi.fn(),
+      bulkAssignOwner,
+    });
+    render(<BuyersPresenter {...props} isAdmin />);
+
+    expect(screen.getByTestId('buyers-bulk-owner-bar')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('buyers-bulk-owner-select'), {
+      target: { value: 'op-1' },
+    });
+    expect(bulkAssignOwner).toHaveBeenCalledWith('op-1');
+    fireEvent.click(screen.getByTestId('buyers-bulk-unassign'));
+    expect(bulkAssignOwner).toHaveBeenCalledWith(null);
+  });
+});

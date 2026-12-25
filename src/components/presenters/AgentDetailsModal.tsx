@@ -53,6 +53,10 @@ interface Agent {
   connection_status: string;
   list_id?: string | null;
   description?: string | null;
+  owner_operator_id?: string | null;
+  owner_name?: string | null;
+  notes_updated_by_operator_id?: string | null;
+  notes_updated_by_name?: string | null;
   last_contacted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -104,6 +108,10 @@ interface AgentDetailsModalProps {
    */
   loadCallLogs?: (params: { leadId?: string | null; agentId?: string | null }) => Promise<import('../../api/client').CallLog[]>;
   createRecordingAudioUrl?: (recordingSid: string) => Promise<string>;
+  /** Relationship ownership controls (migration 089, optional). */
+  operators?: import('../../api/client').OrgOperator[];
+  currentOperatorId?: string | null;
+  onUpdateOwner?: (ownerOperatorId: string | null) => void | Promise<void>;
 }
 
 const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals'];
@@ -162,10 +170,12 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl, operators = [], currentOperatorId = null, onUpdateOwner
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [ownerSaving, setOwnerSaving] = useState(false);
+  const [ownerError, setOwnerError] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [isSavingNotes, setIsSavingNotes] = useState(false);
   const [notesError, setNotesError] = useState<string | null>(null);
@@ -335,6 +345,28 @@ export function AgentDetailsModal({
 
   // Fire the status change immediately; keep the select disabled until the
   // parent applies the update (or re-enables it on rejection).
+  const ownerProfile = agent.owner_operator_id
+    ? operators.find((op) => op.id === agent.owner_operator_id)
+    : undefined;
+  const ownerLabel = agent.owner_name
+    || ownerProfile?.display_name
+    || ownerProfile?.username
+    || agent.owner_operator_id
+    || null;
+
+  const handleOwnerChange = async (nextOwnerId: string | null) => {
+    if (!onUpdateOwner || ownerSaving) return;
+    setOwnerSaving(true);
+    setOwnerError(null);
+    try {
+      await onUpdateOwner(nextOwnerId);
+    } catch (err) {
+      setOwnerError(getErrorMessage(err));
+    } finally {
+      setOwnerSaving(false);
+    }
+  };
+
   const handleChangeStatus = async (status: AgentStatusAction) => {
     if (status === currentStatus || isChangingStatus) return;
     setIsChangingStatus(true);
@@ -612,6 +644,70 @@ export function AgentDetailsModal({
               </p>
             </div>
             <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Relationship Owner</span>
+              <div class="mt-1" data-testid="agent-details-owner">
+                <p class="font-medium flex items-center gap-2">
+                  {ownerLabel ? (
+                    <>
+                      <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-content text-[10px] font-semibold" aria-hidden="true">
+                        {ownerLabel.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?'}
+                      </span>
+                      <span data-testid="agent-details-owner-name">{ownerLabel}</span>
+                    </>
+                  ) : (
+                    <span class="text-base-content/50 font-normal">Unassigned</span>
+                  )}
+                </p>
+                {onUpdateOwner && (
+                  <div class="flex flex-wrap items-center gap-2 mt-2">
+                    {!agent.owner_operator_id && currentOperatorId && (
+                      <Button
+                        variant="primary"
+                        outline
+                        size="xs"
+                        loading={ownerSaving}
+                        onClick={() => handleOwnerChange(currentOperatorId)}
+                        data-testid="agent-take-ownership-btn"
+                      >
+                        Take ownership
+                      </Button>
+                    )}
+                    {agent.owner_operator_id && currentOperatorId === agent.owner_operator_id && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        loading={ownerSaving}
+                        onClick={() => handleOwnerChange(null)}
+                        data-testid="agent-release-ownership-btn"
+                      >
+                        Release ownership
+                      </Button>
+                    )}
+                    {operators.length > 0 && (
+                      <select
+                        class="select select-bordered select-xs"
+                        value=""
+                        disabled={ownerSaving}
+                        aria-label="Reassign relationship owner"
+                        data-testid="agent-reassign-owner-select"
+                        onChange={(e: any) => {
+                          const value = e.currentTarget.value;
+                          if (value) handleOwnerChange(value);
+                          e.currentTarget.value = '';
+                        }}
+                      >
+                        <option value="">Reassign owner…</option>
+                        {operators.map((op) => (
+                          <option key={op.id} value={op.id}>{op.display_name || op.username}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
+                {ownerError && <Alert variant="error" className="mt-2 text-xs">{ownerError}</Alert>}
+              </div>
+            </div>
+            <div>
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Last Contacted</span>
               <p class="font-medium">
                 {agent.last_contacted_at ? formatLocalDate(agent.last_contacted_at) : '-'}
@@ -700,6 +796,11 @@ export function AgentDetailsModal({
           )}
         </div>
 
+        {(agent.notes_updated_by_name || agent.notes_updated_by_operator_id) && (
+          <p class="text-xs text-base-content/50 mb-2" data-testid="agent-notes-attribution">
+            Last edited by {agent.notes_updated_by_name || agent.notes_updated_by_operator_id}
+          </p>
+        )}
         {isEditingNotes ? (
           <>
             <TextArea
