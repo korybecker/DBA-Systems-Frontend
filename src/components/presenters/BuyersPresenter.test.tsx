@@ -196,9 +196,27 @@ describe('BuyersPresenter', () => {
     expect(screen.getAllByText('Markets').length).toBeGreaterThan(0);
     expect(screen.getByTestId('buyer-search-input')).toBeInTheDocument();
     expect(screen.getByTestId('buyer-type-filter')).toBeInTheDocument();
-    expect(screen.getByTestId('buyer-source-filter')).toBeInTheDocument();
     expect(screen.getByTestId('buyer-market-filter')).toBeInTheDocument();
+    expect(screen.queryByTestId('buyer-source-filter')).toBeNull();
+    expect(screen.getByTestId('buyer-toggle-more-filters')).toHaveTextContent('Show more');
     expect(screen.getByText('Jane Buyer')).toBeInTheDocument();
+  });
+
+  it('reveals and hides secondary filters with the Show more/Hide button', () => {
+    render(<BuyersPresenter {...makeProps()} isAdmin />);
+
+    expect(screen.queryByTestId('buyer-source-filter')).toBeNull();
+    expect(screen.queryByTestId('buyer-qualification-filter')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('buyer-toggle-more-filters'));
+    expect(screen.getByTestId('buyer-source-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-qualification-filter')).toBeInTheDocument();
+    expect(screen.getByTestId('buyer-toggle-more-filters')).toHaveTextContent('Hide');
+
+    fireEvent.click(screen.getByTestId('buyer-toggle-more-filters'));
+    expect(screen.queryByTestId('buyer-source-filter')).toBeNull();
+    expect(screen.queryByTestId('buyer-qualification-filter')).toBeNull();
+    expect(screen.getByTestId('buyer-toggle-more-filters')).toHaveTextContent('Show more');
   });
 
   it('reports search input changes', () => {
@@ -518,6 +536,7 @@ describe('BuyersPresenter investor intelligence', () => {
   it('renders intelligence filter and sort controls and reports changes', () => {
     const props = makeProps();
     render(<BuyersPresenter {...props} isAdmin />);
+    fireEvent.click(screen.getByTestId('buyer-toggle-more-filters'));
 
     fireEvent.input(screen.getByTestId('buyer-min-transactions'), {
       target: { value: '10' },
@@ -548,6 +567,7 @@ describe('BuyersPresenter investor intelligence', () => {
       ],
     });
     render(<BuyersPresenter {...props} isAdmin />);
+    fireEvent.click(screen.getByTestId('buyer-toggle-more-filters'));
 
     expect(screen.getByTestId('buyer-qualification-filter')).toBeInTheDocument();
     expect(screen.getByTestId('buyer-availability-filter')).toBeInTheDocument();
@@ -651,6 +671,7 @@ describe('BuyersPresenter relationship ownership (migration 089)', () => {
     expect(screen.getByTestId('buyer-owner-b-owned')).toHaveTextContent('Rita Rep');
     expect(screen.getByTestId('buyer-owner-b-free')).toHaveTextContent('Unassigned');
 
+    fireEvent.click(screen.getByTestId('buyer-toggle-more-filters'));
     const filter = screen.getByTestId('buyer-representative-filter');
     expect(filter).toHaveTextContent('Mine');
     expect(filter).toHaveTextContent('Unassigned');
