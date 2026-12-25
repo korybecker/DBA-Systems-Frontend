@@ -48,6 +48,23 @@ import type {
 } from '../lib/types';
 import { getToken, logout } from '../lib/auth';
 import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
+import { trainingContextActive } from '../lib/academy';
+import type {
+  AcademyActionCatalog,
+  AcademyAdminLesson,
+  AcademyAdminProgram,
+  AcademyAdminUnit,
+  AcademyAssessmentResult,
+  AcademyEmployeeDetail,
+  AcademyEmployeeTrainingRow,
+  AcademyHome,
+  AcademyLessonDetail,
+  AcademyPracticalActionResult,
+  AcademyPracticalWorkspace,
+  AcademyProgramDetail,
+  AcademyQuizSubmitResult,
+  TrainingStatusSlug,
+} from '../lib/academy';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -115,7 +132,13 @@ export const AGENT_NO_ANSWER_COUNT_CAP = 2;
 function authHeaders(): HeadersInit {
   const token = getToken();
   if (!token) return {};
-  return { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (trainingContextActive.value) {
+    // Only sent while a practical exercise/assessment workspace is active:
+    // backend routes the request to the employee's isolated training sandbox.
+    headers['X-Training-Context'] = '1';
+  }
+  return headers;
 }
 
 /**
@@ -744,6 +767,16 @@ export interface TeamEmployee {
   manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
   created_at: string;
+  // DBA Academy training / qualification status (Team Management column).
+  training_required?: boolean;
+  training_status?: TrainingStatusSlug;
+  training_status_label?: string;
+  training_completion_percent?: number;
+  training_qualified_at?: string | null;
+  training_retraining_required?: boolean;
+  training_awaiting_configuration?: boolean;
+  training_restricted?: boolean;
+  assigned_program_ids?: string[];
 }
 
 export interface EmployeeCreatePayload {
@@ -757,6 +790,8 @@ export interface EmployeeCreatePayload {
   /** Independent buyer/disposition scope; new accounts default false. */
   buyer_dialer_access: boolean;
   manager_id: string | null;
+  /** DBA Academy programs to assign (new employees are always training-required). */
+  program_ids?: string[];
 }
 
 export interface EmployeeUpdatePayload {
@@ -769,6 +804,10 @@ export interface EmployeeUpdatePayload {
   receives_inbound_calls?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */
   manager_id?: string | null;
+  /** DBA Academy program assignment / retraining controls. */
+  program_ids?: string[];
+  training_required?: boolean;
+  require_retraining?: boolean;
 }
 
 /**
@@ -4073,4 +4112,238 @@ export async function apiUnsubscribeMarketing(email: string, token: string): Pro
  */
 export async function apiResubscribeMarketing(email: string, token: string): Promise<SubscriptionStatus> {
   return post<SubscriptionStatus>(`/api/marketing/resubscribe${_subscriptionQuery(email, token)}`, {});
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DBA ACADEMY (/api/training) — employee + administration
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function apiGetAcademyHome(): Promise<AcademyHome> {
+  return get<AcademyHome>('/api/training/me');
+}
+
+export async function apiGetAcademyProgram(programId: string): Promise<AcademyProgramDetail> {
+  return get<AcademyProgramDetail>(`/api/training/programs/${encodeURIComponent(programId)}`);
+}
+
+export async function apiGetAcademyLesson(lessonId: string): Promise<AcademyLessonDetail> {
+  return get<AcademyLessonDetail>(`/api/training/lessons/${encodeURIComponent(lessonId)}`);
+}
+
+export async function apiStartAcademyLesson(lessonId: string): Promise<{
+  lesson_id: string;
+  started: boolean;
+  completion: AcademyLessonDetail['completion'];
+  is_completed: boolean;
+}> {
+  return post(`/api/training/lessons/${encodeURIComponent(lessonId)}/start`, {});
+}
+
+export async function apiAcknowledgeAcademyLesson(
+  lessonId: string,
+  acknowledged = true,
+): Promise<{
+  lesson_id: string;
+  is_completed: boolean;
+  completed_at: string;
+  training_status: AcademyHome;
+}> {
+  return post(`/api/training/lessons/${encodeURIComponent(lessonId)}/complete`, { acknowledged });
+}
+
+export async function apiSubmitAcademyQuiz(
+  lessonId: string,
+  answers: Array<{ question_id: string; selected_option_ids: string[] }>,
+): Promise<AcademyQuizSubmitResult> {
+  return post(`/api/training/lessons/${encodeURIComponent(lessonId)}/quiz/attempts`, { answers });
+}
+
+export async function apiGetAcademyWorkspace(lessonId: string): Promise<AcademyPracticalWorkspace> {
+  return get<AcademyPracticalWorkspace>(
+    `/api/training/lessons/${encodeURIComponent(lessonId)}/workspace`,
+  );
+}
+
+export async function apiSubmitAcademyAction(
+  lessonId: string,
+  actionKey: string,
+  payload: Record<string, unknown>,
+): Promise<AcademyPracticalActionResult> {
+  return post(`/api/training/lessons/${encodeURIComponent(lessonId)}/actions`, {
+    action_key: actionKey,
+    payload,
+  });
+}
+
+export async function apiResetAcademyWorkspace(lessonId: string): Promise<{
+  workspace: AcademyPracticalWorkspace;
+  reset: boolean;
+  feedback: string;
+}> {
+  return post(`/api/training/lessons/${encodeURIComponent(lessonId)}/reset`, {});
+}
+
+export async function apiSubmitAcademyAssessment(lessonId: string): Promise<AcademyAssessmentResult> {
+  return post(`/api/training/lessons/${encodeURIComponent(lessonId)}/assessment/submit`, {});
+}
+
+// Academy administration (ADMIN only)
+
+export async function apiGetAcademyAdminPrograms(includeArchived = true): Promise<AcademyAdminProgram[]> {
+  return get<AcademyAdminProgram[]>(
+    `/api/training/admin/programs?include_archived=${includeArchived ? 'true' : 'false'}`,
+  );
+}
+
+export async function apiCreateAcademyProgram(payload: {
+  title: string;
+  description?: string;
+  display_order?: number;
+  is_published?: boolean;
+}): Promise<AcademyAdminProgram> {
+  return post<AcademyAdminProgram>('/api/training/admin/programs', payload);
+}
+
+export async function apiUpdateAcademyProgram(
+  programId: string,
+  payload: {
+    title?: string;
+    description?: string;
+    display_order?: number;
+    is_published?: boolean;
+    is_archived?: boolean;
+  },
+): Promise<AcademyAdminProgram> {
+  return patch<AcademyAdminProgram>(
+    `/api/training/admin/programs/${encodeURIComponent(programId)}`,
+    payload,
+  );
+}
+
+export async function apiReorderAcademyPrograms(ids: string[]): Promise<AcademyAdminProgram[]> {
+  return post<AcademyAdminProgram[]>('/api/training/admin/programs/reorder', { ids });
+}
+
+export async function apiCreateAcademyUnit(payload: {
+  program_id: string;
+  title: string;
+  description?: string;
+  display_order?: number;
+  completion_requirement?: string;
+  is_published?: boolean;
+}): Promise<AcademyAdminUnit> {
+  return post<AcademyAdminUnit>('/api/training/admin/units', payload);
+}
+
+export async function apiUpdateAcademyUnit(
+  unitId: string,
+  payload: {
+    title?: string;
+    description?: string;
+    display_order?: number;
+    completion_requirement?: string;
+    is_published?: boolean;
+    is_archived?: boolean;
+  },
+): Promise<AcademyAdminUnit> {
+  return patch<AcademyAdminUnit>(`/api/training/admin/units/${encodeURIComponent(unitId)}`, payload);
+}
+
+export async function apiReorderAcademyUnits(ids: string[]): Promise<AcademyAdminUnit[]> {
+  return post<AcademyAdminUnit[]>('/api/training/admin/units/reorder', { ids });
+}
+
+export interface AcademyLessonAdminPayload {
+  unit_id?: string;
+  title?: string;
+  description?: string;
+  display_order?: number;
+  lesson_type?: string;
+  content?: unknown;
+  completion_requirement?: string | null;
+  passing_score?: number | null;
+  prerequisite_lesson_id?: string | null;
+  is_required?: boolean;
+  is_published?: boolean;
+  is_archived?: boolean;
+  estimated_minutes?: number | null;
+}
+
+export async function apiCreateAcademyLesson(
+  payload: AcademyLessonAdminPayload & { unit_id: string; title: string },
+): Promise<AcademyAdminLesson> {
+  return post<AcademyAdminLesson>('/api/training/admin/lessons', payload);
+}
+
+export async function apiUpdateAcademyLesson(
+  lessonId: string,
+  payload: AcademyLessonAdminPayload,
+): Promise<AcademyAdminLesson> {
+  return patch<AcademyAdminLesson>(
+    `/api/training/admin/lessons/${encodeURIComponent(lessonId)}`,
+    payload,
+  );
+}
+
+export async function apiReorderAcademyLessons(ids: string[]): Promise<AcademyAdminLesson[]> {
+  return post<AcademyAdminLesson[]>('/api/training/admin/lessons/reorder', { ids });
+}
+
+export interface AcademyQuizConfigPayload {
+  passing_score: number;
+  instructions: string;
+  questions: Array<{
+    question_type: 'multiple_choice' | 'multiple_selection' | 'true_false';
+    prompt: string;
+    explanation: string;
+    display_order: number;
+    points: number;
+    options: Array<{ label: string; is_correct: boolean; display_order: number }>;
+  }>;
+}
+
+export async function apiSetAcademyQuiz(
+  lessonId: string,
+  payload: AcademyQuizConfigPayload,
+): Promise<AcademyAdminLesson> {
+  return putWithProblemDetail<AcademyAdminLesson>(
+    `/api/training/admin/lessons/${encodeURIComponent(lessonId)}/quiz`,
+    payload,
+    'Failed to save quiz',
+  );
+}
+
+export async function apiGetAcademyAdminActions(): Promise<AcademyActionCatalog> {
+  return get<AcademyActionCatalog>('/api/training/admin/actions');
+}
+
+export async function apiGetAcademyAdminEmployees(): Promise<AcademyEmployeeTrainingRow[]> {
+  return get<AcademyEmployeeTrainingRow[]>('/api/training/admin/employees');
+}
+
+export async function apiGetAcademyAdminEmployee(employeeId: string): Promise<AcademyEmployeeDetail> {
+  return get<AcademyEmployeeDetail>(
+    `/api/training/admin/employees/${encodeURIComponent(employeeId)}`,
+  );
+}
+
+export async function apiSetAcademyEmployeePrograms(
+  employeeId: string,
+  payload: { program_ids: string[]; training_required?: boolean },
+): Promise<AcademyEmployeeDetail> {
+  return putWithProblemDetail<AcademyEmployeeDetail>(
+    `/api/training/admin/employees/${encodeURIComponent(employeeId)}/programs`,
+    payload,
+    'Failed to update training assignments',
+  );
+}
+
+export async function apiRequireAcademyRetraining(
+  employeeId: string,
+  note?: string,
+): Promise<AcademyEmployeeDetail> {
+  return post<AcademyEmployeeDetail>(
+    `/api/training/admin/employees/${encodeURIComponent(employeeId)}/require-retraining`,
+    note ? { note } : {},
+  );
 }

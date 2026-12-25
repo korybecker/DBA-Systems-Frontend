@@ -27,6 +27,7 @@ import {
   authState,
   getToken,
   fetchMe,
+  isTrainingRestricted,
 } from './lib/auth';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
@@ -49,6 +50,10 @@ import { Marketing } from './pages/Marketing';
 import { Unsubscribe } from './pages/Unsubscribe';
 import { AccountSettings } from './pages/AccountSettings';
 import { Messages } from './pages/Messages';
+import { TrainingHome } from './pages/TrainingHome';
+import { TrainingProgram } from './pages/TrainingProgram';
+import { TrainingLesson } from './pages/TrainingLesson';
+import { TrainingAdmin } from './pages/TrainingAdmin';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
 import { loadSmsTemplates } from './hooks/useSmsTemplates';
@@ -78,12 +83,13 @@ export function App() {
   const loggedIn = isAuthenticated.value;
 
   // Hydrate the SMS template registry the pickers read. Best-effort: a failure
-  // leaves the static fallback (lib/smsTemplates.ts) in place.
+  // leaves the static fallback (lib/smsTemplates.ts) in place. Skipped for
+  // training-restricted employees (no production API calls).
   useEffect(() => {
-    if (loggedIn) {
+    if (loggedIn && authState.value.profile && !isTrainingRestricted.value) {
       void loadSmsTemplates().catch(() => {});
     }
-  }, [loggedIn]);
+  }, [loggedIn, isTrainingRestricted.value]);
 
   if (!loggedIn) {
     return (
@@ -97,11 +103,35 @@ export function App() {
     );
   }
 
-  if (!profileChecked) {
+  // Wait for profile hydration before rendering any authenticated shell. This
+  // prevents a training-restricted employee from briefly mounting production
+  // layout/dashboard hooks (and firing production API calls) right after login
+  // before /api/auth/me reports training_restricted=true.
+  if (!profileChecked || (loggedIn && !authState.value.profile)) {
     return (
       <div class="min-h-screen flex items-center justify-center bg-base-200">
         <span class="loading loading-spinner loading-lg text-primary"></span>
       </div>
+    );
+  }
+
+  // DBA Academy onboarding gate: employees with incomplete mandatory training
+  // are confined to /training. Every other route redirects back to /training;
+  // the backend independently blocks production API endpoints.
+  if (isTrainingRestricted.value) {
+    return (
+      <Layout restricted>
+        <Switch>
+          <Route path="/training/programs/:programId">
+            {(params) => <TrainingProgram programId={params!.programId} />}
+          </Route>
+          <Route path="/training/lessons/:lessonId">
+            {(params) => <TrainingLesson lessonId={params!.lessonId} />}
+          </Route>
+          <Route path="/training"><TrainingHome /></Route>
+          <Route><Redirect to="/training" /></Route>
+        </Switch>
+      </Layout>
     );
   }
 
@@ -181,6 +211,18 @@ export function App() {
           <Route path="/marketing">
             {isAdmin.value ? <Marketing /> : <Redirect to="/dashboard" />}
           </Route>
+          {/* DBA Academy — intentionally absent from main navigation; reached
+              directly at /training by qualified employees and admins. */}
+          <Route path="/training/programs/:programId">
+            {(params) => <TrainingProgram programId={params!.programId} />}
+          </Route>
+          <Route path="/training/lessons/:lessonId">
+            {(params) => <TrainingLesson lessonId={params!.lessonId} />}
+          </Route>
+          <Route path="/training/admin">
+            {isAdmin.value ? <TrainingAdmin /> : <Redirect to="/training" />}
+          </Route>
+          <Route path="/training"><TrainingHome /></Route>
           {/* Public unsubscribe page — reachable while signed in too. */}
           <Route path="/unsubscribe"><Unsubscribe /></Route>
           <Route path="/"><Redirect to="/dashboard" /></Route>

@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'preact/hooks';
-import { login, extractAuthError } from '../lib/auth';
+import { login, extractAuthError, isTrainingRestricted } from '../lib/auth';
 import { Alert, Button, Card, CardBody, FormField, TextInput, ThemeSelector } from '../components/ui';
 import { useDisclosure } from '../hooks/useDisclosure';
 import { PendingApproval } from './PendingApproval';
@@ -31,8 +31,9 @@ export function Login() {
 
     try {
       await login(username, password);
-      // Navigate to dashboard on success
-      window.location.href = '/dashboard';
+      // Newly created employees with incomplete mandatory training always land
+      // in DBA Academy (/training); everyone else goes to the dashboard.
+      window.location.href = isTrainingRestricted.value ? '/training' : '/dashboard';
     } catch (err) {
       const { message, code, organizationName } = extractAuthError(err);
       if (code === 'ORG_PENDING') {

@@ -9,6 +9,7 @@
 import { Link, useLocation } from 'wouter-preact';
 import { useEffect } from 'preact/hooks';
 import { authState, logout, isAdmin, isDemo, canAccessProspects, canAccessAgents, canAccessBuyers, operatorDisplayName } from '../lib/auth';
+import { trainingContextActive } from '../lib/academy';
 import { NotificationBell } from './common/NotificationBell';
 import { Badge, ThemeMenuList } from './ui';
 import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
@@ -84,7 +85,94 @@ function NavLabel({ item, smsUnread }: { item: NavItem; smsUnread: number }) {
   );
 }
 
-export function Layout({ children }: { children: preact.ComponentChildren }) {
+export function Layout({
+  children,
+  restricted = false,
+}: {
+  children: preact.ComponentChildren;
+  restricted?: boolean;
+}) {
+  if (restricted) {
+    return <TrainingShell>{children}</TrainingShell>;
+  }
+  return <FullLayout>{children}</FullLayout>;
+}
+
+/**
+ * Minimal shell for training-restricted employees: no production navigation,
+ * no SMS polling, no notification API calls. Only DBA Academy material,
+ * account theme/logout, and a persistent Training Mode indicator.
+ */
+function TrainingShell({ children }: { children: preact.ComponentChildren }) {
+  const profile = authState.value.profile;
+  const displayName = operatorDisplayName.value;
+  const initials = profile
+    ? (`${profile.first_name?.[0] ?? ''}${profile.last_name?.[0] ?? ''}`.toUpperCase()
+        || profile.username.slice(0, 2).toUpperCase())
+    : '?';
+  const handleLogout = () => {
+    logout();
+    window.location.href = '/login';
+  };
+  return (
+    <div class="min-h-screen bg-base-200 flex flex-col">
+      <div class="navbar bg-base-100 shadow-sm sticky top-0 z-50">
+        <div class="navbar-start">
+          <span class="btn btn-ghost text-xl font-bold">DBA Academy</span>
+          <Badge variant="warning" size="sm" className="ml-2" testId="training-mode-badge">
+            Training Mode
+          </Badge>
+        </div>
+        <div class="navbar-end">
+          <div class="dropdown dropdown-end">
+            <button
+              type="button"
+              class="btn btn-ghost btn-circle avatar placeholder"
+              aria-label="Account menu"
+              data-testid="account-menu-trigger"
+            >
+              <div class="w-10 rounded-full bg-primary text-primary-content">
+                <span class="text-sm font-semibold">{initials}</span>
+              </div>
+            </button>
+            <ul class="menu menu-sm dropdown-content mt-3 z-[60] w-64 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">
+              <li class="menu-title">
+                <span class="text-base-content font-semibold">{displayName}</span>
+                {profile?.email && (
+                  <span class="text-xs text-base-content/60">{profile.email}</span>
+                )}
+              </li>
+              <li>
+                <details>
+                  <summary>Themes</summary>
+                  <div class="max-h-[50vh] overflow-y-auto">
+                    <ThemeMenuList />
+                  </div>
+                </details>
+              </li>
+              <li class="my-1 border-t border-base-300" aria-hidden="true"></li>
+              <li>
+                <button type="button" onClick={handleLogout} data-testid="training-logout">
+                  Log out
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div
+        class="bg-warning/20 border-b border-warning/40 text-center text-sm py-2 px-4 text-base-content"
+        role="status"
+        data-testid="training-mode-banner"
+      >
+        Training Mode — production features are locked until your required DBA Academy training is complete.
+      </div>
+      <main class="flex-grow p-4 lg:p-8 max-w-7xl mx-auto w-full">{children}</main>
+    </div>
+  );
+}
+
+function FullLayout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
   // Unread SMS dot on the Messages nav item (20s poll + focus sync).
   const smsUnread = useSmsNavBadge();
@@ -270,6 +358,18 @@ export function Layout({ children }: { children: preact.ComponentChildren }) {
           data-testid="demo-mode-banner"
         >
           Demo account — you are viewing sample data only. Calling, texting, and email sending are disabled.
+        </div>
+      )}
+
+      {/* Persistent isolated-training indicator while a practical exercise or
+          assessment workspace is active (e.g. admin/qualified preview). */}
+      {trainingContextActive.value && (
+        <div
+          class="bg-info/20 border-b border-info/40 text-center text-sm py-2 px-4 text-base-content"
+          role="status"
+          data-testid="training-mode-banner"
+        >
+          Training Mode — isolated practice environment. Actions only affect your dummy training data.
         </div>
       )}
 
