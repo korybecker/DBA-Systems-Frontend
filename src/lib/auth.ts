@@ -48,6 +48,14 @@ export interface OperatorProfile {
   /** Tenant-isolated read-only demo organization: sample data only,
    *  calling/texting/emailing disabled (mirrors core.deps.require_not_demo). */
   is_demo?: boolean;
+  /** DBA Academy mandatory onboarding / qualification state. */
+  training_required?: boolean;
+  training_qualified_at?: string | null;
+  training_retraining_required?: boolean;
+  training_restricted?: boolean;
+  training_status?: string;
+  training_completion_percent?: number;
+  training_awaiting_configuration?: boolean;
   organization: {
     id: string;
     name: string;
@@ -104,6 +112,27 @@ export const isDemo = computed(
   () =>
     authState.value.profile?.is_demo === true ||
     authState.value.profile?.organization?.is_demo === true,
+);
+
+// DBA Academy onboarding restriction: new employees with incomplete required
+// training are confined to /training until qualified. The backend enforces the
+// same rule on every protected API; this drives the frontend redirect/route
+// guard. Admins are never restricted.
+export const isTrainingRestricted = computed(() => {
+  const profile = authState.value.profile;
+  if (!profile) return false;
+  if (profile.role === 'admin') return false;
+  if (profile.training_restricted === true) return true;
+  if (profile.training_required !== true) return false;
+  return !profile.training_qualified_at || profile.training_retraining_required === true;
+});
+
+export const trainingAwaitingConfiguration = computed(
+  () => authState.value.profile?.training_awaiting_configuration === true,
+);
+
+export const trainingStatus = computed(
+  () => authState.value.profile?.training_status ?? 'not_required',
 );
 
 // Team-performance surfaces (mirrors core.deps.require_manager_or_admin):

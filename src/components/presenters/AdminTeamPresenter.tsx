@@ -14,6 +14,8 @@ import type {
   TeamEmployee,
   TeamRole,
 } from '../../api/client';
+import type { AcademyEmployeeDetail } from '../../lib/academy';
+import { AcademyEmployeeDetailModal } from './TrainingAdminPresenter';
 import {
   Alert,
   Badge,
@@ -62,6 +64,20 @@ interface AdminTeamPresenterProps {
   busyEmployeeId: string | null;
   toggleActive: (employee: TeamEmployee) => Promise<void>;
   setReceivesInboundCalls: (employee: TeamEmployee, value: boolean) => Promise<void>;
+  // DBA Academy training integration (optional so pure presenter tests that
+  // pre-date the Academy keep working; AdminTeamPage supplies all of these).
+  trainingPrograms?: Array<{ id: string; title: string; is_published: boolean }>;
+  trainingDetail?: AcademyEmployeeDetail | null;
+  trainingDetailLoading?: boolean;
+  trainingDetailError?: string | null;
+  openTrainingDetail?: (employee: TeamEmployee) => void;
+  closeTrainingDetail?: () => void;
+  setEmployeeTrainingPrograms?: (
+    employeeId: string,
+    programIds: string[],
+    trainingRequired: boolean,
+  ) => Promise<boolean>;
+  requireEmployeeRetraining?: (employeeId: string) => Promise<boolean>;
 }
 
 // Display metadata per role value (mirrors the backend role vocabulary).
@@ -94,18 +110,60 @@ function scopeBadges(employee: TeamEmployee) {
   );
 }
 
-function claimedListsCell(employee: TeamEmployee) {
-  if (employee.claimed_lists.length === 0) {
-    return <span class="text-base-content/40 text-sm">—</span>;
+function trainingStatusMeta(employee: TeamEmployee): {
+  label: string;
+  variant: 'success' | 'warning' | 'info' | 'neutral' | 'error' | 'ghost';
+} {
+  const status = employee.training_status
+    ?? (employee.training_required ? 'awaiting_configuration' : 'not_required');
+  const percent = employee.training_completion_percent ?? 0;
+  switch (status) {
+    case 'not_required':
+      return { label: 'Not Required', variant: 'ghost' };
+    case 'awaiting_configuration':
+      return { label: 'Awaiting Configuration', variant: 'warning' };
+    case 'not_started':
+      return { label: 'Not Started', variant: 'neutral' };
+    case 'in_progress':
+      return { label: `In Progress — ${percent}%`, variant: 'info' };
+    case 'completed':
+      return { label: 'Completed', variant: 'success' };
+    case 'retraining_required':
+      return { label: 'Retraining Required', variant: 'error' };
+    default:
+      return {
+        label: employee.training_status_label || String(status),
+        variant: 'neutral',
+      };
   }
-  return (
-    <span class="flex flex-wrap gap-1">
-      {employee.claimed_lists.map((list) => (
-        <Badge key={list.id} variant="warning" size="sm">
-          📌 {list.name}
-        </Badge>
-      ))}
+}
+
+function trainingCell(
+  employee: TeamEmployee,
+  onOpen?: (employee: TeamEmployee) => void,
+) {
+  const meta = trainingStatusMeta(employee);
+  const content = (
+    <span class="inline-flex flex-col items-start gap-1">
+      <Badge variant={meta.variant} size="sm">{meta.label}</Badge>
+      {employee.training_status === 'completed' && employee.training_qualified_at && (
+        <span class="text-xs text-base-content/60">
+          Qualified {new Date(employee.training_qualified_at).toLocaleDateString()}
+        </span>
+      )}
     </span>
+  );
+  if (!onOpen) return content;
+  return (
+    <button
+      type="button"
+      class="text-left cursor-pointer hover:opacity-80"
+      onClick={() => onOpen(employee)}
+      title="View training details"
+      data-testid={`training-status-${employee.id}`}
+    >
+      {content}
+    </button>
   );
 }
 
@@ -179,6 +237,14 @@ export function AdminTeamPresenter({
   busyEmployeeId,
   toggleActive,
   setReceivesInboundCalls,
+  trainingPrograms = [],
+  trainingDetail = null,
+  trainingDetailLoading = false,
+  trainingDetailError = null,
+  openTrainingDetail,
+  closeTrainingDetail,
+  setEmployeeTrainingPrograms,
+  requireEmployeeRetraining,
 }: AdminTeamPresenterProps) {
   // ── Create Employee modal form state ─────────────────────────────────────
   const [firstName, setFirstName] = useState('');
@@ -191,6 +257,7 @@ export function AdminTeamPresenter({
   // Buyer/disposition scope is opt-in for newly created accounts.
   const [buyerAccess, setBuyerAccess] = useState(false);
   const [managerId, setManagerId] = useState('');
+  const [createProgramIds, setCreateProgramIds] = useState<string[]>([]);
 
   const resetForm = () => {
     setFirstName('');
@@ -202,6 +269,13 @@ export function AdminTeamPresenter({
     setAgentAccess(true);
     setBuyerAccess(false);
     setManagerId('');
+    setCreateProgramIds([]);
+  };
+
+  const toggleCreateProgram = (programId: string) => {
+    setCreateProgramIds((prev) =>
+      prev.includes(programId) ? prev.filter((id) => id !== programId) : [...prev, programId],
+    );
   };
 
   const handleCloseModal = () => {
@@ -222,6 +296,7 @@ export function AdminTeamPresenter({
       agent_dialer_access: agentAccess,
       buyer_dialer_access: buyerAccess,
       manager_id: role === 'employee' ? (managerId || null) : null,
+      program_ids: createProgramIds,
     });
     // The hook closes the modal on success; reset the form for next time.
     resetForm();
@@ -233,6 +308,14 @@ export function AdminTeamPresenter({
   const [editAgentAccess, setEditAgentAccess] = useState(true);
   const [editBuyerAccess, setEditBuyerAccess] = useState(false);
   const [editManagerId, setEditManagerId] = useState('');
+  const [editProgramIds, setEditProgramIds] = useState<string[]>([]);
+  const [editTrainingRequired, setEditTrainingRequired] = useState(false);
+
+  const toggleEditProgram = (programId: string) => {
+    setEditProgramIds((prev) =>
+      prev.includes(programId) ? prev.filter((id) => id !== programId) : [...prev, programId],
+    );
+  };
 
   // Re-hydrate the edit form whenever a different employee is opened.
   useEffect(() => {
@@ -242,6 +325,11 @@ export function AdminTeamPresenter({
       setEditAgentAccess(editingEmployee.agent_dialer_access);
       setEditBuyerAccess(editingEmployee.buyer_dialer_access ?? false);
       setEditManagerId(editingEmployee.manager_id ?? '');
+      setEditProgramIds(editingEmployee.assigned_program_ids ?? []);
+      setEditTrainingRequired(
+        editingEmployee.training_required ??
+          Boolean(editingEmployee.training_status && editingEmployee.training_status !== 'not_required'),
+      );
     }
   }, [editingEmployee]);
 
@@ -258,6 +346,8 @@ export function AdminTeamPresenter({
       prospect_dialer_access: editProspectAccess,
       agent_dialer_access: editAgentAccess,
       buyer_dialer_access: editBuyerAccess,
+      program_ids: editProgramIds,
+      training_required: editTrainingRequired,
     };
     // Only employees expose the Manager field — managers/admins leave their
     // (hidden) assignment untouched by omitting manager_id entirely.
@@ -442,7 +532,7 @@ export function AdminTeamPresenter({
               <th>Manager</th>
               <th>Access Scopes</th>
               <th>Inbound Calls</th>
-              <th>Claimed Lists</th>
+              <th>Training</th>
               <th>Status</th>
               <th>Actions</th>
             </>
@@ -483,7 +573,7 @@ export function AdminTeamPresenter({
                     testId={`receives-inbound-${employee.id}`}
                   />
                 </td>
-                <td>{claimedListsCell(employee)}</td>
+                <td>{trainingCell(employee, openTrainingDetail)}</td>
                 <td>
                   <Badge variant={employee.is_active ? 'success' : 'error'} size="sm">
                     {employee.is_active ? 'Active' : 'Deactivated'}
@@ -650,6 +740,32 @@ export function AdminTeamPresenter({
             </div>
           )}
 
+          {/* DBA Academy training program enrollment. Required training is
+              independent from role/permission scopes. */}
+          {trainingPrograms.length > 0 && (
+            <div class="mt-4 p-3 rounded-box bg-base-200" data-testid="create-training-programs">
+              <div class="text-sm font-semibold mb-2">Training Programs</div>
+              <div class="space-y-1 max-h-40 overflow-y-auto">
+                {trainingPrograms.map((program) => (
+                  <label key={program.id} class="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={createProgramIds.includes(program.id)}
+                      onChange={() => toggleCreateProgram(program.id)}
+                      disabled={isCreating}
+                    />
+                    <span>{program.title}</span>
+                    {!program.is_published && <Badge variant="warning" size="xs">Unpublished</Badge>}
+                  </label>
+                ))}
+              </div>
+              <p class="text-xs text-base-content/60 mt-2">
+                New employee accounts are enrolled in mandatory training. If no programs are
+                selected, the employee remains training-restricted and awaits curriculum assignment.
+              </p>
+            </div>
+          )}
+
           <div class="modal-action">
             <Button variant="ghost" onClick={handleCloseModal} disabled={isCreating}>
               Cancel
@@ -741,6 +857,39 @@ export function AdminTeamPresenter({
             </div>
           )}
 
+          {/* DBA Academy training enrollment / mandatory training controls. */}
+          <div class="mt-4 p-3 rounded-box bg-base-200" data-testid="edit-training-programs">
+            <div class="text-sm font-semibold mb-2">DBA Academy Training</div>
+            {trainingPrograms.length > 0 && (
+              <div class="space-y-1 max-h-40 overflow-y-auto">
+                {trainingPrograms.map((program) => (
+                  <label key={program.id} class="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={editProgramIds.includes(program.id)}
+                      onChange={() => toggleEditProgram(program.id)}
+                      disabled={isUpdating}
+                    />
+                    <span>{program.title}</span>
+                    {!program.is_published && <Badge variant="warning" size="xs">Unpublished</Badge>}
+                  </label>
+                ))}
+              </div>
+            )}
+            <Toggle
+              label="Mandatory DBA Academy training required"
+              checked={editTrainingRequired}
+              onChange={setEditTrainingRequired}
+              disabled={isUpdating}
+              size="sm"
+              className="mt-2"
+            />
+            <p class="text-xs text-base-content/60 mt-1">
+              Adding a program to an existing employee requires completion before production access
+              is granted. Use the Training column to view details or require retraining.
+            </p>
+          </div>
+
           <div class="modal-action">
             <Button variant="ghost" onClick={handleEditClose} disabled={isUpdating}>
               Cancel
@@ -751,6 +900,38 @@ export function AdminTeamPresenter({
           </div>
         </form>
       </Modal>
+
+      {trainingDetailLoading && (
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-base-300/40">
+          <span class="loading loading-spinner loading-lg text-primary"></span>
+        </div>
+      )}
+      {trainingDetailError && (
+        <Alert variant="error" className="mt-4" role="alert">
+          {trainingDetailError}
+        </Alert>
+      )}
+      {trainingDetail && closeTrainingDetail && (
+        <AcademyEmployeeDetailModal
+          detail={trainingDetail}
+          isSaving={isUpdating}
+          onClose={closeTrainingDetail}
+          onSavePrograms={(programIds, trainingRequired) =>
+            setEmployeeTrainingPrograms
+              ? setEmployeeTrainingPrograms(
+                  trainingDetail.employee.id,
+                  programIds,
+                  trainingRequired,
+                )
+              : Promise.resolve(false)
+          }
+          onRequireRetraining={() =>
+            requireEmployeeRetraining
+              ? requireEmployeeRetraining(trainingDetail.employee.id)
+              : Promise.resolve(false)
+          }
+        />
+      )}
     </div>
   );
 }

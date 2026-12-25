@@ -13,11 +13,16 @@ import {
   apiUpdateEmployee,
   apiGetOrgSettings,
   apiUpdateOrgSettings,
+  apiGetAcademyAdminPrograms,
+  apiGetAcademyAdminEmployee,
+  apiSetAcademyEmployeePrograms,
+  apiRequireAcademyRetraining,
   APIError,
   type EmployeeCreatePayload,
   type EmployeeUpdatePayload,
   type TeamEmployee,
 } from '../api/client';
+import type { AcademyAdminProgram, AcademyEmployeeDetail } from '../lib/academy';
 import { authState } from '../lib/auth';
 import { useApiData } from './useApiData';
 
@@ -61,6 +66,19 @@ export interface UseAdminTeamResult {
   toggleActive: (employee: TeamEmployee) => Promise<void>;
   // Inbound-call eligibility (who is rung / counted as online for forwarding)
   setReceivesInboundCalls: (employee: TeamEmployee, value: boolean) => Promise<void>;
+  // DBA Academy training integration
+  trainingPrograms: AcademyAdminProgram[];
+  trainingDetail: AcademyEmployeeDetail | null;
+  trainingDetailLoading: boolean;
+  trainingDetailError: string | null;
+  openTrainingDetail: (employee: TeamEmployee) => Promise<void>;
+  closeTrainingDetail: () => void;
+  setEmployeeTrainingPrograms: (
+    employeeId: string,
+    programIds: string[],
+    trainingRequired: boolean,
+  ) => Promise<boolean>;
+  requireEmployeeRetraining: (employeeId: string) => Promise<boolean>;
 }
 
 export function useAdminTeam(): UseAdminTeamResult {
@@ -72,6 +90,16 @@ export function useAdminTeam(): UseAdminTeamResult {
   } = useApiData<TeamEmployee[]>(() => apiGetTeam(), []);
 
   const employees = employeesData ?? [];
+
+  // DBA Academy programs offered in the create/edit employee modals.
+  const { data: trainingProgramsData } = useApiData<AcademyAdminProgram[]>(
+    () => apiGetAcademyAdminPrograms(false),
+    [],
+  );
+  const trainingPrograms = trainingProgramsData ?? [];
+  const [trainingDetail, setTrainingDetail] = useState<AcademyEmployeeDetail | null>(null);
+  const [trainingDetailLoading, setTrainingDetailLoading] = useState(false);
+  const [trainingDetailError, setTrainingDetailError] = useState<string | null>(null);
 
   // Org telephony settings. Defaults to enabled so the toggles never render
   // off while their settings row is still loading.
@@ -261,6 +289,71 @@ export function useAdminTeam(): UseAdminTeamResult {
     [refetch],
   );
 
+  const openTrainingDetail = useCallback(async (employee: TeamEmployee) => {
+    setTrainingDetailError(null);
+    setTrainingDetailLoading(true);
+    try {
+      const detail = await apiGetAcademyAdminEmployee(employee.id);
+      setTrainingDetail(detail);
+    } catch (err) {
+      setTrainingDetailError(
+        err instanceof APIError ? err.message : 'Failed to load training details.',
+      );
+    } finally {
+      setTrainingDetailLoading(false);
+    }
+  }, []);
+
+  const closeTrainingDetail = useCallback(() => {
+    setTrainingDetail(null);
+    setTrainingDetailError(null);
+  }, []);
+
+  const setEmployeeTrainingPrograms = useCallback(
+    async (employeeId: string, programIds: string[], trainingRequired: boolean) => {
+      setIsUpdating(true);
+      setTrainingDetailError(null);
+      try {
+        const detail = await apiSetAcademyEmployeePrograms(employeeId, {
+          program_ids: programIds,
+          training_required: trainingRequired,
+        });
+        setTrainingDetail(detail);
+        await refetch();
+        return true;
+      } catch (err) {
+        setTrainingDetailError(
+          err instanceof APIError ? err.message : 'Failed to update training assignments.',
+        );
+        return false;
+      } finally {
+        setIsUpdating(false);
+      }
+    },
+    [refetch],
+  );
+
+  const requireEmployeeRetraining = useCallback(
+    async (employeeId: string) => {
+      setIsUpdating(true);
+      setTrainingDetailError(null);
+      try {
+        const detail = await apiRequireAcademyRetraining(employeeId);
+        setTrainingDetail(detail);
+        await refetch();
+        return true;
+      } catch (err) {
+        setTrainingDetailError(
+          err instanceof APIError ? err.message : 'Failed to require retraining.',
+        );
+        return false;
+      } finally {
+        setIsUpdating(false);
+      }
+    },
+    [refetch],
+  );
+
   return {
     employees,
     managerOptions,
@@ -293,5 +386,13 @@ export function useAdminTeam(): UseAdminTeamResult {
     busyEmployeeId,
     toggleActive,
     setReceivesInboundCalls,
+    trainingPrograms,
+    trainingDetail,
+    trainingDetailLoading,
+    trainingDetailError,
+    openTrainingDetail,
+    closeTrainingDetail,
+    setEmployeeTrainingPrograms,
+    requireEmployeeRetraining,
   };
 }
