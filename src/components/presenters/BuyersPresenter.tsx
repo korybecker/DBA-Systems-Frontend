@@ -475,6 +475,8 @@ export function BuyersPresenter({
     onClearListDeleteError,
   } = list;
 
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+
   // The power dialer is exclusive to the claiming caller: block launching
   // into a custom list another caller has claimed.
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
@@ -837,21 +839,6 @@ export function BuyersPresenter({
                 </label>
 
                 <label class="flex items-center gap-2 text-sm text-base-content/70">
-                  <span class="whitespace-nowrap">Source:</span>
-                  <select
-                    class="select select-bordered select-sm"
-                    value={sourceFilter}
-                    onChange={(e: any) => setSourceFilter(e.currentTarget.value as BuyerSourceFilter)}
-                    data-testid="buyer-source-filter"
-                  >
-                    <option value="all">All Sources</option>
-                    {BUYER_SOURCES.map((s) => (
-                      <option key={s} value={s}>{buyerSourceLabel(s)}</option>
-                    ))}
-                  </select>
-                </label>
-
-                <label class="flex items-center gap-2 text-sm text-base-content/70">
                   <span class="whitespace-nowrap">Market:</span>
                   <select
                     class="select select-bordered select-sm min-w-40"
@@ -868,6 +855,32 @@ export function BuyersPresenter({
                           {m.city}, {m.state}
                         </option>
                       ))}
+                  </select>
+                </label>
+
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowMoreFilters((prev) => !prev)}
+                  data-testid="buyer-toggle-more-filters"
+                >
+                  {showMoreFilters ? 'Hide' : 'Show more'}
+                </Button>
+
+                {showMoreFilters && (
+                  <>
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Source:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={sourceFilter}
+                    onChange={(e: any) => setSourceFilter(e.currentTarget.value as BuyerSourceFilter)}
+                    data-testid="buyer-source-filter"
+                  >
+                    <option value="all">All Sources</option>
+                    {BUYER_SOURCES.map((s) => (
+                      <option key={s} value={s}>{buyerSourceLabel(s)}</option>
+                    ))}
                   </select>
                 </label>
 
@@ -1053,6 +1066,8 @@ export function BuyersPresenter({
                     ))}
                   </select>
                 </label>
+                  </>
+                )}
 
                 {hasActiveFilters && (
                   <Button size="sm" variant="ghost" onClick={clearFilters} data-testid="buyer-clear-filters">
