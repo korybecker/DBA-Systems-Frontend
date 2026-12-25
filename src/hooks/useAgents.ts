@@ -23,6 +23,8 @@ import {
   apiCreateEvent,
   apiUpdateEvent,
   apiUpdateAgent,
+  apiUpdateAgentOwner,
+  apiBulkUpdateAgentOwner,
   apiDeleteAgent,
   apiCreateAgent,
   apiCreateCampaignList,
@@ -49,6 +51,9 @@ export function useAgents() {
   // campaign list by market must not change its rows). Declared before
   // useListPage so the page fetch and its deps can close over it.
   const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
+  // Relationship-ownership filter ('' = all, 'mine', 'unassigned', or op id)
+  const [ownerFilter, setOwnerFilter] = useState<string>('');
+  const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(() => new Set());
 
   const list = useListPage<Agent, AgentListResponse>({
     listType: 'AGENT',
@@ -62,9 +67,10 @@ export function useAgents() {
         per_page: perPage,
         ...(activeListId ? { list_id: activeListId } : {}),
         ...(isSystemView && selectedMarket ? { market: selectedMarket } : {}),
+        ...(ownerFilter ? { owner: ownerFilter } : {}),
       }),
-    // Re-run the page fetch when the market filter changes on a system view.
-    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket],
+    // Re-run the page fetch when the market/owner filter changes on a system view.
+    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket, ownerFilter],
   });
 
   const {
@@ -190,6 +196,57 @@ export function useAgents() {
       list.onPageChange(1);
     },
     [list.onPageChange],
+  );
+
+  const handleOwnerFilterChange = useCallback(
+    (value: string) => {
+      setOwnerFilter(value);
+      setSelectedAgentIds(new Set());
+      list.onPageChange(1);
+    },
+    [list.onPageChange],
+  );
+
+  const toggleAgentSelection = useCallback((agentId: string, checked: boolean) => {
+    setSelectedAgentIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(agentId);
+      else next.delete(agentId);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAllAgents = useCallback((checked: boolean) => {
+    setSelectedAgentIds(checked ? new Set(agents.map((a) => a.id)) : new Set());
+  }, [agents]);
+
+  const handleUpdateAgentOwner = useCallback(
+    async (agentId: string, ownerOperatorId: string | null) => {
+      const updated = await apiUpdateAgentOwner(agentId, ownerOperatorId);
+      setAgentsData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((a) => (a.id === agentId ? { ...a, ...updated } : a)),
+            }
+          : prev,
+      );
+      setSelectedAgent((prev) =>
+        prev && prev.id === agentId ? { ...prev, ...updated } : prev,
+      );
+    },
+    [setAgentsData],
+  );
+
+  const handleBulkAssignOwner = useCallback(
+    async (ownerOperatorId: string | null) => {
+      const ids = [...selectedAgentIds];
+      if (ids.length === 0) return;
+      await apiBulkUpdateAgentOwner(ids, ownerOperatorId);
+      setSelectedAgentIds(new Set());
+      await refetchAgents();
+    },
+    [selectedAgentIds, refetchAgents],
   );
 
   // Apply a server-returned agent update to the page and the open details
@@ -566,6 +623,14 @@ export function useAgents() {
     selectedMarket,
     onMarketChange: handleMarketChange,
     showMarketFilter: isSystemView,
+    // Relationship ownership (migration 089)
+    ownerFilter,
+    onOwnerFilterChange: handleOwnerFilterChange,
+    selectedAgentIds,
+    onToggleAgentSelect: toggleAgentSelection,
+    onToggleSelectAllAgents: toggleSelectAllAgents,
+    onBulkAssignOwner: handleBulkAssignOwner,
+    onUpdateAgentOwner: handleUpdateAgentOwner,
     // Actions
     handleRowClick,
     handleOpenMarketSearch,

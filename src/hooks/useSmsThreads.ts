@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import {
+  apiAssignSmsConversation,
   apiGetSmsConversations,
   apiGetSmsMessages,
   apiGetSmsUnreadCounts,
@@ -38,7 +39,13 @@ import {
 } from '../api/client';
 import { useApiData } from './useApiData';
 import { useWindowFocusSync } from './useWindowFocusSync';
-import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../lib/auth';
+import {
+  authState,
+  canAccessAgents,
+  canAccessBuyers,
+  canAccessProspects,
+  operatorDisplayName,
+} from '../lib/auth';
 
 export const SMS_POLL_MS = 6000;
 export const SMS_PAGE_SIZE = 50;
@@ -62,7 +69,12 @@ export interface UseSmsThreadsResult {
   setOnlyUnread: (value: boolean) => void;
   kindFilter: SmsEntityKind | null;
   setKindFilter: (kind: SmsEntityKind | null) => void;
+  /** Ownership-aware inbox filter: '' all, 'mine', 'unassigned', or op id. */
+  inboxFilter: string;
+  setInboxFilter: (value: string) => void;
   setPage: (page: number) => void;
+  /** Assign/clear conversation responsibility (never changes relationship owner). */
+  assignConversation: (conversationId: string, operatorId: string | null) => Promise<void>;
   // Thread
   selectedConversationId: string | null;
   selectedConversation: SmsConversation | null;
@@ -121,6 +133,7 @@ export function useSmsThreads(): UseSmsThreadsResult {
   const [page, setPage] = useState(1);
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [kindFilter, setKindFilter] = useState<SmsEntityKind | null>(null);
+  const [inboxFilter, setInboxFilterValue] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [pendingContact, setPendingContact] = useState<SmsDraftContact | null>(null);
@@ -147,9 +160,15 @@ export function useSmsThreads(): UseSmsThreadsResult {
         per_page: SMS_PAGE_SIZE,
         only_unread: onlyUnread || undefined,
         kind: kindFilter ?? undefined,
+        inbox: inboxFilter || undefined,
       }),
-    [page, onlyUnread, kindFilter, refreshKey],
+    [page, onlyUnread, kindFilter, inboxFilter, refreshKey],
   );
+
+  const setInboxFilter = useCallback((value: string) => {
+    setInboxFilterValue(value);
+    setPage(1);
+  }, []);
 
   // ── Deep-link thread lookup ─────────────────────────────────────────────
   // The rail lists conversations with an inbound reply or a 1:1 cold text,
@@ -305,6 +324,39 @@ export function useSmsThreads(): UseSmsThreadsResult {
 
   const clearError = useCallback(() => setError(null), []);
 
+  const assignConversation = useCallback(
+    async (conversationId: string, operatorId: string | null) => {
+      try {
+        const result = await apiAssignSmsConversation(conversationId, operatorId);
+        const patch = {
+          assigned_operator_id: result.assigned_operator_id,
+          assigned_operator_name: result.assigned_operator_name,
+          assignment_source: result.assignment_source,
+          conversation_assigned_manually: result.conversation_assigned_manually,
+        };
+        setConversationsData((prev) =>
+          prev
+            ? {
+                ...prev,
+                items: prev.items.map((c) =>
+                  c.id === conversationId ? { ...c, ...patch } : c,
+                ),
+              }
+            : prev,
+        );
+        setResolvedThread((prev) =>
+          prev && prev.id === conversationId ? { ...prev, ...patch } : prev,
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Failed to update conversation assignment.',
+        );
+        throw err;
+      }
+    },
+    [setConversationsData],
+  );
+
   // Click-through from the chat to the contact's detail surface. Agents open
   // their details modal via the /agents?agent=<id> deep link (the Agents
   // page reads the param on mount); prospects open the lead details page.
@@ -356,6 +408,8 @@ export function useSmsThreads(): UseSmsThreadsResult {
         created_at: new Date().toISOString(),
         num_media: files.length,
         media: [],
+        operator_id: authState.value.profile?.id ?? null,
+        operator_name: operatorDisplayName.value || null,
       };
       const previous = messagesData;
       setMessagesData((cur) =>
@@ -470,7 +524,10 @@ export function useSmsThreads(): UseSmsThreadsResult {
     setOnlyUnread,
     kindFilter,
     setKindFilter,
+    inboxFilter,
+    setInboxFilter,
     setPage,
+    assignConversation,
     selectedConversationId,
     selectedConversation,
     messages,

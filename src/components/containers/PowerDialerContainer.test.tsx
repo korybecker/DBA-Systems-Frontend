@@ -107,6 +107,9 @@ let agentEvents: any[] = [];
 let leadRequestUrls: string[] = [];
 let agentRequestUrls: string[] = [];
 let buyerRequestUrls: string[] = [];
+let queueRequestBodies: any[] = [];
+let queueReservationsByEntity: Map<string, string> = new Map();
+let releasedReservationIds: string[] = [];
 let patches: Array<{ path: string; body: any }> = [];
 let buyerPosts: string[] = [];
 let buyerMovePosts: Array<{ path: string; body: any }> = [];
@@ -149,6 +152,69 @@ function makeBuyer(overrides: Record<string, any> = {}) {
 }
 
 const server = setupServer(
+  http.post('/api/dialer/queue/next', async ({ request }) => {
+    const body: any = await request.json();
+    queueRequestBodies.push(body);
+    const pool =
+      body.entity_type === 'lead'
+        ? leads
+        : body.entity_type === 'agent'
+          ? agents
+          : buyers;
+    const excluded = new Set<string>([
+      ...(body.exclude_ids || []),
+      ...queueReservationsByEntity.values(),
+    ]);
+    let filtered = pool.filter((item: any) => !excluded.has(item.id));
+    if (body.list_id) {
+      const byList = filtered.filter((item: any) => item.list_id === body.list_id);
+      // Agent fixture lists historically didn't filter by list in this mock.
+      filtered = byList.length > 0 || body.entity_type !== 'agent' ? byList : filtered;
+    }
+    if (body.mode === 'mine') {
+      filtered = filtered.filter(
+        (item: any) =>
+          item.owner_operator_id === 'op-1' ||
+          item.assigned_representative_id === 'op-1',
+      );
+    } else if (body.mode === 'shared' && body.entity_type !== 'lead') {
+      filtered = filtered.filter(
+        (item: any) =>
+          !item.owner_operator_id && !item.assigned_representative_id,
+      );
+    }
+    const contact = filtered[0];
+    if (!contact) {
+      return HttpResponse.json({
+        entity_type: body.entity_type,
+        contact: null,
+        reservation: null,
+      });
+    }
+    const reservation = {
+      id: `res-${contact.id}`,
+      entity_type: body.entity_type,
+      entity_id: contact.id,
+      operator_id: 'op-1',
+      list_id: body.list_id ?? null,
+      acquired_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 180000).toISOString(),
+    };
+    queueReservationsByEntity.set(reservation.id, contact.id);
+    return HttpResponse.json({
+      entity_type: body.entity_type,
+      contact,
+      reservation,
+    });
+  }),
+  http.post('/api/dialer/reservations/:id/release', ({ params }) => {
+    releasedReservationIds.push(String(params.id));
+    queueReservationsByEntity.delete(String(params.id));
+    return HttpResponse.json({ released: true });
+  }),
+  http.post('/api/dialer/reservations/:id/renew', () =>
+    HttpResponse.json({ renewed: true, expires_at: new Date().toISOString() }),
+  ),
   http.get('/api/leads', ({ request }) => {
     const url = new URL(request.url);
     leadRequestUrls.push(url.toString());
@@ -273,6 +339,9 @@ afterEach(() => {
   leadRequestUrls = [];
   agentRequestUrls = [];
   buyerRequestUrls = [];
+  queueRequestBodies = [];
+  queueReservationsByEntity = new Map();
+  releasedReservationIds = [];
   patches = [];
   buyerPosts = [];
   buyerMovePosts = [];
@@ -291,23 +360,26 @@ afterEach(() => {
 });
 
 describe('PowerDialerContainer Facebook queue', () => {
-  it('omits stage for the Facebook inbound queue', async () => {
+  it('allocates the Facebook inbound queue without a stage filter', async () => {
     leads = [makeLead()];
     render(<PowerDialerContainer listId="prospect-facebook-list" />);
 
     await screen.findByTestId('dialer-address');
-    const url = leadRequestUrls[leadRequestUrls.length - 1];
-    expect(url).toContain('list_id=prospect-facebook-list');
-    expect(url).not.toContain('stage=');
+    const body = queueRequestBodies[queueRequestBodies.length - 1];
+    expect(body.entity_type).toBe('lead');
+    expect(body.list_id).toBe('prospect-facebook-list');
+    expect(body.ad_hoc).toBe(false);
   });
 
-  it('keeps stage=Prospect for other prospect queues', async () => {
+  it('allocates other prospect queues through the backend shared queue', async () => {
     leads = [makeLead({ list_id: 'prospect-callbacks-list' })];
     render(<PowerDialerContainer listId="prospect-callbacks-list" />);
 
     await screen.findByTestId('dialer-address');
-    const url = leadRequestUrls[leadRequestUrls.length - 1];
-    expect(url).toContain('stage=Prospect');
+    const body = queueRequestBodies[queueRequestBodies.length - 1];
+    expect(body.entity_type).toBe('lead');
+    expect(body.list_id).toBe('prospect-callbacks-list');
+    expect(body.mode).toBe('shared');
   });
 
   it('routes No Answer on a Facebook lead to the dialable Facebook list', async () => {
@@ -774,14 +846,12 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     );
 
     await screen.findByTestId('dialer-address');
-    const url = agentRequestUrls[agentRequestUrls.length - 1];
-    expect(url).toContain('market=Nashville%2C+TN');
-    expect(url).toContain('exclude_market_lists=true');
-    expect(url).toContain('queue_order=true');
-    expect(url).not.toContain('list_id=');
-    // Custom-list queues filter status='Cold'; the ad-hoc All queue must not.
-    expect(url).not.toContain('status=');
-    expect(url).toContain('page=1');
+    const body = queueRequestBodies[queueRequestBodies.length - 1];
+    expect(body.entity_type).toBe('agent');
+    expect(body.ad_hoc).toBe(true);
+    expect(body.market).toBe('Nashville, TN');
+    expect(body.list_id).toBeNull();
+    expect(body.mode).toBe('shared');
   });
 
   it('hides No Answer and Call Again in ad-hoc mode', async () => {
@@ -818,13 +888,14 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     );
 
     await screen.findByTestId('dialer-address');
-    const url = buyerRequestUrls[buyerRequestUrls.length - 1];
-    expect(url).toContain('market=Nashville%2C+TN');
-    expect(url).toContain('search=Bailey');
-    expect(url).toContain('buyer_type=cash');
-    expect(url).toContain('source=Propwire');
-    expect(url).toContain('queue_order=true');
-    expect(url).not.toContain('list_id=');
+    const body = queueRequestBodies[queueRequestBodies.length - 1];
+    expect(body.entity_type).toBe('buyer');
+    expect(body.ad_hoc).toBe(true);
+    expect(body.market).toBe('Nashville, TN');
+    expect(body.list_id).toBeNull();
+    expect(body.filters.search).toBe('Bailey');
+    expect(body.filters.buyer_type).toBe('cash');
+    expect(body.filters.source).toBe('Propwire');
   });
 
   it('loads prospects by market, stage and seller intent with no list_id', async () => {
@@ -841,11 +912,11 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     );
 
     await screen.findByTestId('dialer-address');
-    const url = leadRequestUrls[leadRequestUrls.length - 1];
-    expect(url).toContain('market=Nashville%2C+TN');
-    expect(url).toContain('stage=Prospect');
-    expect(url).toContain('buyer_intent=false');
-    expect(url).not.toContain('list_id=');
+    const body = queueRequestBodies[queueRequestBodies.length - 1];
+    expect(body.entity_type).toBe('lead');
+    expect(body.ad_hoc).toBe(true);
+    expect(body.market).toBe('Nashville, TN');
+    expect(body.list_id).toBeNull();
   });
 
   it('refuses to load an ad-hoc queue with no filter', async () => {
@@ -854,43 +925,26 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     expect(
       await screen.findByText(/Select at least one filter on the All view/),
     ).toBeInTheDocument();
-    expect(agentRequestUrls).toHaveLength(0);
+    expect(queueRequestBodies).toHaveLength(0);
   });
 
-  it('loads the next page incrementally instead of stopping at the first page', async () => {
-    server.use(
-      http.get('/api/leads', ({ request }) => {
-        const page = Number(new URL(request.url).searchParams.get('page') || '1');
-        const items =
-          page === 1
-            ? [
-                makeLead({ id: 'p1', address: '1 First St', kanban_stage: 'Prospect' }),
-                makeLead({ id: 'p2', address: '2 First St', kanban_stage: 'Prospect' }),
-              ]
-            : page === 2
-              ? [
-                  makeLead({ id: 'p3', address: '3 Second St', kanban_stage: 'Prospect' }),
-                  makeLead({ id: 'p4', address: '4 Second St', kanban_stage: 'Prospect' }),
-                ]
-              : [];
-        return HttpResponse.json({
-          items,
-          total: 4,
-          page,
-          per_page: 2,
-          pages: 2,
-        });
-      }),
-    );
+  it('loads the next batch incrementally instead of stopping at the first batch', async () => {
+    leads = [
+      makeLead({ id: 'p1', address: '1 First St', kanban_stage: 'Prospect' }),
+      makeLead({ id: 'p2', address: '2 First St', kanban_stage: 'Prospect' }),
+      makeLead({ id: 'p3', address: '3 Second St', kanban_stage: 'Prospect' }),
+      makeLead({ id: 'p4', address: '4 Second St', kanban_stage: 'Prospect' }),
+    ];
 
     render(
       <PowerDialerContainer listId="all" adHoc={true} market="Nashville, TN" />,
     );
 
     expect(await screen.findByTestId('dialer-address')).toHaveTextContent('1 First St');
-    // The prefetch threshold (length - 3) fires immediately for a 2-row page,
-    // appending page 2 before the operator reaches the end.
-    await waitFor(() => expect(screen.getByText('1 of 4')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('1 of 3')).toBeInTheDocument());
+    // Advancing into the prefetch threshold acquires the next reserved batch.
+    fireEvent.click(screen.getByTestId('dialer-forward-button'));
+    await waitFor(() => expect(screen.getByText('2 of 4')).toBeInTheDocument());
   });
 });
 
@@ -1094,5 +1148,81 @@ describe('PowerDialerContainer buyer follow-ups (Task 0.6)', () => {
     expect(screen.getByTestId('dialer-address')).toHaveTextContent('Bailey Buyer');
     expect(notes.value).toBe('Call Friday about financing');
     expect(screen.getByRole('button', { name: /Next Lead/ })).toBeInTheDocument();
+  });
+});
+
+describe('PowerDialerContainer shared-queue reservations and modes (migration 089)', () => {
+  it('releases the previous contact reservation when advancing and excludes allocated ids', async () => {
+    agents = [
+      makeAgent({ id: 'agent-1', list_id: 'agent-active-deals-list' }),
+      makeAgent({ id: 'agent-2', list_id: 'agent-active-deals-list' }),
+    ];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    await screen.findByTestId('dialer-address');
+    expect(queueRequestBodies[0]).toMatchObject({
+      entity_type: 'agent',
+      list_id: 'agent-active-deals-list',
+      mode: 'shared',
+    });
+    fireEvent.click(screen.getByTestId('dialer-forward-button'));
+    await waitFor(() => expect(screen.getByText('2 of 2')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(releasedReservationIds).toContain('res-agent-1'),
+    );
+  });
+
+  it('sends mine and coverage queue modes to the backend allocator', async () => {
+    authState.value = {
+      ...authState.value,
+      isAuthenticated: true,
+      token: 'token',
+      username: 'mgr',
+      profile: {
+        id: 'op-1',
+        username: 'mgr',
+        role: 'manager',
+        first_name: 'Manny',
+        last_name: 'Manager',
+        organization_id: 'org-1',
+      } as any,
+    };
+    server.use(
+      http.get('/api/auth/operators', () =>
+        HttpResponse.json([
+          { id: 'op-1', username: 'mgr', display_name: 'Manny Manager', role: 'manager' },
+          { id: 'op-2', username: 'rita', display_name: 'Rita Rep', role: 'employee' },
+        ]),
+      ),
+    );
+    agents = [
+      makeAgent({ id: 'agent-1', list_id: 'agent-active-deals-list' }),
+      makeAgent({ id: 'agent-2', list_id: 'agent-active-deals-list', owner_operator_id: 'op-1' }),
+      makeAgent({ id: 'agent-3', list_id: 'agent-active-deals-list', owner_operator_id: 'op-2' }),
+    ];
+    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
+
+    await screen.findByTestId('dialer-queue-mode-select');
+    fireEvent.change(screen.getByTestId('dialer-queue-mode-select'), {
+      target: { value: 'mine' },
+    });
+    await waitFor(() =>
+      expect(queueRequestBodies.some((b) => b.mode === 'mine')).toBe(true),
+    );
+
+    fireEvent.change(screen.getByTestId('dialer-queue-mode-select'), {
+      target: { value: 'owner' },
+    });
+    await screen.findByTestId('dialer-owner-queue-select');
+    fireEvent.change(screen.getByTestId('dialer-owner-queue-select'), {
+      target: { value: 'op-2' },
+    });
+    await waitFor(() =>
+      expect(
+        queueRequestBodies.some(
+          (b) => b.mode === 'owner' && b.owner_operator_id === 'op-2',
+        ),
+      ).toBe(true),
+    );
   });
 });

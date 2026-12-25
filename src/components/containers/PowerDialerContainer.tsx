@@ -11,20 +11,24 @@ import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { QualifyLeadsModal } from '../presenters/QualifyLeadsModal';
 import {
-  apiCreateEvent,
-  apiScheduleFollowUp,
+  apiAcquireNextDialerContact,
   apiAssignToNoAnswerList,
   apiCreateCampaignList,
+  apiCreateEvent,
+  apiScheduleFollowUp,
   apiDeleteAgent,
   apiDeleteLead,
+  apiGetAgentEvents,
   apiGetCampaignLists,
+  apiGetLeadsFiltered,
+  apiReleaseDialerReservation,
+  apiRenewDialerReservation,
+  type DialerQueueEntityType,
+  type DialerQueueMode,
+  type DialerQueueReservation,
   apiUpdateLead,
   apiUpdateLeadStage,
   apiCreateLead,
-  apiGetAgents,
-  apiGetAgentEvents,
-  apiGetBuyers,
-  apiGetLeadsFiltered,
   apiUpdateAgent,
   apiSetAgentPersonalPhone,
   apiUpdateBuyer,
@@ -110,6 +114,10 @@ export interface PowerDialerContainerProps {
   maxAvgSalePrice?: string | null;
   sortBy?: string | null;
   sortDir?: string | null;
+  /** Ownership-based queue mode (migration 089). */
+  queueMode?: DialerQueueMode;
+  /** Representative queue to cover when queueMode === 'owner'. */
+  ownerQueueOperatorId?: string | null;
 }
 
 /**
@@ -183,6 +191,11 @@ const isActiveCallStatus = (status: string | undefined) =>
  */
 type BuyerDialerEntity = Lead & {
   buyer_intelligence?: BuyerIntelligence | null;
+  // Relationship ownership carried from the buyer row (migration 089).
+  relationship_owner_operator_id?: string | null;
+  relationship_owner_name?: string | null;
+  assigned_representative_id?: string | null;
+  assigned_representative_name?: string | null;
   // Structured investor profile fields carried on the queue entity so the
   // compact dialer qualification panel can save without losing call state.
   qualification_status?: BuyerQualificationStatus;
@@ -208,6 +221,12 @@ function buyerToDialerEntity(buyer: Buyer): BuyerDialerEntity {
         .join(' · ');
   return {
     buyer_intelligence: latestBuyerIntelligence(buyer),
+    relationship_owner_operator_id:
+      buyer.owner_operator_id ?? buyer.assigned_representative_id ?? null,
+    relationship_owner_name:
+      buyer.owner_name ?? buyer.assigned_representative_name ?? null,
+    assigned_representative_id: buyer.assigned_representative_id ?? null,
+    assigned_representative_name: buyer.assigned_representative_name ?? null,
     qualification_status: buyer.qualification_status ?? 'unqualified',
     purchasing_availability: buyer.purchasing_availability ?? 'unknown',
     investment_strategies: buyer.investment_strategies ?? [],
@@ -296,14 +315,31 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     maxAvgSalePrice = null,
     sortBy = null,
     sortDir = null,
+    queueMode: initialQueueModeProp = 'shared',
+    ownerQueueOperatorId: initialOwnerQueueOperatorId = null,
   } = props;
 
   const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits, clearSentDigits } = useVoice();
   const { operators: orgOperators } = useOrgOperators();
   const currentOperatorId = authState.value.profile?.id ?? null;
+  const currentOperatorRole = authState.value.profile?.role;
+  const canCoverOtherQueues = isAdmin.value || currentOperatorRole === 'manager';
+  const [queueMode, setQueueMode] = useState<DialerQueueMode>(initialQueueModeProp);
+  const [ownerQueueOperatorId, setOwnerQueueOperatorId] = useState<string | null>(
+    initialOwnerQueueOperatorId,
+  );
 
   const [queue, setQueue] = useState<any[]>([]);
   const [queueIndex, setQueueIndex] = useState(0);
+  // Contact-level reservations acquired by this dialer session, keyed by
+  // entity id. Released when the operator advances past a contact, when the
+  // queue resets, or on unmount so abandoned sessions don't lock contacts.
+  const reservationsRef = useRef<Map<string, DialerQueueReservation>>(new Map());
+  const allocatedIdsRef = useRef<Set<string>>(new Set());
+  const queueModeRef = useRef<DialerQueueMode>(queueMode);
+  queueModeRef.current = queueMode;
+  const ownerQueueRef = useRef<string | null>(ownerQueueOperatorId);
+  ownerQueueRef.current = ownerQueueOperatorId;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Paged queue loading: the endpoints clamp per_page to 100, so All-view
@@ -498,6 +534,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     const currentEntity = queue[queueIndex];
     if (!currentEntity) return;
 
+    // Extend/renew this contact's reservation while the call is being placed.
+    const activeReservation = reservationsRef.current.get(currentEntity.id);
+    if (activeReservation) {
+      void apiRenewDialerReservation(activeReservation.id).catch(() => {});
+    }
+
     let targetPhone = phoneNumber || '';
 
     if (!isAgentList && !currentEntity.owner_phone) {
@@ -617,86 +659,119 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     setPhoneSaveError(false);
   }, [queueIndex, isAgentList, currentEntityId]);
 
-  // ── Fetch the queue (page 1, then incrementally on demand) ─────────
+  // Release the reservation held for one contact (no-op for ad-hoc/none).
+  const releaseReservationForEntity = useCallback((entityId: string) => {
+    const reservation = reservationsRef.current.get(entityId);
+    if (!reservation) return;
+    reservationsRef.current.delete(entityId);
+    void apiReleaseDialerReservation(reservation.id).catch(() => {});
+  }, []);
+
+  const releaseAllReservations = useCallback(() => {
+    const pending = [...reservationsRef.current.values()];
+    reservationsRef.current.clear();
+    for (const reservation of pending) {
+      void apiReleaseDialerReservation(reservation.id).catch(() => {});
+    }
+  }, []);
+
+  // ── Fetch the queue: backend atomically allocates contact reservations ───
+  // Each call acquires a small batch (3) of individually-reserved contacts.
+  // The backend guarantees no other representative can receive the same
+  // contact across overlapping lists/queues via a partial unique index.
+  // Release the reservation for the contact being left. Backend active-call
+  // protection still prevents a duplicate live call, and TTL recovers any
+  // abandoned session that never advances.
+  const previousQueueEntityIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const currentId =
+      queueIndex < queue.length ? (queue[queueIndex]?.id ?? null) : null;
+    const previousId = previousQueueEntityIdRef.current;
+    if (previousId && previousId !== currentId) {
+      releaseReservationForEntity(previousId);
+    }
+    previousQueueEntityIdRef.current = currentId;
+  }, [queueIndex, queue, releaseReservationForEntity]);
+
+  // Unmounting/skipping the dialer releases all contacts reserved by this
+  // session so other representatives can pick them up immediately.
+  useEffect(() => () => releaseAllReservations(), [releaseAllReservations]);
+
+  const ACQUIRE_BATCH_SIZE = 3;
   const fetchQueuePage = useCallback(
-    async (page: number): Promise<{ items: any[]; pages: number }> => {
-      if (isBuyerEntity) {
-        const data = await apiGetBuyers({
-          page,
-          per_page: 100,
-          ...(adHoc
-              ? {
-                market: market || undefined,
-                search: search || undefined,
-                buyer_type: buyerType || undefined,
-                source: buyerSource || undefined,
-                qualification_status: qualificationStatus || undefined,
-                purchasing_availability: purchasingAvailability || undefined,
-                investment_strategy: investmentStrategy || undefined,
-                funding_method: fundingMethod || undefined,
-                assigned_representative_id: assignedRepresentativeId || undefined,
-                min_transactions: parseDialerNumber(minTransactions),
-                max_transactions: parseDialerNumber(maxTransactions),
-                min_properties_owned: parseDialerNumber(minPropertiesOwned),
-                max_properties_owned: parseDialerNumber(maxPropertiesOwned),
-                min_avg_sale_price: parseDialerNumber(minAvgSalePrice),
-                max_avg_sale_price: parseDialerNumber(maxAvgSalePrice),
-                sort_by: sortBy === 'total_transactions' || sortBy === 'properties_owned' || sortBy === 'avg_sale_price'
-                  ? sortBy
-                  : undefined,
-                sort_dir: sortDir === 'asc' || sortDir === 'desc' ? sortDir : undefined,
-                // Stable page order; dialing stamps last_contacted_at.
-                queue_order: true,
-              }
-            : { list_id: listId, market: market || undefined }),
+    async (_page: number): Promise<{ items: any[]; pages: number }> => {
+      const entityType: DialerQueueEntityType = isBuyerEntity
+        ? 'buyer'
+        : isAgentList
+          ? 'agent'
+          : 'lead';
+      const adHocFilters = isBuyerEntity
+        ? {
+            ...(search ? { search } : {}),
+            ...(buyerType ? { buyer_type: buyerType } : {}),
+            ...(buyerSource ? { source: buyerSource } : {}),
+            ...(qualificationStatus ? { qualification_status: qualificationStatus } : {}),
+            ...(purchasingAvailability
+              ? { purchasing_availability: purchasingAvailability }
+              : {}),
+            ...(investmentStrategy ? { investment_strategy: investmentStrategy } : {}),
+            ...(fundingMethod ? { funding_method: fundingMethod } : {}),
+            ...(parseDialerNumber(minTransactions) !== undefined
+              ? { min_transactions: parseDialerNumber(minTransactions) }
+              : {}),
+            ...(parseDialerNumber(maxTransactions) !== undefined
+              ? { max_transactions: parseDialerNumber(maxTransactions) }
+              : {}),
+            ...(parseDialerNumber(minPropertiesOwned) !== undefined
+              ? { min_properties_owned: parseDialerNumber(minPropertiesOwned) }
+              : {}),
+            ...(parseDialerNumber(maxPropertiesOwned) !== undefined
+              ? { max_properties_owned: parseDialerNumber(maxPropertiesOwned) }
+              : {}),
+            ...(parseDialerNumber(minAvgSalePrice) !== undefined
+              ? { min_avg_sale_price: parseDialerNumber(minAvgSalePrice) }
+              : {}),
+            ...(parseDialerNumber(maxAvgSalePrice) !== undefined
+              ? { max_avg_sale_price: parseDialerNumber(maxAvgSalePrice) }
+              : {}),
+            ...(sortBy === 'total_transactions' ||
+            sortBy === 'properties_owned' ||
+            sortBy === 'avg_sale_price'
+              ? { sort_by: sortBy }
+              : {}),
+            ...(sortDir === 'asc' || sortDir === 'desc' ? { sort_dir: sortDir } : {}),
+          }
+        : undefined;
+
+      const items: any[] = [];
+      for (let i = 0; i < ACQUIRE_BATCH_SIZE; i += 1) {
+        const response = await apiAcquireNextDialerContact({
+          entity_type: entityType,
+          list_id: adHoc ? null : listId,
+          market: market || null,
+          mode: queueModeRef.current,
+          owner_operator_id:
+            queueModeRef.current === 'owner'
+              ? ownerQueueRef.current || currentOperatorId
+              : null,
+          exclude_ids: [...allocatedIdsRef.current],
+          ad_hoc: adHoc,
+          filters: adHoc ? adHocFilters : undefined,
         });
-        return {
-          items: (data.items || []).map((buyer) => buyerToDialerEntity(buyer as Buyer)),
-          pages: data.pages ?? 1,
-        };
+        const contact = response.contact;
+        if (!contact) break;
+        const contactId = String(contact.id);
+        if (allocatedIdsRef.current.has(contactId)) break;
+        allocatedIdsRef.current.add(contactId);
+        if (response.reservation) {
+          reservationsRef.current.set(contactId, response.reservation);
+        }
+        items.push(
+          isBuyerEntity ? buyerToDialerEntity(contact as unknown as Buyer) : contact,
+        );
       }
-      if (isAgentList) {
-        const data = await apiGetAgents({
-          page,
-          per_page: 100,
-          ...(adHoc
-            ? {
-                market: market || undefined,
-                // Non-destructive global view: never re-dial the freshly
-                // scraped City/State queues (auto_prune market lists).
-                exclude_market_lists: true,
-                // Stable page order; dialing stamps last_contacted_at.
-                queue_order: true,
-              }
-            : {
-                list_id: listId,
-                ...(listId.startsWith('agent-') ? {} : { status: 'Cold' }),
-              }),
-        });
-        return { items: data.items || [], pages: data.pages ?? 1 };
-      }
-      const data = await apiGetLeadsFiltered({
-        page,
-        per_page: 100,
-        ...(adHoc
-          ? {
-              // Ad-hoc prospect queues mirror the All Prospects view: seller
-              // prospects in the Prospect stage, optionally scoped by market.
-              stage: 'Prospect',
-              buyer_intent: false,
-              market: market || undefined,
-            }
-          : {
-              // A-series decision 1 (Option 1): the Facebook queues carry raw
-              // inbound leads in kanban_stage 'Ingested', so the prospect-only
-              // stage filter would leave the speed-to-lead queue empty. These
-              // lists never hold later-pipeline stages, so no leak is possible.
-              ...(FACEBOOK_DIAL_LISTS.has(listId) ? {} : { stage: 'Prospect' }),
-              buyer_intent: false,
-              list_id: listId,
-            }),
-      });
-      return { items: data.items || [], pages: data.pages ?? 1 };
+      // If a full batch came back there may be more contacts to allocate.
+      return { items, pages: items.length >= ACQUIRE_BATCH_SIZE ? 2 : 1 };
     },
     [
       listId,
@@ -720,6 +795,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       maxAvgSalePrice,
       sortBy,
       sortDir,
+      queueMode,
+      ownerQueueOperatorId,
+      currentOperatorId,
     ],
   );
 
@@ -730,6 +808,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     async function fetchFirstPage() {
       setLoading(true);
       setError(null);
+      // Release any prior session's contact reservations before reloading.
+      releaseAllReservations();
+      allocatedIdsRef.current = new Set();
       setQueue([]);
       setQueueIndex(0);
       lastDialedIndexRef.current = null;
@@ -784,7 +865,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     return () => {
       cancelled = true;
     };
-  }, [fetchQueuePage]);
+  }, [fetchQueuePage, releaseAllReservations]);
 
   const loadMoreQueue = useCallback(async () => {
     if (!hasMorePagesRef.current || loadingMoreRef.current) return;
@@ -821,7 +902,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   // Prefetch a few rows before the end so Next/auto-dial never hits a gap.
   useEffect(() => {
     if (queue.length === 0) return;
-    if (queueIndex >= queue.length - 3) {
+    if (queueIndex >= queue.length - 2) {
       void loadMoreQueue();
     }
   }, [queue.length, queueIndex, loadMoreQueue]);
@@ -1795,6 +1876,28 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   );
 
   // ── Error state ─────────
+  // Relationship-owner display for the current contact. Leads have no
+  // relationship ownership (their owner_name is the seller contact name), so
+  // the indicator is only meaningful for agent and buyer queues.
+  const currentRelationshipOwnerName = (() => {
+    const entity = queue[queueIndex];
+    if (!entity || (!isAgentList && !isBuyerEntity)) return null;
+    const ownerId =
+      (isBuyerEntity
+        ? entity.relationship_owner_operator_id ?? entity.assigned_representative_id
+        : entity.owner_operator_id) ?? null;
+    const storedName = isBuyerEntity
+      ? entity.relationship_owner_name ?? entity.assigned_representative_name
+      : entity.owner_name;
+    if (storedName) return storedName;
+    if (ownerId) {
+      const op = orgOperators.find((candidate) => candidate.id === ownerId);
+      return op?.display_name || op?.username || null;
+    }
+    return null;
+  })();
+  const showQueueModeControls = !adHoc && (isAgentList || isBuyerEntity);
+
   if (error) {
     return (
       <div data-testid="power-dialer-container">
@@ -1830,6 +1933,19 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isLoadingMore={loadingMore}
         hasMorePages={hasMorePages}
         adHoc={adHoc}
+        queueMode={queueMode}
+        onQueueModeChange={(mode) => {
+          setQueueMode(mode);
+          if (mode === 'owner' && !ownerQueueOperatorId && currentOperatorId) {
+            setOwnerQueueOperatorId(currentOperatorId);
+          }
+        }}
+        ownerQueueOperatorId={ownerQueueOperatorId}
+        onOwnerQueueChange={setOwnerQueueOperatorId}
+        queueOperators={orgOperators}
+        canCoverOtherQueues={canCoverOtherQueues}
+        showQueueModeControls={showQueueModeControls}
+        ownerName={currentRelationshipOwnerName}
         notesDraft={notesDraft}
         onNotesChange={setNotesDraft}
         onDisposition={handleDisposition}

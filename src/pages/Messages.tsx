@@ -9,14 +9,20 @@
  */
 
 import { useSmsThreads } from '../hooks/useSmsThreads';
+import { useOrgOperators } from '../hooks/useOrgOperators';
 import { MessagesPresenter } from '../components/presenters/MessagesPresenter';
-import { isDemo } from '../lib/auth';
+import { authState, isAdmin, isDemo } from '../lib/auth';
 
 export function Messages() {
   const sms = useSmsThreads();
+  const { operators } = useOrgOperators();
+  const role = authState.value.profile?.role;
+  const canManageInbox = isAdmin.value || role === 'manager';
   return (
     <MessagesPresenter
       {...sms}
+      operators={operators}
+      canFilterByRepresentative={canManageInbox}
       isDemo={isDemo.value}
       onReconsent={sms.sendReconsent}
     />

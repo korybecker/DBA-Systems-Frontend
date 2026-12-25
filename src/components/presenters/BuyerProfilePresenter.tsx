@@ -707,7 +707,7 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
   const fundingMethods = buyer.funding_methods ?? [];
   const qualificationNotes = buyer.qualification_notes;
   const statusReason = buyer.status_reason;
-  const repName = buyer.assigned_representative_name;
+  const repName = buyer.assigned_representative_name || buyer.owner_name;
 
   const handleOpenVerify = () => {
     clearVerifyError();
@@ -1518,6 +1518,11 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
                   No notes yet.
                 </p>
               )}
+              {(buyer.notes_updated_by_name || buyer.notes_updated_by_operator_id) && (
+                <p class="text-xs text-base-content/50 mt-1" data-testid="buyer-profile-notes-attribution">
+                  Last edited by {buyer.notes_updated_by_name || buyer.notes_updated_by_operator_id}
+                </p>
+              )}
             </div>
           </CardBody>
         </Card>
@@ -1556,6 +1561,9 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
         defaultAssigneeId={currentOperatorId}
         initialAssigneeId={followUpEditingEvent?.assigned_operator_id ?? null}
         initialAssigneeName={followUpEditingEvent?.assigned_operator_name ?? null}
+        initialAssignedByName={followUpEditingEvent?.assigned_by_operator_name ?? null}
+        initialCreatedByName={followUpEditingEvent?.created_by_operator_name ?? null}
+        initialCompletedByName={followUpEditingEvent?.completed_by_operator_name ?? null}
         onClose={closeFollowUpModal}
         onSchedule={scheduleFollowUp}
       />

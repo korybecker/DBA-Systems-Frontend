@@ -941,8 +941,92 @@ export async function apiGetAgents(params: {
   queue_order?: boolean;
   page?: number;
   per_page?: number;
+  owner?: string;
 }): Promise<AgentListResponse> {
   return get<AgentListResponse>(`/api/agents${toQuery(params)}`);
+}
+
+/** One audited relationship-ownership change (agent or buyer). */
+export interface OwnershipHistoryEntry {
+  id: string;
+  entity_type: 'agent' | 'buyer' | string;
+  entity_id: string;
+  previous_owner_operator_id: string | null;
+  previous_owner_name: string | null;
+  new_owner_operator_id: string | null;
+  new_owner_name: string | null;
+  changed_by_operator_id: string | null;
+  changed_by_name: string | null;
+  action: 'assigned' | 'reassigned' | 'removed' | 'auto_assigned' | string;
+  trigger_source: string | null;
+  created_at: string;
+}
+
+export interface BulkOwnershipUpdateResponse {
+  updated: number;
+  entity_ids: string[];
+}
+
+/** Assign, reassign (operator id), or remove (null) an agent's owner. */
+export async function apiUpdateAgentOwner(
+  agentId: string,
+  ownerOperatorId: string | null,
+): Promise<Agent> {
+  return putWithProblemDetail<Agent>(
+    `/api/agents/${encodeURIComponent(agentId)}/owner`,
+    { owner_operator_id: ownerOperatorId },
+    'Failed to update agent ownership.',
+  );
+}
+
+export async function apiBulkUpdateAgentOwner(
+  agentIds: string[],
+  ownerOperatorId: string | null,
+): Promise<BulkOwnershipUpdateResponse> {
+  return postWithProblemDetail<BulkOwnershipUpdateResponse>(
+    '/api/agents/bulk-ownership',
+    { agent_ids: agentIds, owner_operator_id: ownerOperatorId },
+    'Failed to update agent ownership.',
+  );
+}
+
+export async function apiGetAgentOwnershipHistory(
+  agentId: string,
+): Promise<OwnershipHistoryEntry[]> {
+  return get<OwnershipHistoryEntry[]>(
+    `/api/agents/${encodeURIComponent(agentId)}/ownership-history`,
+  );
+}
+
+/** Assign, reassign (operator id), or remove (null) a buyer's owner. */
+export async function apiUpdateBuyerOwner(
+  buyerId: string,
+  ownerOperatorId: string | null,
+): Promise<Buyer> {
+  return putWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/owner`,
+    { owner_operator_id: ownerOperatorId },
+    'Failed to update buyer ownership.',
+  );
+}
+
+export async function apiBulkUpdateBuyerOwner(
+  buyerIds: string[],
+  ownerOperatorId: string | null,
+): Promise<BulkOwnershipUpdateResponse> {
+  return postWithProblemDetail<BulkOwnershipUpdateResponse>(
+    '/api/buyers/bulk-ownership',
+    { buyer_ids: buyerIds, owner_operator_id: ownerOperatorId },
+    'Failed to update buyer ownership.',
+  );
+}
+
+export async function apiGetBuyerOwnershipHistory(
+  buyerId: string,
+): Promise<OwnershipHistoryEntry[]> {
+  return get<OwnershipHistoryEntry[]>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/ownership-history`,
+  );
 }
 
 /**
@@ -1046,6 +1130,14 @@ export interface EventRecord {
   operator_id?: string | null;
   assigned_operator_id?: string | null;
   assigned_operator_name?: string | null;
+  // Follow-up attribution (migration 089).
+  assigned_by_operator_id?: string | null;
+  assigned_by_operator_name?: string | null;
+  assigned_at?: string | null;
+  completed_by_operator_id?: string | null;
+  completed_by_operator_name?: string | null;
+  completed_at?: string | null;
+  created_by_operator_name?: string | null;
   // Recurring-series fields (migration 025): set on every instance of a
   // weekly recurring follow-up, null/absent on plain one-off events.
   recurrence_id?: string | null;
@@ -1141,7 +1233,12 @@ export async function apiSearchBuyers(search: string): Promise<Buyer[]> {
  * lifecycle status ('Completed' for finished meetings/calls, 'Canceled' for
  * called-off ones, 'Pending' to reopen). Status changes never trash the event.
  */
-export async function apiUpdateEvent(eventId: string, updates: { notes?: string; event_time?: string; status?: EventStatus }): Promise<EventRecord> {
+export async function apiUpdateEvent(eventId: string, updates: {
+  notes?: string;
+  event_time?: string;
+  status?: EventStatus;
+  assigned_operator_id?: string | null;
+}): Promise<EventRecord> {
   return patch<EventRecord>(`/api/events/${eventId}`, updates);
 }
 
@@ -1279,6 +1376,11 @@ export interface CallLog {
   recording_url: string | null;
   disposition: string | null;
   created_at: string;
+  // Stable operator identifier (username/JWT sub per existing call_logs
+  // convention) plus hydrated display name; inbound calls answered by an
+  // operator carry their attribution, unattributed/legacy rows stay null.
+  operator_id?: string | null;
+  operator_name?: string | null;
 }
 
 export interface CallerDetails {
@@ -1335,13 +1437,21 @@ export async function apiAttachInboundCallOperator(callSid: string): Promise<{
  * Fetch call history logs for a lead or agent.
  * GET /api/twilio/call-logs?lead_id=|agent_id=
  */
-export async function apiGetCallLogs(params: { leadId?: string | null; agentId?: string | null; buyerId?: string | null }): Promise<CallLog[]> {
+export async function apiGetCallLogs(params: {
+  leadId?: string | null;
+  agentId?: string | null;
+  buyerId?: string | null;
+  operatorId?: string | null;
+}): Promise<CallLog[]> {
   const query = params.leadId
     ? `lead_id=${encodeURIComponent(params.leadId)}`
     : params.buyerId
       ? `buyer_id=${encodeURIComponent(params.buyerId)}`
       : `agent_id=${encodeURIComponent(params.agentId ?? '')}`;
-  return get<CallLog[]>(`/api/twilio/call-logs?${query}`);
+  const operatorQuery = params.operatorId
+    ? `&operator_id=${encodeURIComponent(params.operatorId)}`
+    : '';
+  return get<CallLog[]>(`/api/twilio/call-logs?${query}${operatorQuery}`);
 }
 
 /**
@@ -1420,6 +1530,80 @@ export function apiSetPresenceOnUnload(online: boolean): void {
 // ─────────────────────────────────────────────────────────────────────────────
 // DIALER — LIVE COACHING (manager/admin)
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ── Shared power dialer queue (migration 089) ──────────────────────────────
+
+export type DialerQueueEntityType = 'lead' | 'agent' | 'buyer';
+export type DialerQueueMode = 'shared' | 'mine' | 'owner';
+
+export interface DialerQueueNextParams {
+  entity_type: DialerQueueEntityType;
+  list_id?: string | null;
+  market?: string | null;
+  mode?: DialerQueueMode;
+  owner_operator_id?: string | null;
+  exclude_ids?: string[];
+  ad_hoc?: boolean;
+  filters?: Record<string, unknown> | null;
+  ttl_seconds?: number | null;
+}
+
+export interface DialerQueueReservation {
+  id: string;
+  entity_type: DialerQueueEntityType;
+  entity_id: string;
+  operator_id: string;
+  list_id: string | null;
+  acquired_at: string;
+  expires_at: string;
+}
+
+export interface DialerQueueNextResponse {
+  entity_type: DialerQueueEntityType;
+  contact: Record<string, unknown> | null;
+  reservation: DialerQueueReservation | null;
+}
+
+/**
+ * Atomically allocate and reserve the next eligible contact from the backend
+ * shared queue. POST /api/dialer/queue/next
+ */
+export async function apiAcquireNextDialerContact(
+  params: DialerQueueNextParams,
+): Promise<DialerQueueNextResponse> {
+  return postWithProblemDetail<DialerQueueNextResponse>(
+    '/api/dialer/queue/next',
+    params,
+    'Failed to load the next contact.',
+  );
+}
+
+export async function apiReleaseDialerReservation(
+  reservationId: string,
+): Promise<{ released: boolean }> {
+  return post<{ released: boolean }>(
+    `/api/dialer/reservations/${encodeURIComponent(reservationId)}/release`,
+  );
+}
+
+export async function apiRenewDialerReservation(
+  reservationId: string,
+): Promise<{ renewed: boolean; expires_at: string | null }> {
+  return post<{ renewed: boolean; expires_at: string | null }>(
+    `/api/dialer/reservations/${encodeURIComponent(reservationId)}/renew`,
+  );
+}
+
+export async function apiReleaseDialerEntityReservation(
+  entityType: DialerQueueEntityType,
+  entityId: string,
+): Promise<{ released: boolean }> {
+  return post<{ released: boolean }>('/api/dialer/reservations/release', {
+    entity_type: entityType,
+    entity_id: entityId,
+    reason: 'skip',
+  });
+}
 
 /** Mirrors the VALID_COACHING_MODES constant in backend dialer/schemas.py. */
 export type CoachingMode = 'listen' | 'whisper' | 'barge';
@@ -2538,6 +2722,8 @@ export async function apiGetBuyers(params?: {
   investment_strategy?: string;
   funding_method?: string;
   assigned_representative_id?: string;
+  /** Unified ownership filter: all | mine | unassigned | operator id. */
+  owner?: string;
   /** Investment intelligence numeric bounds (latest vendor observation). */
   min_transactions?: number;
   max_transactions?: number;
@@ -3112,6 +3298,12 @@ export interface SmsConversation {
   last_message_body: string | null;
   last_message_direction: 'inbound' | 'outbound' | null;
   opted_out_at?: string | null;
+  assigned_operator_id?: string | null;
+  assigned_operator_name?: string | null;
+  assignment_source?: 'conversation' | 'relationship' | 'unassigned' | string;
+  conversation_assigned_manually?: boolean;
+  relationship_owner_operator_id?: string | null;
+  relationship_owner_name?: string | null;
 }
 
 export interface SmsMessageMedia {
@@ -3132,6 +3324,8 @@ export interface SmsMessage {
   // (num_media > media.length => render a loading placeholder).
   num_media: number;
   media: SmsMessageMedia[];
+  operator_id?: string | null;
+  operator_name?: string | null;
 }
 
 /** Result of POST /api/sms/media — a staged outbound image upload. */
@@ -3409,8 +3603,32 @@ export async function apiGetSmsConversations(params: {
   kind?: SmsEntityKind;
   entity_kind?: SmsEntityKind;
   entity_id?: string;
+  inbox?: string;
 }): Promise<SmsListResponse> {
   return get<SmsListResponse>(`/api/sms/conversations${toQuery(params)}`);
+}
+
+/**
+ * Assign or clear conversation responsibility without touching relationship
+ * ownership. PUT /api/sms/conversations/{id}/assignment
+ */
+export interface SmsConversationAssignment {
+  id: string;
+  assigned_operator_id: string | null;
+  assigned_operator_name: string | null;
+  assignment_source: string;
+  conversation_assigned_manually: boolean;
+}
+
+export async function apiAssignSmsConversation(
+  conversationId: string,
+  operatorId: string | null,
+): Promise<SmsConversationAssignment> {
+  return putWithProblemDetail<SmsConversationAssignment>(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/assignment`,
+    { operator_id: operatorId },
+    'Failed to update conversation assignment.',
+  );
 }
 
 /**

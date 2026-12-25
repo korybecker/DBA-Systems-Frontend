@@ -558,7 +558,9 @@ export function BuyerDetailsModal({
             </div>
             <div>
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Relationship rep</span>
-              <p class="font-medium">{buyer.assigned_representative_name || 'Unassigned'}</p>
+              <p class="font-medium" data-testid="buyer-details-owner">
+                {buyer.assigned_representative_name || buyer.owner_name || 'Unassigned'}
+              </p>
             </div>
             <div class="sm:col-span-2" data-testid="buyer-details-qualification">
               <span class="text-xs text-base-content/60 uppercase tracking-wider">Investment profile</span>
@@ -663,6 +665,11 @@ export function BuyerDetailsModal({
               ) : (
                 <p class="text-base-content/50 italic" data-testid="buyer-details-notes">
                   No notes yet
+                </p>
+              )}
+              {(buyer.notes_updated_by_name || buyer.notes_updated_by_operator_id) && (
+                <p class="text-xs text-base-content/50 mt-1" data-testid="buyer-notes-attribution">
+                  Last edited by {buyer.notes_updated_by_name || buyer.notes_updated_by_operator_id}
                 </p>
               )}
             </div>

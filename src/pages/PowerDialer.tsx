@@ -32,10 +32,15 @@ export function PowerDialer(props: PowerDialerProps) {
   // The synthetic "all" list id is the filtered/ad-hoc queue launched from the
   // three All views. Its queue is built from the remaining URL filters.
   const adHoc = props.listId === AD_HOC_DIALER_LIST_ID;
+  const modeParam = (queryParams.get('mode') || 'shared').toLowerCase();
+  const queueMode =
+    modeParam === 'mine' || modeParam === 'owner' ? modeParam : 'shared';
 
   return (
     <PowerDialerContainer
       listId={props.listId}
+      queueMode={queueMode}
+      ownerQueueOperatorId={queryParams.get('owner')}
       isAgentList={isAgentList}
       isBuyerEntity={isBuyerEntity}
       market={market}

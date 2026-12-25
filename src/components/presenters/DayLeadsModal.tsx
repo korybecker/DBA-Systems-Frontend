@@ -214,6 +214,33 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         Set by you
                       </Badge>
                     )}
+                    {item.assigned_by_operator_name && (
+                      <Badge
+                        variant="ghost"
+                        size="sm"
+                        testId={`event-assigned-by-${item.id}`}
+                      >
+                        Assigned by {item.assigned_by_operator_name}
+                      </Badge>
+                    )}
+                    {item.created_by_operator_name &&
+                      item.created_by_operator_name !== item.assigned_by_operator_name && (
+                        <span
+                          class="text-[11px] text-base-content/50"
+                          data-testid={`event-created-by-${item.id}`}
+                        >
+                          Created by {item.created_by_operator_name}
+                        </span>
+                      )}
+                    {isCompleted && item.completed_by_operator_name && (
+                      <Badge
+                        variant="success"
+                        size="sm"
+                        testId={`event-completed-by-${item.id}`}
+                      >
+                        Completed by {item.completed_by_operator_name}
+                      </Badge>
+                    )}
                   </div>
 
                   {/* Buyer-specific info */}

@@ -34,6 +34,12 @@ export interface Lead {
   price_cuts: number[] | null;
   raw_description: string | null;
   notes: string | null;
+  // Notes attribution (migration 089): last operator to edit notes.
+  notes_updated_by_operator_id?: string | null;
+  notes_updated_by_name?: string | null;
+  // Related agent relationship owner (display convenience when available).
+  agent_owner_operator_id?: string | null;
+  agent_owner_name?: string | null;
   // Agent-listing context surfaced when this row came from the agents'
   // LATERAL listing join (power-dialer agent mode): the listing's address and
   // price. `property_price` is integer cents (like the DB storage). Null or
@@ -126,6 +132,13 @@ export interface CalendarDayItem {
   operator_id?: string | null;
   assigned_operator_id?: string | null;
   assigned_operator_name?: string | null;
+  // Follow-up attribution (migration 089): Assigned By / Created By /
+  // Completed By stay distinct from the assignee.
+  assigned_by_operator_id?: string | null;
+  assigned_by_operator_name?: string | null;
+  completed_by_operator_id?: string | null;
+  completed_by_operator_name?: string | null;
+  created_by_operator_name?: string | null;
   address: string | null;
   kanban_stage: string | null;
   owner_name: string | null;
@@ -198,6 +211,11 @@ export interface Agent {
   // The No-Answer list dials only the min-count tier and the dialer hides the
   // No Answer action once this reaches AGENT_NO_ANSWER_COUNT_CAP.
   no_answer_count?: number;
+  // Relationship ownership (migration 089) — global across markets/lists.
+  owner_operator_id?: string | null;
+  owner_name?: string | null;
+  notes_updated_by_operator_id?: string | null;
+  notes_updated_by_name?: string | null;
 }
 
 /**
@@ -657,6 +675,11 @@ export interface Buyer {
   preferred_communication_method?: BuyerCommunicationMethod | null;
   assigned_representative_id?: string | null;
   assigned_representative_name?: string | null;
+  // Unified relationship-ownership aliases for buyers (same storage column).
+  owner_operator_id?: string | null;
+  owner_name?: string | null;
+  notes_updated_by_operator_id?: string | null;
+  notes_updated_by_name?: string | null;
   typical_closing_timeframe?: BuyerClosingTimeframe | null;
   purchase_frequency?: BuyerPurchaseFrequency | null;
   last_confirmed_acquisition_date?: string | null;
@@ -910,6 +933,14 @@ export interface SmsConversation {
   last_message_body: string | null;
   last_message_direction: 'inbound' | 'outbound' | null;
   opted_out_at?: string | null;
+  // Ownership-aware shared inbox (migration 089): effective responsibility is
+  // the explicit conversation assignment, falling back to relationship owner.
+  assigned_operator_id?: string | null;
+  assigned_operator_name?: string | null;
+  assignment_source?: 'conversation' | 'relationship' | 'unassigned' | string;
+  conversation_assigned_manually?: boolean;
+  relationship_owner_operator_id?: string | null;
+  relationship_owner_name?: string | null;
 }
 
 export interface SmsMessageMedia {
@@ -930,6 +961,10 @@ export interface SmsMessage {
   // stores each attachment. num_media > media.length means "still loading".
   num_media: number;
   media: SmsMessageMedia[];
+  // Outbound attribution (inbound messages keep operator_id null; the
+  // external contact is the sender).
+  operator_id?: string | null;
+  operator_name?: string | null;
 }
 
 export interface SmsBatchRecipient {
