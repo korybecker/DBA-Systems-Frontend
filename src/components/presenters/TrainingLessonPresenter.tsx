@@ -1,9 +1,11 @@
 /**
  * frontend/src/components/presenters/TrainingLessonPresenter.tsx
  *
- * Consistent DBA Academy lesson view: lesson title, unit/program context,
- * content by lesson type (text/video/required reading/quiz/practical exercise/
- * independent assessment), required activity, completion state, and
+ * DBA Academy lesson view (central classroom area): lesson title, program/unit
+ * context, requirement classification, estimated duration, unified
+ * instructional material (Markdown, videos, documentation references) and the
+ * completion activity by lesson type (manual acknowledgment, quiz, guided
+ * practical exercise, independent assessment), completion state, and
  * previous/next lesson navigation.
  */
 
@@ -11,6 +13,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import type {
   AcademyAssessmentResult,
+  AcademyInstructionalContent,
   AcademyLessonDetail,
   AcademyPracticalWorkspace,
   AcademyQuizContent,
@@ -22,8 +25,9 @@ import {
   CE_STATE_LABELS,
   LESSON_TYPE_LABELS,
   REQUIREMENT_TYPE_LABELS,
+  normalizeInstructional,
 } from '../../lib/academy';
-import { AcademyMarkdown } from '../common/AcademyMarkdown';
+import { AcademyInstructionalMaterial } from '../common/AcademyInstructionalMaterial';
 import { PracticalWorkbench } from '../common/PracticalWorkbench';
 import {
   Alert,
@@ -33,7 +37,6 @@ import {
   CardBody,
   CardTitle,
   EmptyState,
-  PageHeader,
 } from '../ui';
 
 export interface TrainingLessonPresenterProps {
@@ -47,7 +50,7 @@ export interface TrainingLessonPresenterProps {
   assessmentResult: AcademyAssessmentResult | null;
   isBusy: boolean;
   isResetting: boolean;
-  acknowledge: () => Promise<void>;
+  acknowledge: () => Promise<AcademyLessonDetail | null>;
   submitQuiz: (answers: Array<{ question_id: string; selected_option_ids: string[] }>) => Promise<void>;
   clearQuizResult: () => void;
   submitAction: (actionKey: string, payload: Record<string, unknown>) => Promise<void>;
@@ -56,6 +59,10 @@ export interface TrainingLessonPresenterProps {
   clearAssessmentResult: () => void;
   /** True when rendered inside the read-only administrator Preview Mode. */
   previewMode?: boolean;
+  /** Records completion then navigates to the next applicable lesson. */
+  onCompleteAndContinue?: () => void;
+  /** Preview shell provides its own persistent banner; hide the local one. */
+  suppressPreviewBanner?: boolean;
 }
 
 function formatDeadline(value: string | null | undefined): string {
@@ -96,8 +103,43 @@ function asQuiz(content: unknown): AcademyQuizContent {
   };
 }
 
-function safeHttpUrl(value: string): string | null {
-  return /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
+/** Resolve instructional material for both Phase 2 payloads and legacy records. */
+function resolveInstructional(detail: AcademyLessonDetail): AcademyInstructionalContent {
+  if (detail.instructional) {
+    return normalizeInstructional(detail.instructional);
+  }
+  if (detail.lesson_type === 'text') {
+    return {
+      markdown: typeof detail.content === 'string' ? detail.content : '',
+      videos: [],
+      documents: [],
+    };
+  }
+  if (detail.lesson_type === 'video') {
+    const video = asVideo(detail.content);
+    return {
+      markdown: video.supporting_text || '',
+      videos: video.video_url ? [{ title: video.title, url: video.video_url }] : [],
+      documents: [],
+    };
+  }
+  if (detail.lesson_type === 'reading') {
+    const reading = asReading(detail.content);
+    return {
+      markdown: '',
+      videos: [],
+      documents: reading.document_url
+        ? [
+            {
+              title: reading.document_title,
+              url: reading.document_url,
+              instruction: reading.instructions,
+            },
+          ]
+        : [],
+    };
+  }
+  return { markdown: '', videos: [], documents: [] };
 }
 
 function QuizRunner({
@@ -358,8 +400,10 @@ export function TrainingLessonPresenter({
   submitAssessment,
   clearAssessmentResult,
   previewMode = false,
+  onCompleteAndContinue,
+  suppressPreviewBanner = false,
 }: TrainingLessonPresenterProps) {
-  if (isLoading) {
+  if (isLoading && !detail) {
     return (
       <div data-testid="training-lesson-page">
         <div class="flex justify-center py-16">
@@ -369,11 +413,18 @@ export function TrainingLessonPresenter({
     );
   }
 
+  if (isLoading && detail) {
+    return (
+      <div data-testid="training-lesson-page" class="flex justify-center py-16">
+        <span class="loading loading-spinner loading-lg text-primary"></span>
+      </div>
+    );
+  }
+
   if (error || !detail) {
     return (
       <div data-testid="training-lesson-page">
-        <PageHeader title={previewMode ? 'Lesson Preview' : 'Training Lesson'} />
-        <Alert variant="error" className="mt-6" role="alert" testId="lesson-error">
+        <Alert variant="error" className="mt-2" role="alert" testId="lesson-error">
           {error || 'Training lesson not found.'}
         </Alert>
         <div class="mt-4">
@@ -402,43 +453,49 @@ export function TrainingLessonPresenter({
     ? `/training/admin/preview/programs/${detail.program.id}`
     : `/training/programs/${detail.program.id}`;
   const isPractical = detail.lesson_type === 'exercise' || detail.lesson_type === 'assessment';
-  const video = detail.lesson_type === 'video' ? asVideo(detail.content) : null;
-  const reading = detail.lesson_type === 'reading' ? asReading(detail.content) : null;
+  const isManualLesson =
+    detail.lesson_type === 'text' ||
+    detail.lesson_type === 'video' ||
+    detail.lesson_type === 'reading';
+  const instructional = resolveInstructional(detail);
+  const hasInstructional =
+    Boolean(instructional.markdown.trim()) ||
+    instructional.videos.length > 0 ||
+    instructional.documents.length > 0;
   const quiz = detail.lesson_type === 'quiz' ? asQuiz(detail.content) : null;
 
+  const showAcknowledge = !readOnlyPreview && !detail.is_completed && isManualLesson;
+
   const completeLabel =
-    detail.lesson_type === 'video'
-      ? 'Mark Video Watched'
-      : detail.lesson_type === 'reading'
-        ? 'I Have Completed the Required Reading'
+    detail.lesson_type === 'reading'
+      ? 'I Have Completed the Required Reading'
+      : detail.lesson_type === 'video'
+        ? 'Mark Video Watched'
         : 'Mark Lesson Complete';
 
-  const showAcknowledge =
-    !readOnlyPreview &&
-    !detail.is_completed &&
-    (detail.lesson_type === 'text' || detail.lesson_type === 'video' || detail.lesson_type === 'reading');
+  const handleComplete = () => {
+    if (onCompleteAndContinue) {
+      onCompleteAndContinue();
+      return;
+    }
+    void acknowledge();
+  };
 
   return (
-    <div data-testid="training-lesson-page">
-      <div class="mb-3">
-        <Link href={programHref}>
-          <Button variant="ghost" size="sm" outline>
-            ← Back to {readOnlyPreview ? `${detail.program.title} (Preview)` : detail.program.title}
-          </Button>
-        </Link>
-      </div>
-
-      <PageHeader
-        title={detail.title}
-        subtitle={
-          <span>
-            {detail.program.title} / {detail.unit.title}
-          </span>
-        }
-        actions={
-          <div class="flex flex-wrap items-center gap-2">
-            <Badge variant="ghost">{typeLabel}</Badge>
-            {effectiveRequirement !== 'optional' && (
+    <article data-testid="training-lesson-page" class="space-y-6">
+      <header>
+        <div class="flex flex-wrap items-center gap-1.5 text-sm text-base-content/60 mb-2">
+          <Link href={programHref} class="link link-hover">
+            {detail.program.title}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span>{detail.unit.title}</span>
+        </div>
+        <h1 class="text-2xl lg:text-3xl font-bold leading-tight">{detail.title}</h1>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <Badge variant="ghost">{typeLabel}</Badge>
+          {effectiveRequirement !== 'optional' &&
+            !(detail.qualification_retained && effectiveRequirement === 'qualification') && (
               <Badge
                 variant={
                   effectiveRequirement === 'qualification'
@@ -455,41 +512,52 @@ export function TrainingLessonPresenter({
                   : requirementLabel}
               </Badge>
             )}
-            {detail.qualification_retained && (
-              <Badge variant="success" size="sm">
-                Qualification Retained
-              </Badge>
-            )}
-            {readOnlyPreview && detail.is_published === false && (
-              <Badge variant="warning" testId="lesson-draft-badge">
-                Draft
-              </Badge>
-            )}
-            {!readOnlyPreview && detail.is_overdue && (
-              <Badge variant="error" testId="lesson-overdue-badge">
-                Overdue
-              </Badge>
-            )}
-            {!readOnlyPreview &&
-              (detail.is_completed ? (
-                <Badge variant="success" testId="lesson-completed-badge">Completed</Badge>
-              ) : detail.in_progress ? (
-                <Badge variant="info">In Progress</Badge>
-              ) : (
-                <Badge variant="neutral">Not Started</Badge>
-              ))}
-          </div>
-        }
-      />
+          {detail.estimated_minutes ? (
+            <span class="inline-flex items-center gap-1 text-sm text-base-content/60">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+              {detail.estimated_minutes} min
+            </span>
+          ) : null}
+          {detail.qualification_retained && (
+            <Badge variant="success" size="sm" testId="qualification-retained-badge">
+              Qualification Retained
+            </Badge>
+          )}
+          {readOnlyPreview && detail.is_published === false && (
+            <Badge variant="warning" testId="lesson-draft-badge">
+              Draft
+            </Badge>
+          )}
+          {!readOnlyPreview && detail.is_overdue && (
+            <Badge variant="error" testId="lesson-overdue-badge">
+              Overdue
+            </Badge>
+          )}
+          {!readOnlyPreview &&
+            (detail.is_completed ? (
+              <Badge variant="success" testId="lesson-completed-badge">Completed</Badge>
+            ) : detail.in_progress ? (
+              <Badge variant="info">In Progress</Badge>
+            ) : (
+              <Badge variant="neutral">Not Started</Badge>
+            ))}
+        </div>
+        {detail.description && (
+          <p class="text-base-content/70 mt-3">{detail.description}</p>
+        )}
+      </header>
 
-      {readOnlyPreview ? (
-        <Alert variant="warning" className="mt-4" role="status" testId="lesson-preview-banner">
+      {!suppressPreviewBanner && readOnlyPreview ? (
+        <Alert variant="warning" role="status" testId="lesson-preview-banner">
           <strong>Preview Mode</strong> — read-only preview of{' '}
           {detail.is_published ? 'published' : 'draft'} content. Progress, assessment
           history, qualification records and production CRM data cannot be modified.
         </Alert>
-      ) : detail.preview ? (
-        <Alert variant="warning" className="mt-4" role="status" testId="lesson-preview-banner">
+      ) : !suppressPreviewBanner && detail.preview ? (
+        <Alert variant="warning" role="status" testId="lesson-preview-banner">
           Administrator view{detail.is_published ? '' : ' of an unpublished draft'}. If you are
           previewing unpublished content, it does not appear to employees or count toward training.
         </Alert>
@@ -498,7 +566,6 @@ export function TrainingLessonPresenter({
       {!readOnlyPreview && detail.assignment_id && (
         <Alert
           variant={detail.is_overdue ? 'error' : 'info'}
-          className="mt-4"
           role="status"
           testId="lesson-deadline-banner"
         >
@@ -518,146 +585,71 @@ export function TrainingLessonPresenter({
         </Alert>
       )}
 
-      {detail.description && (
-        <p class="text-base-content/70 mt-3">{detail.description}</p>
-      )}
-
       {actionError && (
-        <Alert variant="error" className="mt-4" role="alert" testId="lesson-action-error">
+        <Alert variant="error" role="alert" testId="lesson-action-error">
           {actionError}
         </Alert>
       )}
 
-      <div class="mt-6 space-y-4">
-        {detail.lesson_type === 'text' && (
-          <Card>
-            <CardBody>
-              {typeof detail.content === 'string' && detail.content.trim() ? (
-                <AcademyMarkdown content={detail.content} />
-              ) : (
-                <EmptyState>No lesson content has been authored yet.</EmptyState>
-              )}
-            </CardBody>
-          </Card>
-        )}
+      {(hasInstructional || isManualLesson) && (
+        <Card>
+          <CardBody>
+            {hasInstructional ? (
+              <AcademyInstructionalMaterial instructional={instructional} />
+            ) : (
+              <EmptyState>No lesson content has been authored yet.</EmptyState>
+            )}
+          </CardBody>
+        </Card>
+      )}
 
-        {detail.lesson_type === 'video' && video && (
-          <Card>
-            <CardBody>
-              {video.title && <CardTitle size="base">{video.title}</CardTitle>}
-              {safeHttpUrl(video.video_url) ? (
-                <div class="mt-3">
-                  <iframe
-                    src={video.video_url}
-                    title={video.title || detail.title}
-                    class="w-full aspect-video rounded-box border border-base-300"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                  />
-                  <p class="mt-2 text-sm">
-                    <a
-                      href={video.video_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="link link-primary"
-                    >
-                      Open video in a new tab
-                    </a>
-                  </p>
-                </div>
-              ) : (
-                <Alert variant="warning" className="mt-3">
-                  No video URL has been configured for this lesson yet.
-                </Alert>
-              )}
-              {video.supporting_text && (
-                <p class="mt-3 text-base-content/70 whitespace-pre-wrap">{video.supporting_text}</p>
-              )}
-            </CardBody>
-          </Card>
-        )}
+      {quiz && (
+        <QuizRunner
+          lessonId={detail.id}
+          quiz={quiz}
+          quizResult={quizResult}
+          isBusy={isBusy}
+          actionError={actionError}
+          readOnly={readOnlyPreview}
+          onSubmit={submitQuiz}
+          onClearResult={clearQuizResult}
+        />
+      )}
 
-        {detail.lesson_type === 'reading' && reading && (
-          <Card>
-            <CardBody>
-              <CardTitle size="base">
-                {reading.document_title || detail.title}
-              </CardTitle>
-              {reading.instructions && (
-                <p class="mt-2 whitespace-pre-wrap">{reading.instructions}</p>
-              )}
-              <div class="mt-4">
-                {safeHttpUrl(reading.document_url) ? (
-                  <a
-                    href={reading.document_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="btn btn-primary"
-                    data-testid="required-reading-link"
-                  >
-                    Open Required Reading
-                  </a>
-                ) : (
-                  <Alert variant="warning">
-                    No document URL has been configured for this reading assignment yet.
-                  </Alert>
-                )}
-              </div>
-              <p class="text-xs text-base-content/60 mt-3">
-                Confluence remains the authoritative source for company documentation.
-              </p>
-            </CardBody>
-          </Card>
-        )}
+      {isPractical && workspace && (
+        <PracticalWorkbench
+          workspace={workspace}
+          feedback={practicalFeedback}
+          isBusy={isBusy}
+          isResetting={isResetting}
+          readOnly={readOnlyPreview}
+          assessmentResult={assessmentResult}
+          onAction={readOnlyPreview ? async () => {} : submitAction}
+          onReset={async () => {
+            if (readOnlyPreview) return;
+            clearAssessmentResult();
+            await resetWorkspace();
+          }}
+          onSubmitAssessment={
+            readOnlyPreview ? undefined : submitAssessment
+          }
+        />
+      )}
 
-        {detail.lesson_type === 'quiz' && quiz && (
-          <QuizRunner
-            lessonId={detail.id}
-            quiz={quiz}
-            quizResult={quizResult}
-            isBusy={isBusy}
-            actionError={actionError}
-            readOnly={readOnlyPreview}
-            onSubmit={submitQuiz}
-            onClearResult={clearQuizResult}
-          />
-        )}
-
-        {isPractical && workspace && (
-          <PracticalWorkbench
-            workspace={workspace}
-            feedback={practicalFeedback}
-            isBusy={isBusy}
-            isResetting={isResetting}
-            readOnly={readOnlyPreview}
-            assessmentResult={assessmentResult}
-            onAction={readOnlyPreview ? async () => {} : submitAction}
-            onReset={async () => {
-              if (readOnlyPreview) return;
-              clearAssessmentResult();
-              await resetWorkspace();
-            }}
-            onSubmitAssessment={
-              readOnlyPreview ? undefined : submitAssessment
-            }
-          />
-        )}
-
-        {isPractical && !workspace && !isLoading && (
-          <Alert variant="warning">
-            The training workspace is not available yet.
-          </Alert>
-        )}
-      </div>
+      {isPractical && !workspace && !isLoading && (
+        <Alert variant="warning">
+          The training workspace is not available yet.
+        </Alert>
+      )}
 
       {/* Completion state / required activity action */}
       {readOnlyPreview ? (
-        <Alert variant="info" className="mt-6" testId="lesson-preview-readonly">
+        <Alert variant="info" testId="lesson-preview-readonly">
           Preview Mode is active. Lesson completion actions are disabled and no training
           records are modified.
         </Alert>
       ) : detail.is_completed ? (
-        <Alert variant="success" className="mt-6" testId="lesson-completion-state">
+        <Alert variant="success" testId="lesson-completion-state">
           Completed
           {detail.completion.completed_at
             ? ` on ${new Date(detail.completion.completed_at).toLocaleString()}`
@@ -668,32 +660,51 @@ export function TrainingLessonPresenter({
           . This lesson remains available for review.
         </Alert>
       ) : showAcknowledge ? (
-        <Card className="mt-6">
+        <Card>
           <CardBody>
-            <CardTitle size="base">Required Activity</CardTitle>
+            <CardTitle size="base">Complete this lesson</CardTitle>
             <p class="text-sm text-base-content/60 mt-1">
               {detail.lesson_type === 'reading'
                 ? 'Confirm that you have read the required document above.'
                 : detail.lesson_type === 'video'
                   ? 'Watch the video, then mark it as watched to record completion.'
-                  : 'Review the lesson content, then mark it complete to record your progress.'}
+                  : 'Review the instructional material, then record completion to continue.'}
             </p>
-            <div class="mt-3">
+            <div class="mt-3 flex flex-wrap items-center gap-2">
               <Button
-                onClick={() => void acknowledge()}
+                onClick={handleComplete}
                 loading={isBusy}
                 disabled={isBusy}
                 testId="acknowledge-lesson-btn"
               >
-                {completeLabel}
+                {onCompleteAndContinue
+                  ? detail.next_lesson
+                    ? 'Complete & Continue'
+                    : 'Complete Lesson'
+                  : completeLabel}
               </Button>
+              {onCompleteAndContinue && detail.next_lesson && (
+                <span class="text-xs text-base-content/60">
+                  Next: {detail.next_lesson.title}
+                </span>
+              )}
             </div>
           </CardBody>
         </Card>
       ) : null}
 
+      {!readOnlyPreview && !isManualLesson && !detail.is_completed && (
+        <p class="text-sm text-base-content/60" data-testid="lesson-activity-requirement-note">
+          {detail.lesson_type === 'quiz'
+            ? 'This lesson is completed by passing the quiz above.'
+            : detail.lesson_type === 'exercise'
+              ? 'This lesson is completed by finishing the guided exercise above.'
+              : 'This lesson is completed by passing the practical assessment above.'}
+        </p>
+      )}
+
       {/* Previous / next lesson navigation */}
-      <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-base-300 pt-4">
+      <div class="flex flex-wrap items-center justify-between gap-4 border-t border-base-300 pt-4">
         <div>
           {detail.previous_lesson ? (
             <Link href={`${lessonHrefBase}${detail.previous_lesson.id}`}>
@@ -710,7 +721,12 @@ export function TrainingLessonPresenter({
             <span />
           )}
         </div>
-        <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Link href={programHref}>
+            <Button variant="ghost" outline size="sm" testId="lesson-program-overview-link">
+              Program overview
+            </Button>
+          </Link>
           {detail.next_lesson ? (
             <Link href={`${lessonHrefBase}${detail.next_lesson.id}`}>
               <Button variant="ghost" outline size="sm" testId="next-lesson-btn">
@@ -723,15 +739,9 @@ export function TrainingLessonPresenter({
                 →
               </Button>
             </Link>
-          ) : (
-            <Link href={programHref}>
-              <Button variant="ghost" outline size="sm">
-                Back to Program
-              </Button>
-            </Link>
-          )}
+          ) : null}
         </div>
       </div>
-    </div>
+    </article>
   );
 }

@@ -66,6 +66,21 @@ export function useAcademyProgram(programId: string) {
   };
 }
 
+/** Silent sidebar lookup: loads the program curriculum for the classroom when
+ * a lesson provides its program id (null while unknown, no request until then). */
+export function useAcademyClassroomProgram(programId: string | null | undefined) {
+  const { data, error, isLoading, refetch } = useApiData<AcademyProgramDetail | null>(
+    () => (programId ? apiGetAcademyProgram(programId) : Promise.resolve(null)),
+    [programId],
+  );
+  return {
+    program: data ?? null,
+    error: error ?? null,
+    isLoading: isLoading && Boolean(programId),
+    refetch,
+  };
+}
+
 export interface UseAcademyLessonResult {
   detail: AcademyLessonDetail | null;
   workspace: AcademyPracticalWorkspace | null;
@@ -78,7 +93,7 @@ export interface UseAcademyLessonResult {
   isBusy: boolean;
   isResetting: boolean;
   reload: () => Promise<void>;
-  acknowledge: () => Promise<void>;
+  acknowledge: () => Promise<AcademyLessonDetail | null>;
   submitQuiz: (answers: Array<{ question_id: string; selected_option_ids: string[] }>) => Promise<void>;
   clearQuizResult: () => void;
   submitAction: (actionKey: string, payload: Record<string, unknown>) => Promise<void>;
@@ -100,13 +115,13 @@ export function useAcademyLesson(lessonId: string): UseAcademyLessonResult {
   const [isResetting, setIsResetting] = useState(false);
   const mounted = useRef(true);
 
-  const load = useCallback(async () => {
-    setIsLoading(true);
+  const load = useCallback(async (silent = false): Promise<AcademyLessonDetail | null> => {
+    if (!silent) setIsLoading(true);
     setError(null);
     try {
       const lesson = await apiGetAcademyLesson(lessonId);
-      if (!mounted.current) return;
-      setDetail(lesson);
+      if (!mounted.current) return null;
+      if (mounted.current) setDetail(lesson);
       if (lesson.lesson_type === 'exercise' || lesson.lesson_type === 'assessment') {
         setTrainingContextActive(true);
         try {
@@ -119,15 +134,17 @@ export function useAcademyLesson(lessonId: string): UseAcademyLessonResult {
         }
       } else {
         setTrainingContextActive(false);
-        setWorkspace(null);
+        if (mounted.current) setWorkspace(null);
       }
       if (!lesson.preview && !lesson.is_completed) {
         void apiStartAcademyLesson(lessonId).catch(() => {});
       }
+      return lesson;
     } catch (err) {
-      if (!mounted.current) return;
+      if (!mounted.current) return null;
       setError(errorMessage(err, 'Failed to load this lesson.'));
       setTrainingContextActive(false);
+      return null;
     } finally {
       if (mounted.current) setIsLoading(false);
     }
@@ -154,15 +171,17 @@ export function useAcademyLesson(lessonId: string): UseAcademyLessonResult {
     }
   }, []);
 
-  const acknowledge = useCallback(async () => {
+  const acknowledge = useCallback(async (): Promise<AcademyLessonDetail | null> => {
     setIsBusy(true);
     setActionError(null);
     try {
       await apiAcknowledgeAcademyLesson(lessonId, true);
-      await load();
+      const fresh = await load(true);
       await refreshProfile();
+      return fresh;
     } catch (err) {
       setActionError(errorMessage(err, 'Failed to complete the lesson.'));
+      return null;
     } finally {
       setIsBusy(false);
     }
@@ -178,7 +197,7 @@ export function useAcademyLesson(lessonId: string): UseAcademyLessonResult {
         if (result.lesson_completed) {
           await refreshProfile();
         }
-        await load();
+        await load(true);
       } catch (err) {
         setActionError(errorMessage(err, 'Failed to submit the quiz.'));
       } finally {
@@ -286,7 +305,7 @@ export function useAcademyLesson(lessonId: string): UseAcademyLessonResult {
     assessmentResult,
     isBusy,
     isResetting,
-    reload: load,
+    reload: async () => { await load(); },
     acknowledge,
     submitQuiz,
     clearQuizResult,

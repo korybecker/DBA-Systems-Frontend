@@ -230,7 +230,7 @@ function lessonProps(overrides: Partial<Parameters<typeof TrainingLessonPresente
     assessmentResult: null,
     isBusy: false,
     isResetting: false,
-    acknowledge: vi.fn(async () => {}),
+    acknowledge: vi.fn(async () => null),
     submitQuiz: vi.fn(async () => {}),
     clearQuizResult: vi.fn(),
     submitAction: vi.fn(async () => {}),
@@ -281,10 +281,16 @@ beforeEach(() => {
 });
 
 describe('TrainingHomePresenter', () => {
-  it('shows qualification progress, outstanding requirements, program units and resume action', () => {
+  it('shows personalized welcome, qualification progress, next lesson context, resume action and program cards', () => {
     render(
       <TrainingHomePresenter
-        home={baseHome}
+        home={{
+          ...baseHome,
+          display_name: 'Jordan Sample',
+          resume_program_title: 'Company Fundamentals',
+          resume_unit_title: 'Mission, Vision and Core Values',
+          resume_lesson_title: 'Essential Calling Procedures',
+        }}
         isLoading={false}
         error={null}
         isAdmin={false}
@@ -292,18 +298,66 @@ describe('TrainingHomePresenter', () => {
       />,
     );
     expect(screen.getByText('DBA Academy')).toBeInTheDocument();
-    expect(screen.getByText('Initial Qualification')).toBeInTheDocument();
+    expect(screen.getByText('Welcome, Jordan Sample')).toBeInTheDocument();
+    expect(screen.getByText('Continue Training')).toBeInTheDocument();
     expect(screen.getAllByText('45%').length).toBeGreaterThan(0);
-    expect(screen.getByText('Outstanding Qualification Requirements')).toBeInTheDocument();
+    expect(screen.getAllByText('4 of 10 qualification lessons completed').length).toBeGreaterThan(0);
+    expect(screen.getByText('Next lesson')).toBeInTheDocument();
     expect(screen.getByText('Essential Calling Procedures')).toBeInTheDocument();
-    expect(screen.getByText('Company Fundamentals')).toBeInTheDocument();
-    expect(screen.getByText('Completed units:')).toBeInTheDocument();
-    expect(screen.getByText('Current units:')).toBeInTheDocument();
-    expect(screen.getByText('Upcoming units:')).toBeInTheDocument();
-    expect(screen.getByText('Company Overview')).toBeInTheDocument();
-    expect(screen.getByText('Mission, Vision and Core Values')).toBeInTheDocument();
+    expect(screen.getByText(/Mission, Vision and Core Values/)).toBeInTheDocument();
+    expect(screen.getAllByText('Company Fundamentals').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('overall-learning-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('training-program-list')).toBeInTheDocument();
     expect(screen.getByTestId('resume-training-btn').closest('a')?.getAttribute('href')).toBe(
       '/training/lessons/lesson-2',
+    );
+    expect(screen.getByTestId('program-action-program-1').textContent).toBe('Continue');
+    expect(screen.getByTestId('training-program-program-1')).toHaveTextContent(
+      '4 of 10 qualification lessons completed',
+    );
+  });
+
+  it('shows Start Training with a Start action for a new employee and keeps admin action admin-only', () => {
+    const { rerender } = render(
+      <TrainingHomePresenter
+        home={{
+          ...baseHome,
+          display_name: 'New Hire',
+          qualification_lessons_completed: 0,
+          qualification_progress_percent: 0,
+          programs: [
+            {
+              ...baseHome.programs[0],
+              completed_qualification_lessons: 0,
+              completed_lessons: 0,
+              progress_percent: 0,
+              qualification_progress_percent: 0,
+              status: 'not_started',
+            },
+          ],
+        }}
+        isLoading={false}
+        error={null}
+        isAdmin={false}
+        refetch={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Welcome, New Hire')).toBeInTheDocument();
+    expect(screen.getByText('Start Training')).toBeInTheDocument();
+    expect(screen.getByTestId('program-action-program-1').textContent).toBe('Start');
+    expect(screen.queryByTestId('academy-admin-btn')).toBeNull();
+
+    rerender(
+      <TrainingHomePresenter
+        home={baseHome}
+        isLoading={false}
+        error={null}
+        isAdmin
+        refetch={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('academy-admin-btn').closest('a')?.getAttribute('href')).toBe(
+      '/training/admin',
     );
   });
 
@@ -386,6 +440,36 @@ describe('TrainingHomePresenter', () => {
     expect(screen.getByTestId('training-compliance-card')).toHaveTextContent('Overdue');
     expect(screen.getByTestId('overdue-assignments')).toHaveTextContent('Updated SOP');
     expect(screen.getByTestId('training-review-note')).toBeInTheDocument();
+  });
+
+  it('shows a simple up-to-date indication when a qualified employee has no outstanding CE', () => {
+    render(
+      <TrainingHomePresenter
+        home={{
+          ...baseHome,
+          qualification_status: 'qualified',
+          qualification_status_label: 'Qualified',
+          qualification_progress_percent: 100,
+          qualified: true,
+          compliance_status: 'up_to_date',
+          compliance_status_label: 'Up To Date',
+          ce_total_lessons: 2,
+          ce_completed_lessons: 2,
+          ce_outstanding_lessons: 0,
+          ce_overdue_lessons: 0,
+          ce_progress_percent: 100,
+          continuing_education: [],
+          programs: [],
+        }}
+        isLoading={false}
+        error={null}
+        isAdmin={false}
+        refetch={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('training-up-to-date')).toHaveTextContent(/up to date/i);
+    expect(screen.queryByTestId('overdue-assignments')).toBeNull();
+    expect(screen.getByTestId('training-no-programs')).toBeInTheDocument();
   });
 });
 

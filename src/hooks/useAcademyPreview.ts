@@ -42,6 +42,18 @@ export function useAcademyPreviewProgram(programId: string) {
   };
 }
 
+export function useAcademyPreviewClassroomProgram(programId: string | null | undefined) {
+  const { data, error, isLoading } = useApiData<AcademyProgramDetail | null>(
+    () => (programId ? apiGetAcademyPreviewProgram(programId) : Promise.resolve(null)),
+    [programId],
+  );
+  return {
+    program: data ?? null,
+    error: error ?? null,
+    isLoading: isLoading && Boolean(programId),
+  };
+}
+
 export interface UseAcademyPreviewLessonResult {
   detail: AcademyLessonDetail | null;
   workspace: AcademyPracticalWorkspace | null;
