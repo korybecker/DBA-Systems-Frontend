@@ -54,6 +54,7 @@ import { TrainingHome } from './pages/TrainingHome';
 import { TrainingProgram } from './pages/TrainingProgram';
 import { TrainingLesson } from './pages/TrainingLesson';
 import { TrainingAdmin } from './pages/TrainingAdmin';
+import { TrainingPreviewLesson, TrainingPreviewProgram } from './pages/TrainingPreview';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
 import { loadSmsTemplates } from './hooks/useSmsTemplates';
@@ -218,6 +219,24 @@ export function App() {
           </Route>
           <Route path="/training/lessons/:lessonId">
             {(params) => <TrainingLesson lessonId={params!.lessonId} />}
+          </Route>
+          <Route path="/training/admin/preview/programs/:programId">
+            {(params) =>
+              isAdmin.value ? (
+                <TrainingPreviewProgram programId={params!.programId} />
+              ) : (
+                <Redirect to="/training" />
+              )
+            }
+          </Route>
+          <Route path="/training/admin/preview/lessons/:lessonId">
+            {(params) =>
+              isAdmin.value ? (
+                <TrainingPreviewLesson lessonId={params!.lessonId} />
+              ) : (
+                <Redirect to="/training" />
+              )
+            }
           </Route>
           <Route path="/training/admin">
             {isAdmin.value ? <TrainingAdmin /> : <Redirect to="/training" />}

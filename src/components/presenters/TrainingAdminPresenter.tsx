@@ -16,11 +16,23 @@ import type {
   AcademyAdminProgram,
   AcademyAdminQuizQuestion,
   AcademyAdminUnit,
+  AcademyCEAssignment,
+  AcademyDeadlinePayload,
   AcademyEmployeeDetail,
   AcademyEmployeeTrainingRow,
   AcademyLessonType,
+  AcademyPublishImpact,
+  DeadlineMode,
+  RequirementType,
 } from '../../lib/academy';
-import { LESSON_TYPE_LABELS } from '../../lib/academy';
+import {
+  CE_STATE_LABELS,
+  DEADLINE_MODE_LABELS,
+  LESSON_TYPE_LABELS,
+  QUALIFICATION_STATUS_LABELS,
+  REQUIREMENT_TYPE_DESCRIPTIONS,
+  REQUIREMENT_TYPE_LABELS,
+} from '../../lib/academy';
 import type { AcademyLessonAdminPayload, AcademyQuizConfigPayload } from '../../api/client';
 import type { UseAcademyAdminResult } from '../../hooks/useAcademyAdmin';
 import {
@@ -60,6 +72,200 @@ function moveItem<T>(items: T[], index: number, direction: -1 | 1): T[] {
 function statusVariant(published: boolean, archived: boolean): 'success' | 'warning' | 'ghost' {
   if (archived) return 'ghost';
   return published ? 'success' : 'warning';
+}
+
+function qualificationBadgeVariant(status: string): 'success' | 'warning' | 'info' | 'neutral' | 'error' {
+  switch (status) {
+    case 'qualified':
+      return 'success';
+    case 'awaiting_configuration':
+      return 'warning';
+    case 'requalification_required':
+      return 'error';
+    case 'in_progress':
+      return 'info';
+    default:
+      return 'neutral';
+  }
+}
+
+function complianceBadgeVariant(status: string): 'success' | 'info' | 'error' | 'neutral' | 'ghost' {
+  switch (status) {
+    case 'up_to_date':
+      return 'success';
+    case 'outstanding':
+      return 'info';
+    case 'overdue':
+      return 'error';
+    default:
+      return 'neutral';
+  }
+}
+
+function requirementBadgeVariant(type: string): 'primary' | 'info' | 'ghost' | 'neutral' {
+  if (type === 'qualification') return 'primary';
+  if (type === 'continuing_education') return 'info';
+  if (type === 'optional') return 'ghost';
+  return 'neutral';
+}
+
+function displayDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString();
+}
+
+function displayDateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString();
+}
+
+function trainingRowBadgeVariant(employee: AcademyEmployeeTrainingRow): 'success' | 'warning' | 'info' | 'neutral' | 'error' | 'ghost' {
+  if (employee.compliance_status === 'overdue' || employee.qualification_status === 'requalification_required') {
+    return 'error';
+  }
+  if (employee.qualification_status === 'awaiting_configuration') return 'warning';
+  if (employee.qualification_status === 'qualified') {
+    return employee.compliance_status === 'outstanding' ? 'info' : 'success';
+  }
+  if (employee.qualification_status === 'not_required') {
+    return employee.compliance_status === 'outstanding' ? 'info' : 'ghost';
+  }
+  return 'info';
+}
+
+function buildDeadlinePayload(
+  mode: DeadlineMode,
+  date: string,
+  days: string,
+  setError: (message: string) => void,
+): AcademyDeadlinePayload | null {
+  if (mode === 'none') return { deadline_mode: 'none', deadline_date: null, deadline_days: null };
+  if (mode === 'fixed') {
+    if (!date) {
+      setError('Choose a fixed completion date.');
+      return null;
+    }
+    return { deadline_mode: 'fixed', deadline_date: date, deadline_days: null };
+  }
+  const numDays = Number(days);
+  if (!Number.isFinite(numDays) || numDays < 1) {
+    setError('Enter a relative deadline of at least 1 day.');
+    return null;
+  }
+  return { deadline_mode: 'relative', deadline_date: null, deadline_days: Math.floor(numDays) };
+}
+
+function DeadlineFields({
+  mode,
+  onModeChange,
+  date,
+  onDateChange,
+  days,
+  onDaysChange,
+  disabled,
+  testPrefix,
+  hint,
+}: {
+  mode: DeadlineMode;
+  onModeChange: (mode: DeadlineMode) => void;
+  date: string;
+  onDateChange: (value: string) => void;
+  days: string;
+  onDaysChange: (value: string) => void;
+  disabled?: boolean;
+  testPrefix: string;
+  hint?: string;
+}) {
+  return (
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-end gap-3">
+        <FormField label="Completion Deadline">
+          <SelectInput
+            value={mode}
+            onChange={(e) => onModeChange((e.target as HTMLSelectElement).value as DeadlineMode)}
+            disabled={disabled}
+            data-testid={`${testPrefix}-mode`}
+          >
+            {(Object.keys(DEADLINE_MODE_LABELS) as DeadlineMode[]).map((option) => (
+              <option key={option} value={option}>
+                {DEADLINE_MODE_LABELS[option]}
+              </option>
+            ))}
+          </SelectInput>
+        </FormField>
+        {mode === 'fixed' && (
+          <FormField label="Fixed Completion Date">
+            <TextInput
+              type="date"
+              value={date}
+              onInput={(e) => onDateChange((e.target as HTMLInputElement).value)}
+              disabled={disabled}
+              data-testid={`${testPrefix}-date`}
+            />
+          </FormField>
+        )}
+        {mode === 'relative' && (
+          <FormField label="Days After Assignment">
+            <TextInput
+              type="number"
+              min={1}
+              value={days}
+              onInput={(e) => onDaysChange((e.target as HTMLInputElement).value)}
+              disabled={disabled}
+              data-testid={`${testPrefix}-days`}
+            />
+          </FormField>
+        )}
+      </div>
+      {hint && <p class="text-xs text-base-content/60">{hint}</p>}
+    </div>
+  );
+}
+
+function PublishImpactNotice({
+  requirementType,
+  impact,
+  assigningToCurrent,
+}: {
+  requirementType: RequirementType;
+  impact: AcademyPublishImpact | null;
+  assigningToCurrent: boolean;
+}) {
+  const message =
+    requirementType === 'qualification'
+      ? 'This lesson will be required for future employee qualification. Previously qualified employees will retain their qualification and receive this lesson as continuing education if assigned.'
+      : requirementType === 'continuing_education'
+        ? 'This lesson will be mandatory continuing education. Overdue status never revokes production access.'
+        : 'This optional lesson is supplementary and will not affect qualification or training compliance.';
+  return (
+    <div class="space-y-2" data-testid="publish-impact-notice">
+      <Alert variant="warning" role="status">{message}</Alert>
+      {impact && (
+        <p class="text-xs text-base-content/60">
+          Currently enrolled in “{impact.program_title}”: {impact.qualified_enrollees} qualified
+          employee{impact.qualified_enrollees === 1 ? '' : 's'} (retain qualification) and{' '}
+          {impact.unqualified_enrollees} unqualified employee
+          {impact.unqualified_enrollees === 1 ? '' : 's'}.
+          {requirementType === 'qualification'
+            ? assigningToCurrent
+              ? ' Qualified employees will receive this lesson as continuing education.'
+              : ' Previously qualified employees are not assigned this lesson.'
+            : assigningToCurrent
+              ? ' Currently enrolled employees will receive this continuing education assignment.'
+              : ' Currently enrolled employees are not assigned this continuing education lesson now.'}
+        </p>
+      )}
+      {!impact && assigningToCurrent && (
+        <p class="text-xs text-base-content/60">
+          Currently enrolled employees in the program will receive this required lesson.
+        </p>
+      )}
+    </div>
+  );
 }
 
 // ── Program / Unit modals ────────────────────────────────────────────────
@@ -252,6 +458,7 @@ function LessonModal({
   isSaving,
   onClose,
   onSave,
+  getPublishImpact,
 }: {
   open: boolean;
   unitId: string | null;
@@ -261,6 +468,7 @@ function LessonModal({
   isSaving: boolean;
   onClose: () => void;
   onSave: (payload: AcademyLessonAdminPayload, quiz?: AcademyQuizConfigPayload) => Promise<boolean>;
+  getPublishImpact: (lessonId: string) => Promise<AcademyPublishImpact | null>;
 }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -268,10 +476,20 @@ function LessonModal({
   const [completionRequirement, setCompletionRequirement] = useState('acknowledge');
   const [passingScore, setPassingScore] = useState('80');
   const [estimatedMinutes, setEstimatedMinutes] = useState('');
-  const [isRequired, setIsRequired] = useState(true);
+  const [requirementType, setRequirementType] = useState<RequirementType>('qualification');
+  const [deadlineMode, setDeadlineMode] = useState<DeadlineMode>('none');
+  const [deadlineDate, setDeadlineDate] = useState('');
+  const [deadlineDays, setDeadlineDays] = useState('');
+  const [assignToFutureEnrollees, setAssignToFutureEnrollees] = useState(false);
+  const [assignToCurrentEnrollees, setAssignToCurrentEnrollees] = useState(false);
   const [isPublished, setIsPublished] = useState(false);
   const [prerequisiteId, setPrerequisiteId] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [pendingPublish, setPendingPublish] = useState<{
+    payload: AcademyLessonAdminPayload;
+    quizPayload?: AcademyQuizConfigPayload;
+    impact: AcademyPublishImpact | null;
+  } | null>(null);
 
   // text
   const [textContent, setTextContent] = useState('');
@@ -294,6 +512,7 @@ function LessonModal({
   useEffect(() => {
     if (!open) return;
     setFormError(null);
+    setPendingPublish(null);
     setTitle(lesson?.title ?? '');
     setDescription(lesson?.description ?? '');
     const type = (lesson?.lesson_type ?? 'text') as AcademyLessonType;
@@ -301,7 +520,12 @@ function LessonModal({
     setCompletionRequirement(lesson?.completion_requirement ?? 'acknowledge');
     setPassingScore(String(lesson?.passing_score ?? 80));
     setEstimatedMinutes(lesson?.estimated_minutes ? String(lesson.estimated_minutes) : '');
-    setIsRequired(lesson?.is_required ?? true);
+    setRequirementType((lesson?.requirement_type ?? 'qualification') as RequirementType);
+    setDeadlineMode((lesson?.deadline_mode ?? 'none') as DeadlineMode);
+    setDeadlineDate(lesson?.deadline_date ?? '');
+    setDeadlineDays(lesson?.deadline_days ? String(lesson.deadline_days) : '');
+    setAssignToFutureEnrollees(Boolean(lesson?.assign_to_future_enrollees));
+    setAssignToCurrentEnrollees(false);
     setIsPublished(lesson?.is_published ?? false);
     setPrerequisiteId(lesson?.prerequisite_lesson_id ?? '');
     const content = lesson?.content;
@@ -413,9 +637,66 @@ function LessonModal({
   const handleSave = async (e: Event) => {
     e.preventDefault();
     setFormError(null);
+    setPendingPublish(null);
+    const built = buildPayload();
+    if (!built) return;
+    const publishingNewRequired =
+      isPublished && !lesson?.is_published && requirementType !== 'optional';
+    const assigningExisting =
+      assignToCurrentEnrollees && requirementType !== 'optional';
+    if (publishingNewRequired || assigningExisting) {
+      const impact = lesson ? await getPublishImpact(lesson.id) : null;
+      setPendingPublish({ ...built, impact });
+      return;
+    }
+    const ok = await onSave(built.payload, built.quizPayload);
+    if (ok) onClose();
+  };
+
+  const confirmPublish = async () => {
+    if (!pendingPublish) return;
+    const ok = await onSave(pendingPublish.payload, pendingPublish.quizPayload);
+    if (ok) {
+      setPendingPublish(null);
+      onClose();
+    }
+  };
+
+  const buildPayload = (): {
+    payload: AcademyLessonAdminPayload;
+    quizPayload?: AcademyQuizConfigPayload;
+  } | null => {
     if (!title.trim()) {
       setFormError('Title is required.');
-      return;
+      return null;
+    }
+    if (requirementType !== 'optional' && deadlineMode === 'fixed' && !deadlineDate) {
+      setFormError('Choose a fixed completion date for the selected deadline.');
+      return null;
+    }
+    if (
+      requirementType !== 'optional' &&
+      deadlineMode === 'relative' &&
+      (!Number.isFinite(Number(deadlineDays)) || Number(deadlineDays) < 1)
+    ) {
+      setFormError('Enter a relative deadline of at least 1 day.');
+      return null;
+    }
+    if (
+      requirementType === 'continuing_education' &&
+      assignToFutureEnrollees &&
+      deadlineMode === 'fixed'
+    ) {
+      setFormError(
+        'A fixed deadline cannot be reused for future enrollees. Choose a relative deadline or no deadline.',
+      );
+      return null;
+    }
+    if (assignToCurrentEnrollees && !isPublished) {
+      setFormError(
+        'Publish the lesson before assigning it to currently enrolled employees.',
+      );
+      return null;
     }
     let content: unknown = textContent;
     let quizPayload: AcademyQuizConfigPayload | undefined;
@@ -429,7 +710,7 @@ function LessonModal({
       };
     } else if (lessonType === 'quiz') {
       const built = buildQuizPayload();
-      if (!built) return;
+      if (!built) return null;
       quizPayload = built;
       content = { instructions: quizInstructions };
     } else if (lessonType === 'exercise') {
@@ -438,12 +719,12 @@ function LessonModal({
         const s = steps[i];
         if (!s.instruction.trim()) {
           setFormError(`Step ${i + 1} requires an instruction.`);
-          return;
+          return null;
         }
         const params = parseParams(s.paramsJson);
         if (params === null) {
           setFormError(`Step ${i + 1} validation params must be a valid JSON object.`);
-          return;
+          return null;
         }
         builtSteps.push({
           id: s.id || `step_${i + 1}`,
@@ -461,12 +742,12 @@ function LessonModal({
         const o = outcomes[i];
         if (!o.description.trim()) {
           setFormError(`Outcome ${i + 1} requires a description.`);
-          return;
+          return null;
         }
         const params = parseParams(o.paramsJson);
         if (params === null) {
           setFormError(`Outcome ${i + 1} validation params must be a valid JSON object.`);
-          return;
+          return null;
         }
         builtOutcomes.push({
           id: o.id || `outcome_${i + 1}`,
@@ -477,6 +758,8 @@ function LessonModal({
       content = { scenario, required_outcomes: builtOutcomes };
     }
 
+    const effectiveDeadlineMode: DeadlineMode =
+      requirementType === 'optional' ? 'none' : deadlineMode;
     const payload: AcademyLessonAdminPayload = {
       unit_id: lesson?.unit_id || unitId || undefined,
       title: title.trim(),
@@ -486,12 +769,20 @@ function LessonModal({
       completion_requirement: completionRequirement,
       passing_score: lessonType === 'quiz' ? Number(passingScore) : null,
       prerequisite_lesson_id: prerequisiteId || null,
-      is_required: isRequired,
+      requirement_type: requirementType,
+      deadline_mode: effectiveDeadlineMode,
+      deadline_date:
+        effectiveDeadlineMode === 'fixed' ? deadlineDate : null,
+      deadline_days:
+        effectiveDeadlineMode === 'relative' ? Number(deadlineDays) : null,
+      assign_to_future_enrollees:
+        requirementType === 'continuing_education' ? assignToFutureEnrollees : false,
+      assign_to_current_enrollees:
+        requirementType !== 'optional' ? assignToCurrentEnrollees : false,
       is_published: isPublished,
       estimated_minutes: estimatedMinutes.trim() ? Number(estimatedMinutes) : null,
     };
-    const ok = await onSave(payload, quizPayload);
-    if (ok) onClose();
+    return { payload, quizPayload };
   };
 
   return (
@@ -574,7 +865,7 @@ function LessonModal({
           </FormField>
         </div>
 
-        <FormField label="Prerequisite Lesson" hint="Optional; lessons in a unit are also sequentially locked by display order.">
+        <FormField label="Prerequisite Lesson" hint="Optional explicit prerequisite. Only qualification lessons are sequentially locked by display order; optional or continuing education lessons never block qualification.">
           <SelectInput
             value={prerequisiteId}
             onChange={(e) => setPrerequisiteId((e.target as HTMLSelectElement).value)}
@@ -588,6 +879,136 @@ function LessonModal({
               ))}
           </SelectInput>
         </FormField>
+
+        {/* Requirement type + continuing education assignment/deadline */}
+        <div class="p-3 rounded-box bg-base-200 space-y-3" data-testid="lesson-requirement-section">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <FormField
+              label="Lesson Requirement Type"
+              hint={REQUIREMENT_TYPE_DESCRIPTIONS[requirementType]}
+            >
+              <SelectInput
+                value={requirementType}
+                onChange={(e) => {
+                  const next = (e.target as HTMLSelectElement).value as RequirementType;
+                  setRequirementType(next);
+                  if (next === 'optional') {
+                    setDeadlineMode('none');
+                    setDeadlineDate('');
+                    setDeadlineDays('');
+                    setAssignToFutureEnrollees(false);
+                    setAssignToCurrentEnrollees(false);
+                  }
+                }}
+                disabled={isSaving}
+                data-testid="lesson-requirement-type"
+              >
+                {(Object.keys(REQUIREMENT_TYPE_LABELS) as RequirementType[]).map((type) => (
+                  <option key={type} value={type}>
+                    {REQUIREMENT_TYPE_LABELS[type]}
+                  </option>
+                ))}
+              </SelectInput>
+            </FormField>
+            <div class="flex flex-col justify-end">
+              <Toggle
+                label="Published"
+                checked={isPublished}
+                onChange={(value) => {
+                  setIsPublished(value);
+                  if (!value) setAssignToCurrentEnrollees(false);
+                }}
+                disabled={isSaving}
+                size="sm"
+                testId="lesson-published-toggle"
+              />
+            </div>
+          </div>
+
+          {requirementType === 'qualification' && (
+            <div class="space-y-2 p-3 rounded-box bg-base-100 border border-base-300">
+              <p class="text-xs text-base-content/70">
+                Qualification lessons are required for future employee onboarding and for
+                any employee who has not yet qualified. Already-qualified employees keep
+                their qualification; optionally assign this lesson to them as continuing
+                education with its own deadline.
+              </p>
+              <Toggle
+                label="Assign to currently qualified employees as continuing education"
+                checked={assignToCurrentEnrollees}
+                onChange={setAssignToCurrentEnrollees}
+                disabled={isSaving}
+                size="sm"
+                testId="assign-current-enrollees-toggle"
+              />
+              {(assignToCurrentEnrollees || deadlineMode !== 'none') && (
+                <DeadlineFields
+                  mode={deadlineMode}
+                  onModeChange={setDeadlineMode}
+                  date={deadlineDate}
+                  onDateChange={setDeadlineDate}
+                  days={deadlineDays}
+                  onDaysChange={setDeadlineDays}
+                  disabled={isSaving}
+                  testPrefix="lesson-deadline"
+                  hint="Deadline for the continuing education obligation created for already-qualified employees."
+                />
+              )}
+            </div>
+          )}
+
+          {requirementType === 'continuing_education' && (
+            <div class="space-y-2 p-3 rounded-box bg-base-100 border border-base-300">
+              <p class="text-xs text-base-content/70">
+                Continuing education is mandatory but never blocks production access.
+                Assign now to currently enrolled employees, to future enrollees, or both.
+                A fixed date cannot be reused for future enrollees — use a relative
+                deadline (days after assignment) or no deadline for future enrollees.
+              </p>
+              <DeadlineFields
+                mode={deadlineMode}
+                onModeChange={setDeadlineMode}
+                date={deadlineDate}
+                onDateChange={setDeadlineDate}
+                days={deadlineDays}
+                onDaysChange={setDeadlineDays}
+                disabled={isSaving}
+                testPrefix="lesson-deadline"
+              />
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Toggle
+                  label="Assign to currently enrolled employees now"
+                  checked={assignToCurrentEnrollees}
+                  onChange={setAssignToCurrentEnrollees}
+                  disabled={isSaving}
+                  size="sm"
+                  testId="assign-current-enrollees-toggle"
+                />
+                <Toggle
+                  label="Assign to future enrollees"
+                  checked={assignToFutureEnrollees}
+                  onChange={setAssignToFutureEnrollees}
+                  disabled={isSaving}
+                  size="sm"
+                  testId="assign-future-enrollees-toggle"
+                />
+              </div>
+              {assignToFutureEnrollees && deadlineMode === 'fixed' && (
+                <Alert variant="warning" role="status">
+                  Fixed deadlines cannot be applied to future enrollees. Choose a relative
+                  deadline or no deadline before saving.
+                </Alert>
+              )}
+            </div>
+          )}
+
+          {requirementType === 'optional' && (
+            <p class="text-xs text-base-content/60">
+              Optional lessons never affect qualification, compliance, overdue status, or
+              required training progress.
+            </p>
+          )}
+        </div>
 
         {/* Content editors */}
         {lessonType === 'text' && (
@@ -1038,17 +1459,43 @@ function LessonModal({
           </div>
         )}
 
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Toggle label="Required for qualification" checked={isRequired} onChange={setIsRequired} disabled={isSaving} size="sm" />
-          <Toggle label="Published" checked={isPublished} onChange={setIsPublished} disabled={isSaving} size="sm" />
-        </div>
+        {pendingPublish && (
+          <div class="p-3 rounded-box border border-warning space-y-3" data-testid="publish-confirm-panel">
+            <div class="font-semibold text-sm">Confirm Publishing New Required Content</div>
+            <PublishImpactNotice
+              requirementType={requirementType}
+              impact={pendingPublish.impact}
+              assigningToCurrent={assignToCurrentEnrollees}
+            />
+            <div class="flex flex-wrap gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => setPendingPublish(null)}
+                disabled={isSaving}
+                testId="cancel-publish-btn"
+              >
+                Back to Editing
+              </Button>
+              <Button
+                onClick={() => void confirmPublish()}
+                loading={isSaving}
+                disabled={isSaving}
+                testId="confirm-publish-lesson-btn"
+              >
+                Confirm & Publish
+              </Button>
+            </div>
+          </div>
+        )}
 
-        <div class="modal-action">
-          <Button variant="ghost" onClick={onClose} disabled={isSaving}>Cancel</Button>
-          <Button type="submit" loading={isSaving} testId="save-lesson-btn">
-            {lesson ? 'Save Lesson' : 'Create Lesson'}
-          </Button>
-        </div>
+        {!pendingPublish && (
+          <div class="modal-action">
+            <Button variant="ghost" onClick={onClose} disabled={isSaving}>Cancel</Button>
+            <Button type="submit" loading={isSaving} testId="save-lesson-btn">
+              {lesson ? 'Save Lesson' : 'Create Lesson'}
+            </Button>
+          </div>
+        )}
       </form>
     </Modal>
   );
@@ -1056,28 +1503,263 @@ function LessonModal({
 
 // ── Employee detail modal ────────────────────────────────────────────────
 
+function CEDeadlineEditorRow({
+  item,
+  isSaving,
+  onUpdateDeadline,
+}: {
+  item: AcademyCEAssignment;
+  isSaving: boolean;
+  onUpdateDeadline: (assignmentId: string, deadline: AcademyDeadlinePayload) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<DeadlineMode>('none');
+  const [date, setDate] = useState('');
+  const [days, setDays] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const startEdit = () => {
+    setMode((item.deadline_mode as DeadlineMode) || 'none');
+    setDate(item.deadline_at ? item.deadline_at.slice(0, 10) : '');
+    setDays('');
+    setError(null);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    setError(null);
+    const payload = buildDeadlinePayload(mode, date, days, setError);
+    if (!payload) return;
+    const ok = await onUpdateDeadline(item.assignment_id, payload);
+    if (ok) setEditing(false);
+  };
+
+  const stateVariant =
+    item.training_state === 'overdue'
+      ? 'error'
+      : item.training_state === 'completed'
+        ? 'success'
+        : item.training_state === 'in_progress'
+          ? 'info'
+          : 'neutral';
+
+  return (
+    <div
+      class={`p-3 rounded-box border ${
+        item.is_overdue ? 'border-error bg-error/5' : 'border-base-300 bg-base-100'
+      }`}
+      data-testid={`ce-assignment-${item.assignment_id}`}
+    >
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium">{item.lesson_title}</span>
+            <Badge variant={stateVariant} size="xs">
+              {CE_STATE_LABELS[item.training_state as keyof typeof CE_STATE_LABELS] ??
+                item.training_state}
+            </Badge>
+            <Badge variant="ghost" size="xs">
+              {item.program_title}
+            </Badge>
+          </div>
+          <div class="text-xs text-base-content/60 mt-1">
+            Deadline: {item.deadline_at ? displayDateTime(item.deadline_at) : 'No deadline'}
+            {item.completed_at ? ` · Completed ${displayDateTime(item.completed_at)}` : ''}
+            {item.score_percent != null ? ` · Score ${item.score_percent}%` : ''}
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          <Link href={`/training/admin/preview/lessons/${item.lesson_id}`}>
+            <Button size="xs" variant="ghost" outline>
+              Preview Lesson
+            </Button>
+          </Link>
+          {!item.is_completed && !editing && (
+            <Button
+              size="xs"
+              variant="ghost"
+              outline
+              onClick={startEdit}
+              disabled={isSaving}
+              testId={`edit-ce-deadline-${item.assignment_id}`}
+            >
+              Adjust Deadline
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {editing && (
+        <div class="mt-3 p-3 rounded-box bg-base-200 space-y-2">
+          {error && (
+            <Alert variant="error" role="alert">
+              {error}
+            </Alert>
+          )}
+          <DeadlineFields
+            mode={mode}
+            onModeChange={setMode}
+            date={date}
+            onDateChange={setDate}
+            days={days}
+            onDaysChange={setDays}
+            disabled={isSaving}
+            testPrefix={`ce-deadline-${item.assignment_id}`}
+            hint="Adjusts only this employee's effective deadline."
+          />
+          <div class="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              loading={isSaving}
+              disabled={isSaving}
+              onClick={() => void save()}
+              testId={`save-ce-deadline-${item.assignment_id}`}
+            >
+              Save Deadline
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setEditing(false)}
+              disabled={isSaving}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssignCELessonSection({
+  eligibleLessons,
+  isSaving,
+  onAssign,
+}: {
+  eligibleLessons: AcademyEmployeeDetail['eligible_ce_lessons'];
+  isSaving: boolean;
+  onAssign: (lessonId: string, deadline: AcademyDeadlinePayload) => Promise<boolean>;
+}) {
+  const [lessonId, setLessonId] = useState('');
+  const [mode, setMode] = useState<DeadlineMode>('none');
+  const [date, setDate] = useState('');
+  const [days, setDays] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (eligibleLessons.length > 0 && !eligibleLessons.some((l) => l.lesson_id === lessonId)) {
+      setLessonId(eligibleLessons[0].lesson_id);
+    }
+  }, [eligibleLessons.map((l) => l.lesson_id).join(',')]);
+
+  if (eligibleLessons.length === 0) {
+    return (
+      <p class="text-sm text-base-content/50 mt-2">
+        No additional continuing education lessons are eligible to assign from the
+        employee's enrolled programs.
+      </p>
+    );
+  }
+
+  const submit = async () => {
+    setError(null);
+    if (!lessonId) {
+      setError('Choose a continuing education lesson to assign.');
+      return;
+    }
+    const deadline = buildDeadlinePayload(mode, date, days, setError);
+    if (!deadline) return;
+    const ok = await onAssign(lessonId, deadline);
+    if (ok) {
+      setMode('none');
+      setDate('');
+      setDays('');
+    }
+  };
+
+  return (
+    <div class="mt-4 p-3 rounded-box bg-base-200 space-y-3" data-testid="assign-ce-section">
+      <div class="font-semibold text-sm">Assign Continuing Education Lesson</div>
+      {error && (
+        <Alert variant="error" role="alert">
+          {error}
+        </Alert>
+      )}
+      <FormField label="Eligible Continuing Education Lesson">
+        <SelectInput
+          value={lessonId}
+          onChange={(e) => setLessonId((e.target as HTMLSelectElement).value)}
+          disabled={isSaving}
+          data-testid="assign-ce-lesson-select"
+        >
+          {eligibleLessons.map((lesson) => (
+            <option key={lesson.lesson_id} value={lesson.lesson_id}>
+              {lesson.program_title} — {lesson.title}
+            </option>
+          ))}
+        </SelectInput>
+      </FormField>
+      <DeadlineFields
+        mode={mode}
+        onModeChange={setMode}
+        date={date}
+        onDateChange={setDate}
+        days={days}
+        onDaysChange={setDays}
+        disabled={isSaving}
+        testPrefix="assign-ce-deadline"
+      />
+      <Button
+        size="sm"
+        loading={isSaving}
+        disabled={isSaving}
+        onClick={() => void submit()}
+        testId="assign-ce-lesson-btn"
+      >
+        Assign Continuing Education
+      </Button>
+    </div>
+  );
+}
+
 export function AcademyEmployeeDetailModal({
   detail,
   isSaving,
+  saveError = null,
+  saveSuccess = null,
+  onClearFeedback,
   onClose,
   onSavePrograms,
-  onRequireRetraining,
+  onRequireRequalification,
+  onAssignCELesson,
+  onUpdateAssignmentDeadline,
 }: {
   detail: AcademyEmployeeDetail;
   isSaving: boolean;
+  saveError?: string | null;
+  saveSuccess?: string | null;
+  onClearFeedback?: () => void;
   onClose: () => void;
   onSavePrograms: (programIds: string[], trainingRequired: boolean) => Promise<boolean>;
-  onRequireRetraining: () => Promise<boolean>;
+  onRequireRequalification: (confirm: boolean) => Promise<boolean>;
+  onAssignCELesson?: (lessonId: string, deadline: AcademyDeadlinePayload) => Promise<boolean>;
+  onUpdateAssignmentDeadline?: (
+    assignmentId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
 }) {
   const [selectedProgramIds, setSelectedProgramIds] = useState<string[]>([]);
   const [trainingRequired, setTrainingRequired] = useState(false);
+  const [confirmingRequalification, setConfirmingRequalification] = useState(false);
   useEffect(() => {
     setSelectedProgramIds(detail.assigned_programs.map((p) => p.id));
     setTrainingRequired(detail.employee.training_required);
+    setConfirmingRequalification(false);
   }, [
     detail.employee.id,
     detail.employee.training_required,
-    detail.training_status.completed_lessons,
+    detail.employee.requalification_required,
     detail.assigned_programs.map((p) => p.id).join(','),
   ]);
 
@@ -1088,6 +1770,10 @@ export function AcademyEmployeeDetailModal({
   };
 
   const status = detail.training_status;
+  const outstandingQualification =
+    detail.outstanding_qualification_lessons ?? detail.outstanding_lessons ?? [];
+  const ceAssignments = detail.continuing_education ?? [];
+  const overdueCount = detail.overdue_lessons?.length ?? status.ce_overdue_lessons ?? 0;
 
   return (
     <Modal
@@ -1100,38 +1786,75 @@ export function AcademyEmployeeDetailModal({
     >
       <div class="space-y-4 max-h-[72vh] overflow-y-auto pr-1">
         <div class="flex flex-wrap items-center gap-2">
-          <Badge
-            variant={
-              status.status === 'completed'
-                ? 'success'
-                : status.status === 'awaiting_configuration'
-                  ? 'warning'
-                  : status.status === 'retraining_required'
-                    ? 'error'
-                    : 'info'
-            }
-          >
-            {status.status_label}
+          <Badge variant={qualificationBadgeVariant(status.qualification_status)} testId="employee-qualification-status">
+            {status.qualification_status_label ||
+              QUALIFICATION_STATUS_LABELS[status.qualification_status]}
+          </Badge>
+          <Badge variant={complianceBadgeVariant(status.compliance_status)} testId="employee-compliance-status">
+            {status.compliance_status_label}
           </Badge>
           <span class="text-sm text-base-content/60">
-            {status.completion_percent}% complete · {status.completed_lessons}/{status.required_lessons} required lessons
+            {status.qualification_progress_percent}% qualification progress ·{' '}
+            {status.qualification_lessons_completed}/{status.qualification_lessons_total}{' '}
+            qualification lessons
           </span>
           {status.qualified_at && (
             <span class="text-sm text-base-content/60">
-              · Qualified {new Date(status.qualified_at).toLocaleDateString()}
+              · {detail.employee.requalification_required ? 'Previously qualified' : 'Qualified'}{' '}
+              {displayDate(status.qualified_at)}
             </span>
           )}
-          {detail.employee.training_retraining_required && (
-            <Badge variant="warning" size="sm">Retraining Required</Badge>
+          {detail.employee.requalification_required && (
+            <Badge variant="error" size="sm">Requalification Required</Badge>
+          )}
+          {status.restricted && (
+            <Badge variant="warning" size="sm">Production Access Restricted</Badge>
           )}
         </div>
+
+        {saveError && (
+          <Alert variant="error" role="alert" testId="employee-save-error">
+            {saveError}
+            {onClearFeedback && (
+              <>
+                {' '}
+                <button type="button" class="link" onClick={onClearFeedback}>Dismiss</button>
+              </>
+            )}
+          </Alert>
+        )}
+        {saveSuccess && (
+          <Alert variant="success" role="status" testId="employee-save-success">
+            {saveSuccess}
+            {onClearFeedback && (
+              <>
+                {' '}
+                <button type="button" class="link" onClick={onClearFeedback}>Dismiss</button>
+              </>
+            )}
+          </Alert>
+        )}
+
+        {detail.employee.training_required && status.awaiting_configuration && (
+          <Alert variant="warning" role="status" data-testid="awaiting-configuration-warning">
+            <strong>Awaiting Configuration:</strong> this employee requires qualification,
+            but no assigned qualification program is currently published, marked{' '}
+            <em>Ready for Qualification</em>, and containing at least one published
+            qualification lesson. Assign a ready program or finish configuring and
+            declaring the program ready — the employee cannot qualify until then.
+          </Alert>
+        )}
 
         <Card>
           <CardBody>
             <CardTitle size="base">Assigned Programs</CardTitle>
+            <p class="text-xs text-base-content/60 mt-1">
+              Assigning programs does not restrict CRM access or revoke an existing
+              qualification. Only the explicit Require Requalification action does.
+            </p>
             <div class="mt-2 space-y-2">
               {detail.available_programs.map((program) => (
-                <label key={program.id} class="flex items-center gap-2 text-sm">
+                <label key={program.id} class="flex flex-wrap items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={selectedProgramIds.includes(program.id)}
@@ -1139,19 +1862,29 @@ export function AcademyEmployeeDetailModal({
                     disabled={isSaving}
                   />
                   <span>{program.title}</span>
-                  {!program.is_published && <Badge variant="warning" size="xs">Unpublished</Badge>}
+                  {!program.is_published && <Badge variant="warning" size="xs">Draft</Badge>}
+                  {program.is_ready_for_qualification ? (
+                    <Badge variant="success" size="xs">Ready for Qualification</Badge>
+                  ) : (
+                    <Badge variant="warning" size="xs">Not Ready for Qualification</Badge>
+                  )}
                 </label>
               ))}
             </div>
             <div class="mt-3">
               <Toggle
-                label="Mandatory training required"
+                label="Require qualification for production access"
                 checked={trainingRequired}
                 onChange={setTrainingRequired}
                 disabled={isSaving}
                 size="sm"
                 testId="employee-training-required-toggle"
               />
+              <p class="text-xs text-base-content/60 mt-1">
+                Programs can be assigned to any employee at any time regardless of this
+                setting. When disabled, the employee can still complete assigned programs
+                as voluntary / continuing education without access restrictions.
+              </p>
             </div>
             <div class="mt-3 flex flex-wrap gap-2">
               <Button
@@ -1169,16 +1902,49 @@ export function AcademyEmployeeDetailModal({
                 outline
                 loading={isSaving}
                 disabled={isSaving}
-                onClick={() => {
-                  if (confirm(`Require retraining for ${detail.employee.display_name}?`)) {
-                    void onRequireRetraining();
-                  }
-                }}
-                testId="require-retraining-btn"
+                onClick={() => setConfirmingRequalification(true)}
+                testId="require-requalification-btn"
               >
-                Require Retraining
+                Require Requalification
               </Button>
             </div>
+            {confirmingRequalification && (
+              <div
+                class="mt-3 p-3 rounded-box border border-warning space-y-2"
+                data-testid="requalification-confirm-panel"
+              >
+                <Alert variant="warning" role="status">
+                  Requiring requalification for <strong>{detail.employee.display_name}</strong>{' '}
+                  revokes production access until they complete all qualification
+                  requirements again. Historical progress, quiz/assessment attempts,
+                  qualification history and continuing education assignments are preserved.
+                  Unrelated continuing-education-only or optional programs are not reset.
+                </Alert>
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="warning"
+                    loading={isSaving}
+                    disabled={isSaving}
+                    onClick={async () => {
+                      const ok = await onRequireRequalification(true);
+                      if (ok) setConfirmingRequalification(false);
+                    }}
+                    testId="confirm-requalification-btn"
+                  >
+                    Confirm Require Requalification
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setConfirmingRequalification(false)}
+                    disabled={isSaving}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
           </CardBody>
         </Card>
 
@@ -1193,18 +1959,42 @@ export function AcademyEmployeeDetailModal({
                   <div key={program.id} class="p-3 rounded-box bg-base-200">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <span class="font-semibold">{program.title}</span>
-                      <Badge variant={program.status === 'completed' ? 'success' : 'info'} size="sm">
-                        {program.status === 'completed'
-                          ? 'Completed'
-                          : program.status === 'awaiting_configuration'
-                            ? 'Awaiting Configuration'
-                            : `${program.progress_percent}%`}
-                      </Badge>
+                      <div class="flex flex-wrap items-center gap-1">
+                        {!program.is_ready_for_qualification && (
+                          <Badge variant="warning" size="sm">Not Ready for Qualification</Badge>
+                        )}
+                        <Badge
+                          variant={qualificationBadgeVariant(program.status)}
+                          size="sm"
+                        >
+                          {program.status === 'qualified'
+                            ? 'Qualified'
+                            : program.status === 'awaiting_configuration'
+                              ? 'Awaiting Configuration'
+                              : program.status === 'not_required'
+                                ? 'Not Required'
+                                : `${program.qualification_progress_percent ?? program.progress_percent}%`}
+                        </Badge>
+                      </div>
                     </div>
-                    <progress class="progress progress-primary w-full mt-2" value={program.progress_percent} max={100} />
+                    <progress
+                      class="progress progress-primary w-full mt-2"
+                      value={program.qualification_progress_percent ?? program.progress_percent}
+                      max={100}
+                    />
                     <div class="text-xs text-base-content/60 mt-1">
-                      {program.completed_lessons} / {program.required_lessons} required lessons
-                      {typeof program.units_total === 'number' ? ` · ${program.units_completed?.length ?? 0}/${program.units_total} units completed` : ''}
+                      {program.completed_qualification_lessons ?? program.completed_lessons} /{' '}
+                      {program.qualification_lessons ?? program.required_lessons} qualification
+                      lessons
+                      {typeof program.units_total === 'number'
+                        ? ` · ${program.units_completed?.length ?? 0}/${program.units_total} units completed`
+                        : ''}
+                      {(program.outstanding_continuing_education ?? 0) > 0
+                        ? ` · ${program.outstanding_continuing_education} continuing education outstanding`
+                        : ''}
+                      {(program.overdue_continuing_education ?? 0) > 0
+                        ? ` (${program.overdue_continuing_education} overdue)`
+                        : ''}
                     </div>
                     {program.units && program.units.length > 0 && (
                       <div class="mt-2 space-y-1">
@@ -1224,7 +2014,8 @@ export function AcademyEmployeeDetailModal({
                             </Badge>
                             <span>{unit.title}</span>
                             <span class="text-base-content/50">
-                              {unit.completed_lessons ?? 0}/{unit.required_lessons ?? 0}
+                              {unit.completed_qualification_lessons ?? unit.completed_lessons ?? 0}/
+                              {unit.qualification_lessons ?? unit.required_lessons ?? 0}
                             </span>
                           </div>
                         ))}
@@ -1237,44 +2028,95 @@ export function AcademyEmployeeDetailModal({
           </CardBody>
         </Card>
 
-        {(detail.outstanding_lessons.length > 0 || detail.completed_lessons.length > 0) && (
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Card>
-              <CardBody>
-                <CardTitle size="sm">Outstanding Lessons</CardTitle>
-                {detail.outstanding_lessons.length === 0 ? (
-                  <p class="text-sm text-base-content/50 mt-1">None</p>
-                ) : (
-                  <ul class="list-disc pl-5 text-sm mt-1 space-y-1">
-                    {detail.outstanding_lessons.map((lesson) => (
-                      <li key={String(lesson.id)}>
-                        {String(lesson.title)}
-                        {lesson.program_title ? <span class="text-base-content/50"> — {String(lesson.program_title)}</span> : null}
-                      </li>
-                    ))}
-                  </ul>
+        <Card testId="employee-ce-card">
+          <CardBody>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle size="base">Continuing Education</CardTitle>
+              <div class="flex flex-wrap items-center gap-1">
+                {overdueCount > 0 && (
+                  <Badge variant="error" size="sm">{overdueCount} Overdue</Badge>
                 )}
-              </CardBody>
-            </Card>
-            <Card>
-              <CardBody>
-                <CardTitle size="sm">Completed Lessons</CardTitle>
-                {detail.completed_lessons.length === 0 ? (
-                  <p class="text-sm text-base-content/50 mt-1">None</p>
-                ) : (
-                  <ul class="list-disc pl-5 text-sm mt-1 space-y-1">
-                    {detail.completed_lessons.map((lesson, idx) => (
-                      <li key={`${String(lesson.lesson_id)}-${String(lesson.cycle)}-${idx}`}>
-                        {String(lesson.lesson_title || lesson.lesson_id)}
-                        {lesson.score_percent != null ? <span class="text-base-content/50"> — {String(lesson.score_percent)}%</span> : null}
-                      </li>
-                    ))}
-                  </ul>
+                {status.ce_outstanding_lessons > 0 && (
+                  <Badge variant="info" size="sm">
+                    {status.ce_outstanding_lessons} Outstanding
+                  </Badge>
                 )}
-              </CardBody>
-            </Card>
-          </div>
-        )}
+              </div>
+            </div>
+            <p class="text-xs text-base-content/60 mt-1">
+              Continuing education never restricts production access. Completing an
+              overdue lesson clears the overdue status while preserving the original
+              deadline and completion timestamp.
+            </p>
+            {ceAssignments.length === 0 ? (
+              <p class="text-sm text-base-content/50 mt-2">
+                No continuing education assignments.
+              </p>
+            ) : (
+              <div class="mt-2 space-y-2">
+                {ceAssignments.map((item) => (
+                  <CEDeadlineEditorRow
+                    key={item.assignment_id}
+                    item={item}
+                    isSaving={isSaving}
+                    onUpdateDeadline={async (assignmentId, deadline) => {
+                      if (!onUpdateAssignmentDeadline) return false;
+                      return onUpdateAssignmentDeadline(assignmentId, deadline);
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+            {onAssignCELesson && (
+              <AssignCELessonSection
+                eligibleLessons={detail.eligible_ce_lessons ?? []}
+                isSaving={isSaving}
+                onAssign={onAssignCELesson}
+              />
+            )}
+          </CardBody>
+        </Card>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Card>
+            <CardBody>
+              <CardTitle size="sm">Outstanding Qualification Lessons</CardTitle>
+              {outstandingQualification.length === 0 ? (
+                <p class="text-sm text-base-content/50 mt-1">None</p>
+              ) : (
+                <ul class="list-disc pl-5 text-sm mt-1 space-y-1">
+                  {outstandingQualification.map((lesson) => (
+                    <li key={String(lesson.id)}>
+                      {String(lesson.title)}
+                      {lesson.program_title ? (
+                        <span class="text-base-content/50"> — {String(lesson.program_title)}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <CardTitle size="sm">Completed Lessons</CardTitle>
+              {detail.completed_lessons.length === 0 ? (
+                <p class="text-sm text-base-content/50 mt-1">None</p>
+              ) : (
+                <ul class="list-disc pl-5 text-sm mt-1 space-y-1">
+                  {detail.completed_lessons.map((lesson, idx) => (
+                    <li key={`${String(lesson.lesson_id)}-${String(lesson.cycle)}-${idx}`}>
+                      {String(lesson.lesson_title || lesson.lesson_id)}
+                      {lesson.score_percent != null ? (
+                        <span class="text-base-content/50"> — {String(lesson.score_percent)}%</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardBody>
+          </Card>
+        </div>
 
         <Card>
           <CardBody>
@@ -1342,7 +2184,14 @@ export function AcademyEmployeeDetailModal({
               <div class="mt-2 space-y-1 text-sm">
                 {detail.qualification_history.map((q) => (
                   <div key={q.id} class="flex flex-wrap items-center gap-2">
-                    <Badge variant="success" size="xs">{q.qualification_type}</Badge>
+                    <Badge
+                      variant={q.qualification_type === 'requalification_required' ? 'warning' : 'success'}
+                      size="xs"
+                    >
+                      {q.qualification_type === 'requalification_required'
+                        ? 'Requalification Required'
+                        : q.qualification_type}
+                    </Badge>
                     <span>{new Date(q.qualified_at).toLocaleString()}</span>
                     {q.note && <span class="text-base-content/50">— {q.note}</span>}
                   </div>
@@ -1380,10 +2229,16 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
     selectedEmployee,
     isEmployeeLoading,
     employeeError,
+    employeeSaveError,
+    employeeSaveSuccess,
+    clearEmployeeSaveFeedback,
     selectEmployee,
     clearSelectedEmployee,
     setEmployeePrograms,
-    requireRetraining,
+    requireRequalification,
+    assignCELesson,
+    updateAssignmentDeadline,
+    getLessonPublishImpact,
   } = props;
 
   const [tab, setTab] = useState<'curriculum' | 'employees'>('curriculum');
@@ -1465,7 +2320,26 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
             <EmptyState>No training programs exist yet. Create one to begin authoring curriculum.</EmptyState>
           ) : (
             <div class="space-y-4">
-              {programs.map((program, programIndex) => (
+              {programs.map((program, programIndex) => {
+                const publishedQualificationCount = program.units.reduce((count, unit) => {
+                  if (unit.is_archived || !unit.is_published) return count;
+                  return (
+                    count +
+                    (unit.lessons || []).filter(
+                      (lesson) =>
+                        !lesson.is_archived &&
+                        lesson.is_published &&
+                        lesson.requirement_type === 'qualification',
+                    ).length
+                  );
+                }, 0);
+                const draftLessonCount = program.units.reduce(
+                  (count, unit) =>
+                    count +
+                    (unit.lessons || []).filter((l) => !l.is_archived && !l.is_published).length,
+                  0,
+                );
+                return (
                 <Card key={program.id} testId={`admin-program-${program.id}`}>
                   <CardBody>
                     <div class="flex flex-wrap items-start justify-between gap-2">
@@ -1475,12 +2349,42 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                           <Badge variant={statusVariant(program.is_published, program.is_archived)} size="sm">
                             {program.is_archived ? 'Archived' : program.is_published ? 'Published' : 'Draft'}
                           </Badge>
+                          <Badge
+                            variant={program.is_ready_for_qualification ? 'success' : 'warning'}
+                            size="sm"
+                            testId={`program-readiness-badge-${program.id}`}
+                          >
+                            {program.is_ready_for_qualification
+                              ? 'Ready for Qualification'
+                              : 'Not Ready for Qualification'}
+                          </Badge>
+                          {program.is_ready_for_qualification && publishedQualificationCount === 0 && (
+                            <Badge variant="error" size="sm">
+                              0 published qualification lessons
+                            </Badge>
+                          )}
+                          {draftLessonCount > 0 && (
+                            <Badge variant="ghost" size="sm">
+                              {draftLessonCount} draft lesson{draftLessonCount === 1 ? '' : 's'}
+                            </Badge>
+                          )}
                         </div>
                         {program.description && (
                           <p class="text-sm text-base-content/60 mt-1">{program.description}</p>
                         )}
                       </div>
                       <div class="flex flex-wrap gap-1">
+                        <Link href={`/training/admin/preview/programs/${program.id}`}>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            outline
+                            disabled={isSaving}
+                            testId={`preview-program-${program.id}`}
+                          >
+                            Preview
+                          </Button>
+                        </Link>
                         <Button
                           variant="ghost"
                           size="xs"
@@ -1520,6 +2424,22 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                           {program.is_published ? 'Unpublish' : 'Publish'}
                         </Button>
                         <Button
+                          variant={program.is_ready_for_qualification ? 'warning' : 'success'}
+                          size="xs"
+                          outline
+                          onClick={() =>
+                            void updateProgram(program.id, {
+                              is_ready_for_qualification: !program.is_ready_for_qualification,
+                            })
+                          }
+                          disabled={isSaving}
+                          testId={`toggle-readiness-${program.id}`}
+                        >
+                          {program.is_ready_for_qualification
+                            ? 'Withdraw Readiness'
+                            : 'Mark Ready for Qualification'}
+                        </Button>
+                        <Button
                           variant={program.is_archived ? 'success' : 'warning'}
                           size="xs"
                           outline
@@ -1541,6 +2461,22 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                         </Button>
                       </div>
                     </div>
+
+                    {program.is_published && !program.is_ready_for_qualification && !program.is_archived && (
+                      <Alert variant="warning" className="mt-3" role="status">
+                        Published but not ready for qualification. New mandatory employees
+                        assigned to this program will remain <strong>Awaiting Configuration</strong>{' '}
+                        until you publish at least one qualification lesson and declare the
+                        program ready.
+                      </Alert>
+                    )}
+                    {program.is_ready_for_qualification && publishedQualificationCount === 0 && (
+                      <Alert variant="error" className="mt-3" role="alert">
+                        This program is marked ready for qualification but has no published
+                        qualification lessons. Employees cannot qualify until at least one
+                        qualification lesson is published in a published unit.
+                      </Alert>
+                    )}
 
                     <div class="mt-4 space-y-3">
                       {program.units.length === 0 ? (
@@ -1637,12 +2573,46 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                                       <Badge variant="ghost" size="xs">
                                         {LESSON_TYPE_LABELS[lesson.lesson_type] ?? lesson.lesson_type}
                                       </Badge>
+                                      <Badge
+                                        variant={requirementBadgeVariant(lesson.requirement_type)}
+                                        size="xs"
+                                        testId={`lesson-requirement-badge-${lesson.id}`}
+                                      >
+                                        {REQUIREMENT_TYPE_LABELS[
+                                          lesson.requirement_type as RequirementType
+                                        ] ?? lesson.requirement_type}
+                                      </Badge>
                                       <Badge variant={statusVariant(lesson.is_published, lesson.is_archived)} size="xs">
                                         {lesson.is_archived ? 'Archived' : lesson.is_published ? 'Published' : 'Draft'}
                                       </Badge>
-                                      {!lesson.is_required && <Badge variant="ghost" size="xs">Optional</Badge>}
+                                      {lesson.requirement_type !== 'optional' && (
+                                        <Badge variant="ghost" size="xs">
+                                          {lesson.deadline_mode === 'none' || !lesson.deadline_mode
+                                            ? 'No deadline'
+                                            : lesson.deadline_mode === 'fixed'
+                                              ? `Deadline ${lesson.deadline_date ?? '—'}`
+                                              : `${lesson.deadline_days ?? '—'} days after assignment`}
+                                        </Badge>
+                                      )}
+                                      {lesson.requirement_type === 'continuing_education' &&
+                                        lesson.assign_to_future_enrollees && (
+                                          <Badge variant="info" size="xs">
+                                            Future enrollees
+                                          </Badge>
+                                        )}
                                     </div>
                                     <div class="flex flex-wrap gap-1">
+                                      <Link href={`/training/admin/preview/lessons/${lesson.id}`}>
+                                        <Button
+                                          variant="ghost"
+                                          size="xs"
+                                          outline
+                                          disabled={isSaving}
+                                          testId={`preview-lesson-${lesson.id}`}
+                                        >
+                                          Preview
+                                        </Button>
+                                      </Link>
                                       <Button
                                         variant="ghost"
                                         size="xs"
@@ -1706,7 +2676,8 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                     </div>
                   </CardBody>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1723,7 +2694,7 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                   <th>Employee</th>
                   <th>Role</th>
                   <th>Training Status</th>
-                  <th>Completion</th>
+                  <th>Qualification Progress</th>
                   <th>Qualified</th>
                   <th>Actions</th>
                 </>
@@ -1737,27 +2708,18 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
                     <td class="font-medium">{employee.display_name}</td>
                     <td>{employee.role}</td>
                     <td>
-                      <Badge
-                        variant={
-                          employee.training_status === 'completed'
-                            ? 'success'
-                            : employee.training_status === 'awaiting_configuration'
-                              ? 'warning'
-                              : employee.training_status === 'retraining_required'
-                                ? 'error'
-                                : employee.training_status === 'not_required'
-                                  ? 'ghost'
-                                  : 'info'
-                        }
-                        size="sm"
-                      >
-                        {employee.training_status_label}
+                      <Badge variant={trainingRowBadgeVariant(employee)} size="sm">
+                        {employee.training_display_label}
                       </Badge>
                     </td>
-                    <td>{employee.training_required ? `${employee.training_completion_percent}%` : '—'}</td>
+                    <td>
+                      {employee.qualification_status === 'not_required'
+                        ? '—'
+                        : `${employee.qualification_progress_percent}% (${employee.qualification_lessons_completed}/${employee.qualification_lessons_total})`}
+                    </td>
                     <td>
                       {employee.training_qualified_at
-                        ? new Date(employee.training_qualified_at).toLocaleDateString()
+                        ? displayDate(employee.training_qualified_at)
                         : '—'}
                     </td>
                     <td>
@@ -1822,17 +2784,29 @@ export function TrainingAdminPresenter(props: UseAcademyAdminResult) {
           }
           return createLesson({ ...payload, unit_id: lessonModal.unitId }, quiz);
         }}
+        getPublishImpact={getLessonPublishImpact}
       />
 
       {selectedEmployee && (
         <AcademyEmployeeDetailModal
           detail={selectedEmployee}
           isSaving={isSaving}
+          saveError={employeeSaveError}
+          saveSuccess={employeeSaveSuccess}
+          onClearFeedback={clearEmployeeSaveFeedback}
           onClose={clearSelectedEmployee}
           onSavePrograms={(programIds, trainingRequired) =>
             setEmployeePrograms(selectedEmployee.employee.id, programIds, trainingRequired)
           }
-          onRequireRetraining={() => requireRetraining(selectedEmployee.employee.id)}
+          onRequireRequalification={(confirm) =>
+            requireRequalification(selectedEmployee.employee.id, confirm)
+          }
+          onAssignCELesson={(lessonId, deadline) =>
+            assignCELesson(selectedEmployee.employee.id, lessonId, deadline)
+          }
+          onUpdateAssignmentDeadline={(assignmentId, deadline) =>
+            updateAssignmentDeadline(selectedEmployee.employee.id, assignmentId, deadline)
+          }
         />
       )}
     </div>

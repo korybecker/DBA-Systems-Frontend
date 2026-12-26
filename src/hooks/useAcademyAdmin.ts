@@ -9,6 +9,7 @@
 
 import { useCallback, useState } from 'preact/hooks';
 import {
+  apiAssignAcademyCELesson,
   apiCreateAcademyLesson,
   apiCreateAcademyProgram,
   apiCreateAcademyUnit,
@@ -16,12 +17,14 @@ import {
   apiGetAcademyAdminEmployee,
   apiGetAcademyAdminEmployees,
   apiGetAcademyAdminPrograms,
+  apiGetAcademyLessonPublishImpact,
   apiReorderAcademyLessons,
   apiReorderAcademyPrograms,
   apiReorderAcademyUnits,
-  apiRequireAcademyRetraining,
+  apiRequireAcademyRequalification,
   apiSetAcademyEmployeePrograms,
   apiSetAcademyQuiz,
+  apiUpdateAcademyAssignmentDeadline,
   apiUpdateAcademyLesson,
   apiUpdateAcademyProgram,
   apiUpdateAcademyUnit,
@@ -32,8 +35,10 @@ import {
 import type {
   AcademyActionCatalog,
   AcademyAdminProgram,
+  AcademyDeadlinePayload,
   AcademyEmployeeDetail,
   AcademyEmployeeTrainingRow,
+  AcademyPublishImpact,
 } from '../lib/academy';
 import { useApiData } from './useApiData';
 
@@ -50,7 +55,13 @@ export interface UseAcademyAdminResult {
   createProgram: (payload: { title: string; description?: string }) => Promise<boolean>;
   updateProgram: (
     programId: string,
-    payload: { title?: string; description?: string; is_published?: boolean; is_archived?: boolean },
+    payload: {
+      title?: string;
+      description?: string;
+      is_published?: boolean;
+      is_archived?: boolean;
+      is_ready_for_qualification?: boolean;
+    },
   ) => Promise<boolean>;
   reorderPrograms: (ids: string[]) => Promise<boolean>;
   createUnit: (payload: {
@@ -74,6 +85,9 @@ export interface UseAcademyAdminResult {
   selectedEmployee: AcademyEmployeeDetail | null;
   isEmployeeLoading: boolean;
   employeeError: string | null;
+  employeeSaveError: string | null;
+  employeeSaveSuccess: string | null;
+  clearEmployeeSaveFeedback: () => void;
   selectEmployee: (employeeId: string) => Promise<void>;
   clearSelectedEmployee: () => void;
   setEmployeePrograms: (
@@ -81,7 +95,18 @@ export interface UseAcademyAdminResult {
     programIds: string[],
     trainingRequired: boolean,
   ) => Promise<boolean>;
-  requireRetraining: (employeeId: string) => Promise<boolean>;
+  requireRequalification: (employeeId: string, confirm: boolean, note?: string) => Promise<boolean>;
+  assignCELesson: (
+    employeeId: string,
+    lessonId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
+  updateAssignmentDeadline: (
+    employeeId: string,
+    assignmentId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
+  getLessonPublishImpact: (lessonId: string) => Promise<AcademyPublishImpact | null>;
 }
 
 function message(err: unknown, fallback: string): string {
@@ -109,8 +134,14 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   const [selectedEmployee, setSelectedEmployee] = useState<AcademyEmployeeDetail | null>(null);
   const [isEmployeeLoading, setIsEmployeeLoading] = useState(false);
   const [employeeError, setEmployeeError] = useState<string | null>(null);
+  const [employeeSaveError, setEmployeeSaveError] = useState<string | null>(null);
+  const [employeeSaveSuccess, setEmployeeSaveSuccess] = useState<string | null>(null);
 
   const clearActionError = useCallback(() => setActionError(null), []);
+  const clearEmployeeSaveFeedback = useCallback(() => {
+    setEmployeeSaveError(null);
+    setEmployeeSaveSuccess(null);
+  }, []);
 
   const refetch = useCallback(async () => {
     await Promise.all([programsQ.refetch(), employeesQ.refetch()]);
@@ -145,7 +176,13 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   const updateProgram = useCallback(
     (
       programId: string,
-      payload: { title?: string; description?: string; is_published?: boolean; is_archived?: boolean },
+      payload: {
+        title?: string;
+        description?: string;
+        is_published?: boolean;
+        is_archived?: boolean;
+        is_ready_for_qualification?: boolean;
+      },
     ) =>
       run(async () => {
         await apiUpdateAcademyProgram(programId, payload);
@@ -232,6 +269,8 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   const selectEmployee = useCallback(async (employeeId: string) => {
     setIsEmployeeLoading(true);
     setEmployeeError(null);
+    setEmployeeSaveError(null);
+    setEmployeeSaveSuccess(null);
     try {
       const detail = await apiGetAcademyAdminEmployee(employeeId);
       setSelectedEmployee(detail);
@@ -245,22 +284,29 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   const clearSelectedEmployee = useCallback(() => {
     setSelectedEmployee(null);
     setEmployeeError(null);
+    setEmployeeSaveError(null);
+    setEmployeeSaveSuccess(null);
   }, []);
 
   const setEmployeePrograms = useCallback(
     async (employeeId: string, programIds: string[], trainingRequired: boolean) => {
       setIsSaving(true);
       setActionError(null);
+      setEmployeeSaveError(null);
+      setEmployeeSaveSuccess(null);
       try {
         const detail = await apiSetAcademyEmployeePrograms(employeeId, {
           program_ids: programIds,
           training_required: trainingRequired,
         });
         setSelectedEmployee(detail);
+        setEmployeeSaveSuccess('Training assignments saved.');
         await refetch();
         return true;
       } catch (err) {
-        setActionError(message(err, 'Failed to update training assignments.'));
+        const text = message(err, 'Failed to update training assignments.');
+        setActionError(text);
+        setEmployeeSaveError(text);
         return false;
       } finally {
         setIsSaving(false);
@@ -269,17 +315,22 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     [refetch],
   );
 
-  const requireRetraining = useCallback(
-    async (employeeId: string) => {
+  const requireRequalification = useCallback(
+    async (employeeId: string, confirm: boolean, note?: string) => {
       setIsSaving(true);
       setActionError(null);
+      setEmployeeSaveError(null);
+      setEmployeeSaveSuccess(null);
       try {
-        const detail = await apiRequireAcademyRetraining(employeeId);
+        const detail = await apiRequireAcademyRequalification(employeeId, note, confirm);
         setSelectedEmployee(detail);
+        setEmployeeSaveSuccess('Requalification is now required for this employee.');
         await refetch();
         return true;
       } catch (err) {
-        setActionError(message(err, 'Failed to require retraining.'));
+        const text = message(err, 'Failed to require requalification.');
+        setActionError(text);
+        setEmployeeSaveError(text);
         return false;
       } finally {
         setIsSaving(false);
@@ -287,6 +338,65 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     },
     [refetch],
   );
+
+  const assignCELesson = useCallback(
+    async (employeeId: string, lessonId: string, deadline: AcademyDeadlinePayload) => {
+      setIsSaving(true);
+      setActionError(null);
+      setEmployeeSaveError(null);
+      setEmployeeSaveSuccess(null);
+      try {
+        const detail = await apiAssignAcademyCELesson(employeeId, {
+          lesson_id: lessonId,
+          ...deadline,
+        });
+        setSelectedEmployee(detail);
+        setEmployeeSaveSuccess('Continuing education lesson assigned.');
+        await refetch();
+        return true;
+      } catch (err) {
+        const text = message(err, 'Failed to assign continuing education lesson.');
+        setActionError(text);
+        setEmployeeSaveError(text);
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [refetch],
+  );
+
+  const updateAssignmentDeadline = useCallback(
+    async (employeeId: string, assignmentId: string, deadline: AcademyDeadlinePayload) => {
+      setIsSaving(true);
+      setActionError(null);
+      setEmployeeSaveError(null);
+      setEmployeeSaveSuccess(null);
+      try {
+        const detail = await apiUpdateAcademyAssignmentDeadline(employeeId, assignmentId, deadline);
+        setSelectedEmployee(detail);
+        setEmployeeSaveSuccess('Continuing education deadline updated.');
+        await refetch();
+        return true;
+      } catch (err) {
+        const text = message(err, 'Failed to update continuing education deadline.');
+        setActionError(text);
+        setEmployeeSaveError(text);
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [refetch],
+  );
+
+  const getLessonPublishImpact = useCallback(async (lessonId: string) => {
+    try {
+      return await apiGetAcademyLessonPublishImpact(lessonId);
+    } catch {
+      return null;
+    }
+  }, []);
 
   return {
     programs: programsQ.data ?? [],
@@ -310,9 +420,15 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     selectedEmployee,
     isEmployeeLoading,
     employeeError,
+    employeeSaveError,
+    employeeSaveSuccess,
+    clearEmployeeSaveFeedback,
     selectEmployee,
     clearSelectedEmployee,
     setEmployeePrograms,
-    requireRetraining,
+    requireRequalification,
+    assignCELesson,
+    updateAssignmentDeadline,
+    getLessonPublishImpact,
   };
 }

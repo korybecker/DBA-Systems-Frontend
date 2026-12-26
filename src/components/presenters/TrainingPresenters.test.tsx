@@ -33,17 +33,28 @@ import type {
 
 const baseHome: AcademyHome = {
   training_required: true,
-  status: 'in_progress',
-  status_label: 'In Progress — 45%',
-  completion_percent: 45,
-  awaiting_configuration: false,
-  restricted: true,
+  qualification_required: true,
+  qualification_status: 'in_progress',
+  qualification_status_label: 'In Progress',
+  qualification_progress_percent: 45,
+  qualification_lessons_total: 10,
+  qualification_lessons_completed: 4,
   qualified: false,
   qualified_at: null,
-  retraining_required: false,
-  required_lessons: 10,
-  completed_lessons: 4,
+  requalification_required: false,
+  awaiting_configuration: false,
   configured: true,
+  restricted: true,
+  compliance_status: 'not_applicable',
+  compliance_status_label: 'Not Applicable',
+  ce_total_lessons: 0,
+  ce_completed_lessons: 0,
+  ce_outstanding_lessons: 0,
+  ce_overdue_lessons: 0,
+  ce_progress_percent: 0,
+  ce_upcoming_deadlines: [],
+  continuing_education: [],
+  training_display_label: 'Initial Training — 45%',
   resume_lesson_id: 'lesson-2',
   resume_program_id: 'program-1',
   programs: [
@@ -53,9 +64,19 @@ const baseHome: AcademyHome = {
       description: 'Core company knowledge.',
       display_order: 0,
       is_published: true,
+      is_ready_for_qualification: true,
       required_lessons: 10,
       completed_lessons: 4,
-      progress_percent: 40,
+      progress_percent: 45,
+      qualification_lessons: 10,
+      completed_qualification_lessons: 4,
+      qualification_progress_percent: 45,
+      continuing_education_lessons: 0,
+      completed_continuing_education_lessons: 0,
+      outstanding_continuing_education: 0,
+      overdue_continuing_education: 0,
+      optional_lessons: 1,
+      completed_optional_lessons: 0,
       status: 'in_progress',
       configured: true,
       units_completed: [
@@ -67,7 +88,27 @@ const baseHome: AcademyHome = {
       upcoming_units: [
         { id: 'unit-3', title: 'Organizational Structure', description: '', display_order: 2, lessons: [], status: 'upcoming' },
       ],
-      units: [],
+      units: [
+        {
+          id: 'unit-2',
+          title: 'Mission, Vision and Core Values',
+          description: '',
+          display_order: 1,
+          status: 'current',
+          lessons: [
+            {
+              id: 'lesson-2',
+              title: 'Essential Calling Procedures',
+              lesson_type: 'text',
+              requirement_type: 'qualification',
+              effective_requirement_type: 'qualification',
+              is_completed: false,
+              is_available: true,
+              is_locked: false,
+            },
+          ],
+        },
+      ],
       units_total: 3,
     },
   ],
@@ -79,7 +120,11 @@ const baseDetail: AcademyLessonDetail = {
   description: '',
   lesson_type: 'quiz',
   display_order: 0,
-  is_required: true,
+  requirement_type: 'qualification',
+  requirement_type_label: 'Qualification',
+  effective_requirement_type: 'qualification',
+  effective_requirement_type_label: 'Qualification',
+  qualification_retained: false,
   estimated_minutes: null,
   completion_requirement: 'pass_quiz',
   passing_score: 80,
@@ -87,7 +132,9 @@ const baseDetail: AcademyLessonDetail = {
   unit: { id: 'unit-1', title: 'Unit One', description: '', display_order: 0 },
   program: { id: 'program-1', title: 'Company Fundamentals', description: '' },
   is_published: true,
+  is_draft: false,
   preview: false,
+  read_only_preview: false,
   is_locked: false,
   lock_reason: null,
   is_available: true,
@@ -234,7 +281,7 @@ beforeEach(() => {
 });
 
 describe('TrainingHomePresenter', () => {
-  it('shows overall completion, program progress, units, status and resume action', () => {
+  it('shows qualification progress, outstanding requirements, program units and resume action', () => {
     render(
       <TrainingHomePresenter
         home={baseHome}
@@ -245,8 +292,10 @@ describe('TrainingHomePresenter', () => {
       />,
     );
     expect(screen.getByText('DBA Academy')).toBeInTheDocument();
-    expect(screen.getByText('Overall Required Training Completion')).toBeInTheDocument();
+    expect(screen.getByText('Initial Qualification')).toBeInTheDocument();
     expect(screen.getAllByText('45%').length).toBeGreaterThan(0);
+    expect(screen.getByText('Outstanding Qualification Requirements')).toBeInTheDocument();
+    expect(screen.getByText('Essential Calling Procedures')).toBeInTheDocument();
     expect(screen.getByText('Company Fundamentals')).toBeInTheDocument();
     expect(screen.getByText('Completed units:')).toBeInTheDocument();
     expect(screen.getByText('Current units:')).toBeInTheDocument();
@@ -263,11 +312,11 @@ describe('TrainingHomePresenter', () => {
       <TrainingHomePresenter
         home={{
           ...baseHome,
-          status: 'awaiting_configuration',
-          status_label: 'Awaiting Configuration',
-          completion_percent: 0,
-          required_lessons: 0,
-          completed_lessons: 0,
+          qualification_status: 'awaiting_configuration',
+          qualification_status_label: 'Awaiting Configuration',
+          qualification_progress_percent: 0,
+          qualification_lessons_total: 0,
+          qualification_lessons_completed: 0,
           configured: false,
           awaiting_configuration: true,
           resume_lesson_id: null,
@@ -281,6 +330,62 @@ describe('TrainingHomePresenter', () => {
     );
     expect(screen.getByTestId('training-awaiting-config')).toBeInTheDocument();
     expect(screen.getAllByText(/awaiting configuration/i).length).toBeGreaterThan(0);
+  });
+
+  it('shows qualified status with independent overdue continuing education', () => {
+    const overdueItem = {
+      assignment_id: 'a1',
+      lesson_id: 'ce-1',
+      program_id: 'program-1',
+      program_title: 'Company Fundamentals',
+      lesson_title: 'Updated SOP',
+      deadline_mode: 'fixed',
+      deadline_at: '2026-01-01T23:59:59+00:00',
+      training_state: 'overdue',
+      is_completed: false,
+      is_overdue: true,
+    };
+    render(
+      <TrainingHomePresenter
+        home={{
+          ...baseHome,
+          qualification_status: 'qualified',
+          qualification_status_label: 'Qualified',
+          qualification_progress_percent: 100,
+          qualified: true,
+          qualified_at: '2026-01-02T00:00:00+00:00',
+          restricted: false,
+          awaiting_configuration: false,
+          compliance_status: 'overdue',
+          compliance_status_label: 'Overdue',
+          ce_total_lessons: 1,
+          ce_completed_lessons: 0,
+          ce_outstanding_lessons: 1,
+          ce_overdue_lessons: 1,
+          ce_progress_percent: 0,
+          ce_upcoming_deadlines: [],
+          continuing_education: [overdueItem],
+          programs: [
+            {
+              ...baseHome.programs[0],
+              status: 'qualified',
+              qualification_progress_percent: 100,
+              completed_qualification_lessons: 10,
+              progress_percent: 100,
+              completed_lessons: 10,
+            },
+          ],
+        }}
+        isLoading={false}
+        error={null}
+        isAdmin={false}
+        refetch={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('training-qualified')).toBeInTheDocument();
+    expect(screen.getByTestId('training-compliance-card')).toHaveTextContent('Overdue');
+    expect(screen.getByTestId('overdue-assignments')).toHaveTextContent('Updated SOP');
+    expect(screen.getByTestId('training-review-note')).toBeInTheDocument();
   });
 });
 
@@ -322,13 +427,56 @@ describe('TrainingLessonPresenter quiz', () => {
         ],
       },
       lesson_completed: true,
-      training_status: { ...baseHome, status: 'completed', completed_lessons: 10 },
+      training_status: {
+        ...baseHome,
+        qualification_status: 'qualified',
+        qualification_status_label: 'Qualified',
+        qualified: true,
+        qualification_progress_percent: 100,
+        qualification_lessons_completed: 10,
+      },
     };
     rerender(<TrainingLessonPresenter {...lessonProps({ submitQuiz, quizResult })} />);
     expect(screen.getByTestId('quiz-result')).toBeInTheDocument();
     expect(screen.getByText(/Passed — 100%/)).toBeInTheDocument();
     expect(screen.getByText('Because it is the policy.')).toBeInTheDocument();
     expect(screen.getByTestId('retake-quiz-btn')).toBeInTheDocument();
+  });
+
+  it('renders read-only preview mode without submission or completion controls', () => {
+    render(
+      <TrainingLessonPresenter
+        {...lessonProps({
+          detail: {
+            ...baseDetail,
+            preview: true,
+            read_only_preview: true,
+            is_published: false,
+            is_draft: true,
+            content: {
+              ...(baseDetail.content as Record<string, unknown>),
+              questions: [
+                {
+                  id: 'q1',
+                  question_type: 'multiple_choice',
+                  prompt: 'What is the correct answer?',
+                  points: 1,
+                  options: [
+                    { id: 'o1', label: 'Correct' },
+                    { id: 'o2', label: 'Wrong' },
+                  ],
+                },
+              ],
+            },
+          },
+          previewMode: true,
+        })}
+      />,
+    );
+    expect(screen.getByTestId('lesson-preview-banner')).toHaveTextContent(/Read-only preview/i);
+    expect(screen.getByTestId('lesson-draft-badge')).toBeInTheDocument();
+    expect(screen.queryByTestId('submit-quiz-btn')).toBeNull();
+    expect(screen.getByTestId('lesson-preview-readonly')).toBeInTheDocument();
   });
 });
 
@@ -385,13 +533,20 @@ describe('AdminTeamPresenter training column', () => {
     claimed_lists: [{ id: 'list-1', name: 'Some Claimed List', list_type: 'PROSPECT' }],
     created_at: '2026-01-01T00:00:00+00:00',
     training_required: true,
-    training_status: 'in_progress' as const,
-    training_status_label: 'In Progress — 45%',
-    training_completion_percent: 45,
+    qualification_status: 'in_progress' as const,
+    qualification_status_label: 'In Progress',
+    qualification_progress_percent: 45,
+    qualification_lessons_total: 10,
+    qualification_lessons_completed: 4,
     training_qualified_at: null,
-    training_retraining_required: false,
-    training_awaiting_configuration: false,
-    training_restricted: true,
+    requalification_required: false,
+    awaiting_configuration: false,
+    restricted: true,
+    compliance_status: 'not_applicable' as const,
+    compliance_status_label: 'Not Applicable',
+    ce_outstanding_lessons: 0,
+    ce_overdue_lessons: 0,
+    training_display_label: 'Initial Training — 45%',
     assigned_program_ids: ['program-1'],
   };
 
@@ -406,11 +561,34 @@ describe('AdminTeamPresenter training column', () => {
     );
     expect(screen.queryByText('Claimed Lists')).toBeNull();
     expect(screen.getByText('Training')).toBeInTheDocument();
-    expect(screen.getByText('In Progress — 45%')).toBeInTheDocument();
+    expect(screen.getByText('Initial Training — 45%')).toBeInTheDocument();
     expect(screen.queryByText(/Some Claimed List/)).toBeNull();
 
     fireEvent.click(screen.getByTestId('training-status-emp-1'));
     expect(openTrainingDetail).toHaveBeenCalledWith(EMPLOYEE);
+  });
+
+  it('shows combined qualified and overdue status label from backend summary', () => {
+    render(
+      <AdminTeamPresenter
+        {...teamBaseProps}
+        employees={[
+          {
+            ...EMPLOYEE,
+            qualification_status: 'qualified',
+            qualification_status_label: 'Qualified',
+            training_qualified_at: '2026-01-02T00:00:00+00:00',
+            restricted: false,
+            compliance_status: 'overdue',
+            compliance_status_label: 'Overdue',
+            ce_overdue_lessons: 2,
+            ce_outstanding_lessons: 2,
+            training_display_label: 'Qualified — 2 Overdue Lessons',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText('Qualified — 2 Overdue Lessons')).toBeInTheDocument();
   });
 
   it('shows program enrollment checkboxes when creating an employee', async () => {
@@ -470,7 +648,7 @@ describe('Training restricted shell and auth gate', () => {
         is_demo: false,
         training_required: true,
         training_qualified_at: null,
-        training_retraining_required: false,
+        training_requalification_required: false,
         training_restricted: true,
         organization: null,
       },
@@ -536,10 +714,21 @@ describe('Training restricted shell and auth gate', () => {
       profile: profile({
         training_required: true,
         training_qualified_at: '2026-01-01T00:00:00+00:00',
-        training_retraining_required: false,
+        training_requalification_required: false,
         training_restricted: false,
       }),
     };
     expect(isTrainingRestricted.value).toBe(false);
+
+    authState.value = {
+      ...authState.value,
+      profile: profile({
+        training_required: true,
+        training_qualified_at: '2026-01-01T00:00:00+00:00',
+        training_requalification_required: true,
+        training_restricted: true,
+      }),
+    };
+    expect(isTrainingRestricted.value).toBe(true);
   });
 });

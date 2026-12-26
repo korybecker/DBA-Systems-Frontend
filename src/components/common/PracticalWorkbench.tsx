@@ -21,6 +21,8 @@ export interface PracticalWorkbenchProps {
   feedback: string | null;
   isBusy: boolean;
   isResetting: boolean;
+  /** Preview mode: shows the sandbox snapshot but disables every interaction. */
+  readOnly?: boolean;
   assessmentResult?: AcademyAssessmentResult | null;
   onAction: (actionKey: string, payload: Record<string, unknown>) => Promise<void>;
   onReset: () => Promise<void>;
@@ -44,6 +46,7 @@ export function PracticalWorkbench({
   feedback,
   isBusy,
   isResetting,
+  readOnly = false,
   assessmentResult,
   onAction,
   onReset,
@@ -88,7 +91,7 @@ export function PracticalWorkbench({
   const agentNameById = new Map(agents.map((agent) => [agent.id, agent.full_name]));
   const listNameById = new Map(lists.map((list) => [list.id, list.name]));
 
-  const disabled = isBusy || isResetting;
+  const disabled = isBusy || isResetting || readOnly;
   const exerciseLockedForActions = isExercise && isCompleted;
 
   const currentStepIndex = workspace.current_step_index ?? 0;
@@ -112,8 +115,18 @@ export function PracticalWorkbench({
   return (
     <div class="space-y-4" data-testid="practical-workbench">
       <Alert variant="info" testId="workbench-training-mode">
-        <strong>Training Mode</strong> — isolated practice workspace. All data here is dummy
-        sandbox data; no real calls, texts, emails, or production records are affected.
+        {readOnly ? (
+          <>
+            <strong>Preview Mode</strong> — read-only isolated sandbox snapshot. Practical
+            actions are disabled; no progress, assessment history, qualification records,
+            or production CRM data can be modified.
+          </>
+        ) : (
+          <>
+            <strong>Training Mode</strong> — isolated practice workspace. All data here is dummy
+            sandbox data; no real calls, texts, emails, or production records are affected.
+          </>
+        )}
       </Alert>
 
       {isExercise ? (
@@ -444,28 +457,30 @@ export function PracticalWorkbench({
         </CardBody>
       </Card>
 
-      <div class="flex flex-wrap gap-2">
-        {!isExercise && onSubmitAssessment && (
+      {!readOnly && (
+        <div class="flex flex-wrap gap-2">
+          {!isExercise && onSubmitAssessment && (
+            <Button
+              onClick={() => void onSubmitAssessment()}
+              loading={disabled}
+              disabled={disabled || !workspace.configured}
+              testId="submit-assessment-btn"
+            >
+              Submit Assessment
+            </Button>
+          )}
           <Button
-            onClick={() => void onSubmitAssessment()}
-            loading={disabled}
-            disabled={disabled || !workspace.configured}
-            testId="submit-assessment-btn"
+            variant="ghost"
+            outline
+            onClick={() => void onReset()}
+            loading={isResetting}
+            disabled={disabled}
+            testId="reset-workbench-btn"
           >
-            Submit Assessment
+            Reset Training Workspace
           </Button>
-        )}
-        <Button
-          variant="ghost"
-          outline
-          onClick={() => void onReset()}
-          loading={isResetting}
-          disabled={disabled}
-          testId="reset-workbench-btn"
-        >
-          Reset Training Workspace
-        </Button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
