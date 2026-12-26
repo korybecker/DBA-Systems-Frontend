@@ -49,7 +49,9 @@ export interface UseAcademyAdminResult {
   isLoading: boolean;
   error: string | null;
   actionError: string | null;
+  actionSuccess: string | null;
   clearActionError: () => void;
+  clearActionSuccess: () => void;
   isSaving: boolean;
   refetch: () => Promise<void>;
   createProgram: (payload: { title: string; description?: string }) => Promise<boolean>;
@@ -130,6 +132,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   );
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<AcademyEmployeeDetail | null>(null);
   const [isEmployeeLoading, setIsEmployeeLoading] = useState(false);
@@ -138,6 +141,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   const [employeeSaveSuccess, setEmployeeSaveSuccess] = useState<string | null>(null);
 
   const clearActionError = useCallback(() => setActionError(null), []);
+  const clearActionSuccess = useCallback(() => setActionSuccess(null), []);
   const clearEmployeeSaveFeedback = useCallback(() => {
     setEmployeeSaveError(null);
     setEmployeeSaveSuccess(null);
@@ -148,12 +152,14 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
   }, [programsQ.refetch, employeesQ.refetch]);
 
   const run = useCallback(
-    async (fn: () => Promise<void>, fallback: string): Promise<boolean> => {
+    async (fn: () => Promise<void>, fallback: string, successMessage?: string): Promise<boolean> => {
       setIsSaving(true);
       setActionError(null);
+      setActionSuccess(null);
       try {
         await fn();
         await refetch();
+        if (successMessage) setActionSuccess(successMessage);
         return true;
       } catch (err) {
         setActionError(message(err, fallback));
@@ -169,7 +175,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     (payload: { title: string; description?: string }) =>
       run(async () => {
         await apiCreateAcademyProgram(payload);
-      }, 'Failed to create program.'),
+      }, 'Failed to create program.', 'Program created.'),
     [run],
   );
 
@@ -186,7 +192,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     ) =>
       run(async () => {
         await apiUpdateAcademyProgram(programId, payload);
-      }, 'Failed to update program.'),
+      }, 'Failed to update program.', 'Program saved.'),
     [run],
   );
 
@@ -194,7 +200,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     (ids: string[]) =>
       run(async () => {
         await apiReorderAcademyPrograms(ids);
-      }, 'Failed to reorder programs.'),
+      }, 'Failed to reorder programs.', 'Program order saved.'),
     [run],
   );
 
@@ -207,7 +213,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     }) =>
       run(async () => {
         await apiCreateAcademyUnit(payload);
-      }, 'Failed to create unit.'),
+      }, 'Failed to create unit.', 'Unit created.'),
     [run],
   );
 
@@ -218,7 +224,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     ) =>
       run(async () => {
         await apiUpdateAcademyUnit(unitId, payload);
-      }, 'Failed to update unit.'),
+      }, 'Failed to update unit.', 'Unit saved.'),
     [run],
   );
 
@@ -226,7 +232,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     (ids: string[]) =>
       run(async () => {
         await apiReorderAcademyUnits(ids);
-      }, 'Failed to reorder units.'),
+      }, 'Failed to reorder units.', 'Unit order saved.'),
     [run],
   );
 
@@ -241,7 +247,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
         if (quiz && created.lesson_type === 'quiz') {
           await apiSetAcademyQuiz(created.id, quiz);
         }
-      }, 'Failed to create lesson.');
+      }, 'Failed to create lesson.', 'Lesson created.');
       return ok && Boolean(createdLessonId);
     },
     [run],
@@ -254,7 +260,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
         if (quiz && updated.lesson_type === 'quiz') {
           await apiSetAcademyQuiz(lessonId, quiz);
         }
-      }, 'Failed to update lesson.'),
+      }, 'Failed to update lesson.', 'Lesson saved.'),
     [run],
   );
 
@@ -262,7 +268,7 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     (ids: string[]) =>
       run(async () => {
         await apiReorderAcademyLessons(ids);
-      }, 'Failed to reorder lessons.'),
+      }, 'Failed to reorder lessons.', 'Lesson order saved.'),
     [run],
   );
 
@@ -405,7 +411,9 @@ export function useAcademyAdmin(): UseAcademyAdminResult {
     isLoading: programsQ.isLoading || employeesQ.isLoading,
     error: programsQ.error || employeesQ.error || null,
     actionError,
+    actionSuccess,
     clearActionError,
+    clearActionSuccess,
     isSaving,
     refetch,
     createProgram,

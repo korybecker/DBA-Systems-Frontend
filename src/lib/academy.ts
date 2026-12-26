@@ -85,6 +85,90 @@ export const LESSON_TYPE_LABELS: Record<AcademyLessonType, string> = {
   assessment: 'Practical Assessment',
 };
 
+/** Phase 2 completion activities (lesson_type drives backend enforcement). */
+export type AcademyCompletionActivity = 'manual' | 'quiz' | 'exercise' | 'assessment';
+
+export const COMPLETION_ACTIVITY_OPTIONS: Array<{
+  value: AcademyCompletionActivity;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: 'manual',
+    label: 'Manual completion',
+    description: 'The employee reviews the instructional material and acknowledges completion.',
+  },
+  {
+    value: 'quiz',
+    label: 'Pass a quiz',
+    description: 'The employee must pass the configured quiz; manual completion cannot bypass it.',
+  },
+  {
+    value: 'exercise',
+    label: 'Guided practical exercise',
+    description: 'The employee completes the guided steps in the isolated training sandbox.',
+  },
+  {
+    value: 'assessment',
+    label: 'Practical assessment',
+    description: 'The employee must satisfy every required outcome in the training sandbox.',
+  },
+];
+
+export const ACTIVITY_TO_LESSON_TYPE: Record<AcademyCompletionActivity, AcademyLessonType> = {
+  manual: 'text',
+  quiz: 'quiz',
+  exercise: 'exercise',
+  assessment: 'assessment',
+};
+
+export function lessonTypeToActivity(type: AcademyLessonType): AcademyCompletionActivity {
+  if (type === 'quiz' || type === 'exercise' || type === 'assessment') return type;
+  return 'manual';
+}
+
+export interface AcademyInstructionalVideo {
+  title: string;
+  url: string;
+}
+
+export interface AcademyDocumentReference {
+  title: string;
+  url: string;
+  instruction: string;
+}
+
+export interface AcademyInstructionalContent {
+  markdown: string;
+  videos: AcademyInstructionalVideo[];
+  documents: AcademyDocumentReference[];
+}
+
+export function normalizeInstructional(
+  input: AcademyInstructionalContent | null | undefined,
+): AcademyInstructionalContent {
+  return {
+    markdown: typeof input?.markdown === 'string' ? input.markdown : '',
+    videos: Array.isArray(input?.videos)
+      ? input.videos
+          .filter((item) => item && typeof item.url === 'string')
+          .map((item) => ({
+            title: typeof item.title === 'string' ? item.title : '',
+            url: item.url,
+          }))
+      : [],
+    documents: Array.isArray(input?.documents)
+      ? input.documents
+          .filter((item) => item && typeof item.url === 'string')
+          .map((item) => ({
+            title: typeof item.title === 'string' ? item.title : '',
+            url: item.url,
+            instruction: typeof item.instruction === 'string' ? item.instruction : '',
+          }))
+      : [],
+  };
+}
+
 /**
  * When true, api/client.ts adds `X-Training-Context: 1` so production CRM
  * endpoints route to the employee's isolated training sandbox. Set only while
@@ -209,10 +293,12 @@ export interface AcademyProgramSummary {
   resume_lesson_title?: string | null;
   resume_lesson_type?: string | null;
   resume_requirement_type?: RequirementType | string | null;
+  resume_unit_title?: string | null;
 }
 
 export interface AcademyHome {
   operator_id?: string;
+  display_name?: string;
   // Qualification (initial / renewed access gate)
   training_required: boolean;
   qualification_required: boolean;
@@ -242,6 +328,11 @@ export interface AcademyHome {
   programs_active?: number;
   resume_lesson_id: string | null;
   resume_program_id: string | null;
+  resume_program_title?: string | null;
+  resume_lesson_title?: string | null;
+  resume_unit_title?: string | null;
+  resume_lesson_type?: string | null;
+  resume_requirement_type?: RequirementType | string | null;
 }
 
 export interface AcademyProgramDetail {
@@ -456,6 +547,8 @@ export interface AcademyLessonDetail {
   previous_lesson: { id: string; title: string; lesson_type?: string; is_published?: boolean; is_draft?: boolean } | null;
   next_lesson: { id: string; title: string; lesson_type?: string; is_published?: boolean; is_draft?: boolean } | null;
   training_status: AcademyHome | null;
+  /** Phase 2 instructional material: Markdown, videos and documentation references. */
+  instructional?: AcademyInstructionalContent | null;
   // Polymorphic content by lesson type
   content?: string | AcademyVideoContent | AcademyReadingContent | AcademyQuizContent | Record<string, unknown>;
 }
@@ -541,6 +634,7 @@ export interface AcademyAdminLesson {
   created_at?: string;
   updated_at?: string;
   quiz_questions?: AcademyAdminQuizQuestion[];
+  instructional?: AcademyInstructionalContent | null;
 }
 
 export interface AcademyAdminUnit {
