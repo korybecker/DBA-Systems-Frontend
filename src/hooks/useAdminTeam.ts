@@ -16,13 +16,19 @@ import {
   apiGetAcademyAdminPrograms,
   apiGetAcademyAdminEmployee,
   apiSetAcademyEmployeePrograms,
-  apiRequireAcademyRetraining,
+  apiRequireAcademyRequalification,
+  apiAssignAcademyCELesson,
+  apiUpdateAcademyAssignmentDeadline,
   APIError,
   type EmployeeCreatePayload,
   type EmployeeUpdatePayload,
   type TeamEmployee,
 } from '../api/client';
-import type { AcademyAdminProgram, AcademyEmployeeDetail } from '../lib/academy';
+import type {
+  AcademyAdminProgram,
+  AcademyDeadlinePayload,
+  AcademyEmployeeDetail,
+} from '../lib/academy';
 import { authState } from '../lib/auth';
 import { useApiData } from './useApiData';
 
@@ -71,6 +77,8 @@ export interface UseAdminTeamResult {
   trainingDetail: AcademyEmployeeDetail | null;
   trainingDetailLoading: boolean;
   trainingDetailError: string | null;
+  trainingDetailSuccess: string | null;
+  clearTrainingDetailFeedback: () => void;
   openTrainingDetail: (employee: TeamEmployee) => Promise<void>;
   closeTrainingDetail: () => void;
   setEmployeeTrainingPrograms: (
@@ -78,7 +86,17 @@ export interface UseAdminTeamResult {
     programIds: string[],
     trainingRequired: boolean,
   ) => Promise<boolean>;
-  requireEmployeeRetraining: (employeeId: string) => Promise<boolean>;
+  requireEmployeeRequalification: (employeeId: string, confirm: boolean) => Promise<boolean>;
+  assignEmployeeCELesson: (
+    employeeId: string,
+    lessonId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
+  updateEmployeeAssignmentDeadline: (
+    employeeId: string,
+    assignmentId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
 }
 
 export function useAdminTeam(): UseAdminTeamResult {
@@ -100,6 +118,7 @@ export function useAdminTeam(): UseAdminTeamResult {
   const [trainingDetail, setTrainingDetail] = useState<AcademyEmployeeDetail | null>(null);
   const [trainingDetailLoading, setTrainingDetailLoading] = useState(false);
   const [trainingDetailError, setTrainingDetailError] = useState<string | null>(null);
+  const [trainingDetailSuccess, setTrainingDetailSuccess] = useState<string | null>(null);
 
   // Org telephony settings. Defaults to enabled so the toggles never render
   // off while their settings row is still loading.
@@ -289,8 +308,14 @@ export function useAdminTeam(): UseAdminTeamResult {
     [refetch],
   );
 
+  const clearTrainingDetailFeedback = useCallback(() => {
+    setTrainingDetailError(null);
+    setTrainingDetailSuccess(null);
+  }, []);
+
   const openTrainingDetail = useCallback(async (employee: TeamEmployee) => {
     setTrainingDetailError(null);
+    setTrainingDetailSuccess(null);
     setTrainingDetailLoading(true);
     try {
       const detail = await apiGetAcademyAdminEmployee(employee.id);
@@ -307,24 +332,27 @@ export function useAdminTeam(): UseAdminTeamResult {
   const closeTrainingDetail = useCallback(() => {
     setTrainingDetail(null);
     setTrainingDetailError(null);
+    setTrainingDetailSuccess(null);
   }, []);
 
   const setEmployeeTrainingPrograms = useCallback(
     async (employeeId: string, programIds: string[], trainingRequired: boolean) => {
       setIsUpdating(true);
       setTrainingDetailError(null);
+      setTrainingDetailSuccess(null);
       try {
         const detail = await apiSetAcademyEmployeePrograms(employeeId, {
           program_ids: programIds,
           training_required: trainingRequired,
         });
         setTrainingDetail(detail);
+        setTrainingDetailSuccess('Training assignments saved.');
         await refetch();
         return true;
       } catch (err) {
-        setTrainingDetailError(
-          err instanceof APIError ? err.message : 'Failed to update training assignments.',
-        );
+        const text =
+          err instanceof APIError ? err.message : 'Failed to update training assignments.';
+        setTrainingDetailError(text);
         return false;
       } finally {
         setIsUpdating(false);
@@ -333,19 +361,78 @@ export function useAdminTeam(): UseAdminTeamResult {
     [refetch],
   );
 
-  const requireEmployeeRetraining = useCallback(
-    async (employeeId: string) => {
+  const requireEmployeeRequalification = useCallback(
+    async (employeeId: string, confirm: boolean) => {
       setIsUpdating(true);
       setTrainingDetailError(null);
+      setTrainingDetailSuccess(null);
       try {
-        const detail = await apiRequireAcademyRetraining(employeeId);
+        const detail = await apiRequireAcademyRequalification(employeeId, undefined, confirm);
         setTrainingDetail(detail);
+        setTrainingDetailSuccess('Requalification is now required for this employee.');
         await refetch();
         return true;
       } catch (err) {
-        setTrainingDetailError(
-          err instanceof APIError ? err.message : 'Failed to require retraining.',
+        const text =
+          err instanceof APIError ? err.message : 'Failed to require requalification.';
+        setTrainingDetailError(text);
+        return false;
+      } finally {
+        setIsUpdating(false);
+      }
+    },
+    [refetch],
+  );
+
+  const assignEmployeeCELesson = useCallback(
+    async (employeeId: string, lessonId: string, deadline: AcademyDeadlinePayload) => {
+      setIsUpdating(true);
+      setTrainingDetailError(null);
+      setTrainingDetailSuccess(null);
+      try {
+        const detail = await apiAssignAcademyCELesson(employeeId, {
+          lesson_id: lessonId,
+          ...deadline,
+        });
+        setTrainingDetail(detail);
+        setTrainingDetailSuccess('Continuing education lesson assigned.');
+        await refetch();
+        return true;
+      } catch (err) {
+        const text =
+          err instanceof APIError
+            ? err.message
+            : 'Failed to assign continuing education lesson.';
+        setTrainingDetailError(text);
+        return false;
+      } finally {
+        setIsUpdating(false);
+      }
+    },
+    [refetch],
+  );
+
+  const updateEmployeeAssignmentDeadline = useCallback(
+    async (employeeId: string, assignmentId: string, deadline: AcademyDeadlinePayload) => {
+      setIsUpdating(true);
+      setTrainingDetailError(null);
+      setTrainingDetailSuccess(null);
+      try {
+        const detail = await apiUpdateAcademyAssignmentDeadline(
+          employeeId,
+          assignmentId,
+          deadline,
         );
+        setTrainingDetail(detail);
+        setTrainingDetailSuccess('Continuing education deadline updated.');
+        await refetch();
+        return true;
+      } catch (err) {
+        const text =
+          err instanceof APIError
+            ? err.message
+            : 'Failed to update continuing education deadline.';
+        setTrainingDetailError(text);
         return false;
       } finally {
         setIsUpdating(false);
@@ -390,9 +477,13 @@ export function useAdminTeam(): UseAdminTeamResult {
     trainingDetail,
     trainingDetailLoading,
     trainingDetailError,
+    trainingDetailSuccess,
+    clearTrainingDetailFeedback,
     openTrainingDetail,
     closeTrainingDetail,
     setEmployeeTrainingPrograms,
-    requireEmployeeRetraining,
+    requireEmployeeRequalification,
+    assignEmployeeCELesson,
+    updateEmployeeAssignmentDeadline,
   };
 }

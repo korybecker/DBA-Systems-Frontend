@@ -48,14 +48,22 @@ export interface OperatorProfile {
   /** Tenant-isolated read-only demo organization: sample data only,
    *  calling/texting/emailing disabled (mirrors core.deps.require_not_demo). */
   is_demo?: boolean;
-  /** DBA Academy mandatory onboarding / qualification state. */
+  /** DBA Academy qualification state (determines production access). */
   training_required?: boolean;
   training_qualified_at?: string | null;
-  training_retraining_required?: boolean;
+  training_requalification_required?: boolean;
   training_restricted?: boolean;
-  training_status?: string;
-  training_completion_percent?: number;
   training_awaiting_configuration?: boolean;
+  qualification_status?: string;
+  qualification_status_label?: string;
+  qualification_progress_percent?: number;
+  qualification_lessons_total?: number;
+  qualification_lessons_completed?: number;
+  /** Continuing education compliance (never restricts production access). */
+  compliance_status?: string;
+  compliance_status_label?: string;
+  ce_outstanding_lessons?: number;
+  ce_overdue_lessons?: number;
   organization: {
     id: string;
     name: string;
@@ -114,25 +122,35 @@ export const isDemo = computed(
     authState.value.profile?.organization?.is_demo === true,
 );
 
-// DBA Academy onboarding restriction: new employees with incomplete required
-// training are confined to /training until qualified. The backend enforces the
-// same rule on every protected API; this drives the frontend redirect/route
-// guard. Admins are never restricted.
+// DBA Academy qualification restriction: new employees with incomplete
+// qualification training are confined to /training until qualified. The
+// backend enforces the same rule on every protected API; this drives the
+// frontend redirect/route guard. Admins are never restricted and continuing
+// education never restricts. The backend remains authoritative.
 export const isTrainingRestricted = computed(() => {
   const profile = authState.value.profile;
   if (!profile) return false;
   if (profile.role === 'admin') return false;
   if (profile.training_restricted === true) return true;
   if (profile.training_required !== true) return false;
-  return !profile.training_qualified_at || profile.training_retraining_required === true;
+  return (
+    !profile.training_qualified_at ||
+    profile.training_requalification_required === true
+  );
 });
 
 export const trainingAwaitingConfiguration = computed(
-  () => authState.value.profile?.training_awaiting_configuration === true,
+  () =>
+    authState.value.profile?.training_awaiting_configuration === true ||
+    authState.value.profile?.qualification_status === 'awaiting_configuration',
 );
 
 export const trainingStatus = computed(
-  () => authState.value.profile?.training_status ?? 'not_required',
+  () => authState.value.profile?.qualification_status ?? 'not_required',
+);
+
+export const trainingComplianceStatus = computed(
+  () => authState.value.profile?.compliance_status ?? 'not_applicable',
 );
 
 // Team-performance surfaces (mirrors core.deps.require_manager_or_admin):

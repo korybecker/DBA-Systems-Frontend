@@ -18,7 +18,11 @@ import type {
   AcademyReadingContent,
   AcademyVideoContent,
 } from '../../lib/academy';
-import { LESSON_TYPE_LABELS } from '../../lib/academy';
+import {
+  CE_STATE_LABELS,
+  LESSON_TYPE_LABELS,
+  REQUIREMENT_TYPE_LABELS,
+} from '../../lib/academy';
 import { AcademyMarkdown } from '../common/AcademyMarkdown';
 import { PracticalWorkbench } from '../common/PracticalWorkbench';
 import {
@@ -50,6 +54,15 @@ export interface TrainingLessonPresenterProps {
   resetWorkspace: () => Promise<void>;
   submitAssessment: () => Promise<void>;
   clearAssessmentResult: () => void;
+  /** True when rendered inside the read-only administrator Preview Mode. */
+  previewMode?: boolean;
+}
+
+function formatDeadline(value: string | null | undefined): string {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString();
 }
 
 function asVideo(content: unknown): AcademyVideoContent {
@@ -93,6 +106,7 @@ function QuizRunner({
   quizResult,
   isBusy,
   actionError,
+  readOnly = false,
   onSubmit,
   onClearResult,
 }: {
@@ -101,6 +115,7 @@ function QuizRunner({
   quizResult: AcademyQuizSubmitResult | null;
   isBusy: boolean;
   actionError: string | null;
+  readOnly?: boolean;
   onSubmit: (answers: Array<{ question_id: string; selected_option_ids: string[] }>) => Promise<void>;
   onClearResult: () => void;
 }) {
@@ -148,8 +163,18 @@ function QuizRunner({
         </Card>
       )}
       <Alert variant="info">
-        Passing score: <strong>{quiz.passing_score}%</strong>. You can retake the quiz if you do not
-        pass. Correct answers are only revealed after you submit an attempt.
+        {readOnly ? (
+          <>
+            Preview Mode — questions are shown for inspection only. Passing score:{' '}
+            <strong>{quiz.passing_score}%</strong>. Answers cannot be submitted and correct
+            answers are not exposed.
+          </>
+        ) : (
+          <>
+            Passing score: <strong>{quiz.passing_score}%</strong>. You can retake the quiz if you do not
+            pass. Correct answers are only revealed after you submit an attempt.
+          </>
+        )}
       </Alert>
 
       {actionError && (
@@ -196,7 +221,7 @@ function QuizRunner({
                             type={inputType}
                             name={`quiz-${lessonId}-${question.id}`}
                             checked={checked}
-                            disabled={isBusy}
+                            disabled={isBusy || readOnly}
                             onChange={() =>
                               isMultiple
                                 ? toggleMultiple(question.id, option.id)
@@ -239,7 +264,7 @@ function QuizRunner({
         </div>
       )}
 
-      {quizResult ? (
+      {!readOnly && (quizResult ? (
         <Card testId="quiz-result">
           <CardBody>
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -287,7 +312,7 @@ function QuizRunner({
             Submit Quiz
           </Button>
         )
-      )}
+      ))}
 
       {quiz.attempts.length > 0 && (
         <Card>
@@ -332,6 +357,7 @@ export function TrainingLessonPresenter({
   resetWorkspace,
   submitAssessment,
   clearAssessmentResult,
+  previewMode = false,
 }: TrainingLessonPresenterProps) {
   if (isLoading) {
     return (
@@ -346,20 +372,35 @@ export function TrainingLessonPresenter({
   if (error || !detail) {
     return (
       <div data-testid="training-lesson-page">
-        <PageHeader title="Training Lesson" />
+        <PageHeader title={previewMode ? 'Lesson Preview' : 'Training Lesson'} />
         <Alert variant="error" className="mt-6" role="alert" testId="lesson-error">
           {error || 'Training lesson not found.'}
         </Alert>
         <div class="mt-4">
-          <Link href="/training">
-            <Button variant="ghost" outline>Back to Academy</Button>
+          <Link href={previewMode ? '/training/admin' : '/training'}>
+            <Button variant="ghost" outline>
+              {previewMode ? 'Back to Academy Administration' : 'Back to Academy'}
+            </Button>
           </Link>
         </div>
       </div>
     );
   }
 
+  const readOnlyPreview = Boolean(detail.read_only_preview || previewMode);
   const typeLabel = LESSON_TYPE_LABELS[detail.lesson_type] ?? detail.lesson_type;
+  const effectiveRequirement =
+    detail.effective_requirement_type ?? detail.requirement_type ?? 'optional';
+  const requirementLabel =
+    detail.effective_requirement_type_label ??
+    REQUIREMENT_TYPE_LABELS[effectiveRequirement as keyof typeof REQUIREMENT_TYPE_LABELS] ??
+    effectiveRequirement;
+  const lessonHrefBase = readOnlyPreview
+    ? '/training/admin/preview/lessons/'
+    : '/training/lessons/';
+  const programHref = readOnlyPreview
+    ? `/training/admin/preview/programs/${detail.program.id}`
+    : `/training/programs/${detail.program.id}`;
   const isPractical = detail.lesson_type === 'exercise' || detail.lesson_type === 'assessment';
   const video = detail.lesson_type === 'video' ? asVideo(detail.content) : null;
   const reading = detail.lesson_type === 'reading' ? asReading(detail.content) : null;
@@ -373,15 +414,16 @@ export function TrainingLessonPresenter({
         : 'Mark Lesson Complete';
 
   const showAcknowledge =
+    !readOnlyPreview &&
     !detail.is_completed &&
     (detail.lesson_type === 'text' || detail.lesson_type === 'video' || detail.lesson_type === 'reading');
 
   return (
     <div data-testid="training-lesson-page">
       <div class="mb-3">
-        <Link href={`/training/programs/${detail.program.id}`}>
+        <Link href={programHref}>
           <Button variant="ghost" size="sm" outline>
-            ← Back to {detail.program.title}
+            ← Back to {readOnlyPreview ? `${detail.program.title} (Preview)` : detail.program.title}
           </Button>
         </Link>
       </div>
@@ -396,21 +438,83 @@ export function TrainingLessonPresenter({
         actions={
           <div class="flex flex-wrap items-center gap-2">
             <Badge variant="ghost">{typeLabel}</Badge>
-            {detail.is_completed ? (
-              <Badge variant="success" testId="lesson-completed-badge">Completed</Badge>
-            ) : detail.in_progress ? (
-              <Badge variant="info">In Progress</Badge>
-            ) : (
-              <Badge variant="neutral">Not Started</Badge>
+            {effectiveRequirement !== 'optional' && (
+              <Badge
+                variant={
+                  effectiveRequirement === 'qualification'
+                    ? 'primary'
+                    : effectiveRequirement === 'continuing_education'
+                      ? 'info'
+                      : 'ghost'
+                }
+                testId="lesson-requirement-badge"
+              >
+                {detail.requirement_type === 'qualification' &&
+                effectiveRequirement === 'continuing_education'
+                  ? 'Continuing Education (assigned)'
+                  : requirementLabel}
+              </Badge>
             )}
+            {detail.qualification_retained && (
+              <Badge variant="success" size="sm">
+                Qualification Retained
+              </Badge>
+            )}
+            {readOnlyPreview && detail.is_published === false && (
+              <Badge variant="warning" testId="lesson-draft-badge">
+                Draft
+              </Badge>
+            )}
+            {!readOnlyPreview && detail.is_overdue && (
+              <Badge variant="error" testId="lesson-overdue-badge">
+                Overdue
+              </Badge>
+            )}
+            {!readOnlyPreview &&
+              (detail.is_completed ? (
+                <Badge variant="success" testId="lesson-completed-badge">Completed</Badge>
+              ) : detail.in_progress ? (
+                <Badge variant="info">In Progress</Badge>
+              ) : (
+                <Badge variant="neutral">Not Started</Badge>
+              ))}
           </div>
         }
       />
 
-      {detail.preview && (
+      {readOnlyPreview ? (
         <Alert variant="warning" className="mt-4" role="status" testId="lesson-preview-banner">
-          Administrator preview{detail.is_published ? '' : ' of an unpublished draft'}. If you are
+          <strong>Preview Mode</strong> — read-only preview of{' '}
+          {detail.is_published ? 'published' : 'draft'} content. Progress, assessment
+          history, qualification records and production CRM data cannot be modified.
+        </Alert>
+      ) : detail.preview ? (
+        <Alert variant="warning" className="mt-4" role="status" testId="lesson-preview-banner">
+          Administrator view{detail.is_published ? '' : ' of an unpublished draft'}. If you are
           previewing unpublished content, it does not appear to employees or count toward training.
+        </Alert>
+      ) : null}
+
+      {!readOnlyPreview && detail.assignment_id && (
+        <Alert
+          variant={detail.is_overdue ? 'error' : 'info'}
+          className="mt-4"
+          role="status"
+          testId="lesson-deadline-banner"
+        >
+          Continuing education deadline:{' '}
+          <strong>{formatDeadline(detail.deadline_at)}</strong>
+          {detail.is_overdue
+            ? ' — Overdue. Complete this lesson to clear the overdue status; production access is unaffected.'
+            : detail.training_state === 'completed'
+              ? ' — Completed.'
+              : '.'}
+          {detail.training_state
+            ? ` Status: ${
+                CE_STATE_LABELS[detail.training_state as keyof typeof CE_STATE_LABELS] ??
+                detail.training_state
+              }.`
+            : ''}
         </Alert>
       )}
 
@@ -513,6 +617,7 @@ export function TrainingLessonPresenter({
             quizResult={quizResult}
             isBusy={isBusy}
             actionError={actionError}
+            readOnly={readOnlyPreview}
             onSubmit={submitQuiz}
             onClearResult={clearQuizResult}
           />
@@ -524,13 +629,17 @@ export function TrainingLessonPresenter({
             feedback={practicalFeedback}
             isBusy={isBusy}
             isResetting={isResetting}
+            readOnly={readOnlyPreview}
             assessmentResult={assessmentResult}
-            onAction={submitAction}
+            onAction={readOnlyPreview ? async () => {} : submitAction}
             onReset={async () => {
+              if (readOnlyPreview) return;
               clearAssessmentResult();
               await resetWorkspace();
             }}
-            onSubmitAssessment={submitAssessment}
+            onSubmitAssessment={
+              readOnlyPreview ? undefined : submitAssessment
+            }
           />
         )}
 
@@ -542,7 +651,12 @@ export function TrainingLessonPresenter({
       </div>
 
       {/* Completion state / required activity action */}
-      {detail.is_completed ? (
+      {readOnlyPreview ? (
+        <Alert variant="info" className="mt-6" testId="lesson-preview-readonly">
+          Preview Mode is active. Lesson completion actions are disabled and no training
+          records are modified.
+        </Alert>
+      ) : detail.is_completed ? (
         <Alert variant="success" className="mt-6" testId="lesson-completion-state">
           Completed
           {detail.completion.completed_at
@@ -582,9 +696,14 @@ export function TrainingLessonPresenter({
       <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-base-300 pt-4">
         <div>
           {detail.previous_lesson ? (
-            <Link href={`/training/lessons/${detail.previous_lesson.id}`}>
+            <Link href={`${lessonHrefBase}${detail.previous_lesson.id}`}>
               <Button variant="ghost" outline size="sm" testId="previous-lesson-btn">
                 ← {detail.previous_lesson.title}
+                {readOnlyPreview &&
+                detail.previous_lesson.is_published === false &&
+                !/draft/i.test(detail.previous_lesson.title)
+                  ? ' (Draft)'
+                  : ''}
               </Button>
             </Link>
           ) : (
@@ -593,13 +712,19 @@ export function TrainingLessonPresenter({
         </div>
         <div>
           {detail.next_lesson ? (
-            <Link href={`/training/lessons/${detail.next_lesson.id}`}>
+            <Link href={`${lessonHrefBase}${detail.next_lesson.id}`}>
               <Button variant="ghost" outline size="sm" testId="next-lesson-btn">
-                {detail.next_lesson.title} →
+                {detail.next_lesson.title}
+                {readOnlyPreview &&
+                detail.next_lesson.is_published === false &&
+                !/draft/i.test(detail.next_lesson.title)
+                  ? ' (Draft)'
+                  : ''}{' '}
+                →
               </Button>
             </Link>
           ) : (
-            <Link href={`/training/programs/${detail.program.id}`}>
+            <Link href={programHref}>
               <Button variant="ghost" outline size="sm">
                 Back to Program
               </Button>

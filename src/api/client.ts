@@ -55,6 +55,7 @@ import type {
   AcademyAdminProgram,
   AcademyAdminUnit,
   AcademyAssessmentResult,
+  AcademyDeadlinePayload,
   AcademyEmployeeDetail,
   AcademyEmployeeTrainingRow,
   AcademyHome,
@@ -62,8 +63,10 @@ import type {
   AcademyPracticalActionResult,
   AcademyPracticalWorkspace,
   AcademyProgramDetail,
+  AcademyPublishImpact,
   AcademyQuizSubmitResult,
-  TrainingStatusSlug,
+  ComplianceStatusSlug,
+  QualificationStatusSlug,
 } from '../lib/academy';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
@@ -767,15 +770,22 @@ export interface TeamEmployee {
   manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
   created_at: string;
-  // DBA Academy training / qualification status (Team Management column).
+  // DBA Academy qualification + continuing education compliance (Team column).
   training_required?: boolean;
-  training_status?: TrainingStatusSlug;
-  training_status_label?: string;
-  training_completion_percent?: number;
+  qualification_status?: QualificationStatusSlug;
+  qualification_status_label?: string;
+  qualification_progress_percent?: number;
+  qualification_lessons_total?: number;
+  qualification_lessons_completed?: number;
   training_qualified_at?: string | null;
-  training_retraining_required?: boolean;
-  training_awaiting_configuration?: boolean;
-  training_restricted?: boolean;
+  requalification_required?: boolean;
+  awaiting_configuration?: boolean;
+  restricted?: boolean;
+  compliance_status?: ComplianceStatusSlug;
+  compliance_status_label?: string;
+  ce_outstanding_lessons?: number;
+  ce_overdue_lessons?: number;
+  training_display_label?: string;
   assigned_program_ids?: string[];
 }
 
@@ -804,10 +814,10 @@ export interface EmployeeUpdatePayload {
   receives_inbound_calls?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */
   manager_id?: string | null;
-  /** DBA Academy program assignment / retraining controls. */
+  /** DBA Academy program assignment / requalification controls. */
   program_ids?: string[];
   training_required?: boolean;
-  require_retraining?: boolean;
+  require_requalification?: boolean;
 }
 
 /**
@@ -4200,8 +4210,13 @@ export async function apiCreateAcademyProgram(payload: {
   description?: string;
   display_order?: number;
   is_published?: boolean;
+  is_ready_for_qualification?: boolean;
 }): Promise<AcademyAdminProgram> {
-  return post<AcademyAdminProgram>('/api/training/admin/programs', payload);
+  return postWithProblemDetail<AcademyAdminProgram>(
+    '/api/training/admin/programs',
+    payload,
+    'Failed to create training program',
+  );
 }
 
 export async function apiUpdateAcademyProgram(
@@ -4212,11 +4227,13 @@ export async function apiUpdateAcademyProgram(
     display_order?: number;
     is_published?: boolean;
     is_archived?: boolean;
+    is_ready_for_qualification?: boolean;
   },
 ): Promise<AcademyAdminProgram> {
-  return patch<AcademyAdminProgram>(
+  return patchWithProblemDetail<AcademyAdminProgram>(
     `/api/training/admin/programs/${encodeURIComponent(programId)}`,
     payload,
+    'Failed to update training program',
   );
 }
 
@@ -4263,7 +4280,12 @@ export interface AcademyLessonAdminPayload {
   completion_requirement?: string | null;
   passing_score?: number | null;
   prerequisite_lesson_id?: string | null;
-  is_required?: boolean;
+  requirement_type?: 'qualification' | 'continuing_education' | 'optional';
+  deadline_mode?: 'none' | 'fixed' | 'relative';
+  deadline_date?: string | null;
+  deadline_days?: number | null;
+  assign_to_future_enrollees?: boolean;
+  assign_to_current_enrollees?: boolean;
   is_published?: boolean;
   is_archived?: boolean;
   estimated_minutes?: number | null;
@@ -4272,16 +4294,29 @@ export interface AcademyLessonAdminPayload {
 export async function apiCreateAcademyLesson(
   payload: AcademyLessonAdminPayload & { unit_id: string; title: string },
 ): Promise<AcademyAdminLesson> {
-  return post<AcademyAdminLesson>('/api/training/admin/lessons', payload);
+  return postWithProblemDetail<AcademyAdminLesson>(
+    '/api/training/admin/lessons',
+    payload,
+    'Failed to create lesson',
+  );
 }
 
 export async function apiUpdateAcademyLesson(
   lessonId: string,
   payload: AcademyLessonAdminPayload,
 ): Promise<AcademyAdminLesson> {
-  return patch<AcademyAdminLesson>(
+  return patchWithProblemDetail<AcademyAdminLesson>(
     `/api/training/admin/lessons/${encodeURIComponent(lessonId)}`,
     payload,
+    'Failed to update lesson',
+  );
+}
+
+export async function apiGetAcademyLessonPublishImpact(
+  lessonId: string,
+): Promise<AcademyPublishImpact> {
+  return get<AcademyPublishImpact>(
+    `/api/training/admin/lessons/${encodeURIComponent(lessonId)}/publish-impact`,
   );
 }
 
@@ -4338,12 +4373,63 @@ export async function apiSetAcademyEmployeePrograms(
   );
 }
 
-export async function apiRequireAcademyRetraining(
+export async function apiRequireAcademyRequalification(
   employeeId: string,
   note?: string,
+  confirm = true,
 ): Promise<AcademyEmployeeDetail> {
-  return post<AcademyEmployeeDetail>(
-    `/api/training/admin/employees/${encodeURIComponent(employeeId)}/require-retraining`,
-    note ? { note } : {},
+  return postWithProblemDetail<AcademyEmployeeDetail>(
+    `/api/training/admin/employees/${encodeURIComponent(employeeId)}/require-requalification`,
+    { confirm, ...(note ? { note } : {}) },
+    'Failed to require requalification',
+  );
+}
+
+export async function apiAssignAcademyCELesson(
+  employeeId: string,
+  payload: { lesson_id: string } & AcademyDeadlinePayload,
+): Promise<AcademyEmployeeDetail> {
+  return postWithProblemDetail<AcademyEmployeeDetail>(
+    `/api/training/admin/employees/${encodeURIComponent(employeeId)}/assignments`,
+    payload,
+    'Failed to assign continuing education lesson',
+  );
+}
+
+export async function apiUpdateAcademyAssignmentDeadline(
+  employeeId: string,
+  assignmentId: string,
+  payload: AcademyDeadlinePayload,
+): Promise<AcademyEmployeeDetail> {
+  return patchWithProblemDetail<AcademyEmployeeDetail>(
+    `/api/training/admin/employees/${encodeURIComponent(employeeId)}/assignments/${encodeURIComponent(assignmentId)}`,
+    payload,
+    'Failed to update continuing education deadline',
+  );
+}
+
+// Read-only administrator preview mode (reuses student-facing payload shapes)
+
+export async function apiGetAcademyPreviewProgram(
+  programId: string,
+): Promise<AcademyProgramDetail> {
+  return get<AcademyProgramDetail>(
+    `/api/training/admin/programs/${encodeURIComponent(programId)}/preview`,
+  );
+}
+
+export async function apiGetAcademyPreviewLesson(
+  lessonId: string,
+): Promise<AcademyLessonDetail> {
+  return get<AcademyLessonDetail>(
+    `/api/training/admin/lessons/${encodeURIComponent(lessonId)}/preview`,
+  );
+}
+
+export async function apiGetAcademyPreviewWorkspace(
+  lessonId: string,
+): Promise<AcademyPracticalWorkspace> {
+  return get<AcademyPracticalWorkspace>(
+    `/api/training/admin/lessons/${encodeURIComponent(lessonId)}/preview/workspace`,
   );
 }

@@ -14,7 +14,7 @@ import type {
   TeamEmployee,
   TeamRole,
 } from '../../api/client';
-import type { AcademyEmployeeDetail } from '../../lib/academy';
+import type { AcademyDeadlinePayload, AcademyEmployeeDetail } from '../../lib/academy';
 import { AcademyEmployeeDetailModal } from './TrainingAdminPresenter';
 import {
   Alert,
@@ -70,6 +70,8 @@ interface AdminTeamPresenterProps {
   trainingDetail?: AcademyEmployeeDetail | null;
   trainingDetailLoading?: boolean;
   trainingDetailError?: string | null;
+  trainingDetailSuccess?: string | null;
+  clearTrainingDetailFeedback?: () => void;
   openTrainingDetail?: (employee: TeamEmployee) => void;
   closeTrainingDetail?: () => void;
   setEmployeeTrainingPrograms?: (
@@ -77,7 +79,17 @@ interface AdminTeamPresenterProps {
     programIds: string[],
     trainingRequired: boolean,
   ) => Promise<boolean>;
-  requireEmployeeRetraining?: (employeeId: string) => Promise<boolean>;
+  requireEmployeeRequalification?: (employeeId: string, confirm: boolean) => Promise<boolean>;
+  assignEmployeeCELesson?: (
+    employeeId: string,
+    lessonId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
+  updateEmployeeAssignmentDeadline?: (
+    employeeId: string,
+    assignmentId: string,
+    deadline: AcademyDeadlinePayload,
+  ) => Promise<boolean>;
 }
 
 // Display metadata per role value (mirrors the backend role vocabulary).
@@ -114,28 +126,33 @@ function trainingStatusMeta(employee: TeamEmployee): {
   label: string;
   variant: 'success' | 'warning' | 'info' | 'neutral' | 'error' | 'ghost';
 } {
-  const status = employee.training_status
-    ?? (employee.training_required ? 'awaiting_configuration' : 'not_required');
-  const percent = employee.training_completion_percent ?? 0;
-  switch (status) {
-    case 'not_required':
-      return { label: 'Not Required', variant: 'ghost' };
-    case 'awaiting_configuration':
-      return { label: 'Awaiting Configuration', variant: 'warning' };
-    case 'not_started':
-      return { label: 'Not Started', variant: 'neutral' };
-    case 'in_progress':
-      return { label: `In Progress — ${percent}%`, variant: 'info' };
-    case 'completed':
-      return { label: 'Completed', variant: 'success' };
-    case 'retraining_required':
-      return { label: 'Retraining Required', variant: 'error' };
-    default:
-      return {
-        label: employee.training_status_label || String(status),
-        variant: 'neutral',
-      };
+  const label =
+    employee.training_display_label ||
+    (employee.qualification_status === 'qualified'
+      ? 'Qualified — Up to Date'
+      : employee.qualification_status === 'awaiting_configuration'
+        ? 'Awaiting Configuration'
+        : employee.qualification_status === 'requalification_required'
+          ? 'Requalification Required'
+          : employee.qualification_status === 'not_required' || !employee.qualification_status
+            ? 'Not Required'
+            : `Initial Training — ${employee.qualification_progress_percent ?? 0}%`);
+  if (
+    employee.compliance_status === 'overdue' ||
+    employee.qualification_status === 'requalification_required'
+  ) {
+    return { label, variant: 'error' };
   }
+  if (employee.qualification_status === 'awaiting_configuration') {
+    return { label, variant: 'warning' };
+  }
+  if (employee.qualification_status === 'qualified') {
+    return { label, variant: employee.compliance_status === 'outstanding' ? 'info' : 'success' };
+  }
+  if (employee.qualification_status === 'not_required') {
+    return { label, variant: employee.compliance_status === 'outstanding' ? 'info' : 'ghost' };
+  }
+  return { label, variant: 'info' };
 }
 
 function trainingCell(
@@ -146,7 +163,7 @@ function trainingCell(
   const content = (
     <span class="inline-flex flex-col items-start gap-1">
       <Badge variant={meta.variant} size="sm">{meta.label}</Badge>
-      {employee.training_status === 'completed' && employee.training_qualified_at && (
+      {employee.qualification_status === 'qualified' && employee.training_qualified_at && (
         <span class="text-xs text-base-content/60">
           Qualified {new Date(employee.training_qualified_at).toLocaleDateString()}
         </span>
@@ -241,10 +258,14 @@ export function AdminTeamPresenter({
   trainingDetail = null,
   trainingDetailLoading = false,
   trainingDetailError = null,
+  trainingDetailSuccess = null,
+  clearTrainingDetailFeedback,
   openTrainingDetail,
   closeTrainingDetail,
   setEmployeeTrainingPrograms,
-  requireEmployeeRetraining,
+  requireEmployeeRequalification,
+  assignEmployeeCELesson,
+  updateEmployeeAssignmentDeadline,
 }: AdminTeamPresenterProps) {
   // ── Create Employee modal form state ─────────────────────────────────────
   const [firstName, setFirstName] = useState('');
@@ -326,10 +347,7 @@ export function AdminTeamPresenter({
       setEditBuyerAccess(editingEmployee.buyer_dialer_access ?? false);
       setEditManagerId(editingEmployee.manager_id ?? '');
       setEditProgramIds(editingEmployee.assigned_program_ids ?? []);
-      setEditTrainingRequired(
-        editingEmployee.training_required ??
-          Boolean(editingEmployee.training_status && editingEmployee.training_status !== 'not_required'),
-      );
+      setEditTrainingRequired(Boolean(editingEmployee.training_required));
     }
   }, [editingEmployee]);
 
@@ -877,7 +895,7 @@ export function AdminTeamPresenter({
               </div>
             )}
             <Toggle
-              label="Mandatory DBA Academy training required"
+              label="Require qualification for production access"
               checked={editTrainingRequired}
               onChange={setEditTrainingRequired}
               disabled={isUpdating}
@@ -885,8 +903,9 @@ export function AdminTeamPresenter({
               className="mt-2"
             />
             <p class="text-xs text-base-content/60 mt-1">
-              Adding a program to an existing employee requires completion before production access
-              is granted. Use the Training column to view details or require retraining.
+              Assigning programs does not restrict production access or revoke an existing
+              qualification. Use the Training column to view details, adjust continuing
+              education deadlines or explicitly require requalification.
             </p>
           </div>
 
@@ -906,7 +925,7 @@ export function AdminTeamPresenter({
           <span class="loading loading-spinner loading-lg text-primary"></span>
         </div>
       )}
-      {trainingDetailError && (
+      {trainingDetailError && !trainingDetail && (
         <Alert variant="error" className="mt-4" role="alert">
           {trainingDetailError}
         </Alert>
@@ -915,6 +934,9 @@ export function AdminTeamPresenter({
         <AcademyEmployeeDetailModal
           detail={trainingDetail}
           isSaving={isUpdating}
+          saveError={trainingDetailError}
+          saveSuccess={trainingDetailSuccess}
+          onClearFeedback={clearTrainingDetailFeedback}
           onClose={closeTrainingDetail}
           onSavePrograms={(programIds, trainingRequired) =>
             setEmployeeTrainingPrograms
@@ -925,9 +947,23 @@ export function AdminTeamPresenter({
                 )
               : Promise.resolve(false)
           }
-          onRequireRetraining={() =>
-            requireEmployeeRetraining
-              ? requireEmployeeRetraining(trainingDetail.employee.id)
+          onRequireRequalification={(confirm) =>
+            requireEmployeeRequalification
+              ? requireEmployeeRequalification(trainingDetail.employee.id, confirm)
+              : Promise.resolve(false)
+          }
+          onAssignCELesson={(lessonId, deadline) =>
+            assignEmployeeCELesson
+              ? assignEmployeeCELesson(trainingDetail.employee.id, lessonId, deadline)
+              : Promise.resolve(false)
+          }
+          onUpdateAssignmentDeadline={(assignmentId, deadline) =>
+            updateEmployeeAssignmentDeadline
+              ? updateEmployeeAssignmentDeadline(
+                  trainingDetail.employee.id,
+                  assignmentId,
+                  deadline,
+                )
               : Promise.resolve(false)
           }
         />
