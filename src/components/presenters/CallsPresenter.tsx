@@ -28,7 +28,9 @@ import {
 } from '../../lib/calls';
 import type { UseCallsResult } from '../../hooks/useCalls';
 import type { UseCallbackWorkspaceResult } from '../../hooks/useCallbackWorkspace';
+import type { UseCallOutcomeEditorResult } from '../../hooks/useCallOutcomeEditor';
 import { CallbackWorkspace } from './CallbackWorkspace';
+import { PostCallForm } from '../common/PostCallForm';
 import {
   Alert,
   Badge,
@@ -38,11 +40,15 @@ import {
   CardBody,
   DataTable,
   EmptyState,
+  FormField,
+  LoadingBlock,
+  Modal,
   PageHeader,
   Pagination,
   SelectInput,
   TableEmptyRow,
   TableLoadingRow,
+  TextArea,
   TextInput,
 } from '../ui';
 import { CallsDetailsPanel } from './CallsDetailsPanel';
@@ -154,6 +160,17 @@ function CallsTable({
               <td>
                 <div class="flex flex-wrap items-center gap-1">
                   <ResultBadge item={item} />
+                  {item.business_outcome_label &&
+                    item.result_code !== item.business_outcome_label && (
+                      <Badge variant="info" size="xs" testId={`call-outcome-${item.id}`}>
+                        {item.business_outcome_label}
+                      </Badge>
+                    )}
+                  {item.outcome_state === 'required' && (
+                    <Badge variant="warning" size="xs">
+                      Outcome required
+                    </Badge>
+                  )}
                   {item.open_obligation_state && (
                     <Badge variant="warning" size="xs">
                       Callback
@@ -315,9 +332,11 @@ function NeedsCallbackTable({
 export function CallsPresenter({
   calls,
   callbacks,
+  outcomeEditor,
 }: {
   calls: UseCallsResult;
   callbacks?: UseCallbackWorkspaceResult;
+  outcomeEditor?: UseCallOutcomeEditorResult;
 }) {
   const profile = authState.value.profile;
   const role = profile?.role;
@@ -380,6 +399,27 @@ export function CallsPresenter({
               />
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              {!calls.isCallbackView && (
+                <Button
+                  variant={calls.outcomeState === 'required' ? 'warning' : 'ghost'}
+                  outline={calls.outcomeState !== 'required'}
+                  size="sm"
+                  onClick={() =>
+                    calls.setOutcomeStateFilter?.(
+                      calls.outcomeState === 'required' ? '' : 'required',
+                    )
+                  }
+                  data-testid="calls-filter-outcome-required"
+                >
+                  Outcome required
+                  <Badge variant="neutral" size="xs" className="ml-1">
+                    {Number(
+                      (calls.data as { outcome_required_count?: number } | null)
+                        ?.outcome_required_count ?? 0,
+                    )}
+                  </Badge>
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -532,6 +572,22 @@ export function CallsPresenter({
               )}
 
               {!calls.isCallbackView && (
+                <FilterLabel label="Outcome status">
+                  <SelectInput
+                    value={calls.outcomeState}
+                    onChange={(e: any) => calls.setOutcomeStateFilter?.(e.currentTarget.value)}
+                    aria-label="Outcome status"
+                    data-testid="calls-filter-outcome-state"
+                  >
+                    <option value="">Any outcome state</option>
+                    <option value="required">Outcome required</option>
+                    <option value="recorded">Outcome recorded</option>
+                    <option value="not_required">No outcome required</option>
+                  </SelectInput>
+                </FilterLabel>
+              )}
+
+              {!calls.isCallbackView && (
                 <FilterLabel label="Resolution status">
                   <SelectInput
                     value={calls.resolutionStatus}
@@ -639,11 +695,124 @@ export function CallsPresenter({
                   onClose={calls.clearSelection}
                   onReviewForwarded={callbacks?.reviewForwardedCall}
                   forwardActionBusy={callbacks?.actionBusy}
+                  onRecordOutcome={outcomeEditor?.openRecord}
+                  onCorrectOutcome={outcomeEditor?.openCorrect}
                 />
               </div>
             </>
           )}
         </div>
+      )}
+
+      {outcomeEditor && outcomeEditor.mode && (
+        <Modal
+          open={!!outcomeEditor.mode}
+          onClose={outcomeEditor.close}
+          title={
+            outcomeEditor.mode === 'record'
+              ? `Record outcome — ${outcomeEditor.call?.contact_name || 'Call'}`
+              : `Correct outcome — ${outcomeEditor.call?.contact_name || 'Call'}`
+          }
+          maxWidth="2xl"
+          className="text-left"
+          testId="call-outcome-modal"
+          lockClose={outcomeEditor.correctionSubmitting}
+        >
+          {outcomeEditor.loading && !outcomeEditor.context ? (
+            <LoadingBlock message="Loading post-call details…" />
+          ) : outcomeEditor.error ? (
+            <Alert variant="error" className="text-sm">
+              {outcomeEditor.error}
+            </Alert>
+          ) : outcomeEditor.mode === 'record' && outcomeEditor.context ? (
+            <PostCallForm
+              context={outcomeEditor.context}
+              surface="backfill"
+              operators={outcomeEditor.operators}
+              onSubmitted={() => outcomeEditor.handleRecorded()}
+              onCancel={outcomeEditor.close}
+            />
+          ) : outcomeEditor.mode === 'correct' && outcomeEditor.context ? (
+            <div className="space-y-3">
+              <div className="text-sm text-base-content/70">
+                Current outcome:{' '}
+                <span className="font-medium">
+                  {outcomeEditor.context.business_outcome
+                    ? outcomeEditor.outcomeLabels[outcomeEditor.context.business_outcome]
+                    : 'None'}
+                </span>
+                {outcomeEditor.context.outcome_recorded_by_operator_id
+                  ? ' · recorded employee outcome'
+                  : outcomeEditor.context.business_outcome_source
+                    ? ` · ${outcomeEditor.context.business_outcome_source} outcome`
+                    : ''}
+              </div>
+              <FormField label="Corrected outcome">
+                <SelectInput
+                  value={outcomeEditor.correctionOutcome}
+                  onChange={(e: any) =>
+                    outcomeEditor.setCorrectionOutcome(e.currentTarget.value)
+                  }
+                  data-testid="correction-outcome"
+                >
+                  <option value="">Select outcome…</option>
+                  {outcomeEditor.outcomeOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </SelectInput>
+              </FormField>
+              {outcomeEditor.correctionNeedsMeaningfulConfirm && (
+                <label className="label cursor-pointer justify-start gap-2 py-1">
+                  <input
+                    type="checkbox"
+                    className="checkbox checkbox-sm checkbox-primary"
+                    checked={outcomeEditor.correctionMeaningful}
+                    onChange={(e: any) =>
+                      outcomeEditor.setCorrectionMeaningful(!!e.target.checked)
+                    }
+                    data-testid="correction-meaningful"
+                  />
+                  <span className="label-text text-sm">
+                    This was a substantive conversation (record a meaningful interaction)
+                  </span>
+                </label>
+              )}
+              <FormField label="Correction reason (required)">
+                <TextArea
+                  className="bg-base-200 text-sm min-h-16 w-full"
+                  rows={2}
+                  value={outcomeEditor.correctionReason}
+                  onInput={(e: any) =>
+                    outcomeEditor.setCorrectionReason(e.currentTarget.value)
+                  }
+                  data-testid="correction-reason"
+                />
+              </FormField>
+              {outcomeEditor.correctionError && (
+                <Alert variant="error" className="text-sm">
+                  {outcomeEditor.correctionError}
+                </Alert>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" size="sm" onClick={outcomeEditor.close}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!outcomeEditor.canSubmitCorrection}
+                  loading={outcomeEditor.correctionSubmitting}
+                  onClick={outcomeEditor.submitCorrection}
+                  data-testid="correction-submit"
+                >
+                  Save correction
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
       )}
 
       {calls.isRestricted && calls.filterOptions?.contact_types?.length === 0 && (

@@ -11,6 +11,7 @@ import { useEffect } from 'preact/hooks';
 import { useSearch } from 'wouter-preact';
 import { useCalls } from '../../hooks/useCalls';
 import { useCallbackWorkspace } from '../../hooks/useCallbackWorkspace';
+import { useCallOutcomeEditor } from '../../hooks/useCallOutcomeEditor';
 import { useVoice } from '../../hooks/useVoice';
 import { CallsPresenter } from '../presenters/CallsPresenter';
 import { pendingCallbackScheduleContext } from '../../hooks/callbackPromptContext';
@@ -19,6 +20,7 @@ export function CallsContainer() {
   const calls = useCalls();
   const voice = useVoice();
   const callbacks = useCallbackWorkspace(voice);
+  const outcomeEditor = useCallOutcomeEditor(calls.refetch);
   const search = useSearch();
 
   useEffect(() => {
@@ -56,5 +58,5 @@ export function CallsContainer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
-  return <CallsPresenter calls={calls} callbacks={callbacks} />;
+  return <CallsPresenter calls={calls} callbacks={callbacks} outcomeEditor={outcomeEditor} />;
 }

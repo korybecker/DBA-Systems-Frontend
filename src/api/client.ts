@@ -67,6 +67,12 @@ import type {
   ObligationDetail,
 } from '../lib/calls';
 import type {
+  OutstandingOutcomesResponse,
+  PostCallContext,
+  PostCallOutcomeResponse,
+  PostCallOutcomeSubmitPayload,
+} from '../lib/postCall';
+import type {
   AcademyActionCatalog,
   AcademyAdminLesson,
   AcademyAdminProgram,
@@ -244,10 +250,18 @@ async function getNoStore<T>(path: string): Promise<T> {
 }
 
 /** POST with a JSON body that parses a JSON response. */
-async function post<T>(path: string, body?: unknown): Promise<T> {
+async function post<T>(
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     method: 'POST',
-    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    headers: {
+      ...authHeaders(),
+      'Content-Type': 'application/json',
+      ...(extraHeaders || {}),
+    },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   return handleResponse<T>(response);
@@ -1573,7 +1587,8 @@ export async function apiSearchBuyers(search: string): Promise<Buyer[]> {
 /**
  * Update an existing event: notes, event_time (reschedule), or an explicit
  * lifecycle status ('Completed' for finished meetings/calls, 'Canceled' for
- * called-off ones, 'Pending' to reopen). Status changes never trash the event.
+ * called-off ones, 'No Show' for missed appointments, 'Pending' to reopen).
+ * Status changes never trash the event.
  */
 export async function apiUpdateEvent(eventId: string, updates: {
   notes?: string;
@@ -1762,6 +1777,7 @@ export async function apiPostMockCall(
   buyerId: string | null = null,
   callbackObligationId: string | null = null,
   toNumber: string | null = null,
+  dialMode: 'queue' | 'adhoc' | 'direct' = 'queue',
 ): Promise<{
   call_sid: string;
   id: string;
@@ -1779,13 +1795,20 @@ export async function apiPostMockCall(
     buyer_id: buyerId,
     callback_obligation_id: callbackObligationId,
     to_number: toNumber,
+    dial_mode: dialMode,
   });
 }
 
 /** Simulated provider call-end for dev mock calls (releases confirmed reservation). */
-export async function apiEndMockCall(callSid: string): Promise<{ status: string; call_sid: string }> {
-  return post<{ status: string; call_sid: string }>(
-    `/api/twilio/mock-call/${encodeURIComponent(callSid)}/end`,
+export async function apiEndMockCall(
+  callSid: string,
+  simulatedResult?: 'no_answer' | 'voicemail' | 'busy' | 'failed' | null,
+): Promise<{ status: string; call_sid: string; call_id?: string; outcome?: any }> {
+  const query = simulatedResult
+    ? `?simulated_result=${encodeURIComponent(simulatedResult)}`
+    : '';
+  return post<{ status: string; call_sid: string; call_id?: string; outcome?: any }>(
+    `/api/twilio/mock-call/${encodeURIComponent(callSid)}/end${query}`,
   );
 }
 
@@ -1872,6 +1895,56 @@ export async function apiListNeedsCallback(
 ): Promise<NeedsCallbackResponse> {
   return get<NeedsCallbackResponse>(
     `/api/calls/needs-callback${toQuery(params as Record<string, any>)}`,
+  );
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// POST-CALL OUTCOMES (Phase 2D)
+// ═════════════════════════════════════════════════════════════════════════════
+
+/** GET /api/post-call/context — contact, relationship, callback, outcome permissions. */
+export async function apiGetPostCallContext(params: {
+  callId?: string | null;
+  callSid?: string | null;
+}): Promise<PostCallContext> {
+  return get<PostCallContext>(
+    `/api/post-call/context${toQuery({ call_id: params.callId, call_sid: params.callSid })}`,
+  );
+}
+
+/** GET /api/post-call/outstanding — required outcomes still awaiting classification. */
+export async function apiGetOutstandingOutcomes(limit = 25): Promise<OutstandingOutcomesResponse> {
+  return get<OutstandingOutcomesResponse>(
+    `/api/post-call/outstanding${toQuery({ limit })}`,
+  );
+}
+
+/** POST /api/post-call/outcomes — coordinated transactional post-call submission. */
+export async function apiSubmitPostCallOutcome(
+  payload: PostCallOutcomeSubmitPayload,
+  submissionId: string,
+): Promise<PostCallOutcomeResponse> {
+  return post<PostCallOutcomeResponse>(
+    '/api/post-call/outcomes',
+    payload,
+    { 'Idempotency-Key': submissionId },
+  );
+}
+
+/** POST /api/post-call/calls/{call_id}/correction — audited outcome correction. */
+export async function apiCorrectPostCallOutcome(
+  callId: string,
+  payload: {
+    business_outcome: string;
+    reason: string;
+    meaningful_confirmed?: boolean;
+  },
+  submissionId: string,
+): Promise<PostCallOutcomeResponse> {
+  return post<PostCallOutcomeResponse>(
+    `/api/post-call/calls/${encodeURIComponent(callId)}/correction`,
+    payload,
+    { 'Idempotency-Key': submissionId },
   );
 }
 

@@ -218,7 +218,9 @@ export interface LeadBoardResponse {
  * backend/db/connection.py and VALID_EVENT_STATUSES in backend/events/schemas.py.
  * Update every copy together.
  */
-export type EventStatus = 'Pending' | 'Completed' | 'Canceled';
+export type EventStatus = 'Pending' | 'Completed' | 'Canceled' | 'No Show';
+
+export type EventPurpose = 'follow_up' | 'appointment' | 'callback';
 
 export interface CalendarDayItem {
   id: string;
@@ -264,6 +266,15 @@ export interface CalendarDayItem {
   recurrence_times?: Record<string, string> | null;
   recurrence_until?: string | null;
   recurrence_canceled_at?: string | null;
+  // Phase 2D appointment/outcome attribution (migration 102).
+  event_purpose?: EventPurpose | string | null;
+  source_call_log_id?: string | null;
+  booked_by_operator_id?: string | null;
+  booked_by_operator_name?: string | null;
+  booked_at?: string | null;
+  rescheduled_at?: string | null;
+  reschedule_count?: number | null;
+  no_show_at?: string | null;
 }
 
 export interface CalendarResponse {

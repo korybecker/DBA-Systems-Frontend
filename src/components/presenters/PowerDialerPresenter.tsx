@@ -6,6 +6,7 @@
  * dispositions — built on the unified ui/ primitives.
  */
 
+import type { ComponentChildren } from 'preact';
 import type { BuyerIntelligence, Lead } from '../../lib/types';
 import type { CampaignList } from '../../api/client';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
@@ -15,7 +16,6 @@ import { BuyerDialerQualificationPanel } from './BuyerDialerQualificationPanel';
 import { BuyerDialerBuyBoxPanel } from './BuyerDialerBuyBoxPanel';
 import type { BuyerQualificationDraft } from './BuyerQualificationForm';
 import type { BuyerPayload, BuyerBuyBox, BuyerBuyBoxPayload } from '../../lib/types';
-import { AGENT_NO_ANSWER_COUNT_CAP, BUYER_NO_ANSWER_COUNT_CAP } from '../../api/client';
 import { CallButton } from '../common/CallButton';
 import { CampaignListPicker } from '../common/CampaignListPicker';
 import { customAgentLists } from '../../lib/campaignLists';
@@ -99,9 +99,15 @@ export interface PowerDialerPresenterProps {
 
   callStatus?: CallStatus;
   isMuted?: boolean;
+  isMock?: boolean;
   onCall?: (phoneNumber: string) => void;
   onHangup?: () => void;
+  onSimulateNoAnswer?: () => void;
   onToggleMute?: () => void;
+  /** Phase 2D unified post-call panel replaces legacy disposition strip. */
+  outcomePending?: boolean;
+  autoOutcomeNotice?: string | null;
+  postCallPanel?: ComponentChildren;
 
   onNotesChange: (notes: string) => void;
   onDisposition: (leadId: string, newStage: string) => void;
@@ -235,17 +241,25 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, queueMode = 'shared', onQueueModeChange, ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, queueMode = 'shared', onQueueModeChange,
+    ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal,
+    onCallAgain, onVerifyContact, onOpenOfferModal,
+    onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, isMock = false, onCall, onHangup, onSimulateNoAnswer, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward,
+    autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties,
+    selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen,
+    newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity,
+    hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showFollowUp = true,
+    outcomePending = false, autoOutcomeNotice = null, postCallPanel = null,
+    agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage,
+    emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange,
+    onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage,
+    personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList,
+    onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits,
+    isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null,
+    onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError,
+    onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
-
-  // The No Answer action is hidden once an agent or buyer reaches the
-  // monotonic attempt cap: the caller must schedule a follow-up (Nurture),
-  // move the contact to Call Again, or trash instead, so the redial queue
-  // terminates. Prospect lists never carry the count.
-  const noAnswerAtCap = isBuyerEntity
-    ? (currentLead?.no_answer_count ?? 0) >= BUYER_NO_ANSWER_COUNT_CAP
-    : !!isAgentList && (currentLead?.no_answer_count ?? 0) >= AGENT_NO_ANSWER_COUNT_CAP;
 
   // ── Loading State ──────────────────────────────────────────
   if (loading) {
@@ -724,6 +738,19 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                         <span class="leading-none" aria-hidden="true">🛑</span>
                         <span class="leading-none">End ({callStatus === 'connected' ? 'Live' : callStatus})</span>
                       </Button>
+                      {isMock && onSimulateNoAnswer && (
+                        <Button
+                          variant="ghost"
+                          outline
+                          size="md"
+                          className="flex-1 lg:flex-none leading-none"
+                          onClick={onSimulateNoAnswer}
+                          data-testid="mock-simulate-no-answer"
+                          title="Dev mock only: simulate a reliable provider No Answer result"
+                        >
+                          Mock: No Answer
+                        </Button>
+                      )}
                       {onToggleKeypad && (
                         <Button
                           variant={isKeypadOpen ? 'neutral' : 'ghost'}
@@ -935,11 +962,28 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
             />
           )}
 
-          {actionSuccessMessage ? (
-            <div class="flex flex-col gap-2">
-              <Alert variant="success" icon={false} className="text-sm font-semibold py-2">
-                ✅ {actionSuccessMessage}
-              </Alert>
+          {autoOutcomeNotice && (
+            <Alert variant="success" icon={false} className="text-sm font-semibold py-2" testId="auto-outcome-notice">
+              {autoOutcomeNotice}
+            </Alert>
+          )}
+
+          {outcomePending ? (
+            <div data-testid="power-dialer-post-call">{postCallPanel}</div>
+          ) : (
+            <>
+              {actionSuccessMessage && (
+                <div class="flex flex-col gap-2">
+                  <Alert variant="success" icon={false} className="text-sm font-semibold py-2">
+                    {actionSuccessMessage}
+                  </Alert>
+                  <div class="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={onNextLead}>
+                      Next Lead ➔
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div class="flex flex-wrap gap-2">
                 {showFollowUp && (
                   <Button
@@ -951,151 +995,70 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                     Follow-up
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  onClick={onNextLead}
-                >
-                  Next Lead ➔
-                </Button>
+                {onCallAgain && !adHoc && (
+                  <Button
+                    variant="neutral"
+                    outline
+                    size="sm"
+                    onClick={() => onCallAgain(currentLead.id)}
+                    title="Move to the Call Again list for an employee re-dial."
+                  >
+                    Call Again
+                  </Button>
+                )}
+                {isBuyerEntity && onSendBuyerToActiveDeals && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => onSendBuyerToActiveDeals(currentLead.id)}
+                    disabled={isBuyerInActiveDeals}
+                    title={
+                      isBuyerInActiveDeals
+                        ? 'This buyer relationship is already Active.'
+                        : 'Set the buyer relationship to Active (does not qualify the buyer).'
+                    }
+                    data-testid="send-to-active-deals-btn"
+                  >
+                    {isBuyerInActiveDeals ? 'Relationship Active' : 'Set Relationship Active'}
+                  </Button>
+                )}
+                {showOfferTools && !isBuyerList && onOpenOfferModal && (
+                  <Button variant="success" size="sm" onClick={onOpenOfferModal}>
+                    ⚡ Send Cash Offer
+                  </Button>
+                )}
+                {showOfferTools && !isBuyerList && onRecordVerbalOffer && (
+                  <Button
+                    variant="success"
+                    outline
+                    size="sm"
+                    onClick={() => onRecordVerbalOffer(isAgentList ? (selectedPropertyId || '') : currentLead.id)}
+                    loading={!!isRecordingVerbalOffer}
+                    disabled={verbalOfferDisabled}
+                    title={isAgentList && !selectedPropertyId ? 'Select or add a property to record the verbal offer' : undefined}
+                  >
+                    {verbalOfferGiven ? '✓ Verbal Offer Given' : 'Verbal Offer Given'}
+                  </Button>
+                )}
+                {isBuyerList ? (
+                  onQualifyBuyer && (
+                    <Button size="sm" onClick={() => onQualifyBuyer(currentLead.id)}>
+                      Qualify to Buyer
+                    </Button>
+                  )
+                ) : showOfferTools ? (
+                  isAgentList ? (
+                    <Button size="sm" onClick={() => onQualifyToLead?.()}>
+                      Qualify to Lead
+                    </Button>
+                  ) : (
+                    <Button size="sm" onClick={() => onDisposition(currentLead.id, 'Ingested')}>
+                      Qualify to Lead
+                    </Button>
+                  )
+                ) : null}
               </div>
-            </div>
-          ) : (
-            <div class="flex flex-wrap gap-2">
-              {showFollowUp && (
-                <Button
-                  variant="warning"
-                  outline
-                  size="sm"
-                  onClick={() => onOpenFollowUpModal(currentLead.id)}
-                >
-                  Follow-up
-                </Button>
-              )}
-              {onNurture && (
-                <Button
-                  variant="warning"
-                  outline
-                  size="sm"
-                  onClick={() => onNurture(currentLead.id)}
-                  title={
-                    isAgentList || isBuyerEntity
-                      ? 'Explicitly set the relationship status to Nurture (independent of follow-ups).'
-                      : 'Move to Nurture without scheduling a follow-up.'
-                  }
-                >
-                  Nurture
-                </Button>
-              )}
-              {onCallAgain && !adHoc && (
-                <Button
-                  variant="neutral"
-                  outline
-                  size="sm"
-                  onClick={() => onCallAgain(currentLead.id)}
-                  title="Move to the Call Again list for an employee re-dial."
-                >
-                  Call Again
-                </Button>
-              )}
-              {isBuyerEntity && onSendBuyerToActiveDeals && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => onSendBuyerToActiveDeals(currentLead.id)}
-                  disabled={isBuyerInActiveDeals}
-                  title={
-                    isBuyerInActiveDeals
-                      ? 'This buyer relationship is already Active.'
-                      : 'Set the buyer relationship to Active (does not qualify the buyer).'
-                  }
-                  data-testid="send-to-active-deals-btn"
-                >
-                  {isBuyerInActiveDeals ? 'Relationship Active' : 'Set Relationship Active'}
-                </Button>
-              )}
-              {showOfferTools && !isBuyerList && onOpenOfferModal && (
-                <Button
-                  variant="success"
-                  size="sm"
-                  onClick={onOpenOfferModal}
-                >
-                  ⚡ Send Cash Offer
-                </Button>
-              )}
-              {/* Verbal offers are property-level records. Prospect mode
-                  records on the lead being dialed; agent mode records on the
-                  selected property lead — the same target as the cash-offer
-                  modal. The backend enforces one per lead regardless of
-                  entry point (dialer or lead-details page). Buyer-intent
-                  leads never receive seller offer actions. */}
-              {showOfferTools && !isBuyerList && onRecordVerbalOffer && (
-                <Button
-                  variant="success"
-                  outline
-                  size="sm"
-                  onClick={() => onRecordVerbalOffer(isAgentList ? (selectedPropertyId || '') : currentLead.id)}
-                  loading={!!isRecordingVerbalOffer}
-                  disabled={verbalOfferDisabled}
-                  title={isAgentList && !selectedPropertyId ? 'Select or add a property to record the verbal offer' : undefined}
-                >
-                  {verbalOfferGiven
-                    ? '✓ Verbal Offer Given'
-                    : 'Verbal Offer Given'}
-                </Button>
-              )}
-              {/* Buyer qualification is intentionally outside showOfferTools:
-                  seller offers stay admin/manager-only, but buyer sourcing is
-                  an employee task and the API is prospect-scope gated. */}
-              {isBuyerList ? (
-                onQualifyBuyer && (
-                  <Button
-                    size="sm"
-                    onClick={() => onQualifyBuyer(currentLead.id)}
-                  >
-                    Qualify to Buyer
-                  </Button>
-                )
-              ) : showOfferTools ? (
-                isAgentList ? (
-                  <Button
-                    size="sm"
-                    onClick={() => onQualifyToLead?.()}
-                  >
-                    Qualify to Lead
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    onClick={() => onDisposition(currentLead.id, 'Ingested')}
-                  >
-                    Qualify to Lead
-                  </Button>
-                )
-              ) : null}
-              {!adHoc && !noAnswerAtCap && (
-                <Button
-                  variant="neutral"
-                  outline
-                  size="sm"
-                  onClick={() => onNoAnswer(currentLead.id)}
-                >
-                  No Answer
-                </Button>
-              )}
-              {/* Trash the entity (soft-delete) — the trash page is where
-                  dead leads/agents land, and the container's confirm() gate
-                  guards against accidental taps mid-dialing. */}
-              {showDead && (
-                <Button
-                  variant="error"
-                  outline
-                  size="sm"
-                  onClick={() => onDead(currentLead.id)}
-                >
-                  Dead
-                </Button>
-              )}
-            </div>
+            </>
           )}
         </CardBody>
       </Card>

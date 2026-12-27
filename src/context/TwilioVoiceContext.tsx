@@ -22,6 +22,7 @@ import { getOperatorUsername, isDemo } from '../lib/auth';
 import {
   apiCheckCommunicationEligibility,
   apiGetTwilioToken,
+  apiGetPostCallContext,
   apiKeepCallbackOutstanding,
   apiLookupCaller,
   apiReleaseCallbackReservation,
@@ -32,6 +33,13 @@ import {
   apiSetPresence,
   apiSetPresenceOnUnload,
 } from '../api/client';
+import { POST_CALL_OUTCOME_LABELS } from '../lib/postCall';
+import {
+  notifyPostCallChanged,
+  openPostCallPrompt,
+  postCallNotice,
+  powerDialerEndedCall,
+} from '../lib/postCallQueue';
 
 export const TwilioVoiceContext = createContext<TwilioVoiceContextType | null>(null);
 
@@ -94,9 +102,12 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
   // observable for dev/tests instead of being a silent no-op.
   const [sentDigits, setSentDigits] = useState<string[]>([]);
   const [lastCallSid, setLastCallSid] = useState<string | null>(null);
+  const [isMock, setIsMock] = useState(false);
   const [callbackPrompt, setCallbackPrompt] = useState<CallbackPostCallPrompt | null>(null);
   const pendingOutboundCallbackRef = useRef<{ obligationId: string; connected: boolean; label?: string } | null>(null);
   const pendingInboundCallbackRef = useRef<{ obligationId: string; callSid: string | null; label?: string } | null>(null);
+  const callOptionsRef = useRef<CallOptions>({});
+  const callConnectedRef = useRef(false);
 
   // Persistent WebRTC refs (prevents re-triggering re-renders or breaking calls)
   const deviceRef = useRef<Device | null>(null);
@@ -275,6 +286,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
 
         if (mock) {
           mockModeRef.current = true;
+          setIsMock(true);
           setStatus('ready');
           setErrorMessage(null);
           reportOnline();
@@ -433,6 +445,83 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     }
   };
 
+  /**
+   * Phase 2D call-end routing. Power Dialer handles its own inline post-call
+   * panel; direct/inbound calls open the global unified host when the server
+   * still requires an outcome, or acknowledge a reliable automatic technical
+   * result with zero employee clicks.
+   */
+  const finalizeCallOutcome = useCallback(
+    async (
+      sid: string | null,
+      connected: boolean,
+      surface: 'global' | 'power_dialer',
+      dialMode: 'queue' | 'adhoc' | 'direct',
+    ) => {
+      if (!sid) return;
+      if (surface === 'power_dialer') {
+        powerDialerEndedCall.value = {
+          callSid: sid,
+          connected,
+          dialMode,
+          at: Date.now(),
+        };
+        return;
+      }
+      try {
+        let ctx = await apiGetPostCallContext({ callSid: sid });
+        if (
+          ctx.outcome_state === 'recorded' &&
+          ctx.business_outcome_source &&
+          ctx.business_outcome_source !== 'employee'
+        ) {
+          const label = ctx.business_outcome
+            ? POST_CALL_OUTCOME_LABELS[ctx.business_outcome] || ctx.business_outcome
+            : 'Technical result';
+          postCallNotice.value = `Call result recorded automatically: ${label}`;
+          notifyPostCallChanged();
+          return;
+        }
+        if (!connected && ctx.direction === 'outbound') {
+          // Provider terminal status callbacks may arrive just after WebRTC
+          // disconnect; give them a brief moment before prompting a manual
+          // outcome for a call that never connected.
+          await new Promise((resolve) => setTimeout(resolve, 900));
+          try {
+            ctx = await apiGetPostCallContext({ callSid: sid });
+            if (ctx.outcome_state === 'recorded') {
+              if (ctx.business_outcome_source && ctx.business_outcome_source !== 'employee') {
+                const label = ctx.business_outcome
+                  ? POST_CALL_OUTCOME_LABELS[ctx.business_outcome] || ctx.business_outcome
+                  : 'Technical result';
+                postCallNotice.value = `Call result recorded automatically: ${label}`;
+              }
+              notifyPostCallChanged();
+              return;
+            }
+          } catch {
+            /* fall through */
+          }
+        }
+        if (connected || ctx.outcome_state === 'required') {
+          openPostCallPrompt({
+            key: ctx.call_id,
+            callId: ctx.call_id,
+            callSid: ctx.call_sid || sid,
+            origin: 'call_ended',
+          });
+        } else {
+          notifyPostCallChanged();
+        }
+      } catch {
+        if (connected) {
+          openPostCallPrompt({ key: sid, callSid: sid, origin: 'call_ended' });
+        }
+      }
+    },
+    [],
+  );
+
   const handleAcceptIncoming = useCallback(() => {
     if (!incomingCall) return;
     // Refuse dual-call: accept only when idle (busy path already auto-rejected)
@@ -491,16 +580,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
               label: 'Inbound callback',
             };
             pendingInboundCallbackRef.current = pending;
-            // If the call ended while attribution was in flight, show now.
+            // If the call ended while attribution was in flight, re-evaluate
+            // the unified post-call context now that the callback is linked.
             if (currentCallRef.current !== call) {
-              setCallbackPrompt({
-                obligationId: pending.obligationId,
-                callSid: pending.callSid,
-                source: 'inbound',
-                connected: true,
-                label: pending.label,
-              });
               pendingInboundCallbackRef.current = null;
+              void finalizeCallOutcome(sid, true, 'global', 'direct');
             }
           }
         })
@@ -508,17 +592,9 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     }
 
     call.on('disconnect', () => {
-      const pending = pendingInboundCallbackRef.current;
-      if (pending) {
-        setCallbackPrompt({
-          obligationId: pending.obligationId,
-          callSid: pending.callSid,
-          source: 'inbound',
-          connected: true,
-          label: pending.label,
-        });
-        pendingInboundCallbackRef.current = null;
-      }
+      const endedSid = lastCallSidRef.current;
+      pendingInboundCallbackRef.current = null;
+      void finalizeCallOutcome(endedSid, true, 'global', 'direct');
       setStatus('ready');
       setActiveContact(null);
       setIsMuted(false);
@@ -552,25 +628,17 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     pendingOutboundCallbackRef.current = null;
     const sid = lastCallSidRef.current;
     const connected = connectedOverride ?? pending.connected;
-    // Free the phone/contact hold as soon as the call ends; the employee still
-    // has a lightweight resolution prompt, but no stale reservation remains.
+    // Free the phone/contact hold as soon as the call ends; connected returns
+    // open the unified post-call host which resolves the obligation explicitly.
     apiReleaseCallbackReservation(pending.obligationId).catch(() => {});
-    if (connected) {
-      setCallbackPrompt({
-        obligationId: pending.obligationId,
-        callSid: sid,
-        source: 'outbound',
-        connected: true,
-        label: pending.label,
-      });
-    } else {
+    if (!connected) {
       apiKeepCallbackOutstanding(pending.obligationId, {
         call_sid: sid,
         successful_contact: false,
       })
         .catch(() => {})
         .finally(() => {
-          window.dispatchEvent(new CustomEvent('callbacks-changed'));
+          notifyPostCallChanged();
         });
     }
   }, []);
@@ -635,6 +703,8 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     // Fresh call -> fresh DTMF echo.
     setSentDigits([]);
     setCallbackPrompt(null);
+    callOptionsRef.current = options;
+    callConnectedRef.current = false;
     pendingOutboundCallbackRef.current = options.callbackObligationId
       ? { obligationId: options.callbackObligationId, connected: false }
       : null;
@@ -644,12 +714,15 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       setStatus('dialing');
       setActiveContact({ phone: phoneNumber });
       setIsMuted(false);
+      const mockDialMode =
+        options.callbackObligationId ? 'callback' : options.dialMode || 'direct';
       apiPostMockCall(
         options.leadId || null,
         options.agentId || null,
         options.buyerId || null,
         options.callbackObligationId || null,
         phoneNumber,
+        mockDialMode === 'direct' ? 'direct' : mockDialMode === 'adhoc' ? 'adhoc' : 'queue',
       )
         .then(({ call_sid }) => {
           mockCallSidRef.current = call_sid;
@@ -663,6 +736,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
           if (pendingOutboundCallbackRef.current) {
             pendingOutboundCallbackRef.current.connected = true;
           }
+          callConnectedRef.current = true;
           setStatus('connected');
           startTimer();
         })
@@ -698,7 +772,8 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         ...(options.buyerId && { buyer_id: options.buyerId }),
         ...(options.conferenceRoom && { conference_room: options.conferenceRoom }),
         ...(options.role && { role: options.role }),
-        ...(options.dialMode === 'adhoc' && { dial_mode: 'adhoc' }),
+        // Phase 2D: explicit context so direct calls never get queue mechanics.
+        dial_mode: options.dialMode || 'direct',
         ...(options.callbackObligationId && {
           callback_obligation_id: options.callbackObligationId,
         }),
@@ -717,6 +792,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       call.on('ringing', () => setStatus('ringing'));
 
       call.on('accept', () => {
+        callConnectedRef.current = true;
         if (pendingOutboundCallbackRef.current) {
           pendingOutboundCallbackRef.current.connected = true;
         }
@@ -725,29 +801,55 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
       });
 
       call.on('disconnect', () => {
-        finishOutboundCallbackAttempt();
+        const endedSid = lastCallSidRef.current;
+        const connected = callConnectedRef.current;
+        finishOutboundCallbackAttempt(connected);
         setStatus('ready');
         setActiveContact(null);
         setIsMuted(false);
         stopTimer();
         currentCallRef.current = null;
+        const opts = callOptionsRef.current;
+        void finalizeCallOutcome(
+          endedSid,
+          connected,
+          opts.postCallSurface || 'global',
+          opts.dialMode || 'direct',
+        );
       });
 
       call.on('cancel', () => {
+        const endedSid = lastCallSidRef.current;
         finishOutboundCallbackAttempt(false);
         setStatus('ready');
         setActiveContact(null);
         stopTimer();
         currentCallRef.current = null;
+        const opts = callOptionsRef.current;
+        void finalizeCallOutcome(
+          endedSid,
+          false,
+          opts.postCallSurface || 'global',
+          opts.dialMode || 'direct',
+        );
       });
 
       call.on('error', (err) => {
         console.error('Call Error:', err);
+        const endedSid = lastCallSidRef.current;
         finishOutboundCallbackAttempt(false);
         setStatus('ready');
         setActiveContact(null);
         stopTimer();
         setErrorMessage(err.message);
+        currentCallRef.current = null;
+        const opts = callOptionsRef.current;
+        void finalizeCallOutcome(
+          endedSid,
+          false,
+          opts.postCallSurface || 'global',
+          opts.dialMode || 'direct',
+        );
       });
     } catch (err: any) {
       pendingOutboundCallbackRef.current = null;
@@ -760,25 +862,51 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
     }
   }, [status, rejectPendingIncoming, finishOutboundCallbackAttempt]);
 
-  const hangup = useCallback(() => {
-    if (mockModeRef.current) {
-      const endedSid = mockCallSidRef.current;
-      if (endedSid) {
-        // Simulated provider call-end path releases confirmed reservations.
-        apiEndMockCall(endedSid).catch(() => {});
+  const hangup = useCallback(
+    (simulatedResult?: 'no_answer' | 'voicemail' | 'busy' | 'failed' | null) => {
+      if (mockModeRef.current) {
+        const endedSid = mockCallSidRef.current;
+        const connected = callConnectedRef.current;
+        const opts = callOptionsRef.current;
+        stopTimer();
+        if (endedSid) {
+          const validSimulated =
+            simulatedResult === 'no_answer' ||
+            simulatedResult === 'voicemail' ||
+            simulatedResult === 'busy' ||
+            simulatedResult === 'failed'
+              ? simulatedResult
+              : null;
+          const simulated = validSimulated || (!connected ? ('failed' as const) : null);
+          mockCallSidRef.current = null;
+          apiEndMockCall(endedSid, simulated)
+            .catch(() => {})
+            .finally(() => {
+              finishOutboundCallbackAttempt(connected);
+              setStatus('ready');
+              setActiveContact(null);
+              setIsMuted(false);
+              void finalizeCallOutcome(
+                endedSid,
+                connected,
+                opts.postCallSurface || 'global',
+                opts.dialMode || 'direct',
+              );
+            });
+        } else {
+          finishOutboundCallbackAttempt(connected);
+          setStatus('ready');
+          setActiveContact(null);
+          setIsMuted(false);
+        }
+        return;
       }
-      finishOutboundCallbackAttempt();
-      stopTimer();
-      setStatus('ready');
-      setActiveContact(null);
-      setIsMuted(false);
-      mockCallSidRef.current = null;
-      return;
-    }
-    if (currentCallRef.current) {
-      currentCallRef.current.disconnect();
-    }
-  }, [finishOutboundCallbackAttempt]);
+      if (currentCallRef.current) {
+        currentCallRef.current.disconnect();
+      }
+    },
+    [finishOutboundCallbackAttempt, finalizeCallOutcome],
+  );
 
   const toggleMute = useCallback(() => {
     if (mockModeRef.current) {
@@ -828,6 +956,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         errorMessage,
         makeCall,
         hangup,
+        isMock,
         toggleMute,
         sendDTMF,
         sentDigits,

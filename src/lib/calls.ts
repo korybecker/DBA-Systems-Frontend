@@ -53,6 +53,14 @@ export interface CallItem {
   answered_by_operator_id: string | null;
   business_outcome: string | null;
   business_outcome_label: string | null;
+  business_outcome_source?: string | null;
+  outcome_state?: 'not_required' | 'required' | 'recorded';
+  outcome_recorded_at?: string | null;
+  outcome_recorded_by_operator_id?: string | null;
+  outcome_recorded_by_name?: string | null;
+  call_context?: 'direct' | 'queue' | 'adhoc' | 'callback' | 'inbound';
+  can_record_outcome?: boolean;
+  can_correct_outcome?: boolean;
   result_code: string;
   result_label: string;
   legacy_disposition: string | null;
@@ -78,6 +86,7 @@ export interface CallListResponse {
   page: number;
   per_page: number;
   pages: number;
+  outcome_required_count?: number;
 }
 
 export interface CallCandidate {
@@ -155,6 +164,57 @@ export interface RecentMessageItem {
   created_at: string;
 }
 
+export interface CallLinkedActions {
+  events: Array<{
+    id: string;
+    event_time: string;
+    event_purpose: string;
+    status: string;
+    notes: string | null;
+    assigned_operator_id: string | null;
+    assigned_operator_name: string | null;
+    booked_by_operator_id: string | null;
+    booked_by_operator_name: string | null;
+    completed_by_operator_id: string | null;
+    completed_at: string | null;
+    no_show_at: string | null;
+    rescheduled_at: string | null;
+    reschedule_count: number | null;
+    created_at: string;
+  }>;
+  relationship_changes: Array<{
+    id: string;
+    entity_type: string;
+    entity_id: string;
+    previous_status: string | null;
+    new_status: string | null;
+    reason: string | null;
+    notes: string | null;
+    changed_by_operator_id: string | null;
+    changed_by_name: string | null;
+    created_at: string;
+  }>;
+  suppressions: Array<{
+    id: string;
+    channel: string;
+    scope: string;
+    reason: string | null;
+    created_at: string;
+  }>;
+  outcome_submissions: Array<{
+    id: string;
+    submission_type: string;
+    business_outcome: string;
+    previous_outcome: string | null;
+    previous_outcome_source: string | null;
+    correction_reason: string | null;
+    actor_operator_id: string | null;
+    actor_name: string | null;
+    created_at: string;
+  }>;
+  meaningful_interaction: Record<string, any> | null;
+}
+
 export interface CallDetail {
   call: CallItem;
   contact: CallContactContext;
@@ -163,6 +223,7 @@ export interface CallDetail {
   recent_calls: CallItem[];
   recent_messages: RecentMessageItem[];
   associated_context: Record<string, unknown>;
+  linked_actions?: CallLinkedActions;
 }
 
 export interface NeedsCallbackItem {
@@ -396,6 +457,7 @@ export interface CallsQuery {
   contact_type?: string | null;
   direction?: string | null;
   outcome?: string | null;
+  outcome_state?: string | null;
   resolution_status?: string | null;
   campaign?: string | null;
   market?: string | null;
@@ -471,6 +533,7 @@ export const CALLBACK_STATE_LABELS: Record<string, string> = {
   scheduled: 'Scheduled',
   resolved: 'Resolved',
   dismissed: 'Dismissed',
+  do_not_contact: 'Do Not Contact',
   needs_response: 'Needs Response',
   awaiting_reply: 'Awaiting Reply',
 };

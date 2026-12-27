@@ -72,6 +72,8 @@ export interface UseCallsResult {
   setContactType: (v: string) => void;
   outcome: string;
   setOutcome: (v: string) => void;
+  outcomeState?: string;
+  setOutcomeStateFilter?: (v: string) => void;
   resolutionStatus: string;
   setResolutionStatus: (v: string) => void;
   campaign: string;
@@ -128,6 +130,7 @@ export function useCalls(): UseCallsResult {
   const [direction, setDirectionState] = useState('');
   const [contactType, setContactTypeState] = useState('');
   const [outcome, setOutcomeState] = useState('');
+  const [outcomeState, setOutcomeStateFilterState] = useState('');
   const [resolutionStatus, setResolutionStatusState] = useState('');
   const [campaign, setCampaignState] = useState('');
   const [market, setMarketState] = useState('');
@@ -241,6 +244,7 @@ export function useCalls(): UseCallsResult {
           view,
           direction: direction || undefined,
           outcome: outcome || undefined,
+          outcome_state: outcomeState || undefined,
           resolution_status: resolutionStatus || undefined,
         });
 
@@ -280,6 +284,7 @@ export function useCalls(): UseCallsResult {
     direction,
     contactType,
     outcome,
+    outcomeState,
     resolutionStatus,
     campaign,
     market,
@@ -337,6 +342,16 @@ export function useCalls(): UseCallsResult {
   const refetch = useCallback(() => setRefreshTick((n) => n + 1), []);
   useWindowFocusSync(refetch);
 
+  useEffect(() => {
+    const onChanged = () => refetch();
+    window.addEventListener('post-call-changed', onChanged);
+    window.addEventListener('calls-changed', onChanged);
+    return () => {
+      window.removeEventListener('post-call-changed', onChanged);
+      window.removeEventListener('calls-changed', onChanged);
+    };
+  }, [refetch]);
+
   // Filter setters reset to page 1.
   const setView = useCallback((v: CallViewTab) => {
     // Historical rows and grouped callback rows have different shapes; clear
@@ -390,6 +405,10 @@ export function useCalls(): UseCallsResult {
     (v: string) => updateSecondary(setOutcomeState, v),
     [updateSecondary],
   );
+  const setOutcomeStateFilter = useCallback(
+    (v: string) => updateSecondary(setOutcomeStateFilterState, v),
+    [updateSecondary],
+  );
   const setResolutionStatus = useCallback(
     (v: string) => updateSecondary(setResolutionStatusState, v),
     [updateSecondary],
@@ -410,13 +429,23 @@ export function useCalls(): UseCallsResult {
   const activeSecondaryFilterCount = useMemo(() => {
     const values = isCallbackView
       ? [contactType, campaign, market, relationshipStatus]
-      : [direction, contactType, outcome, resolutionStatus, campaign, market, relationshipStatus];
+      : [
+          direction,
+          contactType,
+          outcome,
+          outcomeState,
+          resolutionStatus,
+          campaign,
+          market,
+          relationshipStatus,
+        ];
     return values.filter(Boolean).length;
   }, [
     isCallbackView,
     direction,
     contactType,
     outcome,
+    outcomeState,
     resolutionStatus,
     campaign,
     market,
@@ -432,6 +461,7 @@ export function useCalls(): UseCallsResult {
     setDirectionState('');
     setContactTypeState('');
     setOutcomeState('');
+    setOutcomeStateFilterState('');
     setResolutionStatusState('');
     setCampaignState('');
     setMarketState('');
@@ -484,6 +514,8 @@ export function useCalls(): UseCallsResult {
     setContactType,
     outcome,
     setOutcome,
+    outcomeState,
+    setOutcomeStateFilter,
     resolutionStatus,
     setResolutionStatus,
     campaign,

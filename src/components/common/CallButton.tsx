@@ -76,7 +76,7 @@ export function CallButton({
             variant="error"
             size={size}
             className="flex-1"
-            onClick={hangup}
+            onClick={() => hangup()}
           >
             🛑 End ({callStatus})
           </Button>
@@ -89,7 +89,7 @@ export function CallButton({
         variant="error"
         size={size}
         className={className}
-        onClick={hangup}
+        onClick={() => hangup()}
       >
         🛑 End Call ({callStatus})
       </Button>
