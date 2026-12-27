@@ -52,6 +52,15 @@ import { getToken, logout } from '../lib/auth';
 import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
 import type {
+  CallDetail,
+  CallFilterOptions,
+  CallListResponse,
+  CallsQuery,
+  NeedsCallbackQuery,
+  NeedsCallbackResponse,
+  ObligationDetail,
+} from '../lib/calls';
+import type {
   AcademyActionCatalog,
   AcademyAdminLesson,
   AcademyAdminProgram,
@@ -1752,6 +1761,40 @@ export async function apiGetCallLogs(params: {
     ? `&operator_id=${encodeURIComponent(params.operatorId)}`
     : '';
   return get<CallLog[]>(`/api/twilio/call-logs?${query}${operatorQuery}`);
+}
+
+/**
+ * Phase 2B centralized Calls workspace.
+ * GET /api/calls — server-side paginated organization-scoped call history.
+ */
+export async function apiListCalls(params: CallsQuery = {}): Promise<CallListResponse> {
+  return get<CallListResponse>(`/api/calls${toQuery(params as Record<string, any>)}`);
+}
+
+/** GET /api/calls/needs-callback — grouped outstanding callback obligations. */
+export async function apiListNeedsCallback(
+  params: NeedsCallbackQuery = {},
+): Promise<NeedsCallbackResponse> {
+  return get<NeedsCallbackResponse>(
+    `/api/calls/needs-callback${toQuery(params as Record<string, any>)}`,
+  );
+}
+
+/** GET /api/calls/{call_id} — call details, contact context, notes, history. */
+export async function apiGetCallDetail(callId: string): Promise<CallDetail> {
+  return get<CallDetail>(`/api/calls/${encodeURIComponent(callId)}`);
+}
+
+/** GET /api/calls/obligations/{id} — grouped callback details (read-only). */
+export async function apiGetCallObligation(obligationId: string): Promise<ObligationDetail> {
+  return get<ObligationDetail>(
+    `/api/calls/obligations/${encodeURIComponent(obligationId)}`,
+  );
+}
+
+/** GET /api/calls/filter-options — authorized controls for the Calls page. */
+export async function apiGetCallFilterOptions(): Promise<CallFilterOptions> {
+  return get<CallFilterOptions>('/api/calls/filter-options');
 }
 
 /**
