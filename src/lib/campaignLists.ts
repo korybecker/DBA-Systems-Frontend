@@ -24,7 +24,9 @@ export const AD_HOC_DIALER_LIST_ID = 'all';
 
 export const SYSTEM_AGENT_LISTS: Record<string, string> = {
   'agent-nurture-list': 'Nurture',
-  'agent-active-deals-list': 'Active Deals',
+  // Legacy id preserved; label follows the relationship lifecycle vocabulary
+  // (Phase 1). "Active Deals" is reserved for transaction opportunities.
+  'agent-active-deals-list': 'Active Relationships',
   'agent-no-answer-list': 'No Answer',
   'agent-texted-back-list': 'Texted Back',
   'agent-callbacks-list': 'Callbacks',
@@ -65,31 +67,48 @@ export function directoryAgentLists(lists: CampaignList[]): CampaignList[] {
  * the dialer and API agree on who may record a personal phone number.
  */
 export function isDirectoryAgent(
-  agent: { phone_type?: string | null; list_id?: string | null },
+  agent: {
+    phone_type?: string | null;
+    list_id?: string | null;
+    acquisition_method?: string | null;
+    is_directory_origin?: boolean;
+  },
   lists: CampaignList[],
 ): boolean {
+  // Durable original acquisition attribution survives phone promotion, list
+  // moves, and repeat listing scrapes; legacy markers remain accepted.
+  if (agent.is_directory_origin) return true;
+  if (agent.acquisition_method === 'directory_scrape') return true;
   if ((agent.phone_type || '').toLowerCase() === 'directory') return true;
   if (!agent.list_id) return false;
   return lists.some((list) => list.id === agent.list_id && Boolean(list.is_directory));
 }
 
 /**
- * Active Deals is protected from follow-up/Nurture demotion. Agents carry a
- * parallel connection_status, so either signal counts: a manually status-set
- * agent whose list was later replaced still belongs to Active Deals.
+ * True when an agent currently has an Active relationship. In Phase 1 the
+ * relationship status is authoritative; legacy list_id is accepted as a
+ * compatibility signal for older payloads.
  */
 export function isAgentInActiveDeals(agent: {
   connection_status?: string | null;
+  relationship_status?: string | null;
   list_id?: string | null;
 }): boolean {
-  return (
-    agent.connection_status === 'Active Deals' ||
-    agent.list_id === AGENT_ACTIVE_DEALS_LIST_ID
-  );
+  const status = agent.relationship_status ?? agent.connection_status;
+  return status === 'Active' || status === 'Active Deals' || agent.list_id === AGENT_ACTIVE_DEALS_LIST_ID;
 }
 
-/** Buyer Active Deals is list-only (buyers have no connection_status). */
-export function isBuyerInActiveDeals(buyer: { list_id?: string | null }): boolean {
+/**
+ * True when a buyer currently has an Active relationship. Phase 1: the
+ * relationship_status field is authoritative; legacy list_id compatibility.
+ */
+export function isBuyerInActiveDeals(buyer: {
+  relationship_status?: string | null;
+  list_id?: string | null;
+}): boolean {
+  if (buyer.relationship_status) {
+    return buyer.relationship_status === 'Active' || buyer.relationship_status === 'Active Deals';
+  }
   return buyer.list_id === BUYER_ACTIVE_DEALS_LIST_ID;
 }
 
@@ -98,7 +117,7 @@ export function isBuyerInActiveDeals(buyer: { list_id?: string | null }): boolea
 // system infrastructure with fixed sidebar shortcuts; operator-created
 // BUYER lists are the custom lists.
 export const SYSTEM_BUYER_LISTS: Record<string, string> = {
-  'buyer-active-deals-list': 'Active Deals',
+  'buyer-active-deals-list': 'Active Relationships',
   'buyer-nurture-list': 'Nurture',
   'buyer-no-answer-list': 'No Answer',
   'buyer-call-again-list': 'Call Again',

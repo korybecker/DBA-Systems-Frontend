@@ -261,6 +261,44 @@ const server = setupServer(
     const agent = agents.find((a) => a.id === params.id) ?? {};
     return HttpResponse.json({ ...agent, ...body });
   }),
+  http.patch('/api/agents/:id/relationship', async ({ request, params }) => {
+    const body: any = await request.json();
+    patches.push({ path: `/api/agents/${params.id}/relationship`, body });
+    const agent = agents.find((a) => a.id === params.id) ?? {};
+    const status = body.status === 'Active Deals' ? 'Active' : body.status;
+    return HttpResponse.json({
+      ...agent,
+      connection_status: status,
+      relationship_status: status,
+      list_id:
+        status === 'Nurture'
+          ? 'agent-nurture-list'
+          : status === 'Active'
+            ? 'agent-active-deals-list'
+            : agent.list_id,
+    });
+  }),
+  http.patch('/api/buyers/:id', async ({ request, params }) => {
+    const body: any = await request.json();
+    buyerMovePosts.push({ path: `/api/buyers/${params.id}`, body });
+    const b = buyers.find((x) => x.id === params.id) ?? {};
+    return HttpResponse.json({ ...b, ...body });
+  }),
+  http.patch('/api/buyers/:id/relationship', async ({ request, params }) => {
+    const body: any = await request.json();
+    buyerMovePosts.push({ path: `/api/buyers/${params.id}/relationship`, body });
+    const b = buyers.find((x) => x.id === params.id) ?? {};
+    return HttpResponse.json({
+      ...b,
+      relationship_status: body.status,
+      list_id:
+        body.status === 'Nurture'
+          ? 'buyer-nurture-list'
+          : body.status === 'Active'
+            ? 'buyer-active-deals-list'
+            : b.list_id,
+    });
+  }),
   http.get('/api/events', () => HttpResponse.json({ items: agentEvents })),
   http.get('/api/auth/operators', () => HttpResponse.json([])),
   http.post('/api/events', async ({ request }) => {
@@ -503,7 +541,7 @@ describe('PowerDialerContainer prospect workflow moves', () => {
     ];
     render(<PowerDialerContainer listId="buyers-list" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
 
     await waitFor(() => expect(patches.length).toBe(1));
     expect(patches[0]).toMatchObject({
@@ -524,7 +562,7 @@ describe('PowerDialerContainer prospect workflow moves', () => {
     ];
     render(<PowerDialerContainer listId="buyers-list" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
 
     await waitFor(() => expect(patches.length).toBe(1));
     expect(patches[0]).toMatchObject({
@@ -586,7 +624,7 @@ describe('PowerDialerContainer agent qualify to Lead', () => {
     await waitFor(() =>
       expect(
         patches.some(
-          (p) => p.path === '/api/agents/agent-1' && p.body.connection_status === 'Active Deals',
+          (p) => p.path === '/api/agents/agent-1/relationship' && p.body.status === 'Active',
         ),
       ).toBe(true),
     );
@@ -604,7 +642,7 @@ describe('PowerDialerContainer agent qualify to Lead', () => {
     await waitFor(() =>
       expect(
         patches.some(
-          (p) => p.path === '/api/agents/agent-1' && p.body.connection_status === 'Active Deals',
+          (p) => p.path === '/api/agents/agent-1/relationship' && p.body.status === 'Active',
         ),
       ).toBe(true),
     );
@@ -616,43 +654,37 @@ describe('PowerDialerContainer agent follow-up split', () => {
     agents = [makeAgent({ connection_status: 'Cold', list_id: null })];
     render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
 
     await waitFor(() =>
       expect(
         patches.some(
           (p) =>
-            p.path === '/api/agents/agent-1' &&
-            p.body.connection_status === 'Nurture' &&
-            p.body.list_id === 'agent-nurture-list',
+            p.path === '/api/agents/agent-1/relationship' &&
+            p.body.status === 'Nurture',
         ),
       ).toBe(true),
     );
     expect(eventPosts).toHaveLength(0);
   });
 
-  it('does not demote an Active Deals agent when Nurture is clicked', async () => {
+  it('explicitly sets Nurture even for a relationship that was Active', async () => {
     agents = [
-      makeAgent({ connection_status: 'Active Deals', list_id: 'agent-active-deals-list' }),
+      makeAgent({ connection_status: 'Active', relationship_status: 'Active', list_id: 'agent-active-deals-list' }),
     ];
     render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture (no follow-up)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
 
     await waitFor(() =>
       expect(
         patches.some(
           (p) =>
-            p.path === '/api/agents/agent-1' &&
-            p.body.description !== undefined &&
-            p.body.list_id === undefined &&
-            p.body.connection_status === undefined,
+            p.path === '/api/agents/agent-1/relationship' &&
+            p.body.status === 'Nurture',
         ),
       ).toBe(true),
     );
-    expect(
-      patches.some((p) => p.body.list_id === 'agent-nurture-list'),
-    ).toBe(false);
     expect(eventPosts).toHaveLength(0);
   });
 
@@ -675,21 +707,21 @@ describe('PowerDialerContainer agent follow-up split', () => {
     expect(eventPosts).toHaveLength(0);
   });
 
-  it('disables Nurture when the agent already has a Pending follow-up', async () => {
+  it('keeps Nurture enabled when the agent already has a Pending follow-up', async () => {
     agents = [makeAgent()];
     agentEvents = [{ id: 'event-1', status: 'Pending' }];
     render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
-    const nurture = await screen.findByRole('button', { name: 'Nurture (no follow-up)' });
-    await waitFor(() => expect(nurture).toBeDisabled());
+    const nurture = await screen.findByRole('button', { name: 'Nurture' });
+    await waitFor(() => expect(nurture).not.toBeDisabled());
   });
 
-  it('leaves Nurture enabled when the only event is completed', async () => {
+  it('keeps Nurture enabled when the only event is completed', async () => {
     agents = [makeAgent()];
     agentEvents = [{ id: 'event-1', status: 'Completed' }];
     render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
-    const nurture = await screen.findByRole('button', { name: 'Nurture (no follow-up)' });
+    const nurture = await screen.findByRole('button', { name: 'Nurture' });
     await waitFor(() => expect(nurture).not.toBeDisabled());
   });
 });
@@ -868,7 +900,7 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     await screen.findByTestId('dialer-address');
     expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Call Again' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Nurture (no follow-up)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nurture' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Qualify to Lead' })).toBeInTheDocument();
   });
@@ -967,23 +999,22 @@ describe('PowerDialerContainer buyer dialer notes and Active Deals', () => {
     await waitFor(() => expect(notes.value).toBe('Qualified — cash buyer in Nashville'));
     fireEvent.click(screen.getByTestId('send-to-active-deals-btn'));
 
-    await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
-    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-7/list');
-    expect(buyerMovePosts[0].body).toEqual({
-      list_id: 'buyer-active-deals-list',
-      notes: 'Qualified — cash buyer in Nashville',
-    });
-    expect(await screen.findByText(/Buyer sent to Active Deals/)).toBeInTheDocument();
+    await waitFor(() => expect(buyerMovePosts).toHaveLength(2));
+    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-7');
+    expect(buyerMovePosts[0].body.notes.length).toBeGreaterThan(0);
+    expect(buyerMovePosts[1].path).toBe('/api/buyers/buyer-7/relationship');
+    expect(buyerMovePosts[1].body).toEqual({ status: 'Active' });
+    expect(await screen.findByText(/Buyer relationship set to Active/)).toBeInTheDocument();
   });
 
-  it('disables Send to Active Deals when the buyer is already in Active Deals', async () => {
-    buyers = [makeBuyer({ id: 'buyer-8', list_id: 'buyer-active-deals-list' })];
+  it('disables Set Relationship Active when the buyer relationship is already Active', async () => {
+    buyers = [makeBuyer({ id: 'buyer-8', list_id: 'buyer-active-deals-list', relationship_status: 'Active' })];
     render(<PowerDialerContainer listId="buyer-active-deals-list" isBuyerEntity={true} />);
 
     await screen.findByTestId('dialer-address');
     const btn = screen.getByTestId('send-to-active-deals-btn') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(btn).toHaveTextContent('In Active Deals');
+    expect(btn).toHaveTextContent('Relationship Active');
   });
 
   it('persists buyer notes with Nurture/Call Again moves', async () => {
@@ -1133,14 +1164,16 @@ describe('PowerDialerContainer buyer follow-ups (Task 0.6)', () => {
       assigned_operator_id: null,
     });
 
-    // Dialer notes draft persisted and buyer parked in Nurture (follow-up
-    // remains attached by buyer_id even though list_id changed).
+    // Phase 1: scheduling a follow-up saves the dialer notes but does NOT
+    // change relationship status, ownership, or list/campaign membership.
     await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
-    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-11/list');
+    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-11');
     expect(buyerMovePosts[0].body).toEqual({
-      list_id: 'buyer-nurture-list',
       notes: 'Call Friday about financing',
     });
+    expect(
+      buyerMovePosts.some((p) => p.path.endsWith('/list') || p.path.endsWith('/relationship')),
+    ).toBe(false);
 
     // Queue navigation preserved: still on the same buyer, notes kept, success
     // banner + Next Lead available instead of auto-advancing.

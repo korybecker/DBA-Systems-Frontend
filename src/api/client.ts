@@ -27,8 +27,10 @@ import type {
   BuyerQualificationHistoryEntry,
   BuyerRepresentative,
   CalendarResponse,
+  CampaignMembership,
   EventStatus,
   Lead,
+  RelationshipStatus,
   LeadBoardResponse,
   LeadListResponse,
   Market,
@@ -452,6 +454,9 @@ export async function apiGetLeadsFiltered(params: {
   sort_dir?: string;
   page?: number;
   per_page?: number;
+  /** Phase 1 seller-prospect ownership filter: all | mine | unassigned | inactive | operator id. */
+  assigned_representative?: string;
+  acquisition_method?: string;
 }): Promise<LeadListResponse> {
   return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
 }
@@ -787,6 +792,14 @@ export interface TeamEmployee {
   ce_overdue_lessons?: number;
   training_display_label?: string;
   assigned_program_ids?: string[];
+  // Phase 1 departmental affiliation + operational responsibilities
+  // (descriptive metadata; never changes authorization).
+  primary_department?: string | null;
+  primary_department_label?: string | null;
+  departments?: string[];
+  department_labels?: string[];
+  responsibilities?: string[];
+  responsibility_labels?: string[];
 }
 
 export interface EmployeeCreatePayload {
@@ -802,6 +815,10 @@ export interface EmployeeCreatePayload {
   manager_id: string | null;
   /** DBA Academy programs to assign (new employees are always training-required). */
   program_ids?: string[];
+  primary_department?: string | null;
+  additional_departments?: string[];
+  responsibility_preset?: string | null;
+  responsibilities?: string[];
 }
 
 export interface EmployeeUpdatePayload {
@@ -818,6 +835,55 @@ export interface EmployeeUpdatePayload {
   program_ids?: string[];
   training_required?: boolean;
   require_requalification?: boolean;
+  primary_department?: string | null;
+  additional_departments?: string[];
+  responsibility_preset?: string | null;
+  responsibilities?: string[];
+  confirm_preset_change?: boolean;
+}
+
+export interface DepartmentCatalogItem {
+  id: string;
+  label: string;
+}
+
+export interface ResponsibilityCatalogItem {
+  id: string;
+  label: string;
+  department_id: string;
+}
+
+export interface ResponsibilityPreset {
+  id: string;
+  label: string;
+  default_department: string;
+  responsibilities: string[];
+}
+
+export interface TeamCatalogResponse {
+  departments: DepartmentCatalogItem[];
+  responsibilities: ResponsibilityCatalogItem[];
+  presets: ResponsibilityPreset[];
+}
+
+export interface DeactivationImpact {
+  employee_id: string;
+  owned_agents: number;
+  owned_buyers: number;
+  assigned_leads: number;
+  assigned_prospects: number;
+  outstanding_follow_ups: number;
+  assigned_conversations: number;
+}
+
+export async function apiGetTeamCatalog(): Promise<TeamCatalogResponse> {
+  return get<TeamCatalogResponse>('/api/admin/team/catalog');
+}
+
+export async function apiGetDeactivationImpact(employeeId: string): Promise<DeactivationImpact> {
+  return get<DeactivationImpact>(
+    `/api/admin/team/${encodeURIComponent(employeeId)}/deactivation-impact`,
+  );
 }
 
 /**
@@ -991,6 +1057,7 @@ export async function apiGetAgents(params: {
   page?: number;
   per_page?: number;
   owner?: string;
+  acquisition_method?: string;
 }): Promise<AgentListResponse> {
   return get<AgentListResponse>(`/api/agents${toQuery(params)}`);
 }
@@ -1008,22 +1075,26 @@ export interface OwnershipHistoryEntry {
   changed_by_name: string | null;
   action: 'assigned' | 'reassigned' | 'removed' | 'auto_assigned' | string;
   trigger_source: string | null;
+  reason?: string | null;
+  operation_id?: string | null;
   created_at: string;
 }
 
 export interface BulkOwnershipUpdateResponse {
   updated: number;
   entity_ids: string[];
+  operation_id?: string | null;
 }
 
 /** Assign, reassign (operator id), or remove (null) an agent's owner. */
 export async function apiUpdateAgentOwner(
   agentId: string,
   ownerOperatorId: string | null,
+  reason?: string | null,
 ): Promise<Agent> {
   return putWithProblemDetail<Agent>(
     `/api/agents/${encodeURIComponent(agentId)}/owner`,
-    { owner_operator_id: ownerOperatorId },
+    { owner_operator_id: ownerOperatorId, ...(reason ? { reason } : {}) },
     'Failed to update agent ownership.',
   );
 }
@@ -1031,11 +1102,185 @@ export async function apiUpdateAgentOwner(
 export async function apiBulkUpdateAgentOwner(
   agentIds: string[],
   ownerOperatorId: string | null,
+  reason?: string | null,
 ): Promise<BulkOwnershipUpdateResponse> {
   return postWithProblemDetail<BulkOwnershipUpdateResponse>(
     '/api/agents/bulk-ownership',
-    { agent_ids: agentIds, owner_operator_id: ownerOperatorId },
+    {
+      agent_ids: agentIds,
+      owner_operator_id: ownerOperatorId,
+      ...(reason ? { reason } : {}),
+    },
     'Failed to update agent ownership.',
+  );
+}
+
+// ── Phase 1 relationship lifecycle ─────────────────────────────────────────
+
+export interface RelationshipConfigResponse {
+  relationships: {
+    statuses: Array<{
+      id: RelationshipStatus;
+      label: string;
+      definition: string;
+      default_maintenance_interval_days: number | null;
+      preserves_check_in_override: boolean;
+    }>;
+    reasons: Record<string, Array<{ id: string; label: string }>>;
+    reason_required_statuses: string[];
+    auto_ownership_statuses: string[];
+    legacy_status_aliases: Record<string, string>;
+    established_statuses: string[];
+  };
+  acquisition: { methods: Array<{ id: string; label: string }> };
+}
+
+export async function apiGetRelationshipConfig(): Promise<RelationshipConfigResponse> {
+  return get<RelationshipConfigResponse>('/api/relationships/config');
+}
+
+export interface RelationshipHistoryEntry {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  previous_status: string | null;
+  new_status: string;
+  reason: string | null;
+  notes: string | null;
+  changed_by_operator_id: string | null;
+  changed_by_name: string | null;
+  trigger_source: string | null;
+  previous_next_check_in_at: string | null;
+  metadata?: unknown;
+  created_at: string;
+}
+
+export interface RelationshipUpdatePayload {
+  status: string;
+  reason?: string | null;
+  notes?: string | null;
+  next_check_in_at?: string | null;
+}
+
+export async function apiUpdateAgentRelationship(
+  agentId: string,
+  payload: RelationshipUpdatePayload,
+): Promise<Agent> {
+  return patchWithProblemDetail<Agent>(
+    `/api/agents/${encodeURIComponent(agentId)}/relationship`,
+    payload,
+    'Failed to update relationship status.',
+  );
+}
+
+export async function apiUpdateBuyerRelationship(
+  buyerId: string,
+  payload: RelationshipUpdatePayload,
+): Promise<Buyer> {
+  return patchWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/relationship`,
+    payload,
+    'Failed to update relationship status.',
+  );
+}
+
+export async function apiRecordAgentMeaningfulInteraction(
+  agentId: string,
+  body: { notes?: string | null; call_sid?: string | null },
+): Promise<Agent> {
+  return postWithProblemDetail<Agent>(
+    `/api/agents/${encodeURIComponent(agentId)}/meaningful-interaction`,
+    body,
+    'Failed to record meaningful conversation.',
+  );
+}
+
+export async function apiRecordBuyerMeaningfulInteraction(
+  buyerId: string,
+  body: { notes?: string | null; call_sid?: string | null },
+): Promise<Buyer> {
+  return postWithProblemDetail<Buyer>(
+    `/api/buyers/${encodeURIComponent(buyerId)}/meaningful-interaction`,
+    body,
+    'Failed to record meaningful conversation.',
+  );
+}
+
+// ── Phase 1 durable campaign memberships ──────────────────────────────────
+
+export async function apiGetDurableCampaigns(
+  entityType: 'agent' | 'buyer' | 'lead',
+): Promise<CampaignList[]> {
+  return get<CampaignList[]>(`/api/lists/durable-campaigns?entity_type=${entityType}`);
+}
+
+export async function apiGetCampaignMemberships(
+  entityType: 'agent' | 'buyer' | 'lead',
+  entityId: string,
+): Promise<CampaignMembership[]> {
+  return get<CampaignMembership[]>(
+    `/api/campaign-memberships/${entityType}/${encodeURIComponent(entityId)}`,
+  );
+}
+
+export async function apiAddCampaignMembership(
+  entityType: 'agent' | 'buyer' | 'lead',
+  entityId: string,
+  campaignListId: string,
+): Promise<{ id: string }> {
+  return postWithProblemDetail<{ id: string }>(
+    '/api/campaign-memberships',
+    { entity_type: entityType, entity_id: entityId, campaign_list_id: campaignListId },
+    'Failed to add campaign membership.',
+  );
+}
+
+export async function apiRemoveCampaignMembership(
+  entityType: 'agent' | 'buyer' | 'lead',
+  entityId: string,
+  campaignListId: string,
+): Promise<{ removed: boolean }> {
+  return deleteWithProblemDetail<{ removed: boolean }>(
+    `/api/campaign-memberships/${entityType}/${encodeURIComponent(entityId)}/${encodeURIComponent(campaignListId)}`,
+    'Failed to remove campaign membership.',
+  );
+}
+
+// ── Phase 1 seller-prospect assignment ────────────────────────────────────
+
+export async function apiUpdateLeadAssignment(
+  leadId: string,
+  ownerOperatorId: string | null,
+  reason?: string | null,
+): Promise<Lead> {
+  return putWithProblemDetail<Lead>(
+    `/api/leads/${encodeURIComponent(leadId)}/assigned-representative`,
+    { owner_operator_id: ownerOperatorId, ...(reason ? { reason } : {}) },
+    'Failed to update assigned representative.',
+  );
+}
+
+export async function apiBulkUpdateLeadAssignment(
+  leadIds: string[],
+  ownerOperatorId: string | null,
+  reason?: string | null,
+): Promise<BulkOwnershipUpdateResponse> {
+  return postWithProblemDetail<BulkOwnershipUpdateResponse>(
+    '/api/leads/bulk-assignment',
+    {
+      agent_ids: leadIds,
+      owner_operator_id: ownerOperatorId,
+      ...(reason ? { reason } : {}),
+    },
+    'Failed to update assigned representatives.',
+  );
+}
+
+export async function apiGetLeadAssignmentHistory(
+  leadId: string,
+): Promise<OwnershipHistoryEntry[]> {
+  return get<OwnershipHistoryEntry[]>(
+    `/api/leads/${encodeURIComponent(leadId)}/assignment-history`,
   );
 }
 
@@ -1051,10 +1296,11 @@ export async function apiGetAgentOwnershipHistory(
 export async function apiUpdateBuyerOwner(
   buyerId: string,
   ownerOperatorId: string | null,
+  reason?: string | null,
 ): Promise<Buyer> {
   return putWithProblemDetail<Buyer>(
     `/api/buyers/${encodeURIComponent(buyerId)}/owner`,
-    { owner_operator_id: ownerOperatorId },
+    { owner_operator_id: ownerOperatorId, ...(reason ? { reason } : {}) },
     'Failed to update buyer ownership.',
   );
 }
@@ -1062,10 +1308,15 @@ export async function apiUpdateBuyerOwner(
 export async function apiBulkUpdateBuyerOwner(
   buyerIds: string[],
   ownerOperatorId: string | null,
+  reason?: string | null,
 ): Promise<BulkOwnershipUpdateResponse> {
   return postWithProblemDetail<BulkOwnershipUpdateResponse>(
     '/api/buyers/bulk-ownership',
-    { buyer_ids: buyerIds, owner_operator_id: ownerOperatorId },
+    {
+      buyer_ids: buyerIds,
+      owner_operator_id: ownerOperatorId,
+      ...(reason ? { reason } : {}),
+    },
     'Failed to update buyer ownership.',
   );
 }
@@ -2773,6 +3024,8 @@ export async function apiGetBuyers(params?: {
   assigned_representative_id?: string;
   /** Unified ownership filter: all | mine | unassigned | operator id. */
   owner?: string;
+  relationship_status?: string;
+  acquisition_method?: string;
   /** Investment intelligence numeric bounds (latest vendor observation). */
   min_transactions?: number;
   max_transactions?: number;

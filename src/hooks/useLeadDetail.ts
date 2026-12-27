@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { apiGetLead, apiGetAgent, apiUpdateLead, apiDeleteLead, apiRecordVerbalOffer } from '../api/client';
+import { apiGetLead, apiGetAgent, apiUpdateLead, apiDeleteLead, apiRecordVerbalOffer, apiUpdateLeadAssignment } from '../api/client';
 import type { Agent, Lead } from '../lib/types';
 
 export function useLeadDetail(leadId: string) {
@@ -130,6 +130,35 @@ export function useLeadDetail(leadId: string) {
     setOfferMode(mode);
   }, []);
 
+  // Phase 1: explicit seller-prospect assignment (never inferred from calls,
+  // notes, follow-ups, offers or stage changes).
+  const handleAssignLead = useCallback(
+    async (operatorId: string | null) => {
+      if (!lead) return;
+      const previous = lead.assigned_representative_id ?? null;
+      if (previous === operatorId) return;
+      let reason: string | undefined;
+      if (previous) {
+        const entered = window.prompt(
+          'Reason for changing the assigned representative (required):',
+        );
+        if (entered === null) return;
+        reason = entered.trim();
+        if (!reason) {
+          setError('A reason is required when reassigning or removing an existing representative.');
+          return;
+        }
+      }
+      try {
+        const updated = await apiUpdateLeadAssignment(leadId, operatorId, reason);
+        setLead(updated);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to update assigned representative');
+      }
+    },
+    [lead, leadId],
+  );
+
   const closeOfferModal = useCallback(() => setOfferMode(null), []);
 
   const handleOfferSuccess = useCallback((message?: string) => {
@@ -155,6 +184,8 @@ export function useLeadDetail(leadId: string) {
     // Verbal offer
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
+    // Phase 1 seller-prospect assignment
+    handleAssignLead,
     // Submit Offer modal
     isOfferModalOpen: offerMode !== null,
     offerMode,

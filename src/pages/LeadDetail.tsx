@@ -12,6 +12,8 @@ import { leadDisplayTitle } from '../lib/leads';
 import { usableAgentEmail } from '../lib/email';
 import { canCustomizeDocuments } from '../lib/auth';
 import { useLeadDetail } from '../hooks/useLeadDetail';
+import { useOrgOperators } from '../hooks/useOrgOperators';
+import { acquisitionMethodLabel, formatDateTime as formatRelationshipDateTime } from '../lib/relationships';
 import { useLeadDocuments } from '../hooks/useLeadDocuments';
 import { useLeadAdCreative } from '../hooks/useLeadAdCreative';
 import { LEAD_SOURCES } from '../hooks/useLeads';
@@ -257,6 +259,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
     handleDeleteLead,
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
+    handleAssignLead,
     isOfferModalOpen,
     offerMode,
     openOfferModal,
@@ -264,6 +267,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
     offerMessage,
     handleOfferSuccess,
   } = useLeadDetail(params.id);
+  const { operators } = useOrgOperators();
 
   const documentHistory = useLeadDocuments(params.id);
 
@@ -418,6 +422,65 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 ✍️ Send Official Offer
               </Button>
             </CardActions>
+          </CardBody>
+        </Card>
+
+        {/* Phase 1: seller-prospect assignment + durable acquisition
+            attribution. The assigned representative is DISTINCT from the
+            property owner (seller) shown on the Owner/Agent card. */}
+        <Card>
+          <CardBody>
+            <CardTitle size="lg" className="mb-3">Seller Prospect Assignment</CardTitle>
+            <div class="space-y-2 text-sm">
+              <div class="flex justify-between gap-4" data-testid="lead-property-owner-row">
+                <span class="text-base-content/60">Property Owner:</span>
+                <span class="font-semibold" data-testid="lead-property-owner">
+                  {lead.owner_name || 'Unknown'}
+                  {lead.owner_phone ? ` · ${lead.owner_phone}` : ''}
+                </span>
+              </div>
+              <div class="flex justify-between gap-4 items-center">
+                <label class="text-base-content/60" for="lead-assigned-representative">
+                  Assigned Representative:
+                </label>
+                <select
+                  id="lead-assigned-representative"
+                  class="select select-bordered select-sm max-w-56"
+                  data-testid="lead-assigned-representative-select"
+                  value={lead.assigned_representative_id ?? ''}
+                  onChange={(e: any) => {
+                    const value = e.currentTarget.value;
+                    handleAssignLead(value || null);
+                  }}
+                >
+                  <option value="">Unassigned</option>
+                  {operators.map((op) => (
+                    <option key={op.id} value={op.id}>
+                      {op.display_name || op.username}
+                    </option>
+                  ))}
+                  {lead.assigned_representative_id &&
+                    !operators.some((op) => op.id === lead.assigned_representative_id) && (
+                      <option value={lead.assigned_representative_id}>
+                        {lead.assigned_representative_name || 'Assigned representative'}
+                      </option>
+                    )}
+                </select>
+              </div>
+              <div class="flex justify-between gap-4" data-testid="lead-acquisition-row">
+                <span class="text-base-content/60">Original Acquisition:</span>
+                <span class="font-semibold" data-testid="lead-acquisition">
+                  {acquisitionMethodLabel(lead.acquisition_method)}
+                  {lead.acquisition_source ? ` — ${lead.acquisition_source}` : ''}
+                </span>
+              </div>
+              {lead.acquired_at && (
+                <div class="flex justify-between gap-4">
+                  <span class="text-base-content/60">Acquired:</span>
+                  <span>{formatRelationshipDateTime(lead.acquired_at)}</span>
+                </div>
+              )}
+            </div>
           </CardBody>
         </Card>
 

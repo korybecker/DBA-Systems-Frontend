@@ -2,7 +2,72 @@
  * Shared TypeScript interfaces matching the backend API responses.
  */
 
-export interface Lead {
+/**
+ * Phase 1 relationship-lifecycle vocabulary (migration 092). Mirrors
+ * backend/core/relationships.py — status ids are canonical machine values;
+ * 'Active Deals' is accepted only as a temporary legacy input alias that the
+ * backend normalizes to 'Active'.
+ */
+export type RelationshipStatus = 'Cold' | 'Nurture' | 'Active' | 'Dormant' | 'Disqualified';
+
+/** Durable original-acquisition methods (backend/core/acquisition.py). */
+export type AcquisitionMethod =
+  | 'listing_scrape'
+  | 'directory_scrape'
+  | 'csv_import'
+  | 'website_registration'
+  | 'referral'
+  | 'inbound'
+  | 'manual_entry'
+  | 'prospect_conversion'
+  | 'other'
+  | 'unknown';
+
+/** One active durable campaign membership (agent/buyer/lead). */
+export interface CampaignMembership {
+  id: string;
+  entity_type: 'lead' | 'agent' | 'buyer';
+  entity_id: string;
+  campaign_list_id: string;
+  campaign_list_name?: string | null;
+  list_type?: string | null;
+  added_at: string;
+  added_by_operator_id?: string | null;
+  membership_origin?: string | null;
+  removed_at?: string | null;
+  removal_reason?: string | null;
+}
+
+export interface SharedRelationshipFields {
+  relationship_status?: RelationshipStatus | string | null;
+  relationship_established_at?: string | null;
+  relationship_status_changed_at?: string | null;
+  relationship_status_reason?: string | null;
+  relationship_status_notes?: string | null;
+  last_meaningful_interaction_at?: string | null;
+  next_check_in_at?: string | null;
+  maintenance_interval_days?: number | null;
+  maintenance_due_at?: string | null;
+  maintenance_overdue?: boolean;
+  next_commitment_at?: string | null;
+  commitment_pending?: boolean;
+  commitment_overdue?: boolean;
+  uncontacted?: boolean | null;
+  contact_attempted?: boolean | null;
+  successfully_contacted?: boolean | null;
+  productive_relationship?: boolean | null;
+  acquisition_method?: AcquisitionMethod | string | null;
+  acquisition_source?: string | null;
+  acquired_by_operator_id?: string | null;
+  acquired_by_name?: string | null;
+  acquired_at?: string | null;
+  acquisition_metadata?: string | null;
+  referring_operator_id?: string | null;
+  referring_external?: string | null;
+  campaign_memberships?: CampaignMembership[];
+}
+
+export interface Lead extends SharedRelationshipFields {
   id: string;
   source_url: string | null;
   address: string;
@@ -37,6 +102,11 @@ export interface Lead {
   // Notes attribution (migration 089): last operator to edit notes.
   notes_updated_by_operator_id?: string | null;
   notes_updated_by_name?: string | null;
+  // Seller-prospect assignment (Phase 1): employee responsible for working
+  // this lead — distinct from property owner (owner_name/owner_phone) and
+  // from the related agent's relationship owner (agent_owner_operator_id).
+  assigned_representative_id?: string | null;
+  assigned_representative_name?: string | null;
   // Related agent relationship owner (display convenience when available).
   agent_owner_operator_id?: string | null;
   agent_owner_name?: string | null;
@@ -174,7 +244,7 @@ export interface CalendarResponse {
 
 export type AgentEmailStatus = 'unknown' | 'unverified' | 'verified' | 'bounced';
 
-export interface Agent {
+export interface Agent extends SharedRelationshipFields {
   id: string;
   full_name: string;
   phone: string;
@@ -187,7 +257,12 @@ export interface Agent {
   license_number: string | null;
   licensed_city?: string | null;
   licensed_state?: string | null;
-  connection_status: 'Cold' | 'Nurture' | 'Active Deals';
+  /** Canonical relationstatus (Cold/Nurture/Active/Dormant/Disqualified). */
+  connection_status: RelationshipStatus;
+  /** Mirrors connection_status (Phase 1 unified field). */
+  relationship_status?: RelationshipStatus;
+  /** True when the durable acquisition origin is a directory scrape. */
+  is_directory_origin?: boolean;
   last_contacted_at: string | null;
   list_id?: string | null;
   description?: string | null;
@@ -219,12 +294,13 @@ export interface Agent {
 }
 
 /**
- * Selectable pipeline statuses for an agent, surfaced in the details modal.
- * 'No Answer' is deliberately NOT selectable: only the power dialer may move
- * an agent onto the No-Answer list (it alone increments no_answer_count, which
- * bounds the redial loop).
+ * Selectable relationship status actions for an agent. 'No Answer' is
+ * deliberately NOT selectable: only the power dialer may move an agent onto
+ * the No-Answer list (it alone increments no_answer_count, which bounds the
+ * redial loop). 'Active Deals' is accepted as a legacy alias by the backend
+ * but the UI now speaks 'Active'.
  */
-export type AgentStatusAction = 'Cold' | 'Nurture' | 'Active Deals';
+export type AgentStatusAction = RelationshipStatus;
 
 export interface MarketPlatformOverride {
   search_url?: string;
@@ -624,7 +700,7 @@ export interface BuyerMarketAttribution {
 /**
  * Buyer record with their markets. Mirrors backend BuyerResponse.
  */
-export interface Buyer {
+export interface Buyer extends SharedRelationshipFields {
   id: string;
   organization_id: string | null;
   full_name: string;
@@ -690,6 +766,9 @@ export interface Buyer {
   proof_of_funds_verified_at?: string | null;
   qualification_notes?: string | null;
   status_reason?: string | null;
+  /** Relationship lifecycle (Phase 1) — independent of qualification and
+   * purchasing availability. */
+  relationship_status?: RelationshipStatus;
   markets: BuyerMarket[];
   /** Transaction-location observations (evidence, not contact authorization). */
   market_observations?: BuyerMarketObservation[];
@@ -742,6 +821,7 @@ export interface BuyerPayload {
   primary_decision_maker?: string | null;
   preferred_communication_method?: BuyerCommunicationMethod | null;
   assigned_representative_id?: string | null;
+  ownership_reason?: string | null;
   typical_closing_timeframe?: BuyerClosingTimeframe | null;
   purchase_frequency?: BuyerPurchaseFrequency | null;
   last_confirmed_acquisition_date?: string | null;

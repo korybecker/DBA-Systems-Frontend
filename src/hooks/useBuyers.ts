@@ -52,6 +52,8 @@ import {
   apiUpdateBuyer,
   apiUpdateBuyerOwner,
   apiBulkUpdateBuyerOwner,
+  apiUpdateBuyerRelationship,
+  apiRecordBuyerMeaningfulInteraction,
   apiUpdateBuyerDistribution,
   apiUpdateEvent,
   type CallLog,
@@ -360,6 +362,10 @@ export interface UseBuyersResult {
   // Structured investor profile filters (Task 1.1)
   qualificationFilter: BuyerQualificationFilter;
   setQualificationFilter: (value: BuyerQualificationFilter) => void;
+  relationshipFilter?: string;
+  setRelationshipFilter?: (value: string) => void;
+  acquisitionFilter?: string;
+  setAcquisitionFilter?: (value: string) => void;
   availabilityFilter: BuyerAvailabilityFilter;
   setAvailabilityFilter: (value: BuyerAvailabilityFilter) => void;
   strategyFilter: BuyerStrategyFilter;
@@ -375,6 +381,16 @@ export interface UseBuyersResult {
   toggleSelectAllBuyers?: (checked: boolean) => void;
   updateBuyerOwner?: (buyerId: string, ownerOperatorId: string | null) => Promise<void>;
   bulkAssignOwner?: (ownerOperatorId: string | null) => Promise<void>;
+  updateBuyerRelationship?: (
+    buyerId: string,
+    status: string,
+    reason?: string | null,
+    notes?: string | null,
+  ) => Promise<Buyer>;
+  recordBuyerMeaningfulInteraction?: (
+    buyerId: string,
+    notes?: string | null,
+  ) => Promise<Buyer>;
   // Investment intelligence numeric filters + sorting (latest vendor data)
   minTransactions: string;
   setMinTransactions: (value: string) => void;
@@ -495,6 +511,8 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const [marketFilter, setMarketFilterValue] = useState<string | null>(null);
   const [qualificationFilter, setQualificationFilterValue] =
     useState<BuyerQualificationFilter>('all');
+  const [relationshipFilter, setRelationshipFilterValue] = useState<string>('all');
+  const [acquisitionFilter, setAcquisitionFilterValue] = useState<string>('all');
   const [availabilityFilter, setAvailabilityFilterValue] =
     useState<BuyerAvailabilityFilter>('all');
   const [strategyFilter, setStrategyFilterValue] = useState<BuyerStrategyFilter>('all');
@@ -523,6 +541,16 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
   const setMarketFilter = useCallback((value: string | null) => {
     setMarketFilterValue(value);
   }, []);
+  const setRelationshipFilter = useCallback((value: string) => {
+    setRelationshipFilterValue(value);
+    setSelectedBuyerIds(new Set());
+  }, []);
+
+  const setAcquisitionFilter = useCallback((value: string) => {
+    setAcquisitionFilterValue(value);
+    setSelectedBuyerIds(new Set());
+  }, []);
+
   const setQualificationFilter = useCallback((value: BuyerQualificationFilter) => {
     setQualificationFilterValue(value);
   }, []);
@@ -544,6 +572,8 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setSourceFilterValue('all');
     setMarketFilterValue(null);
     setQualificationFilterValue('all');
+    setRelationshipFilterValue('all');
+    setAcquisitionFilterValue('all');
     setAvailabilityFilterValue('all');
     setStrategyFilterValue('all');
     setFundingFilterValue('all');
@@ -590,6 +620,10 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
         market: marketFilter ?? undefined,
         qualification_status:
           qualificationFilter === 'all' ? undefined : qualificationFilter,
+        relationship_status:
+          relationshipFilter === 'all' ? undefined : relationshipFilter,
+        acquisition_method:
+          acquisitionFilter === 'all' ? undefined : acquisitionFilter,
         purchasing_availability:
           availabilityFilter === 'all' ? undefined : availabilityFilter,
         investment_strategy: strategyFilter === 'all' ? undefined : strategyFilter,
@@ -613,7 +647,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     },
     pageDeps: () => [
       debouncedSearch, typeFilter, sourceFilter, marketFilter,
-      qualificationFilter, availabilityFilter, strategyFilter, fundingFilter,
+      qualificationFilter, relationshipFilter, acquisitionFilter, availabilityFilter, strategyFilter, fundingFilter,
       representativeFilter,
       minTransactions, maxTransactions, minPropertiesOwned, maxPropertiesOwned,
       minAvgSalePrice, maxAvgSalePrice, intelSort,
@@ -628,7 +662,7 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     debouncedSearch, typeFilter, sourceFilter, marketFilter,
-    qualificationFilter, availabilityFilter, strategyFilter, fundingFilter,
+    qualificationFilter, relationshipFilter, acquisitionFilter, availabilityFilter, strategyFilter, fundingFilter,
     representativeFilter,
     minTransactions, maxTransactions, minPropertiesOwned, maxPropertiesOwned,
     minAvgSalePrice, maxAvgSalePrice, intelSort,
@@ -764,7 +798,18 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
 
   const updateBuyerOwner = useCallback(
     async (buyerId: string, ownerOperatorId: string | null) => {
-      const updated = await apiUpdateBuyerOwner(buyerId, ownerOperatorId);
+      const current =
+        detailsBuyer?.id === buyerId
+          ? detailsBuyer
+          : list.items.find((b) => b.id === buyerId);
+      let reason: string | undefined;
+      if (current?.assigned_representative_id) {
+        const entered = window.prompt('Reason for changing relationship ownership (required):');
+        if (entered === null) throw new Error('Ownership change cancelled');
+        reason = entered.trim();
+        if (!reason) throw new Error('A reason is required when transferring or removing ownership.');
+      }
+      const updated = await apiUpdateBuyerOwner(buyerId, ownerOperatorId, reason);
       list.setPageData((prev) =>
         prev
           ? {
@@ -777,18 +822,81 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
         prev && prev.id === buyerId ? { ...prev, ...updated } : prev,
       );
     },
-    [list.setPageData],
+    [list.setPageData, detailsBuyer, list.items],
   );
 
   const bulkAssignOwner = useCallback(
     async (ownerOperatorId: string | null) => {
       const ids = [...selectedBuyerIds];
       if (ids.length === 0) return;
-      await apiBulkUpdateBuyerOwner(ids, ownerOperatorId);
+      const changingExisting = list.items.some(
+        (b) =>
+          selectedBuyerIds.has(b.id) &&
+          b.assigned_representative_id &&
+          b.assigned_representative_id !== ownerOperatorId,
+      );
+      let reason: string | undefined;
+      if (changingExisting) {
+        const entered = window.prompt(
+          'Reason for bulk ownership change (required when transferring/removing existing ownership):',
+        );
+        if (entered === null) return;
+        reason = entered.trim();
+        if (!reason) {
+          throw new Error('A reason is required when bulk transferring or removing ownership.');
+        }
+      }
+      await apiBulkUpdateBuyerOwner(ids, ownerOperatorId, reason);
       setSelectedBuyerIds(new Set());
       await list.refetchPage();
     },
-    [selectedBuyerIds, list.refetchPage],
+    [selectedBuyerIds, list],
+  );
+
+  // Phase 1: explicit relationship status change — independent of
+  // qualification and purchasing availability.
+  const updateBuyerRelationship = useCallback(
+    async (buyerId: string, status: string, reason?: string | null, notes?: string | null) => {
+      const updated = await apiUpdateBuyerRelationship(buyerId, {
+        status,
+        ...(reason ? { reason } : {}),
+        ...(notes ? { notes } : {}),
+      });
+      list.setPageData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((b) => (b.id === buyerId ? { ...b, ...updated } : b)),
+            }
+          : prev,
+      );
+      setDetailsBuyer((prev) =>
+        prev && prev.id === buyerId ? { ...prev, ...updated } : prev,
+      );
+      return updated;
+    },
+    [list.setPageData],
+  );
+
+  const recordBuyerMeaningfulInteraction = useCallback(
+    async (buyerId: string, notes?: string | null) => {
+      const updated = await apiRecordBuyerMeaningfulInteraction(buyerId, {
+        notes: notes ?? null,
+      });
+      list.setPageData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((b) => (b.id === buyerId ? { ...b, ...updated } : b)),
+            }
+          : prev,
+      );
+      setDetailsBuyer((prev) =>
+        prev && prev.id === buyerId ? { ...prev, ...updated } : prev,
+      );
+      return updated;
+    },
+    [list.setPageData],
   );
 
   // ── Buyer follow-ups (Task 0.6: shared events via buyer_id) ─────────────
@@ -1218,6 +1326,8 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     sourceFilter !== 'all' ||
     marketFilter !== null ||
     qualificationFilter !== 'all' ||
+    relationshipFilter !== 'all' ||
+    acquisitionFilter !== 'all' ||
     availabilityFilter !== 'all' ||
     strategyFilter !== 'all' ||
     fundingFilter !== 'all' ||
@@ -1244,6 +1354,10 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     setMarketFilter,
     qualificationFilter,
     setQualificationFilter,
+    relationshipFilter,
+    setRelationshipFilter,
+    acquisitionFilter,
+    setAcquisitionFilter,
     availabilityFilter,
     setAvailabilityFilter,
     strategyFilter,
@@ -1258,6 +1372,8 @@ export function useBuyers(canViewBlasts = false): UseBuyersResult {
     toggleSelectAllBuyers,
     updateBuyerOwner,
     bulkAssignOwner,
+    updateBuyerRelationship,
+    recordBuyerMeaningfulInteraction,
     minTransactions,
     setMinTransactions,
     maxTransactions,

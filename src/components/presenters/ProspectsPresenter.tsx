@@ -60,6 +60,10 @@ interface ProspectLead {
   lead_source: string | null;
   kanban_stage: string;
   list_id: string | null;
+  assigned_representative_id?: string | null;
+  assigned_representative_name?: string | null;
+  acquisition_method?: string | null;
+  acquisition_source?: string | null;
   /** Durable buyer-source intent (survives list moves; migration 067). */
   buyer_intent?: boolean;
   created_at: string;
@@ -75,6 +79,11 @@ interface ProspectsPresenterProps {
   selectedMarket: string | null;
   onMarketChange: (market: string | null) => void;
   showMarketFilter: boolean;
+  representativeFilter?: string;
+  setRepresentativeFilter?: (value: string) => void;
+  acquisitionFilter?: string;
+  setAcquisitionFilter?: (value: string) => void;
+  operators?: Array<{ id: string; display_name?: string | null; username?: string }>;
   leads: ProspectLead[];
   openTabs: CampaignList[];
   totalCount: number;
@@ -137,6 +146,11 @@ export function ProspectsPresenter({
   selectedMarket,
   onMarketChange,
   showMarketFilter,
+  representativeFilter = '',
+  setRepresentativeFilter,
+  acquisitionFilter = '',
+  setAcquisitionFilter,
+  operators = [],
   leads,
   openTabs,
   totalCount,
@@ -197,7 +211,7 @@ export function ProspectsPresenter({
   const isCallbacksView =
     activeListId === 'prospect-callbacks-list' ||
     activeListId === 'prospect-callbacks-unknown-list';
-  const colSpan = isCallbacksView ? 8 : 7;
+  const colSpan = isCallbacksView ? 9 : 8;
 
   return (
     <div class="drawer lg:drawer-open" data-testid="prospects-drawer">
@@ -373,6 +387,48 @@ export function ProspectsPresenter({
                 </select>
               </label>
             )}
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70 mt-1">
+              <span class="whitespace-nowrap">Assigned Representative:</span>
+              <select
+                class="select select-bordered select-sm min-w-40"
+                value={representativeFilter}
+                onChange={(e: any) => setRepresentativeFilter?.(e.currentTarget.value)}
+                data-testid="prospect-representative-filter"
+                aria-label="Filter prospects by assigned representative"
+              >
+                <option value="">All</option>
+                <option value="mine">Mine</option>
+                <option value="unassigned">Unassigned</option>
+                <option value="inactive">Inactive Representatives</option>
+                {operators.map((op) => (
+                  <option key={op.id} value={op.id}>
+                    {op.display_name || op.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70 mt-1">
+              <span class="whitespace-nowrap">Acquisition:</span>
+              <select
+                class="select select-bordered select-sm min-w-36"
+                value={acquisitionFilter}
+                onChange={(e: any) => setAcquisitionFilter?.(e.currentTarget.value)}
+                data-testid="prospect-acquisition-filter"
+              >
+                <option value="">All Sources</option>
+                <option value="listing_scrape">Listing Scrape</option>
+                <option value="directory_scrape">Directory Scrape</option>
+                <option value="csv_import">CSV Import</option>
+                <option value="website_registration">Website Registration</option>
+                <option value="referral">Referral</option>
+                <option value="inbound">Inbound</option>
+                <option value="manual_entry">Manual Entry</option>
+                <option value="other">Other</option>
+                <option value="unknown">Unknown</option>
+              </select>
+            </label>
           </div>
 
           <DataTable
@@ -381,7 +437,8 @@ export function ProspectsPresenter({
             head={
               <>
                 <th>Address</th>
-                <th>Owner</th>
+                <th>Property Owner</th>
+                <th>Assigned Representative</th>
                 <th>List Price</th>
                 <th>Source</th>
                 <th>Stage</th>
@@ -403,7 +460,12 @@ export function ProspectsPresenter({
                   class="cursor-pointer hover:bg-base-200 transition-colors"
                 >
                   <td class="font-medium">{lead.address}</td>
-                  <td>{lead.owner_name || 'N/A'}</td>
+                  <td data-testid={`prospect-property-owner-${lead.id}`}>{lead.owner_name || 'N/A'}</td>
+                  <td data-testid={`prospect-assigned-rep-${lead.id}`}>
+                    {lead.assigned_representative_name || (
+                      <span class="text-base-content/50">Unassigned</span>
+                    )}
+                  </td>
                   <td>{lead.listed_price != null ? formatPrice(lead.listed_price) : '-'}</td>
                   <td>{lead.lead_source || '-'}</td>
                   <td>

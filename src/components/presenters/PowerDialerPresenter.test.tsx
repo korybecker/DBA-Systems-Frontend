@@ -145,14 +145,14 @@ describe('PowerDialerPresenter agent follow-up split', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nurture (no follow-up)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nurture' }));
     expect(onNurture).toHaveBeenCalledWith('lead-1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Call Again' }));
     expect(onCallAgain).toHaveBeenCalledWith('lead-1');
   });
 
-  it('disables Nurture when a follow-up is already scheduled', () => {
+  it('leaves Nurture enabled even when a follow-up is already scheduled', () => {
     render(
       <PowerDialerPresenter
         {...(baseProps({
@@ -164,7 +164,7 @@ describe('PowerDialerPresenter agent follow-up split', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Nurture (no follow-up)' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Nurture' })).not.toBeDisabled();
   });
 
   it('shows both actions on prospect lists', () => {
@@ -180,7 +180,7 @@ describe('PowerDialerPresenter agent follow-up split', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nurture (no follow-up)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Nurture' }));
     fireEvent.click(screen.getByRole('button', { name: 'Call Again' }));
     expect(onNurture).toHaveBeenCalled();
     expect(onCallAgain).toHaveBeenCalled();
@@ -344,7 +344,7 @@ describe('PowerDialerPresenter buyer dialer notes and Active Deals', () => {
 
     const btn = screen.getByTestId('send-to-active-deals-btn') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
-    expect(btn).toHaveTextContent('In Active Deals');
+    expect(btn).toHaveTextContent('Relationship Active');
   });
 });
 

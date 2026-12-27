@@ -64,6 +64,8 @@ export function useProspects() {
   // All Prospects view by the persisted lead city/state and becomes the
   // required filter for an ad-hoc power-dial queue.
   const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
+  const [representativeFilter, setRepresentativeFilterValue] = useState<string>('');
+  const [acquisitionFilter, setAcquisitionFilterValue] = useState<string>('');
 
   const list = useListPage<Lead, LeadListResponse>({
     listType: 'PROSPECT',
@@ -86,10 +88,12 @@ export function useProspects() {
         // this backstop keeps any historical buyer-intent lead off the page.
         buyer_intent: false,
         ...(activeListId ? { list_id: activeListId } : {}),
+        ...(representativeFilter ? { assigned_representative: representativeFilter } : {}),
+        ...(acquisitionFilter ? { acquisition_method: acquisitionFilter } : {}),
         ...(isSystemView && selectedMarket ? { market: selectedMarket } : {}),
       }),
-    // Re-run the page fetch when the market filter changes on a system view.
-    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket],
+    // Re-run the page fetch when the market/ownership filters change.
+    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket, representativeFilter, acquisitionFilter],
   });
 
   const {
@@ -107,6 +111,24 @@ export function useProspects() {
   const handleMarketChange = useCallback(
     (market: string | null) => {
       setSelectedMarket(market);
+      list.onPageChange(1);
+    },
+    [list.onPageChange],
+  );
+
+  // Phase 1 seller-prospect assignment filters: all | mine | unassigned |
+  // inactive | operator id.
+  const setRepresentativeFilter = useCallback(
+    (value: string) => {
+      setRepresentativeFilterValue(value);
+      list.onPageChange(1);
+    },
+    [list.onPageChange],
+  );
+
+  const setAcquisitionFilter = useCallback(
+    (value: string) => {
+      setAcquisitionFilterValue(value);
       list.onPageChange(1);
     },
     [list.onPageChange],
@@ -204,6 +226,10 @@ export function useProspects() {
     selectedMarket,
     onMarketChange: handleMarketChange,
     showMarketFilter: list.isSystemView,
+    representativeFilter,
+    setRepresentativeFilter,
+    acquisitionFilter,
+    setAcquisitionFilter,
     leads,
     openTabs: list.openTabs,
     totalCount: list.totalCount,

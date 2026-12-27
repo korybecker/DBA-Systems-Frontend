@@ -84,6 +84,15 @@ export function Agents() {
     showMarketFilter,
     ownerFilter,
     onOwnerFilterChange,
+    relationshipFilter,
+    onRelationshipFilterChange,
+    acquisitionFilter,
+    onAcquisitionFilterChange,
+    durableCampaigns,
+    onUpdateCheckIn,
+    onRecordMeaningfulInteraction,
+    onAddMembership,
+    onRemoveMembership,
     selectedAgentIds,
     onToggleAgentSelect,
     onToggleSelectAllAgents,
@@ -167,6 +176,10 @@ export function Agents() {
         operators={orgOperators}
         ownerFilter={ownerFilter}
         onOwnerFilterChange={onOwnerFilterChange}
+        relationshipFilter={relationshipFilter}
+        onRelationshipFilterChange={onRelationshipFilterChange}
+        acquisitionFilter={acquisitionFilter}
+        onAcquisitionFilterChange={onAcquisitionFilterChange}
         selectedAgentIds={selectedAgentIds}
         onToggleAgentSelect={onToggleAgentSelect}
         onToggleSelectAllAgents={onToggleSelectAllAgents}
@@ -195,8 +208,21 @@ export function Agents() {
         createRecordingAudioUrl={apiCreateRecordingAudioUrl}
         operators={orgOperators}
         currentOperatorId={currentOperatorId}
+        durableCampaigns={durableCampaigns}
         onUpdateOwner={(ownerId) =>
           selectedAgent ? onUpdateAgentOwner(selectedAgent.id, ownerId) : undefined
+        }
+        onUpdateCheckIn={(value) =>
+          selectedAgent ? onUpdateCheckIn(selectedAgent.id, value) : undefined
+        }
+        onRecordMeaningfulInteraction={() =>
+          selectedAgent ? onRecordMeaningfulInteraction(selectedAgent.id) : undefined
+        }
+        onAddMembership={(campaignListId) =>
+          selectedAgent ? onAddMembership(selectedAgent.id, campaignListId) : undefined
+        }
+        onRemoveMembership={(campaignListId) =>
+          selectedAgent ? onRemoveMembership(selectedAgent.id, campaignListId) : undefined
         }
       />
 

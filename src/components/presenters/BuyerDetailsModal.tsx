@@ -50,6 +50,12 @@ import {
 } from '../../hooks/useBuyers';
 import type { Buyer, BuyerPayload, EventStatus } from '../../lib/types';
 import type { CallLog, EventRecord } from '../../api/client';
+import {
+  acquisitionMethodLabel,
+  describeMaintenance,
+  normalizeRelationshipStatus,
+  relationshipStatusBadgeVariant,
+} from '../../lib/relationships';
 
 interface BuyerDetailsModalProps {
   isOpen: boolean;
@@ -81,6 +87,9 @@ interface BuyerDetailsModalProps {
   onSetFollowUpStatus?: (eventId: string, status: EventStatus) => void;
   onDeleteFollowUp?: (eventId: string) => void;
   onStopRecurringFollowUp?: (recurrenceId: string) => void;
+  /** Phase 1 explicit relationship actions (independent of qualification). */
+  onChangeRelationship?: (status: string, reason?: string | null, notes?: string | null) => void | Promise<void>;
+  onRecordMeaningfulInteraction?: () => void | Promise<void>;
 }
 
 const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
@@ -137,6 +146,8 @@ export function BuyerDetailsModal({
   onSetFollowUpStatus,
   onDeleteFollowUp,
   onStopRecurringFollowUp,
+  onChangeRelationship,
+  onRecordMeaningfulInteraction,
 }: BuyerDetailsModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState({
@@ -275,6 +286,66 @@ export function BuyerDetailsModal({
             {buyerSourceLabel(buyer.source)}
           </Badge>
         </h2>
+        {/* Phase 1 relationship lifecycle — independent of qualification and
+            purchasing availability. */}
+        <div class="mb-4 p-3 rounded-lg bg-base-200" data-testid="buyer-relationship-section">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Relationship</span>
+            <Badge
+              variant={relationshipStatusBadgeVariant(buyer.relationship_status)}
+              size="sm"
+              testId="buyer-details-relationship-badge"
+            >
+              {normalizeRelationshipStatus(buyer.relationship_status)}
+            </Badge>
+            {onChangeRelationship && (
+              <>
+                <select
+                  class="select select-bordered select-xs"
+                  value=""
+                  aria-label="Change relationship status"
+                  data-testid="buyer-relationship-status-select"
+                  onChange={async (e: any) => {
+                    const status = e.currentTarget.value;
+                    e.currentTarget.value = '';
+                    if (!status) return;
+                    let reason: string | undefined;
+                    if (status === 'Disqualified') {
+                      const entered = window.prompt('Reason for disqualifying this relationship (required):');
+                      if (entered === null) return;
+                      reason = entered.trim();
+                      if (!reason) return;
+                    }
+                    await onChangeRelationship(status, reason ?? null, null);
+                  }}
+                >
+                  <option value="">Set relationship…</option>
+                  <option value="Cold">Cold</option>
+                  <option value="Nurture">Nurture</option>
+                  <option value="Active">Active</option>
+                  <option value="Dormant">Dormant</option>
+                  <option value="Disqualified">Disqualified</option>
+                </select>
+                {onRecordMeaningfulInteraction && (
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-xs"
+                    data-testid="buyer-meaningful-interaction-btn"
+                    onClick={() => onRecordMeaningfulInteraction()}
+                  >
+                    Record meaningful conversation
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+          <div class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-base-content/70">
+            <span>Acquisition: {acquisitionMethodLabel(buyer.acquisition_method)}{buyer.acquisition_source ? ` — ${buyer.acquisition_source}` : ''}</span>
+            <span>Last meaningful: {buyer.last_meaningful_interaction_at ? formatDateTime(buyer.last_meaningful_interaction_at) : '—'}</span>
+            <span>{describeMaintenance(buyer).label}</span>
+          </div>
+        </div>
+
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div class="flex items-center gap-2 flex-wrap">
             <p class="text-xs text-base-content/60 uppercase tracking-wider">Buyer Profile</p>
