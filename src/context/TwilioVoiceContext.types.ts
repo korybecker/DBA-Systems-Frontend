@@ -1,3 +1,5 @@
+import type { CallbackPostCallPrompt } from '../lib/calls';
+
 export type CallStatus = 
   | 'uninitialized' // No token fetched yet
   | 'ready'         // Token active, WebRTC device registered
@@ -15,6 +17,8 @@ export interface CallOptions {
   role?: 'agent' | 'whisper' | 'barge'; // Conference role
   /** Ad-hoc filtered queue: AMD must not rewrite list membership. */
   dialMode?: 'queue' | 'adhoc';
+  /** Phase 2C: callback return context; provider-initiated attempt linkage. */
+  callbackObligationId?: string;
 }
 
 export type CallDisposition =
@@ -47,4 +51,9 @@ export interface TwilioVoiceContextType {
   clearSentDigits: () => void;
   /** Tag the most recent call with a canonical disposition for analytics. */
   tagDisposition: (disposition: CallDisposition) => void;
+  /** Provider/browser call SID of the current or most recent call. */
+  lastCallSid: string | null;
+  /** Phase 2C lightweight post-call callback resolution prompt (null when none). */
+  callbackPrompt: CallbackPostCallPrompt | null;
+  clearCallbackPrompt: () => void;
 }

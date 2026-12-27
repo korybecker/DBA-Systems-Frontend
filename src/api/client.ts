@@ -56,6 +56,12 @@ import type {
   CallFilterOptions,
   CallListResponse,
   CallsQuery,
+  CallbackDetailResponse,
+  CallbackListResponse,
+  CallbackQuery,
+  CallbackSummary,
+  CallbackTimelineResponse,
+  LegacyReviewItem,
   NeedsCallbackQuery,
   NeedsCallbackResponse,
   ObligationDetail,
@@ -1528,6 +1534,33 @@ export async function apiGetBuyerEvents(buyerId: string): Promise<EventRecord[]>
   return unwrapItems<EventRecord>(await get(`/api/events?buyer_id=${encodeURIComponent(buyerId)}`));
 }
 
+/** Fetch follow-up events for a seller lead (callback schedule reuse picker). */
+export async function apiGetLeadEvents(leadId: string): Promise<EventRecord[]> {
+  return unwrapItems<EventRecord>(await get(`/api/events?lead_id=${encodeURIComponent(leadId)}`));
+}
+
+/** Fetch pending non-recurring follow-up events compatible with a callback. */
+export async function apiGetContactPendingEvents(
+  contactType: 'agent' | 'buyer' | 'lead' | null | undefined,
+  contactId: string | null | undefined,
+): Promise<EventRecord[]> {
+  if (!contactType || !contactId) return [];
+  let events: EventRecord[] = [];
+  if (contactType === 'agent') {
+    events = unwrapItems<EventRecord>(await apiGetAgentEvents(contactId));
+  } else if (contactType === 'buyer') {
+    events = await apiGetBuyerEvents(contactId);
+  } else {
+    events = await apiGetLeadEvents(contactId);
+  }
+  return events.filter(
+    (ev) =>
+      ev.status === 'Pending' &&
+      !(ev as any).deleted_at &&
+      !(ev as any).recurrence_id,
+  );
+}
+
 /**
  * Search buyers for the calendar Add Event modal (prospect scoped).
  * GET /api/buyers?search=...&per_page=10
@@ -1548,7 +1581,16 @@ export async function apiUpdateEvent(eventId: string, updates: {
   status?: EventStatus;
   assigned_operator_id?: string | null;
 }): Promise<EventRecord> {
-  return patch<EventRecord>(`/api/events/${eventId}`, updates);
+  // Calendar/contact follow-up forms work in local wall-clock time. For
+  // callback-linked events the backend requires an explicit timezone to derive
+  // the authoritative UTC deadline/scheduled_for from event_time.
+  const timezone = updates.event_time
+    ? Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+    : undefined;
+  return patch<EventRecord>(`/api/events/${eventId}`, {
+    ...updates,
+    ...(timezone ? { timezone } : {}),
+  });
 }
 
 /**
@@ -1718,12 +1760,17 @@ export async function apiPostMockCall(
   leadId: string | null,
   agentId: string | null,
   buyerId: string | null = null,
-): Promise<{ call_sid: string; id: string }> {
-  return post<{ call_sid: string; id: string }>('/api/twilio/mock-call', {
-    lead_id: leadId,
-    agent_id: agentId,
-    buyer_id: buyerId,
-  });
+  callbackObligationId: string | null = null,
+): Promise<{ call_sid: string; id: string; callback_obligation_id?: string | null }> {
+  return post<{ call_sid: string; id: string; callback_obligation_id?: string | null }>(
+    '/api/twilio/mock-call',
+    {
+      lead_id: leadId,
+      agent_id: agentId,
+      buyer_id: buyerId,
+      callback_obligation_id: callbackObligationId,
+    },
+  );
 }
 
 /**
@@ -1736,8 +1783,29 @@ export async function apiPostMockCall(
 export async function apiAttachInboundCallOperator(callSid: string): Promise<{
   status: string;
   operator_id: string | null;
+  callback_obligation?: {
+    obligation_id: string;
+    state: string;
+    context_key: string;
+    assigned_operator_id: string | null;
+    call_log_id: string;
+    call_sid: string;
+    source_role: string;
+  } | null;
 }> {
-  return post<{ status: string; operator_id: string | null }>('/api/twilio/calls/attribute', {
+  return post<{
+    status: string;
+    operator_id: string | null;
+    callback_obligation?: {
+      obligation_id: string;
+      state: string;
+      context_key: string;
+      assigned_operator_id: string | null;
+      call_log_id: string;
+      call_sid: string;
+      source_role: string;
+    } | null;
+  }>('/api/twilio/calls/attribute', {
     call_sid: callSid,
   });
 }
@@ -1790,6 +1858,275 @@ export async function apiGetCallObligation(obligationId: string): Promise<Obliga
   return get<ObligationDetail>(
     `/api/calls/obligations/${encodeURIComponent(obligationId)}`,
   );
+}
+
+/** GET /api/callbacks — Phase 2C actionable callback workspace list. */
+export async function apiListCallbacks(params: CallbackQuery = {}): Promise<CallbackListResponse> {
+  return getNoStore<CallbackListResponse>(`/api/callbacks${toQuery(params as Record<string, any>)}`);
+}
+
+/** GET /api/callbacks/summary — Calls navigation badge and work-pipeline counts. */
+export async function apiGetCallbackSummary(): Promise<CallbackSummary> {
+  return getNoStore<CallbackSummary>('/api/callbacks/summary');
+}
+
+/** GET /api/callbacks/{id} — actionable callback detail incl. timeline candidates. */
+export async function apiGetCallbackDetail(obligationId: string): Promise<CallbackDetailResponse> {
+  return getNoStore<CallbackDetailResponse>(`/api/callbacks/${encodeURIComponent(obligationId)}`);
+}
+
+/** GET /api/callbacks/{id}/timeline — sources, audit events, notes, merges. */
+export async function apiGetCallbackTimeline(obligationId: string): Promise<CallbackTimelineResponse> {
+  return getNoStore<CallbackTimelineResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/timeline`,
+  );
+}
+
+export async function apiClaimCallback(obligationId: string): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(`/api/callbacks/${encodeURIComponent(obligationId)}/claim`);
+}
+
+export async function apiAssignCallback(
+  obligationId: string,
+  assignedOperatorId: string,
+  note?: string,
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/assign`,
+    { assigned_operator_id: assignedOperatorId, note },
+  );
+}
+
+export async function apiReleaseCallback(
+  obligationId: string,
+  note?: string,
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/release`,
+    { note },
+  );
+}
+
+export async function apiScheduleCallback(
+  obligationId: string,
+  body: {
+    scheduled_for: string;
+    timezone: string;
+    event_id?: string | null;
+    notes?: string | null;
+    assigned_operator_id?: string | null;
+    successful_contact?: boolean;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/schedule`,
+    body,
+  );
+}
+
+export async function apiRescheduleCallback(
+  obligationId: string,
+  body: {
+    scheduled_for: string;
+    timezone: string;
+    notes?: string | null;
+    assigned_operator_id?: string | null;
+    successful_contact?: boolean;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/reschedule`,
+    body,
+  );
+}
+
+export async function apiCancelCallbackSchedule(obligationId: string): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/cancel-schedule`,
+  );
+}
+
+export async function apiAddCallbackNote(obligationId: string, body: string): Promise<{ note: any }> {
+  return post<{ note: any }>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/note`,
+    { body },
+  );
+}
+
+export async function apiResolveCallback(
+  obligationId: string,
+  body: {
+    reason?: string | null;
+    note?: string | null;
+    channel?: 'call' | 'sms' | 'email' | 'internal' | 'in_person' | 'other' | 'manual';
+    source_type?: 'call_log' | 'sms_message' | null;
+    source_id?: string | null;
+    successful_contact?: boolean;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/resolve`,
+    body,
+  );
+}
+
+export async function apiDismissCallback(
+  obligationId: string,
+  body: { reason: string; notes?: string | null },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/dismiss`,
+    body,
+  );
+}
+
+export async function apiReopenCallback(
+  obligationId: string,
+  body: { reason?: string | null; note?: string | null } = {},
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/reopen`,
+    body,
+  );
+}
+
+export async function apiAssociateCallbackContact(
+  obligationId: string,
+  body: {
+    contact_type: 'agent' | 'buyer' | 'lead';
+    contact_id: string;
+    persist_phone_association?: boolean;
+    label?: string | null;
+    confirm_correction?: boolean;
+    remove_previous_phone_association?: boolean;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/associate`,
+    body,
+  );
+}
+
+export async function apiCreateCallbackContact(
+  obligationId: string,
+  body: {
+    contact_type: 'agent' | 'buyer' | 'lead';
+    full_name?: string | null;
+    email?: string | null;
+    address?: string | null;
+    lead_source?: string | null;
+    brokerage?: string | null;
+    is_nationwide?: boolean;
+    markets?: Array<Record<string, unknown>>;
+    confirm_duplicate?: boolean;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/create-contact`,
+    body,
+  );
+}
+
+export async function apiClassifyCallbackPhone(
+  obligationId: string,
+  body: {
+    classification: 'spam' | 'vendor' | 'wrong_number' | 'unrelated';
+    notes?: string | null;
+    confirm: boolean;
+    persist?: boolean;
+    dismiss_current?: boolean;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/classify`,
+    body,
+  );
+}
+
+export async function apiClearCallbackClassification(
+  obligationId: string,
+  body: {
+    classification: 'spam' | 'vendor' | 'wrong_number' | 'unrelated';
+    notes?: string | null;
+    contact_type?: 'agent' | 'buyer' | 'lead' | null;
+    contact_id?: string | null;
+  },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/clear-classification`,
+    body,
+  );
+}
+
+export interface PrepareCallbackCallResponse {
+  obligation: CallbackDetailResponse['obligation'];
+  phone: string;
+  reservation_id: string;
+  reservation_expires_at: string;
+  assigned_operator_id: string;
+  callback_obligation_id: string;
+}
+
+export async function apiPrepareCallbackCall(
+  obligationId: string,
+): Promise<PrepareCallbackCallResponse> {
+  return post<PrepareCallbackCallResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/prepare-call`,
+  );
+}
+
+export async function apiReleaseCallbackReservation(obligationId: string): Promise<{ released: boolean }> {
+  return post<{ released: boolean }>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/release-reservation`,
+  );
+}
+
+export async function apiKeepCallbackOutstanding(
+  obligationId: string,
+  body: { call_sid?: string | null; successful_contact?: boolean; note?: string | null },
+): Promise<CallbackDetailResponse> {
+  return post<CallbackDetailResponse>(
+    `/api/callbacks/${encodeURIComponent(obligationId)}/keep-outstanding`,
+    body,
+  );
+}
+
+export async function apiReviewForwardedCall(
+  callId: string,
+  body: { action: 'confirm_handling' | 'create_callback'; notes?: string | null },
+): Promise<any> {
+  return post<any>(`/api/callbacks/forwarded/${encodeURIComponent(callId)}/review`, body);
+}
+
+export async function apiListLegacyReview(params: {
+  status?: string;
+  page?: number;
+  per_page?: number;
+} = {}): Promise<{ items: LegacyReviewItem[]; total: number; page: number; per_page: number; pages: number }> {
+  return getNoStore(`/api/callbacks/legacy-review${toQuery(params)}`);
+}
+
+export async function apiResolveLegacyReview(
+  reviewId: string,
+  body: {
+    action: 'convert' | 'dismiss';
+    contact_type?: 'agent' | 'buyer' | 'lead' | null;
+    contact_id?: string | null;
+    notes?: string | null;
+  },
+): Promise<any> {
+  return post<any>(
+    `/api/callbacks/legacy-review/${encodeURIComponent(reviewId)}/resolve`,
+    body,
+  );
+}
+
+export async function apiFindOpenCallbackMatch(params: {
+  phone: string;
+  contact_type?: string | null;
+  contact_id?: string | null;
+}): Promise<{ match: any | null }> {
+  return getNoStore(`/api/callbacks/open-match${toQuery(params as Record<string, any>)}`);
 }
 
 /** GET /api/calls/filter-options — authorized controls for the Calls page. */

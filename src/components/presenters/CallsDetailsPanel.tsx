@@ -38,6 +38,12 @@ export interface CallsDetailsPanelProps {
   createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
   onSelectCall: (callId: string) => void;
   onClose: () => void;
+  onReviewForwarded?: (
+    callId: string,
+    action: 'confirm_handling' | 'create_callback',
+    notes?: string,
+  ) => Promise<void>;
+  forwardActionBusy?: boolean;
 }
 
 function DirectionBadge({ direction }: { direction: 'inbound' | 'outbound' }) {
@@ -128,10 +134,10 @@ function ContactCandidates({ contact }: { contact: CallContactContext }) {
                   {candidate.phone && <span>· {candidate.phone}</span>}
                   {candidate.relationship_status && <span>· {candidate.relationship_status}</span>}
                   {candidate.match_sources.includes('manual_association') && (
-                    <Badge variant="outline" size="xs">Associated</Badge>
+                    <Badge variant="secondary" size="xs">Associated</Badge>
                   )}
                   {candidate.match_sources.includes('secondary') && (
-                    <Badge variant="outline" size="xs">Secondary phone</Badge>
+                    <Badge variant="secondary" size="xs">Secondary phone</Badge>
                   )}
                 </div>
               </div>
@@ -152,10 +158,18 @@ function CallDetailPanel({
   detail,
   createRecordingAudioUrl,
   onSelectCall,
+  onReviewForwarded,
+  forwardActionBusy,
 }: {
   detail: CallDetail;
   createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
   onSelectCall: (callId: string) => void;
+  onReviewForwarded?: (
+    callId: string,
+    action: 'confirm_handling' | 'create_callback',
+    notes?: string,
+  ) => Promise<void>;
+  forwardActionBusy?: boolean;
 }) {
   const { call, contact } = detail;
   const { contactHref, textHref, phone, metadata } = callActions(call, contact);
@@ -216,6 +230,40 @@ function CallDetailPanel({
         </Alert>
       )}
 
+      {call.inbound_handling === 'forwarded_unconfirmed' && (
+        <Alert variant="warning" testId="forwarded-unconfirmed-alert">
+          <div class="font-semibold">Forwarded — Handling Unconfirmed</div>
+          <div class="text-xs mt-1">
+            The provider reported this forwarded call as completed, but no internal employee accepted
+            it. It is not attributed, not counted as a meaningful conversation, and does not resolve
+            callback obligations. Review whether someone handled it or create callback work.
+          </div>
+          {onReviewForwarded && (
+            <div class="flex flex-wrap gap-2 mt-2">
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={forwardActionBusy}
+                onClick={() => onReviewForwarded(call.id, 'confirm_handling')}
+              >
+                Confirm Handling
+              </Button>
+              <Button
+                variant="primary"
+                size="xs"
+                disabled={forwardActionBusy}
+                onClick={() => onReviewForwarded(call.id, 'create_callback')}
+              >
+                Create Callback Work
+              </Button>
+            </div>
+          )}
+        </Alert>
+      )}
+      {call.inbound_handling === 'forwarded_confirmed' && (
+        <Alert variant="info">Forwarded — Handling Confirmed by review.</Alert>
+      )}
+
       <div>
         <SectionTitle>Call details</SectionTitle>
         <dl class="grid grid-cols-2 gap-x-4 gap-y-3">
@@ -224,6 +272,16 @@ function CallDetailPanel({
           <Field label="Call result">{call.result_label}</Field>
           <Field label="Provider status">{call.provider_status || '—'}</Field>
           <Field label="Duration">{formatCallDuration(call.duration)}</Field>
+          {(call.inbound_handling || call.recording_duration) && (
+            <Field label="Call handling">
+              {call.inbound_handling === 'forwarded_unconfirmed'
+                ? 'Forwarded — Handling Unconfirmed'
+                : call.inbound_handling === 'forwarded_confirmed'
+                  ? 'Forwarded — Handling Confirmed'
+                  : call.inbound_handling || '—'}
+              {call.recording_duration ? ` · recording ${formatCallDuration(call.recording_duration)}` : ''}
+            </Field>
+          )}
           <Field label="Meaningful interaction">{call.meaningful_interaction ? 'Yes' : 'No'}</Field>
           <Field label="Relationship status">{contact.relationship_status || '—'}</Field>
           <Field label="Relationship owner">{contact.relationship_owner_name || '—'}</Field>
@@ -243,7 +301,7 @@ function CallDetailPanel({
             <div class="text-sm mb-1">
               Owned by <span class="font-medium">{contact.relationship_owner_name}</span>
               {contact.relationship_status ? (
-                <Badge variant="outline" size="xs" className="ml-2">
+                <Badge variant="secondary" size="xs" className="ml-2">
                   {contact.relationship_status}
                 </Badge>
               ) : null}
@@ -391,7 +449,7 @@ function ObligationDetailPanel({
           <Badge variant={ob.state === 'needs_callback' ? 'warning' : 'info'} size="xs">
             {callStateLabel(ob.state)}
           </Badge>
-          <Badge variant="outline" size="xs">{ob.contact_type_label}</Badge>
+          <Badge variant="secondary" size="xs">{ob.contact_type_label}</Badge>
           {ob.is_overdue && <Badge variant="error" size="xs">Overdue</Badge>}
         </div>
       </div>
@@ -475,6 +533,8 @@ export function CallsDetailsPanel({
   createRecordingAudioUrl,
   onSelectCall,
   onClose,
+  onReviewForwarded,
+  forwardActionBusy,
 }: CallsDetailsPanelProps) {
   return (
     <Card className="h-fit xl:sticky xl:top-20" testId="calls-details-card">
@@ -498,6 +558,8 @@ export function CallsDetailsPanel({
             detail={callDetail}
             createRecordingAudioUrl={createRecordingAudioUrl}
             onSelectCall={onSelectCall}
+            onReviewForwarded={onReviewForwarded}
+            forwardActionBusy={forwardActionBusy}
           />
         ) : obligationDetail ? (
           <ObligationDetailPanel detail={obligationDetail} onSelectCall={onSelectCall} />

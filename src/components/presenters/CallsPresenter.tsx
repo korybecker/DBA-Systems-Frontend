@@ -27,6 +27,8 @@ import {
   resultBadgeVariant,
 } from '../../lib/calls';
 import type { UseCallsResult } from '../../hooks/useCalls';
+import type { UseCallbackWorkspaceResult } from '../../hooks/useCallbackWorkspace';
+import { CallbackWorkspace } from './CallbackWorkspace';
 import {
   Alert,
   Badge,
@@ -310,13 +312,40 @@ function NeedsCallbackTable({
   );
 }
 
-export function CallsPresenter({ calls }: { calls: UseCallsResult }) {
+export function CallsPresenter({
+  calls,
+  callbacks,
+}: {
+  calls: UseCallsResult;
+  callbacks?: UseCallbackWorkspaceResult;
+}) {
   const profile = authState.value.profile;
   const role = profile?.role;
   const canUseTeam = role === 'manager' || role === 'admin';
   const operatorOptions = calls.filterOptions?.operators ?? [];
   const canFilterEmployee = operatorOptions.length > 1;
   const options = calls.filterOptions;
+
+  if (calls.view === 'needs_callback' && callbacks) {
+    return (
+      <div class="max-w-[1700px] mx-auto space-y-4">
+        <PageHeader
+          title="Calls"
+          subtitle="Manage outstanding callbacks, responsibility, scheduling, and communication history."
+        />
+        <div class="flex flex-wrap items-center gap-2">
+          <ButtonGroup<CallViewTab>
+            options={PRIMARY_VIEW_OPTIONS}
+            value={calls.view}
+            onChange={calls.setView}
+            size="sm"
+            activeVariant="primary"
+          />
+        </div>
+        <CallbackWorkspace workspace={callbacks} />
+      </div>
+    );
+  }
 
   const responsibilityOptions = useMemo(() => {
     const values: CallResponsibility[] = [
@@ -601,6 +630,8 @@ export function CallsPresenter({ calls }: { calls: UseCallsResult }) {
               createRecordingAudioUrl={calls.createRecordingAudioUrl}
               onSelectCall={calls.selectCall}
               onClose={calls.clearSelection}
+              onReviewForwarded={callbacks?.reviewForwardedCall}
+              forwardActionBusy={callbacks?.actionBusy}
             />
           </div>
         </div>

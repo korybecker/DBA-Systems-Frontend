@@ -628,8 +628,10 @@ export function AgentsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'agent-callbacks-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-callbacks-list')}
+                class={activeListId === 'agent-callbacks-list' ? 'active font-bold' : ''}
+                onClick={() => {
+                  window.location.href = '/calls?view=needs_callback&contact_type=agent';
+                }}
                 >
                   📞 Callbacks
                 </button>

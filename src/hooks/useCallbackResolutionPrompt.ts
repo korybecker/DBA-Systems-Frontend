@@ -1,0 +1,135 @@
+/**
+ * frontend/src/hooks/useCallbackResolutionPrompt.ts
+ *
+ * State/actions for the global Phase 2C lightweight post-call callback
+ * resolution prompt. The presenter consumes this prop-bag; all API calls and
+ * navigation side effects live here.
+ */
+
+import { useState } from 'preact/hooks';
+import { useLocation } from 'wouter-preact';
+import { useVoice } from './useVoice';
+import {
+  apiDismissCallback,
+  apiKeepCallbackOutstanding,
+  apiResolveCallback,
+} from '../api/client';
+
+export function useCallbackResolutionPrompt() {
+  const voice = useVoice();
+  const prompt = voice.callbackPrompt;
+  const [, navigate] = useLocation();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dismissOpen, setDismissOpen] = useState(false);
+  const [dismissReason, setDismissReason] = useState('already_handled');
+  const [dismissNotes, setDismissNotes] = useState('');
+
+  const reset = () => {
+    setNote('');
+    setError(null);
+    setBusy(false);
+    setDismissOpen(false);
+    setDismissNotes('');
+  };
+
+  const close = () => {
+    reset();
+    voice.clearCallbackPrompt();
+  };
+
+  const finish = () => {
+    reset();
+    voice.clearCallbackPrompt();
+    window.dispatchEvent(new CustomEvent('callbacks-changed'));
+    window.dispatchEvent(new CustomEvent('calls-refresh'));
+  };
+
+  const handleResolve = async () => {
+    if (!prompt) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiResolveCallback(prompt.obligationId, {
+        channel: prompt.connected ? 'call' : 'manual',
+        source_type: prompt.callSid ? 'call_log' : null,
+        source_id: prompt.callSid || null,
+        successful_contact: true,
+        reason: 'Resolved after callback call',
+        note: note.trim() || null,
+      });
+      finish();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resolve this callback.');
+      setBusy(false);
+    }
+  };
+
+  const handleKeep = async () => {
+    if (!prompt) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiKeepCallbackOutstanding(prompt.obligationId, {
+        call_sid: prompt.callSid,
+        successful_contact: true,
+        note: note.trim() || null,
+      });
+      finish();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update this callback.');
+      setBusy(false);
+    }
+  };
+
+  const handleScheduleNext = () => {
+    if (!prompt) return;
+    const params = new URLSearchParams();
+    params.set('obligation', prompt.obligationId);
+    params.set('schedule', '1');
+    params.set('successful_contact', '1');
+    reset();
+    voice.clearCallbackPrompt();
+    navigate(`/calls?${params.toString()}`);
+  };
+
+  const handleDismiss = async () => {
+    if (!prompt) return;
+    if (dismissReason === 'other' && !dismissNotes.trim()) {
+      setError('Notes are required when dismissing with reason Other.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await apiDismissCallback(prompt.obligationId, {
+        reason: dismissReason,
+        notes: dismissNotes.trim() || note.trim() || null,
+      });
+      finish();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not dismiss this callback.');
+      setBusy(false);
+    }
+  };
+
+  return {
+    prompt,
+    note,
+    setNote,
+    busy,
+    error,
+    dismissOpen,
+    setDismissOpen,
+    dismissReason,
+    setDismissReason,
+    dismissNotes,
+    setDismissNotes,
+    close,
+    handleResolve,
+    handleKeep,
+    handleScheduleNext,
+    handleDismiss,
+  };
+}

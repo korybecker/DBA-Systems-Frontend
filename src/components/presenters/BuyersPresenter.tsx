@@ -1463,8 +1463,10 @@ export function BuyersPresenter({
                   <li>
                     <button
                       type="button"
-                      class={activeListId === 'buyer-callbacks-list' ? 'active font-bold' : ''}
-                      onClick={() => onSelectList('buyer-callbacks-list')}
+                    class={activeListId === 'buyer-callbacks-list' ? 'active font-bold' : ''}
+                    onClick={() => {
+                      window.location.href = '/calls?view=needs_callback&contact_type=buyer';
+                    }}
                     >
                       📞 Callbacks
                     </button>

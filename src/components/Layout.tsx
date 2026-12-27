@@ -13,6 +13,9 @@ import { trainingContextActive } from '../lib/academy';
 import { NotificationBell } from './common/NotificationBell';
 import { Badge, ThemeMenuList } from './ui';
 import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
+import { useCallsNavBadge } from '../hooks/useCallsNavBadge';
+import { CallbackResolutionPrompt } from './common/CallbackResolutionPrompt';
+import { ActiveCallBar } from './ActiveCallBar';
 import { useDropdownMenu } from '../hooks/useDropdownMenu';
 
 type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
@@ -72,14 +75,33 @@ function groupIsActive(group: NavGroup, loc: string): boolean {
   return group.items.some((item) => item.isActive(loc));
 }
 
-function NavLabel({ item, smsUnread }: { item: NavItem; smsUnread: number }) {
+function NavLabel({
+  item,
+  smsUnread,
+  callsBadge,
+}: {
+  item: NavItem;
+  smsUnread: number;
+  callsBadge: number;
+}) {
   const isMessages = item.href === '/messages';
+  const isCalls = item.href === '/calls';
   return (
     <>
       {item.label}
       {isMessages && smsUnread > 0 && (
         <Badge variant="primary" size="xs" testId="sms-nav-badge">
           {smsUnread}
+        </Badge>
+      )}
+      {isCalls && callsBadge > 0 && (
+        <Badge
+          variant="error"
+          size="xs"
+          testId="calls-nav-badge"
+          aria-label={`${callsBadge} callbacks need attention`}
+        >
+          {callsBadge > 99 ? '99+' : callsBadge}
         </Badge>
       )}
     </>
@@ -177,6 +199,8 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
   const [location] = useLocation();
   // Unread SMS dot on the Messages nav item (20s poll + focus sync).
   const smsUnread = useSmsNavBadge();
+  const callsNavSummary = useCallsNavBadge();
+  const callsBadge = callsNavSummary.badge ?? 0;
   const mobileMenu = useDropdownMenu();
   const accountMenu = useDropdownMenu();
 
@@ -248,7 +272,7 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
                             class={item.isActive(location) ? 'active' : ''}
                             onClick={mobileMenu.close}
                           >
-                            <NavLabel item={item} smsUnread={smsUnread} />
+                            <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
                           </Link>
                         </li>
                       ))}
@@ -283,7 +307,7 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
                             if (details) details.removeAttribute('open');
                           }}
                         >
-                          <NavLabel item={item} smsUnread={smsUnread} />
+                          <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
                         </Link>
                       </li>
                     ))}
@@ -378,6 +402,8 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
       <main class="flex-grow p-4 lg:p-8 max-w-7xl mx-auto w-full">
         {children}
       </main>
+      <ActiveCallBar />
+      <CallbackResolutionPrompt />
     </div>
   );
 }

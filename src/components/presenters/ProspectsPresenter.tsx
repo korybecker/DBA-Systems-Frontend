@@ -590,8 +590,10 @@ export function ProspectsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'prospect-callbacks-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-callbacks-list')}
+                class={activeListId === 'prospect-callbacks-list' ? 'active font-bold' : ''}
+                onClick={() => {
+                  window.location.href = '/calls?view=needs_callback&contact_type=lead';
+                }}
                 >
                   📞 Callbacks
                 </button>
@@ -602,9 +604,11 @@ export function ProspectsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'prospect-callbacks-unknown-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-callbacks-unknown-list')}
-                  data-testid="callbacks-unknown-nav"
+                class={activeListId === 'prospect-callbacks-unknown-list' ? 'active font-bold' : ''}
+                onClick={() => {
+                  window.location.href = '/calls?view=needs_callback&contact_type=unknown';
+                }}
+                data-testid="callbacks-unknown-nav"
                 >
                   📞 Callbacks Unknown
                 </button>

@@ -7,7 +7,21 @@
 
 export type CallDirection = 'inbound' | 'outbound';
 export type CallContactType = 'agent' | 'buyer' | 'lead';
-export type CallViewTab = 'all' | 'needs_callback' | 'missed' | 'unknown';
+export type CallHistoryTab = 'all' | 'missed' | 'unknown';
+export type CallbackTab =
+  | 'needs_callback'
+  | 'scheduled'
+  | 'overdue'
+  | 'resolved'
+  | 'dismissed'
+  | 'restricted'
+  | 'legacy_review';
+export type CallViewTab = CallHistoryTab | 'needs_callback';
+export type CallbackState =
+  | 'needs_callback'
+  | 'scheduled'
+  | 'resolved'
+  | 'dismissed';
 
 export type CallResponsibility =
   | 'all'
@@ -43,6 +57,11 @@ export interface CallItem {
   result_label: string;
   legacy_disposition: string | null;
   provider_status: string | null;
+  inbound_handling?: string | null;
+  forward_reviewed_at?: string | null;
+  forward_reviewed_by_operator_id?: string | null;
+  runtime_routing_stage?: string | null;
+  recording_duration?: number;
   meaningful_interaction: boolean;
   recording_available: boolean;
   recording_authorized: boolean;
@@ -184,6 +203,171 @@ export interface NeedsCallbackResponse {
   pages: number;
 }
 
+export interface CallbackPermissions {
+  can_call: boolean;
+  can_claim: boolean;
+  can_assign: boolean;
+  can_release: boolean;
+  can_schedule: boolean;
+  can_note: boolean;
+  can_associate: boolean;
+  can_create_contact: boolean;
+  can_classify: boolean;
+  can_resolve: boolean;
+  can_dismiss: boolean;
+  can_reopen: boolean;
+  can_view_history: boolean;
+}
+
+export interface CallbackItem extends NeedsCallbackItem {
+  first_addressed_at?: string | null;
+  first_addressed_by_operator_id?: string | null;
+  first_successful_contact_at?: string | null;
+  first_successful_contact_by_operator_id?: string | null;
+  last_attempt_by_operator_id?: string | null;
+  acknowledged_at?: string | null;
+  assigned_at?: string | null;
+  assigned_by_operator_id?: string | null;
+  scheduled_event_time?: string | null;
+  scheduled_event_notes?: string | null;
+  scheduled_event_status?: string | null;
+  scheduled_by_operator_id?: string | null;
+  overdue_notified_at?: string | null;
+  resolved_at?: string | null;
+  resolved_by_operator_id?: string | null;
+  resolution_reason?: string | null;
+  resolution_channel?: string | null;
+  dismissed_at?: string | null;
+  dismissed_by_operator_id?: string | null;
+  dismissal_reason?: string | null;
+  dismissal_notes?: string | null;
+  reopened_count?: number;
+  last_reopened_at?: string | null;
+  merged_into_obligation_id?: string | null;
+  is_restricted?: boolean;
+  restriction_reasons?: string[];
+  restriction_details?: string[];
+  classifications?: Array<Record<string, unknown>>;
+  identity_uncertain?: boolean;
+  permissions?: CallbackPermissions;
+}
+
+export interface CallbackListResponse {
+  items: CallbackItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface CallbackSummary {
+  badge: number;
+  personal: number;
+  unassigned: number;
+  scheduled: number;
+  overdue: number;
+  restricted: number;
+  needs_callback: number;
+  actionable: number;
+  open_total: number;
+}
+
+export interface CallbackQuery {
+  state?: string;
+  responsibility?: CallResponsibility;
+  contact_type?: string | null;
+  restricted?: string | null;
+  q?: string | null;
+  page?: number;
+  per_page?: number;
+}
+
+export interface CallbackNote {
+  id: string;
+  body: string;
+  author_operator_id: string | null;
+  author_name: string | null;
+  created_at: string;
+}
+
+export interface CallbackDetailResponse {
+  obligation: CallbackItem;
+  calls: CallItem[];
+  notes: CallbackNote[];
+  candidates: CallCandidate[];
+  merged?: boolean;
+  merged_from_obligation_id?: string | null;
+  merged_into_obligation_id?: string | null;
+}
+
+export interface CallbackTimelineSource {
+  id: string;
+  source_type: string;
+  source_id: string;
+  source_role: string;
+  occurred_at: string | null;
+  created_at: string;
+  call_sid?: string | null;
+  direction?: string | null;
+  provider_status?: string | null;
+  disposition?: string | null;
+  result_label?: string | null;
+  duration?: number | null;
+  inbound_handling?: string | null;
+  initiated_by_name?: string | null;
+  answered_by_name?: string | null;
+}
+
+export interface CallbackTimelineEvent {
+  id: string;
+  event_type: string;
+  from_state: string | null;
+  to_state: string | null;
+  actor_operator_id: string | null;
+  actor_name: string | null;
+  previous_assignee_operator_id: string | null;
+  previous_assignee_name: string | null;
+  new_assignee_operator_id: string | null;
+  new_assignee_name: string | null;
+  source_type: string | null;
+  source_id: string | null;
+  reason: string | null;
+  metadata: Record<string, unknown> | string | null;
+  created_at: string;
+}
+
+export interface CallbackTimelineResponse {
+  sources: CallbackTimelineSource[];
+  events: CallbackTimelineEvent[];
+  notes: CallbackNote[];
+  merged_obligation_ids: string[];
+}
+
+export interface CallbackPostCallPrompt {
+  obligationId: string;
+  callSid: string | null;
+  source: 'inbound' | 'outbound';
+  connected: boolean;
+  label?: string;
+}
+
+export interface LegacyReviewItem {
+  id: string;
+  organization_id: string | null;
+  legacy_list_id: string;
+  entity_type: CallContactType | null;
+  entity_id: string | null;
+  contact_name: string | null;
+  contact_phone: string | null;
+  latest_missed_at: string | null;
+  reason: string;
+  status: string;
+  evidence: string | null;
+  obligation_id: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
 export interface ObligationDetail {
   obligation: NeedsCallbackItem;
   calls: CallItem[];
@@ -239,6 +423,38 @@ export const PRIMARY_VIEW_OPTIONS: ReadonlyArray<{ value: CallViewTab; label: st
   { value: 'missed', label: 'Missed' },
   { value: 'unknown', label: 'Unknown Callers' },
 ];
+
+export const CALLBACK_TAB_OPTIONS: ReadonlyArray<{ value: CallbackTab; label: string }> = [
+  { value: 'needs_callback', label: 'Needs Callback' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'dismissed', label: 'Dismissed' },
+  { value: 'restricted', label: 'Restricted' },
+  { value: 'legacy_review', label: 'Legacy Review' },
+];
+
+export const DISMISSAL_REASON_LABELS: Record<string, string> = {
+  duplicate: 'Duplicate',
+  spam: 'Spam',
+  wrong_number: 'Wrong number',
+  vendor: 'Vendor',
+  already_handled: 'Already handled',
+  no_action_required: 'No action required',
+  other: 'Other',
+};
+
+export const CALLBACK_SOURCE_ROLE_LABELS: Record<string, string> = {
+  missed_call: 'Missed call',
+  callback_attempt: 'Callback attempt',
+  inbound_message: 'Inbound message',
+  outbound_message: 'Outbound message',
+  scheduled_event: 'Scheduled follow-up',
+  resolution: 'Resolution communication',
+  manual: 'Manual/legacy evidence',
+  forwarded_call: 'Forwarded call',
+  inbound_answered: 'Inbound answered call',
+};
 
 export const RESPONSIBILITY_LABELS: Record<CallResponsibility, string> = {
   all: 'All Calls',
