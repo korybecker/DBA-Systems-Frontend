@@ -13,6 +13,7 @@ import { useCalls } from '../../hooks/useCalls';
 import { useCallbackWorkspace } from '../../hooks/useCallbackWorkspace';
 import { useVoice } from '../../hooks/useVoice';
 import { CallsPresenter } from '../presenters/CallsPresenter';
+import { pendingCallbackScheduleContext } from '../../hooks/callbackPromptContext';
 
 export function CallsContainer() {
   const calls = useCalls();
@@ -37,9 +38,16 @@ export function CallsContainer() {
     }
     if (obligationId) {
       if (params.get('schedule') === '1') {
+        const pending = pendingCallbackScheduleContext.value;
+        const matches = Boolean(pending && pending.obligationId === obligationId);
         callbacks.openScheduleForObligation(obligationId, {
-          successfulContact: params.get('successful_contact') === '1',
+          successfulContact: matches
+            ? Boolean(pending?.successfulContact)
+            : params.get('successful_contact') === '1',
+          note: matches ? pending?.note || '' : undefined,
+          callSid: matches ? pending?.callSid || null : null,
         });
+        if (matches) pendingCallbackScheduleContext.value = null;
       } else {
         callbacks.selectObligation(obligationId);
       }

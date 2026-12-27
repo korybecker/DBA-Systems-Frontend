@@ -1943,6 +1943,7 @@ export async function apiScheduleCallback(
     notes?: string | null;
     assigned_operator_id?: string | null;
     successful_contact?: boolean;
+    successful_contact_call_sid?: string | null;
   },
 ): Promise<CallbackDetailResponse> {
   return post<CallbackDetailResponse>(
@@ -1959,6 +1960,7 @@ export async function apiRescheduleCallback(
     notes?: string | null;
     assigned_operator_id?: string | null;
     successful_contact?: boolean;
+    successful_contact_call_sid?: string | null;
   },
 ): Promise<CallbackDetailResponse> {
   return post<CallbackDetailResponse>(

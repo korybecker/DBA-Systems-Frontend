@@ -48,7 +48,14 @@ export function CallbackActionModals({
   return (
     <>
       {modal.type === 'schedule' && (
-        <ScheduleModal callbacks={callbacks} item={modal.item} reschedule={modal.reschedule} successfulContact={modal.successfulContact} />
+        <ScheduleModal
+          callbacks={callbacks}
+          item={modal.item}
+          reschedule={modal.reschedule}
+          successfulContact={modal.successfulContact}
+          initialNote={modal.initialNote}
+          successfulContactCallSid={modal.successfulContactCallSid || null}
+        />
       )}
       {modal.type === 'assign' && <AssignModal callbacks={callbacks} item={modal.item} />}
       {modal.type === 'dismiss' && <DismissModal callbacks={callbacks} item={modal.item} />}
@@ -96,11 +103,15 @@ function ScheduleModal({
   item,
   reschedule,
   successfulContact,
+  initialNote,
+  successfulContactCallSid,
 }: {
   callbacks: UseCallbackWorkspaceResult;
   item: any;
   reschedule: boolean;
   successfulContact: boolean;
+  initialNote?: string;
+  successfulContactCallSid?: string | null;
 }) {
   // scheduled_for is the authoritative UTC deadline. Convert it into the
   // viewing employee's local timezone for forms; never prefer naive event_time
@@ -109,7 +120,11 @@ function ScheduleModal({
   const [localValue, setLocalValue] = useState(
     localInputValue(item.scheduled_for || item.scheduled_event_time),
   );
-  const [notes, setNotes] = useState(item.scheduled_event_notes || '');
+  const [notes, setNotes] = useState(
+    initialNote && initialNote.trim()
+      ? initialNote
+      : (item.scheduled_event_notes || ''),
+  );
   const [selectedEventId, setSelectedEventId] = useState('');
   const [assignee, setAssignee] = useState(item.assigned_operator_id || '');
   const [markSuccessful, setMarkSuccessful] = useState(Boolean(successfulContact));
@@ -129,7 +144,9 @@ function ScheduleModal({
         event_id: selectedEventId || null,
         notes: notes.trim() || null,
         assigned_operator_id: canAssign ? assignee || null : null,
-        successful_contact: reschedule ? markSuccessful || undefined : markSuccessful || undefined,
+        successful_contact: markSuccessful || undefined,
+        successful_contact_call_sid:
+          markSuccessful && successfulContactCallSid ? successfulContactCallSid : null,
       },
       reschedule,
     );

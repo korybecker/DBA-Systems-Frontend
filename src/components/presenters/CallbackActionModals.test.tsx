@@ -83,6 +83,28 @@ describe('CallbackActionModals', () => {
     expect(payload.successful_contact).toBeUndefined();
   });
 
+  it('prefills preserved prompt note and submits supporting call SID for confirmed contact', () => {
+    const callbacks = makeCallbacks({
+      type: 'schedule',
+      item: baseItem,
+      reschedule: false,
+      successfulContact: true,
+      initialNote: 'Internal note from resolution prompt',
+      successfulContactCallSid: 'CAsid123',
+    });
+    const { getByTestId } = render(
+      <CallbackActionModals callbacks={callbacks} candidates={[]} />,
+    );
+    const notes = getByTestId('callback-schedule-notes') as HTMLTextAreaElement;
+    expect(notes.value).toBe('Internal note from resolution prompt');
+    expect((getByTestId('callback-schedule-successful-contact') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(getByTestId('callback-modal-submit'));
+    const payload = callbacks.schedule.mock.calls[0][1];
+    expect(payload.notes).toBe('Internal note from resolution prompt');
+    expect(payload.successful_contact).toBe(true);
+    expect(payload.successful_contact_call_sid).toBe('CAsid123');
+  });
+
   it('resolve modal defaults successful contact false and requires future-schedule confirmation', async () => {
     const future = new Date(Date.now() + 3600_000).toISOString();
     const item = { ...baseItem, scheduled_for: future };

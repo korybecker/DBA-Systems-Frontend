@@ -57,7 +57,14 @@ const PER_PAGE = 25;
 export type CallbackCardFilter = 'mine' | 'unassigned' | null;
 
 export type CallbackModalState =
-  | { type: 'schedule'; item: CallbackItem; reschedule: boolean; successfulContact: boolean }
+  | {
+      type: 'schedule';
+      item: CallbackItem;
+      reschedule: boolean;
+      successfulContact: boolean;
+      initialNote?: string;
+      successfulContactCallSid?: string | null;
+    }
   | { type: 'assign'; item: CallbackItem }
   | { type: 'dismiss'; item: CallbackItem }
   | { type: 'associate'; item: CallbackItem }
@@ -73,6 +80,7 @@ export interface ScheduleCallbackPayload {
   notes?: string | null;
   assigned_operator_id?: string | null;
   successful_contact?: boolean;
+  successful_contact_call_sid?: string | null;
 }
 
 export interface AssociateCallbackPayload {
@@ -146,7 +154,10 @@ export interface UseCallbackWorkspaceResult {
   modal: CallbackModalState;
   openModal: (modal: CallbackModalState) => void;
   closeModal: () => void;
-  openScheduleForObligation: (obligationId: string, opts?: { successfulContact?: boolean }) => void;
+  openScheduleForObligation: (
+    obligationId: string,
+    opts?: { successfulContact?: boolean; note?: string; callSid?: string | null },
+  ) => void;
   pendingScheduleEvents: EventRecord[];
   scheduleEventsLoading: boolean;
   scheduleEventsError: string | null;
@@ -238,7 +249,12 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
-  const pendingScheduleRef = useRef<{ obligationId: string; successfulContact?: boolean } | null>(null);
+  const pendingScheduleRef = useRef<{
+    obligationId: string;
+    successfulContact?: boolean;
+    note?: string;
+    callSid?: string | null;
+  } | null>(null);
 
   // Search debounce
   useEffect(() => {
@@ -405,6 +421,8 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
         item: detail.obligation,
         reschedule: detail.obligation.state === 'scheduled',
         successfulContact: Boolean(pending.successfulContact),
+        initialNote: pending.note,
+        successfulContactCallSid: pending.callSid || null,
       });
     }
   }, [detail]);
@@ -496,10 +514,12 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
   }, []);
 
   const openScheduleForObligation = useCallback(
-    (obligationId: string, opts?: { successfulContact?: boolean }) => {
+    (obligationId: string, opts?: { successfulContact?: boolean; note?: string; callSid?: string | null }) => {
       pendingScheduleRef.current = {
         obligationId,
         successfulContact: opts?.successfulContact,
+        note: opts?.note,
+        callSid: opts?.callSid,
       };
       if (selectedId === obligationId && detail?.obligation?.id === obligationId) {
         if (detail.obligation.permissions?.can_schedule) {
@@ -509,6 +529,8 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
             item: detail.obligation,
             reschedule: detail.obligation.state === 'scheduled',
             successfulContact: Boolean(opts?.successfulContact),
+            initialNote: opts?.note,
+            successfulContactCallSid: opts?.callSid || null,
           });
         }
       } else {

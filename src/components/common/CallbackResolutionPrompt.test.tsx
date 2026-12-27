@@ -43,6 +43,7 @@ import {
   apiResolveCallback,
 } from '../../api/client';
 import { CallbackResolutionPrompt } from './CallbackResolutionPrompt';
+import { pendingCallbackScheduleContext } from '../../hooks/callbackPromptContext';
 
 const resolveMock = vi.mocked(apiResolveCallback);
 const keepMock = vi.mocked(apiKeepCallbackOutstanding);
@@ -119,13 +120,26 @@ describe('CallbackResolutionPrompt', () => {
     });
   });
 
-  it('navigates to Calls schedule flow for Schedule Next and clears prompt', () => {
+  it('navigates to Calls schedule flow, preserving notes/call context in memory not URL', () => {
     voiceState.callbackPrompt = {
       obligationId: 'cb-2', callSid: 'CAsid2', source: 'outbound', connected: true, label: 'Outbound callback',
     };
+    pendingCallbackScheduleContext.value = null;
     const { getByTestId } = render(<CallbackResolutionPrompt />);
+    fireEvent.input(getByTestId('callback-prompt-note'), { target: { value: 'Seller prefers tomorrow AM' } });
+    fireEvent.click(getByTestId('callback-prompt-spoke'));
     fireEvent.click(getByTestId('callback-prompt-schedule'));
-    expect(navigateMock).toHaveBeenCalledWith('/calls?obligation=cb-2&schedule=1&successful_contact=0');
+    expect(navigateMock).toHaveBeenCalledWith('/calls?obligation=cb-2&schedule=1');
+    expect(pendingCallbackScheduleContext.value).toEqual({
+      obligationId: 'cb-2',
+      note: 'Seller prefers tomorrow AM',
+      callSid: 'CAsid2',
+      successfulContact: true,
+    });
+    const url = navigateMock.mock.calls[navigateMock.mock.calls.length - 1][0] as string;
+    expect(url).not.toContain('Seller');
+    expect(url).not.toContain('note=');
     expect(voiceState.clearCallbackPrompt).toHaveBeenCalled();
+    pendingCallbackScheduleContext.value = null;
   });
 });

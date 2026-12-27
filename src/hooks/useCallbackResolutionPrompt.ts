@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import { useVoice } from './useVoice';
+import { pendingCallbackScheduleContext } from './callbackPromptContext';
 import {
   apiDismissCallback,
   apiKeepCallbackOutstanding,
@@ -94,10 +95,17 @@ export function useCallbackResolutionPrompt() {
 
   const handleScheduleNext = () => {
     if (!prompt) return;
+    // Preserve the employee's internal note and supporting call context in
+    // memory, never in URL parameters.
+    pendingCallbackScheduleContext.value = {
+      obligationId: prompt.obligationId,
+      note: note.trim(),
+      callSid: prompt.callSid,
+      successfulContact: spokeWithContact,
+    };
     const params = new URLSearchParams();
     params.set('obligation', prompt.obligationId);
     params.set('schedule', '1');
-    params.set('successful_contact', spokeWithContact ? '1' : '0');
     reset();
     voice.clearCallbackPrompt();
     navigate(`/calls?${params.toString()}`);
