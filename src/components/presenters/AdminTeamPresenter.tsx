@@ -11,6 +11,7 @@ import { useEffect, useState } from 'preact/hooks';
 import type {
   EmployeeCreatePayload,
   EmployeeUpdatePayload,
+  TeamCatalogResponse,
   TeamEmployee,
   TeamRole,
 } from '../../api/client';
@@ -34,6 +35,7 @@ import {
 
 interface AdminTeamPresenterProps {
   employees: TeamEmployee[];
+  teamCatalog?: TeamCatalogResponse;
   managerOptions: TeamEmployee[];
   isLoading: boolean;
   error: string | null;
@@ -254,6 +256,7 @@ export function AdminTeamPresenter({
   busyEmployeeId,
   toggleActive,
   setReceivesInboundCalls,
+  teamCatalog = { departments: [], responsibilities: [], presets: [] },
   trainingPrograms = [],
   trainingDetail = null,
   trainingDetailLoading = false,
@@ -279,8 +282,40 @@ export function AdminTeamPresenter({
   const [buyerAccess, setBuyerAccess] = useState(false);
   const [managerId, setManagerId] = useState('');
   const [createProgramIds, setCreateProgramIds] = useState<string[]>([]);
+  // Phase 1 departmental affiliation + operational responsibilities
+  // (descriptive metadata; never changes authorization).
+  const [primaryDepartment, setPrimaryDepartment] = useState('acquisitions');
+  const [additionalDepartments, setAdditionalDepartments] = useState<string[]>([]);
+  const [createPreset, setCreatePreset] = useState('');
+  const [createResponsibilities, setCreateResponsibilities] = useState<string[]>([]);
+
+  const toggleCreateDepartment = (deptId: string) => {
+    setAdditionalDepartments((prev) =>
+      prev.includes(deptId) ? prev.filter((id) => id !== deptId) : [...prev, deptId],
+    );
+  };
+
+  const toggleCreateResponsibility = (respId: string) => {
+    setCreateResponsibilities((prev) =>
+      prev.includes(respId) ? prev.filter((id) => id !== respId) : [...prev, respId],
+    );
+  };
+
+  const applyCreatePreset = (presetId: string) => {
+    setCreatePreset(presetId);
+    const preset = teamCatalog.presets.find((p) => p.id === presetId);
+    if (preset) {
+      setPrimaryDepartment(preset.default_department);
+      setCreateResponsibilities(preset.responsibilities);
+      setAdditionalDepartments((prev) => prev.filter((d) => d !== preset.default_department));
+    }
+  };
 
   const resetForm = () => {
+    setPrimaryDepartment('acquisitions');
+    setAdditionalDepartments([]);
+    setCreatePreset('');
+    setCreateResponsibilities([]);
     setFirstName('');
     setLastName('');
     setEmail('');
@@ -318,6 +353,9 @@ export function AdminTeamPresenter({
       buyer_dialer_access: buyerAccess,
       manager_id: role === 'employee' ? (managerId || null) : null,
       program_ids: createProgramIds,
+      primary_department: primaryDepartment || null,
+      additional_departments: additionalDepartments,
+      responsibilities: createResponsibilities,
     });
     // The hook closes the modal on success; reset the form for next time.
     resetForm();
@@ -331,6 +369,21 @@ export function AdminTeamPresenter({
   const [editManagerId, setEditManagerId] = useState('');
   const [editProgramIds, setEditProgramIds] = useState<string[]>([]);
   const [editTrainingRequired, setEditTrainingRequired] = useState(false);
+  const [editPrimaryDepartment, setEditPrimaryDepartment] = useState('');
+  const [editAdditionalDepartments, setEditAdditionalDepartments] = useState<string[]>([]);
+  const [editResponsibilities, setEditResponsibilities] = useState<string[]>([]);
+
+  const toggleEditDepartment = (deptId: string) => {
+    setEditAdditionalDepartments((prev) =>
+      prev.includes(deptId) ? prev.filter((id) => id !== deptId) : [...prev, deptId],
+    );
+  };
+
+  const toggleEditResponsibility = (respId: string) => {
+    setEditResponsibilities((prev) =>
+      prev.includes(respId) ? prev.filter((id) => id !== respId) : [...prev, respId],
+    );
+  };
 
   const toggleEditProgram = (programId: string) => {
     setEditProgramIds((prev) =>
@@ -348,6 +401,13 @@ export function AdminTeamPresenter({
       setEditManagerId(editingEmployee.manager_id ?? '');
       setEditProgramIds(editingEmployee.assigned_program_ids ?? []);
       setEditTrainingRequired(Boolean(editingEmployee.training_required));
+      setEditPrimaryDepartment(editingEmployee.primary_department ?? '');
+      setEditAdditionalDepartments(
+        (editingEmployee.departments ?? []).filter(
+          (d) => d !== (editingEmployee.primary_department ?? ''),
+        ),
+      );
+      setEditResponsibilities(editingEmployee.responsibilities ?? []);
     }
   }, [editingEmployee]);
 
@@ -367,6 +427,13 @@ export function AdminTeamPresenter({
       program_ids: editProgramIds,
       training_required: editTrainingRequired,
     };
+    if (editPrimaryDepartment) {
+      payload.primary_department = editPrimaryDepartment;
+      payload.additional_departments = editAdditionalDepartments.filter(
+        (d) => d !== editPrimaryDepartment,
+      );
+      payload.responsibilities = editResponsibilities;
+    }
     // Only employees expose the Manager field — managers/admins leave their
     // (hidden) assignment untouched by omitting manager_id entirely.
     if (editRole === 'employee') {
@@ -547,6 +614,7 @@ export function AdminTeamPresenter({
               <th>Employee</th>
               <th>Email</th>
               <th>Role</th>
+              <th>Department</th>
               <th>Manager</th>
               <th>Access Scopes</th>
               <th>Inbound Calls</th>
@@ -557,9 +625,9 @@ export function AdminTeamPresenter({
           }
         >
           {isLoading ? (
-            <TableLoadingRow colSpan={9} />
+            <TableLoadingRow colSpan={10} />
           ) : employees.length === 0 ? (
-            <TableEmptyRow colSpan={9} message="No employees found." />
+            <TableEmptyRow colSpan={10} message="No employees found." />
           ) : (
             employees.map((employee) => (
               <tr key={employee.id} class={!employee.is_active ? 'opacity-50' : ''}>
@@ -574,6 +642,22 @@ export function AdminTeamPresenter({
                   <Badge variant={ROLE_META[employee.role]?.badge ?? 'neutral'} size="sm">
                     {ROLE_META[employee.role]?.label ?? employee.role}
                   </Badge>
+                </td>
+                <td data-testid={`employee-department-${employee.id}`}>
+                  {employee.primary_department ? (
+                    <span class="inline-flex items-center gap-1">
+                      <Badge variant="neutral" size="sm">
+                        {employee.primary_department_label || employee.primary_department}
+                      </Badge>
+                      {(employee.departments?.length ?? 0) > 1 && (
+                        <Badge variant="ghost" size="xs" title={(employee.department_labels ?? []).join(', ')}>
+                          +{(employee.departments?.length ?? 1) - 1}
+                        </Badge>
+                      )}
+                    </span>
+                  ) : (
+                    <span class="text-base-content/50 text-xs">Not configured</span>
+                  )}
                 </td>
                 <td>{employee.manager_name || '-'}</td>
                 <td>{scopeBadges(employee)}</td>
@@ -758,6 +842,112 @@ export function AdminTeamPresenter({
             </div>
           )}
 
+          {/* Phase 1: departmental affiliation + operational responsibilities.
+              Descriptive metadata only for now — never changes access scopes. */}
+          <div class="mt-4 p-3 rounded-box bg-base-200" data-testid="create-departments">
+            <div class="text-sm font-semibold mb-2">Department &amp; Responsibilities</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Primary Department" hint="Required for new employees.">
+                <SelectInput
+                  id="create-primary-department"
+                  value={primaryDepartment}
+                  onChange={(e) => setPrimaryDepartment((e.target as HTMLSelectElement).value)}
+                  disabled={isCreating}
+                  data-testid="create-primary-department-select"
+                >
+                  <option value="">Select department…</option>
+                  {(teamCatalog.departments.length > 0
+                    ? teamCatalog.departments
+                    : [
+                        { id: 'acquisitions', label: 'Acquisitions' },
+                        { id: 'dispositions', label: 'Dispositions' },
+                        { id: 'transaction_coordination', label: 'Transaction Coordination' },
+                        { id: 'administration', label: 'Administration' },
+                      ]
+                  ).map((dept) => (
+                    <option key={dept.id} value={dept.id}>{dept.label}</option>
+                  ))}
+                </SelectInput>
+              </FormField>
+              <FormField
+                label="Responsibility Preset"
+                hint="Optional starting point; responsibilities stay editable."
+              >
+                <SelectInput
+                  id="create-responsibility-preset"
+                  value={createPreset}
+                  onChange={(e) => applyCreatePreset((e.target as HTMLSelectElement).value)}
+                  disabled={isCreating}
+                  data-testid="create-preset-select"
+                >
+                  <option value="">No preset</option>
+                  {teamCatalog.presets.map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label}</option>
+                  ))}
+                </SelectInput>
+              </FormField>
+            </div>
+            <div class="mt-3">
+              <div class="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-1">
+                Additional Departments
+              </div>
+              <div class="flex flex-wrap gap-3">
+                {teamCatalog.departments
+                  .filter((dept) => dept.id !== primaryDepartment)
+                  .map((dept) => (
+                    <label key={dept.id} class="flex items-center gap-1.5 text-sm">
+                      <input
+                        type="checkbox"
+                        class="checkbox checkbox-xs"
+                        checked={additionalDepartments.includes(dept.id)}
+                        onChange={() => toggleCreateDepartment(dept.id)}
+                        disabled={isCreating}
+                      />
+                      {dept.label}
+                    </label>
+                  ))}
+              </div>
+            </div>
+            {teamCatalog.responsibilities.length > 0 && (
+              <div class="mt-3">
+                <div class="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-1">
+                  Responsibilities
+                </div>
+                <div class="space-y-2 max-h-40 overflow-y-auto">
+                  {teamCatalog.departments.map((dept) => {
+                    const deptResps = teamCatalog.responsibilities.filter(
+                      (r) => r.department_id === dept.id,
+                    );
+                    if (deptResps.length === 0) return null;
+                    return (
+                      <div key={dept.id}>
+                        <div class="text-xs text-base-content/60">{dept.label}</div>
+                        <div class="flex flex-wrap gap-x-3 gap-y-1">
+                          {deptResps.map((resp) => (
+                            <label key={resp.id} class="flex items-center gap-1.5 text-sm">
+                              <input
+                                type="checkbox"
+                                class="checkbox checkbox-xs"
+                                checked={createResponsibilities.includes(resp.id)}
+                                onChange={() => toggleCreateResponsibility(resp.id)}
+                                disabled={isCreating}
+                              />
+                              {resp.label}
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <p class="text-xs text-base-content/60 mt-2">
+              Departmental affiliation and responsibilities describe operational
+              focus; existing roles, access scopes and Academy requirements still apply.
+            </p>
+          </div>
+
           {/* DBA Academy training program enrollment. Required training is
               independent from role/permission scopes. */}
           {trainingPrograms.length > 0 && (
@@ -874,6 +1064,138 @@ export function AdminTeamPresenter({
               </p>
             </div>
           )}
+
+          {/* Phase 1: departmental affiliation + operational responsibilities
+              (admin-editable; descriptive metadata only). */}
+          <div class="mt-4 p-3 rounded-box bg-base-200" data-testid="edit-departments">
+            <div class="text-sm font-semibold mb-2">Department &amp; Responsibilities</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField
+                label="Primary Department"
+                hint="Legacy accounts may stay unconfigured until explicitly set."
+              >
+                <SelectInput
+                  id="edit-primary-department"
+                  value={editPrimaryDepartment}
+                  onChange={(e) => setEditPrimaryDepartment((e.target as HTMLSelectElement).value)}
+                  disabled={isUpdating}
+                  data-testid="edit-primary-department-select"
+                >
+                  <option value="">Not configured</option>
+                  {(teamCatalog.departments.length > 0
+                    ? teamCatalog.departments
+                    : [
+                        { id: 'acquisitions', label: 'Acquisitions' },
+                        { id: 'dispositions', label: 'Dispositions' },
+                        { id: 'transaction_coordination', label: 'Transaction Coordination' },
+                        { id: 'administration', label: 'Administration' },
+                      ]
+                  ).map((dept) => (
+                    <option key={dept.id} value={dept.id}>{dept.label}</option>
+                  ))}
+                </SelectInput>
+              </FormField>
+              <FormField
+                label="Responsibility Preset"
+                hint="Selecting a preset replaces the responsibility checklist below."
+              >
+                <SelectInput
+                  id="edit-responsibility-preset"
+                  value=""
+                  onChange={(e) => {
+                    const presetId = (e.target as HTMLSelectElement).value;
+                    const preset = teamCatalog.presets.find((p) => p.id === presetId);
+                    if (!preset) return;
+                    const customized =
+                      editResponsibilities.length > 0 &&
+                      editResponsibilities.slice().sort().join(',') !==
+                        preset.responsibilities.slice().sort().join(',');
+                    if (
+                      customized &&
+                      !confirm(
+                        `Replace ${editingEmployee?.display_name ?? 'this employee'}'s customized responsibilities with the ${preset.label} preset?`,
+                      )
+                    ) {
+                      (e.target as HTMLSelectElement).value = '';
+                      return;
+                    }
+                    setEditPrimaryDepartment(preset.default_department);
+                    setEditAdditionalDepartments((prev) =>
+                      prev.filter((d) => d !== preset.default_department),
+                    );
+                    setEditResponsibilities(preset.responsibilities);
+                    (e.target as HTMLSelectElement).value = '';
+                  }}
+                  disabled={isUpdating}
+                  data-testid="edit-preset-select"
+                >
+                  <option value="">Choose a preset…</option>
+                  {teamCatalog.presets.map((preset) => (
+                    <option key={preset.id} value={preset.id}>{preset.label}</option>
+                  ))}
+                </SelectInput>
+              </FormField>
+            </div>
+            {editPrimaryDepartment && (
+              <>
+                <div class="mt-3">
+                  <div class="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-1">
+                    Additional Departments
+                  </div>
+                  <div class="flex flex-wrap gap-3">
+                    {teamCatalog.departments
+                      .filter((dept) => dept.id !== editPrimaryDepartment)
+                      .map((dept) => (
+                        <label key={dept.id} class="flex items-center gap-1.5 text-sm">
+                          <input
+                            type="checkbox"
+                            class="checkbox checkbox-xs"
+                            checked={editAdditionalDepartments.includes(dept.id)}
+                            onChange={() => toggleEditDepartment(dept.id)}
+                            disabled={isUpdating}
+                          />
+                          {dept.label}
+                        </label>
+                      ))}
+                  </div>
+                </div>
+                {teamCatalog.responsibilities.length > 0 && (
+                  <div class="mt-3">
+                    <div class="text-xs font-semibold uppercase tracking-wider text-base-content/60 mb-1">
+                      Responsibilities
+                    </div>
+                    <div class="space-y-2 max-h-40 overflow-y-auto">
+                      {teamCatalog.departments.map((dept) => {
+                        const deptResps = teamCatalog.responsibilities.filter(
+                          (r) => r.department_id === dept.id,
+                        );
+                        if (deptResps.length === 0) return null;
+                        return (
+                          <div key={dept.id}>
+                            <div class="text-xs text-base-content/60">{dept.label}</div>
+                            <div class="flex flex-wrap gap-x-3 gap-y-1">
+                              {deptResps.map((resp) => (
+                                <label key={resp.id} class="flex items-center gap-1.5 text-sm">
+                                  <input
+                                    type="checkbox"
+                                    class="checkbox checkbox-xs"
+                                    checked={editResponsibilities.includes(resp.id)}
+                                    onChange={() => toggleEditResponsibility(resp.id)}
+                                    disabled={isUpdating}
+                                  />
+                                  {resp.label}
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
 
           {/* DBA Academy training enrollment / mandatory training controls. */}
           <div class="mt-4 p-3 rounded-box bg-base-200" data-testid="edit-training-programs">

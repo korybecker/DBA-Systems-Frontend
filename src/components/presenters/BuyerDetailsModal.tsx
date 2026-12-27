@@ -50,6 +50,12 @@ import {
 } from '../../hooks/useBuyers';
 import type { Buyer, BuyerPayload, EventStatus } from '../../lib/types';
 import type { CallLog, EventRecord } from '../../api/client';
+import {
+  acquisitionMethodLabel,
+  describeMaintenance,
+  normalizeRelationshipStatus,
+  relationshipStatusBadgeVariant,
+} from '../../lib/relationships';
 
 interface BuyerDetailsModalProps {
   isOpen: boolean;
@@ -81,6 +87,9 @@ interface BuyerDetailsModalProps {
   onSetFollowUpStatus?: (eventId: string, status: EventStatus) => void;
   onDeleteFollowUp?: (eventId: string) => void;
   onStopRecurringFollowUp?: (recurrenceId: string) => void;
+  /** Phase 1 explicit relationship actions (independent of qualification). */
+  onChangeRelationship?: (status: string, reason?: string | null, notes?: string | null) => void | Promise<void>;
+  onRecordMeaningfulInteraction?: () => void | Promise<void>;
 }
 
 const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
@@ -137,6 +146,8 @@ export function BuyerDetailsModal({
   onSetFollowUpStatus,
   onDeleteFollowUp,
   onStopRecurringFollowUp,
+  onChangeRelationship,
+  onRecordMeaningfulInteraction,
 }: BuyerDetailsModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState({
@@ -275,6 +286,107 @@ export function BuyerDetailsModal({
             {buyerSourceLabel(buyer.source)}
           </Badge>
         </h2>
+        {/* Phase 1 relationship lifecycle — independent of qualification and
+            purchasing availability. */}
+        <div class="mb-4 p-3 rounded-lg bg-base-200" data-testid="buyer-relationship-section">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Relationship</span>
+            <Badge
+              variant={relationshipStatusBadgeVariant(buyer.relationship_status)}
+              size="sm"
+              testId="buyer-details-relationship-badge"
+            >
+              {normalizeRelationshipStatus(buyer.relationship_status)}
+            </Badge>
+            {onChangeRelationship && (
+              <>
+                <select
+                  class="select select-bordered select-xs"
+                  value=""
+                  aria-label="Change relationship status"
+                  data-testid="buyer-relationship-status-select"
+                  onChange={async (e: any) => {
+                    const status = e.currentTarget.value;
+                    e.currentTarget.value = '';
+                    if (!status) return;
+                    let reason: string | undefined;
+                    if (status === 'Disqualified') {
+                      const entered = window.prompt('Reason for disqualifying this relationship (required):');
+                      if (entered === null) return;
+                      reason = entered.trim();
+                      if (!reason) return;
+                    }
+                    await onChangeRelationship(status, reason ?? null, null);
+                  }}
+                >
+                  <option value="">Set relationship…</option>
+                  <option value="Cold">Cold</option>
+                  <option value="Nurture">Nurture</option>
+                  <option value="Active">Active</option>
+                  <option value="Dormant">Dormant</option>
+                  <option value="Disqualified">Disqualified</option>
+                </select>
+                {onRecordMeaningfulInteraction && (
+                  <button
+                    type="button"
+                    class="btn btn-outline btn-xs"
+                    data-testid="buyer-meaningful-interaction-btn"
+                    onClick={() => onRecordMeaningfulInteraction()}
+                  >
+                    Log Conversation
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+          <div class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-base-content/70">
+            <span>Acquisition: {acquisitionMethodLabel(buyer.acquisition_method)}{buyer.acquisition_source ? ` - ${buyer.acquisition_source}` : ''}</span>
+            <span>Last meaningful: {buyer.last_meaningful_interaction_at ? formatDateTime(buyer.last_meaningful_interaction_at) : 'Not logged'}</span>
+            <span data-testid="buyer-commitment-summary">{describeMaintenance(buyer).commitmentSummary}</span>
+            <span data-testid="buyer-checkin-status">{describeMaintenance(buyer).checkInLabel}</span>
+          </div>
+          {(buyer.pending_commitments ?? []).length > 0 && (
+            <div class="mt-2 space-y-1" data-testid="buyer-pending-commitments">
+              {(buyer.pending_commitments ?? []).map((commitment) => (
+                <div key={commitment.id} class="text-xs flex flex-wrap items-center gap-2">
+                  <Badge variant={commitment.is_overdue ? 'error' : 'info'} size="xs">
+                    {commitment.is_overdue ? 'Overdue' : 'Upcoming'} · {formatDateTime(commitment.event_time)}
+                  </Badge>
+                  <span class="text-base-content/60">
+                    Scheduled by {commitment.scheduled_by_name || 'Unknown'} · Assigned to {commitment.assigned_operator_name || 'Unassigned'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {(buyer.meaningful_interactions ?? []).length > 0 && (
+            <div class="mt-2" data-testid="buyer-conversations-list">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Recent Conversations</span>
+              <ul class="space-y-1 mt-1">
+                {(buyer.meaningful_interactions ?? []).slice(0, 5).map((interaction) => (
+                  <li key={interaction.id} class="text-xs flex flex-wrap items-baseline gap-2">
+                    <Badge variant="ghost" size="xs">
+                      {interaction.source_label ||
+                        (interaction.source_type === 'call'
+                          ? 'Call'
+                          : interaction.source_type === 'sms'
+                            ? 'SMS'
+                            : 'Manual conversation')}
+                    </Badge>
+                    <span class="text-base-content/60">
+                      {formatDateTime(interaction.occurred_at)}
+                      {interaction.logged_by_name ? ` · ${interaction.logged_by_name}` : ''}
+                    </span>
+                    {interaction.notes && (
+                      <span class="text-base-content/80 break-words">{interaction.notes}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div class="flex items-center gap-2 flex-wrap">
             <p class="text-xs text-base-content/60 uppercase tracking-wider">Buyer Profile</p>
@@ -761,6 +873,12 @@ export function BuyerDetailsModal({
                   const status = ev.status ?? 'Pending';
                   const isCompleted = status === 'Completed';
                   const isCanceled = status === 'Canceled';
+                  const evTime = new Date(ev.event_time).getTime();
+                  const isPending = !isCompleted && !isCanceled;
+                  const isOverdue = isPending && !Number.isNaN(evTime) && evTime < Date.now();
+                  const scheduledBy =
+                    ev.assigned_by_operator_name || ev.created_by_operator_name || ev.operator_id || null;
+                  const assignedTo = ev.assigned_operator_name || null;
                   return (
                     <div
                       key={ev.id}
@@ -779,7 +897,9 @@ export function BuyerDetailsModal({
                             <Badge variant="error" size="sm">Canceled</Badge>
                           )}
                           {!isCompleted && !isCanceled && (
-                            <Badge variant="warning" size="sm">Pending</Badge>
+                            <Badge variant={isOverdue ? 'error' : 'warning'} size="sm">
+                              {isOverdue ? 'Overdue' : 'Upcoming'}
+                            </Badge>
                           )}
                           {ev.recurrence_id != null && (
                             <Badge variant="info" size="sm">
@@ -788,6 +908,9 @@ export function BuyerDetailsModal({
                           )}
                         </div>
                       </div>
+                      <p class="text-xs text-base-content/60 mt-1" data-testid={`buyer-followup-attribution-${ev.id}`}>
+                        Scheduled by {scheduledBy || 'Unknown'} · Assigned to {assignedTo || 'Unassigned'}
+                      </p>
                       {ev.notes && (
                         <p class="text-sm italic mt-1 whitespace-pre-wrap break-words">
                           {ev.notes}

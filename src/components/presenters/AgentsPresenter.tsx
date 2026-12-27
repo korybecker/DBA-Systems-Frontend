@@ -55,7 +55,7 @@ interface AgentsPresenterProps {
   showAgentDropdown: boolean;
   onShowAgentDropdown: (show: boolean) => void;
   onSearchSelectAgent: (agent: Agent) => void;
-  // Market filter (system views only — All Agents / Nurture / Active Deals /
+  // Market filter (system views only — All Agents / Nurture / Active Relationships /
   // No Answer / Callbacks; campaign lists never filter by market)
   markets: Market[];
   selectedMarket: string | null;
@@ -79,6 +79,10 @@ interface AgentsPresenterProps {
   operators?: OrgOperator[];
   ownerFilter?: string;
   onOwnerFilterChange?: (value: string) => void;
+  relationshipFilter?: string;
+  onRelationshipFilterChange?: (value: string) => void;
+  acquisitionFilter?: string;
+  onAcquisitionFilterChange?: (value: string) => void;
   selectedAgentIds?: Set<string>;
   onToggleAgentSelect?: (agentId: string, checked: boolean) => void;
   onToggleSelectAllAgents?: (checked: boolean) => void;
@@ -106,9 +110,12 @@ function ownerDisplay(
 
 function getStatusBadgeVariant(status: string): BadgeVariant {
   switch (status) {
-    case 'Active Deals': return 'success';
+    case 'Active':
+    case 'Active Relationships': return 'success';
     case 'Nurture': return 'warning';
-    case 'Cold': return 'ghost';
+    case 'Dormant': return 'info';
+    case 'Disqualified': return 'error';
+    case 'No Answer': return 'info';
     default: return 'ghost';
   }
 }
@@ -156,6 +163,10 @@ export function AgentsPresenter({
   operators = [],
   ownerFilter = '',
   onOwnerFilterChange,
+  relationshipFilter = '',
+  onRelationshipFilterChange,
+  acquisitionFilter = '',
+  onAcquisitionFilterChange,
   selectedAgentIds,
   onToggleAgentSelect,
   onToggleSelectAllAgents,
@@ -306,7 +317,7 @@ export function AgentsPresenter({
             </div>
 
             <label class="flex items-center gap-2 text-sm text-base-content/70">
-              <span class="whitespace-nowrap">Owner:</span>
+                <span class="whitespace-nowrap">Relationship Owner:</span>
               <select
                 class="select select-bordered select-sm min-w-40"
                 value={ownerFilter}
@@ -314,14 +325,55 @@ export function AgentsPresenter({
                 data-testid="agent-owner-filter"
                 aria-label="Filter agents by relationship owner"
               >
-                <option value="">All Owners</option>
+                <option value="">All Relationship Owners</option>
                 <option value="mine">Mine</option>
                 <option value="unassigned">Unassigned</option>
+                <option value="inactive">Inactive Relationship Owners</option>
                 {operators.map((op) => (
                   <option key={op.id} value={op.id}>
                     {op.display_name || op.username}
                   </option>
                 ))}
+              </select>
+            </label>
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70">
+              <span class="whitespace-nowrap">Relationship:</span>
+              <select
+                class="select select-bordered select-sm min-w-32"
+                value={relationshipFilter}
+                onChange={(e: any) => onRelationshipFilterChange?.(e.currentTarget.value)}
+                data-testid="agent-relationship-filter"
+                aria-label="Filter agents by relationship status"
+              >
+                <option value="">All</option>
+                <option value="Cold">Cold</option>
+                <option value="Nurture">Nurture</option>
+                <option value="Active">Active</option>
+                <option value="Dormant">Dormant</option>
+                <option value="Disqualified">Disqualified</option>
+              </select>
+            </label>
+
+            <label class="flex items-center gap-2 text-sm text-base-content/70">
+              <span class="whitespace-nowrap">Acquisition:</span>
+              <select
+                class="select select-bordered select-sm min-w-36"
+                value={acquisitionFilter}
+                onChange={(e: any) => onAcquisitionFilterChange?.(e.currentTarget.value)}
+                data-testid="agent-acquisition-filter"
+                aria-label="Filter agents by acquisition method"
+              >
+                <option value="">All Sources</option>
+                <option value="directory">Directory</option>
+                <option value="listing_scrape">Listing Scrape</option>
+                <option value="csv_import">CSV Import</option>
+                <option value="website_registration">Website Registration</option>
+                <option value="referral">Referral</option>
+                <option value="inbound">Inbound</option>
+                <option value="manual_entry">Manual Entry</option>
+                <option value="other">Other</option>
+                <option value="unknown">Unknown</option>
               </select>
             </label>
 
@@ -399,7 +451,7 @@ export function AgentsPresenter({
                 <th>Email</th>
                 <th>Phone</th>
                 <th>Status</th>
-                <th>Owner</th>
+                <th>Relationship Owner</th>
                 {isCallbacksView && <th>Last Callback</th>}
               </>
             }
@@ -552,7 +604,7 @@ export function AgentsPresenter({
                   class={activeListId === 'agent-active-deals-list' ? 'active font-bold' : ''}
                   onClick={() => onSelectList('agent-active-deals-list')}
                 >
-                  🤝 Active Deals
+                  🤝 Active Relationships
                 </button>
               </li>
               <li>

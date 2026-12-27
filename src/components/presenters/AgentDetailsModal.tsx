@@ -33,6 +33,12 @@ import { CallHistory } from '../common/CallHistory';
 import { AGENT_CALL_AGAIN_LIST_ID } from '../../api/client';
 import { CampaignListPicker } from '../common/CampaignListPicker';
 import { customAgentLists } from '../../lib/campaignLists';
+import {
+  acquisitionMethodLabel,
+  describeMaintenance,
+  formatDateTime,
+  normalizeRelationshipStatus,
+} from '../../lib/relationships';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle, type BadgeVariant } from '../ui';
 
 import { useState, useEffect } from 'preact/hooks';
@@ -60,6 +66,27 @@ interface Agent {
   last_contacted_at: string | null;
   created_at: string;
   updated_at: string;
+  relationship_status?: string | null;
+  relationship_established_at?: string | null;
+  relationship_status_changed_at?: string | null;
+  relationship_status_reason?: string | null;
+  relationship_status_notes?: string | null;
+  last_meaningful_interaction_at?: string | null;
+  next_check_in_at?: string | null;
+  maintenance_interval_days?: number | null;
+  maintenance_due_at?: string | null;
+  maintenance_overdue?: boolean;
+  next_commitment_at?: string | null;
+  commitment_pending?: boolean;
+  commitment_overdue?: boolean;
+  pending_commitments?: import('../../lib/types').PendingCommitment[];
+  meaningful_interactions?: import('../../lib/types').MeaningfulInteractionRecord[];
+  acquisition_method?: string | null;
+  acquisition_source?: string | null;
+  acquired_by_name?: string | null;
+  acquired_at?: string | null;
+  referring_external?: string | null;
+  campaign_memberships?: import('../../lib/types').CampaignMembership[];
 }
 
 interface AgentDetailsModalProps {
@@ -69,7 +96,17 @@ interface AgentDetailsModalProps {
   event?: any | null;
   onClose: () => void;
   onDelete: (agentId: string) => void;
-  onChangeStatus: (agentId: string, status: AgentStatusAction) => void | Promise<void>;
+  onChangeStatus: (
+    agentId: string,
+    status: AgentStatusAction,
+    reason?: string,
+    notes?: string,
+  ) => void | Promise<void>;
+  durableCampaigns?: CampaignList[];
+  onUpdateCheckIn?: (nextCheckInAt: string | null) => void | Promise<void>;
+  onRecordMeaningfulInteraction?: () => void | Promise<void>;
+  onAddMembership?: (campaignListId: string) => void | Promise<void>;
+  onRemoveMembership?: (campaignListId: string) => void | Promise<void>;
   /**
    * Campaign-list picker (custom lists only). Optional so the modal keeps
    * working on surfaces that do not supply the list data.
@@ -114,7 +151,7 @@ interface AgentDetailsModalProps {
   onUpdateOwner?: (ownerOperatorId: string | null) => void | Promise<void>;
 }
 
-const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active Deals'];
+const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active', 'Dormant', 'Disqualified'];
 
 // The API client surfaces RFC 7807 bodies as raw JSON inside the APIError
 // message; parse out the human-readable detail when present so 409
@@ -146,11 +183,11 @@ function getAgentStatus(agent: Agent): AgentStatusAction {
 }
 
 function getStatusBadgeVariant(status: string): BadgeVariant {
-  switch (status) {
-    case 'Active Deals': return 'success';
+  switch (normalizeRelationshipStatus(status)) {
+    case 'Active': return 'success';
     case 'Nurture': return 'warning';
-    case 'No Answer': return 'info';
-    case 'Cold': return 'ghost';
+    case 'Dormant': return 'info';
+    case 'Disqualified': return 'error';
     default: return 'ghost';
   }
 }
@@ -170,7 +207,7 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl, operators = [], currentOperatorId = null, onUpdateOwner
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl, operators = [], currentOperatorId = null, onUpdateOwner, durableCampaigns = [], onUpdateCheckIn, onRecordMeaningfulInteraction, onAddMembership, onRemoveMembership
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -368,16 +405,24 @@ export function AgentDetailsModal({
   };
 
   const handleChangeStatus = async (status: AgentStatusAction) => {
-    if (status === currentStatus || isChangingStatus) return;
+    if (!agent) return;
+    let reason: string | undefined;
+    if (status === 'Disqualified') {
+      const entered = window.prompt('Reason for disqualifying this relationship (required):');
+      if (entered === null) return;
+      reason = entered.trim();
+      if (!reason) {
+        setStatusError('A reason is required when disqualifying a relationship.');
+        return;
+      }
+    }
     setIsChangingStatus(true);
     setStatusError(null);
     try {
-      await onChangeStatus(agent.id, status);
+      await onChangeStatus(agent.id, status, reason);
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : 'Failed to change agent status');
     } finally {
-      // The parent closes this modal when the agent leaves the current list;
-      // when it stays (e.g. All Agents) the control must become usable again.
       setIsChangingStatus(false);
     }
   };
@@ -724,8 +769,8 @@ export function AgentDetailsModal({
         <div class="mt-4 flex flex-col sm:flex-row sm:items-end gap-3">
           <div class="w-full sm:w-64">
             <FormField
-              label="Change Status"
-              hint="Moves the agent to the matching pipeline list."
+              label="Relationship Status"
+              hint="Updates the relationship only — never changes campaign memberships, ownership you already hold, or follow-ups."
             >
               <SelectInput
                 value={currentStatus}
@@ -745,7 +790,7 @@ export function AgentDetailsModal({
             <div class="w-full sm:w-80">
               <FormField
                 label="Campaign List"
-                hint="Moves this agent into the selected custom list."
+                hint="Sets the agent's current campaign. Campaign memberships are managed below."
               >
                 <CampaignListPicker
                   lists={customAgentLists(campaignLists ?? [])}
@@ -760,6 +805,186 @@ export function AgentDetailsModal({
               {listError && <Alert variant="error" className="mt-2">{listError}</Alert>}
             </div>
           )}
+        </div>
+
+        {/* Phase 1 relationship lifecycle + acquisition + maintenance + memberships */}
+        <div class="mt-4 p-4 rounded-lg bg-base-200" data-testid="agent-relationship-section">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="font-bold">Relationship</h3>
+            {onRecordMeaningfulInteraction && (
+              <Button
+                variant="primary"
+                outline
+                size="xs"
+                data-testid="agent-meaningful-interaction-btn"
+                onClick={() => onRecordMeaningfulInteraction()}
+              >
+                Log Conversation
+              </Button>
+            )}
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Acquisition</span>
+              <p class="font-medium" data-testid="agent-acquisition-method">
+                {acquisitionMethodLabel(agent.acquisition_method)}
+                {agent.acquisition_source ? ` — ${agent.acquisition_source}` : ''}
+              </p>
+              {agent.acquired_at && (
+                <p class="text-xs text-base-content/60">
+                  {formatDateTime(agent.acquired_at)}
+                  {agent.acquired_by_name ? ` · ${agent.acquired_by_name}` : ''}
+                </p>
+              )}
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Last Meaningful Interaction</span>
+              <p class="font-medium" data-testid="agent-last-meaningful">
+                {agent.last_meaningful_interaction_at
+                  ? formatDateTime(agent.last_meaningful_interaction_at)
+                  : 'None recorded'}
+              </p>
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Commitments &amp; Check-in</span>
+              <p class="font-medium" data-testid="agent-maintenance">
+                {describeMaintenance(agent).commitmentSummary}
+              </p>
+              <p class="text-xs text-base-content/60" data-testid="agent-checkin-status">
+                {describeMaintenance(agent).checkInLabel}
+              </p>
+              {agent.next_check_in_at && (
+                <p class="text-xs text-base-content/60">Explicit check-in override set</p>
+              )}
+            </div>
+            <div>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Next Check-in Override</span>
+              {onUpdateCheckIn ? (
+                <input
+                  type="date"
+                  class="input input-bordered input-sm w-full mt-1"
+                  data-testid="agent-checkin-input"
+                  value={(agent.next_check_in_at || '').slice(0, 10)}
+                  onChange={(e: any) => {
+                    const value = e.currentTarget.value;
+                    onUpdateCheckIn(value ? new Date(`${value}T12:00:00`).toISOString() : null);
+                  }}
+                />
+              ) : (
+                <p class="font-medium">{agent.next_check_in_at ? formatDateTime(agent.next_check_in_at) : '—'}</p>
+              )}
+            </div>
+          </div>
+          {(agent.pending_commitments ?? []).length > 0 && (
+            <div class="mt-4" data-testid="agent-pending-commitments">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Scheduled Commitments</span>
+              <div class="space-y-1 mt-1">
+                {(agent.pending_commitments ?? []).map((commitment) => (
+                  <div
+                    key={commitment.id}
+                    class={`flex flex-wrap items-center justify-between gap-2 rounded px-2 py-1 text-sm ${
+                      commitment.is_overdue ? 'bg-error/10' : 'bg-base-100'
+                    }`}
+                    data-testid={`agent-commitment-${commitment.id}`}
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Badge variant={commitment.is_overdue ? 'error' : 'info'} size="sm">
+                        {commitment.is_overdue
+                          ? `Overdue · ${formatDateTime(commitment.event_time)}`
+                          : `Upcoming · ${formatDateTime(commitment.event_time)}`}
+                      </Badge>
+                      {commitment.notes && (
+                        <span class="text-xs text-base-content/70 truncate max-w-72">{commitment.notes}</span>
+                      )}
+                    </div>
+                    <div class="text-xs text-base-content/60">
+                      Scheduled by {commitment.scheduled_by_name || 'Unknown'}
+                      {' · '}
+                      Assigned to {commitment.assigned_operator_name || 'Unassigned'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <div class="mt-4">
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Campaign Memberships</span>
+            <div class="flex flex-wrap items-center gap-2 mt-1" data-testid="agent-campaign-memberships">
+              {(agent.campaign_memberships ?? []).length === 0 && (
+                <span class="text-sm text-base-content/50">Not in any campaigns</span>
+              )}
+              {(agent.campaign_memberships ?? []).map((membership) => (
+                <span key={membership.id} class="badge badge-outline gap-1">
+                  {membership.campaign_list_name || membership.campaign_list_id}
+                  {onRemoveMembership && (
+                    <button
+                      type="button"
+                      class="ml-1 text-base-content/60 hover:text-error"
+                      aria-label={`Remove from ${membership.campaign_list_name || membership.campaign_list_id}`}
+                      onClick={() => onRemoveMembership(membership.campaign_list_id)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            {onAddMembership && durableCampaigns.length > 0 && (
+              <select
+                class="select select-bordered select-xs mt-2"
+                value=""
+                data-testid="agent-add-membership-select"
+                aria-label="Add to campaign"
+                onChange={(e: any) => {
+                  const value = e.currentTarget.value;
+                  if (value) onAddMembership(value);
+                  e.currentTarget.value = '';
+                }}
+              >
+                <option value="">Add to campaign…</option>
+                {durableCampaigns
+                  .filter(
+                    (campaign) =>
+                      !(agent.campaign_memberships ?? []).some(
+                        (m) => m.campaign_list_id === campaign.id,
+                      ),
+                  )
+                  .map((campaign) => (
+                    <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
+                  ))}
+              </select>
+            )}
+          </div>
+          <div class="mt-4">
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Recent Conversations</span>
+            {(agent.meaningful_interactions ?? []).length === 0 ? (
+              <p class="text-sm text-base-content/50 mt-1" data-testid="agent-conversations-empty">
+                No conversations logged yet.
+              </p>
+            ) : (
+              <ul class="space-y-1 mt-1" data-testid="agent-conversations-list">
+                {(agent.meaningful_interactions ?? []).slice(0, 5).map((interaction) => (
+                  <li key={interaction.id} class="text-sm flex flex-wrap items-baseline gap-2">
+                    <Badge variant="ghost" size="xs">
+                      {interaction.source_label ||
+                        (interaction.source_type === 'call'
+                          ? 'Call'
+                          : interaction.source_type === 'sms'
+                            ? 'SMS'
+                            : 'Manual conversation')}
+                    </Badge>
+                    <span class="text-xs text-base-content/60">
+                      {formatDateTime(interaction.occurred_at)}
+                      {interaction.logged_by_name ? ` · ${interaction.logged_by_name}` : ''}
+                    </span>
+                    {interaction.notes && (
+                      <span class="text-base-content/80 break-words">{interaction.notes}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
       </div>
 
@@ -822,19 +1047,33 @@ export function AgentDetailsModal({
       {/* ============================================ */}
       {/* Upcoming Meeting Display                     */}
       {/* ============================================ */}
-      {event && (
-        <Alert variant="info" icon={false} className="mb-6 flex-col items-start gap-1">
-          <h3 class="font-bold text-lg flex items-center gap-2">
-            📅 Upcoming Meeting
-          </h3>
-          <p class="font-medium">
-            {formatDateTimeShort(event.event_time)}
-          </p>
-          <p class="text-sm bg-base-100/50 p-2 rounded whitespace-pre-wrap mt-1 w-full">
-            {event.notes || <span class="italic opacity-60">No notes provided for this meeting.</span>}
-          </p>
-        </Alert>
-      )}
+      {event && (() => {
+        const eventDt = new Date(event.event_time);
+        const isOverdue = !Number.isNaN(eventDt.getTime()) && eventDt.getTime() < Date.now();
+        return (
+          <Alert
+            variant={isOverdue ? 'warning' : 'info'}
+            icon={false}
+            className="mb-6 flex-col items-start gap-1"
+          >
+            <h3 class="font-bold text-lg flex items-center gap-2">
+              {isOverdue ? 'Overdue Meeting' : 'Upcoming Meeting'}
+            </h3>
+            <p class="font-medium">
+              {formatDateTimeShort(event.event_time)}
+            </p>
+            <p class="text-xs text-base-content/60">
+              Scheduled by{' '}
+              {event.assigned_by_operator_name || event.created_by_operator_name || event.operator_id || 'Unknown'}
+              {' · '}
+              Assigned to {event.assigned_operator_name || 'Unassigned'}
+            </p>
+            <p class="text-sm bg-base-100/50 p-2 rounded whitespace-pre-wrap mt-1 w-full">
+              {event.notes || <span class="italic opacity-60">No notes provided for this meeting.</span>}
+            </p>
+          </Alert>
+        );
+      })()}
 
       {/* ============================================ */}
       {/* Action Buttons — Call, Text, Schedule, Trash */}
@@ -874,28 +1113,22 @@ export function AgentDetailsModal({
           </Button>
         )}
 
-        {/* Cold-caller follow-up split:
-            - Nurture (no follow-up) parks the agent long-term. Disabled when a
-              calendar follow-up already exists, because the agent is already
-              being handled by the partner's scheduled follow-up.
-            - Call Again moves the agent to the employee's re-dial queue without
-              creating a calendar event. */}
+        {/* Explicit relationship action — independent of follow-ups and
+            campaign membership. */}
         <Button
           variant="warning"
           outline
           size="sm"
           data-testid="agent-nurture-btn"
-          disabled={!!event || isChangingStatus || currentStatus === 'Nurture'}
+          disabled={isChangingStatus || normalizeRelationshipStatus(currentStatus) === 'Nurture'}
           title={
-            event
-              ? 'A follow-up is already scheduled. Reschedule or complete it first.'
-              : currentStatus === 'Nurture'
-                ? 'Agent is already in Nurture.'
-                : 'Move to Nurture without scheduling a follow-up.'
+            normalizeRelationshipStatus(currentStatus) === 'Nurture'
+              ? 'Agent relationship is already Nurture.'
+              : 'Set relationship status to Nurture.'
           }
           onClick={() => handleChangeStatus('Nurture')}
         >
-          Nurture (no follow-up)
+          Nurture
         </Button>
         {onSendToCallAgain && (
           <Button

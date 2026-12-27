@@ -7,7 +7,7 @@
  * 'Agent Listing' kanban stage), pressing Qualify to Lead opens this modal so
  * the operator chooses which listings advance onto the Leads pipeline
  * ('Ingested'). Listings left unchecked stay off the pipeline, and the agent
- * itself is always moved to Active Deals by the container after confirmation.
+ * itself is always moved to Active Relationships by the container after confirmation.
  *
  * Pure presenter: all state and handlers are owned by PowerDialerContainer.
  */
@@ -64,14 +64,14 @@ export function QualifyLeadsModal({
           >
             {selectedCount > 0
               ? `Send ${selectedCount} to Leads`
-              : 'Move Agent to Active Deals'}
+              : 'Move Agent to Active Relationships'}
           </Button>
         </>
       }
     >
       <p class="text-sm text-base-content/70 mb-3">
         Choose which of this agent's listings should move onto the Leads pipeline. The agent
-        is moved to <span class="font-semibold">Active Deals</span> either way.
+        relationship is set to <span class="font-semibold">Active Relationships</span> either way.
       </p>
 
       {listings.length === 0 ? (

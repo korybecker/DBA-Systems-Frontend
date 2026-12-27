@@ -25,6 +25,12 @@ import {
   apiUpdateAgent,
   apiUpdateAgentOwner,
   apiBulkUpdateAgentOwner,
+  apiUpdateAgentRelationship,
+  apiRecordAgentMeaningfulInteraction,
+  apiGetCampaignMemberships,
+  apiAddCampaignMembership,
+  apiRemoveCampaignMembership,
+  apiGetDurableCampaigns,
   apiDeleteAgent,
   apiCreateAgent,
   apiCreateCampaignList,
@@ -51,8 +57,12 @@ export function useAgents() {
   // campaign list by market must not change its rows). Declared before
   // useListPage so the page fetch and its deps can close over it.
   const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
-  // Relationship-ownership filter ('' = all, 'mine', 'unassigned', or op id)
+  // Relationship-ownership filter ('' = all, 'mine', 'unassigned', 'inactive', or op id)
   const [ownerFilter, setOwnerFilter] = useState<string>('');
+  // Phase 1 relationship/acquisition filters (system views).
+  const [relationshipFilter, setRelationshipFilter] = useState<string>('');
+  const [acquisitionFilter, setAcquisitionFilter] = useState<string>('');
+  const [durableCampaigns, setDurableCampaigns] = useState<CampaignList[]>([]);
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(() => new Set());
 
   const list = useListPage<Agent, AgentListResponse>({
@@ -68,9 +78,17 @@ export function useAgents() {
         ...(activeListId ? { list_id: activeListId } : {}),
         ...(isSystemView && selectedMarket ? { market: selectedMarket } : {}),
         ...(ownerFilter ? { owner: ownerFilter } : {}),
+        ...(relationshipFilter ? { status: relationshipFilter } : {}),
+        ...(acquisitionFilter ? { acquisition_method: acquisitionFilter } : {}),
       }),
-    // Re-run the page fetch when the market/owner filter changes on a system view.
-    pageDeps: (ctx) => [ctx.isSystemView, selectedMarket, ownerFilter],
+    // Re-run the page fetch when the market/owner/relationship filters change.
+    pageDeps: (ctx) => [
+      ctx.isSystemView,
+      selectedMarket,
+      ownerFilter,
+      relationshipFilter,
+      acquisitionFilter,
+    ],
   });
 
   const {
@@ -111,6 +129,24 @@ export function useAgents() {
     setIsDetailsModalOpen(true);
 
     try {
+      // Fetch the full agent record (relationship lifecycle, acquisition
+      // attribution, durable campaign memberships).
+      const fullAgent = await apiGetAgent(agent.id);
+      setSelectedAgent(fullAgent);
+    } catch (e) {
+      console.error('Failed to refresh agent details:', e);
+    }
+
+    try {
+      // Durable campaigns eligible for membership editing.
+      if (durableCampaigns.length === 0) {
+        try {
+          const campaigns = await apiGetDurableCampaigns('agent');
+          setDurableCampaigns(campaigns ?? []);
+        } catch {
+          setDurableCampaigns([]);
+        }
+      }
       // Fetch associated properties
       const propsData = await apiGetLeadsFiltered({ agent_id: agent.id });
       setAgentProperties(propsData.items || []);
@@ -121,9 +157,11 @@ export function useAgents() {
       // Grab the first pending event — Completed/Canceled meetings are
       // history, not an "Upcoming Meeting" (DIAGRAMS.md 6c). Missing status
       // on older payloads is treated as Pending.
-      const pendingEvent = eventsList.find((e) => (e.status ?? 'Pending') === 'Pending');
-      if (pendingEvent) {
-        setAgentEvent(pendingEvent);
+      const pendingEvents = eventsList
+        .filter((e) => (e.status ?? 'Pending') === 'Pending')
+        .sort((a, b) => new Date(a.event_time).getTime() - new Date(b.event_time).getTime());
+      if (pendingEvents[0]) {
+        setAgentEvent(pendingEvents[0]);
       }
     } catch (e) {
       console.error('Failed to fetch agent data:', e);
@@ -222,7 +260,19 @@ export function useAgents() {
 
   const handleUpdateAgentOwner = useCallback(
     async (agentId: string, ownerOperatorId: string | null) => {
-      const updated = await apiUpdateAgentOwner(agentId, ownerOperatorId);
+      const currentOwner =
+        selectedAgent?.id === agentId
+          ? selectedAgent.owner_operator_id ?? null
+          : agents.find((a) => a.id === agentId)?.owner_operator_id ?? null;
+      let reason: string | undefined;
+      if (currentOwner) {
+        // Transfers and removals of existing ownership require a reason.
+        const entered = window.prompt('Reason for changing relationship ownership (required):');
+        if (entered === null) throw new Error('Ownership change cancelled');
+        reason = entered.trim();
+        if (!reason) throw new Error('A reason is required when transferring or removing ownership.');
+      }
+      const updated = await apiUpdateAgentOwner(agentId, ownerOperatorId, reason);
       setAgentsData((prev) =>
         prev
           ? {
@@ -235,18 +285,33 @@ export function useAgents() {
         prev && prev.id === agentId ? { ...prev, ...updated } : prev,
       );
     },
-    [setAgentsData],
+    [setAgentsData, selectedAgent, agents],
   );
 
   const handleBulkAssignOwner = useCallback(
     async (ownerOperatorId: string | null) => {
       const ids = [...selectedAgentIds];
       if (ids.length === 0) return;
-      await apiBulkUpdateAgentOwner(ids, ownerOperatorId);
+      const selected = agents.filter((a) => selectedAgentIds.has(a.id));
+      const changingExisting = selected.some(
+        (a) => a.owner_operator_id && a.owner_operator_id !== ownerOperatorId,
+      );
+      let reason: string | undefined;
+      if (changingExisting) {
+        const entered = window.prompt(
+          'Reason for bulk ownership change (required when transferring/removing existing ownership):',
+        );
+        if (entered === null) return;
+        reason = entered.trim();
+        if (!reason) {
+          throw new Error('A reason is required when bulk transferring or removing ownership.');
+        }
+      }
+      await apiBulkUpdateAgentOwner(ids, ownerOperatorId, reason);
       setSelectedAgentIds(new Set());
       await refetchAgents();
     },
-    [selectedAgentIds, refetchAgents],
+    [selectedAgentIds, refetchAgents, agents],
   );
 
   // Apply a server-returned agent update to the page and the open details
@@ -387,34 +452,77 @@ export function useAgents() {
     [setAgentsData],
   );
 
-  // Pipeline status change from the details modal. Each status maps to the
-  // matching system agent list. 'No Answer' is deliberately absent — only the
-  // power dialer may move an agent onto the No-Answer list (it alone increments
-  // no_answer_count). The change itself is a contact, so stamp
-  // last_contacted_at to keep "Last Contacted" populated. When the agent leaves
-  // the currently-viewed list, drop them from the local page so the table stays
-  // consistent without a full refetch.
+  // Explicit relationship status change (relationship API — the single
+  // lifecycle writer). Does not implicitly own a contact unless it was
+  // unowned Nurture/Active establishment (handled atomically by the backend).
   const handleChangeStatus = useCallback(
-    async (agentId: string, status: AgentStatusAction) => {
-      const statusUpdates: Record<AgentStatusAction, Record<string, unknown>> = {
-        'Cold': { connection_status: 'Cold', list_id: null },
-        'Nurture': { connection_status: 'Nurture', list_id: 'agent-nurture-list' },
-        'Active Deals': { connection_status: 'Active Deals', list_id: 'agent-active-deals-list' },
-      };
-      const updates = statusUpdates[status];
-      if (!updates) return;
+    async (agentId: string, status: AgentStatusAction, reason?: string, notes?: string) => {
       try {
-        const updated = await apiUpdateAgent(agentId, {
-          ...updates,
-          last_contacted_at: new Date().toISOString(),
+        const updated = await apiUpdateAgentRelationship(agentId, {
+          status: String(status),
+          ...(reason ? { reason } : {}),
+          ...(notes ? { notes } : {}),
         });
         applyAgentUpdate(agentId, updated);
       } catch (err) {
-        console.error('Failed to change agent status:', err);
-        throw err instanceof Error ? err : new Error('Failed to change agent status');
+        console.error('Failed to change agent relationship status:', err);
+        throw err instanceof Error ? err : new Error('Failed to change agent relationship status');
       }
     },
     [applyAgentUpdate],
+  );
+
+  const handleUpdateCheckIn = useCallback(
+    async (agentId: string, nextCheckInAt: string | null) => {
+      const current =
+        selectedAgent?.id === agentId
+          ? selectedAgent
+          : agents.find((a) => a.id === agentId);
+      const status = current?.relationship_status || current?.connection_status || 'Cold';
+      const updated = await apiUpdateAgentRelationship(agentId, {
+        status,
+        next_check_in_at: nextCheckInAt,
+      });
+      applyAgentUpdate(agentId, updated);
+    },
+    [applyAgentUpdate, selectedAgent, agents],
+  );
+
+  const handleRecordMeaningfulInteraction = useCallback(
+    async (agentId: string) => {
+      const entered = window.prompt('Log the conversation (optional notes):');
+      if (entered === null) return;
+      const updated = await apiRecordAgentMeaningfulInteraction(agentId, {
+        notes: entered.trim() || null,
+      });
+      applyAgentUpdate(agentId, updated);
+    },
+    [applyAgentUpdate],
+  );
+
+  const handleAddMembership = useCallback(
+    async (agentId: string, campaignListId: string) => {
+      await apiAddCampaignMembership('agent', agentId, campaignListId);
+      const memberships = await apiGetCampaignMemberships('agent', agentId);
+      const current = selectedAgent?.id === agentId ? selectedAgent : null;
+      if (current) {
+        setSelectedAgent({ ...current, campaign_memberships: memberships as any });
+      }
+    },
+    [selectedAgent],
+  );
+
+  const handleRemoveMembership = useCallback(
+    async (agentId: string, campaignListId: string) => {
+      await apiRemoveCampaignMembership('agent', agentId, campaignListId);
+      const memberships = await apiGetCampaignMemberships('agent', agentId);
+      const current = selectedAgent?.id === agentId ? selectedAgent : null;
+      if (current) {
+        setSelectedAgent({ ...current, campaign_memberships: memberships as any });
+      }
+      await refetchAgents();
+    },
+    [selectedAgent, refetchAgents],
   );
 
   // Cold-caller re-dial queue. This is intentionally list-only: the agent's
@@ -623,14 +731,31 @@ export function useAgents() {
     selectedMarket,
     onMarketChange: handleMarketChange,
     showMarketFilter: isSystemView,
-    // Relationship ownership (migration 089)
+    // Relationship lifecycle (Phase 1 — migration 092)
     ownerFilter,
     onOwnerFilterChange: handleOwnerFilterChange,
+    relationshipFilter,
+    onRelationshipFilterChange: (value: string) => {
+      setRelationshipFilter(value);
+      setSelectedAgentIds(new Set());
+      list.onPageChange(1);
+    },
+    acquisitionFilter,
+    onAcquisitionFilterChange: (value: string) => {
+      setAcquisitionFilter(value);
+      setSelectedAgentIds(new Set());
+      list.onPageChange(1);
+    },
     selectedAgentIds,
     onToggleAgentSelect: toggleAgentSelection,
     onToggleSelectAllAgents: toggleSelectAllAgents,
     onBulkAssignOwner: handleBulkAssignOwner,
     onUpdateAgentOwner: handleUpdateAgentOwner,
+    durableCampaigns,
+    onUpdateCheckIn: handleUpdateCheckIn,
+    onRecordMeaningfulInteraction: handleRecordMeaningfulInteraction,
+    onAddMembership: handleAddMembership,
+    onRemoveMembership: handleRemoveMembership,
     // Actions
     handleRowClick,
     handleOpenMarketSearch,

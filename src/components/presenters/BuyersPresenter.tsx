@@ -5,7 +5,7 @@
  * from hooks/useBuyers.ts.
  *
  * Mirrors the Agents/Prospects IDE-style list layout: All Buyers + the seeded
- * buyer system queues (Active Deals, Nurture, No Answer, Call Again, Texted
+ * buyer system queues (Active Relationships, Nurture, No Answer, Call Again, Texted
  * Back, Callbacks), operator-created BUYER lists, the market filter (which
  * scopes the No Answer min-count floor server-side), and the power-dialer
  * launch. Blast History lives on a separate page tab so the dialing surface
@@ -352,6 +352,10 @@ export function BuyersPresenter({
   setMarketFilter,
   qualificationFilter,
   setQualificationFilter,
+  relationshipFilter = 'all',
+  setRelationshipFilter,
+  acquisitionFilter = 'all',
+  setAcquisitionFilter,
   availabilityFilter,
   setAvailabilityFilter,
   strategyFilter,
@@ -365,6 +369,8 @@ export function BuyersPresenter({
   toggleBuyerSelection,
   toggleSelectAllBuyers,
   bulkAssignOwner,
+  updateBuyerRelationship,
+  recordBuyerMeaningfulInteraction,
   minTransactions,
   setMinTransactions,
   maxTransactions,
@@ -516,6 +522,8 @@ export function BuyersPresenter({
   if (sourceFilter !== 'all') adHocParams.set('source', sourceFilter);
   if (marketFilter) adHocParams.set('market', marketFilter);
   if (qualificationFilter !== 'all') adHocParams.set('qualification_status', qualificationFilter);
+  if (relationshipFilter !== 'all') adHocParams.set('relationship_status', relationshipFilter);
+  if (acquisitionFilter !== 'all') adHocParams.set('acquisition_method', acquisitionFilter);
   if (availabilityFilter !== 'all') adHocParams.set('purchasing_availability', availabilityFilter);
   if (strategyFilter !== 'all') adHocParams.set('investment_strategy', strategyFilter);
   if (fundingFilter !== 'all') adHocParams.set('funding_method', fundingFilter);
@@ -905,6 +913,43 @@ export function BuyersPresenter({
                 </label>
 
                 <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Relationship:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={relationshipFilter}
+                    onChange={(e: any) => setRelationshipFilter?.(e.currentTarget.value)}
+                    data-testid="buyer-relationship-filter"
+                  >
+                    <option value="all">All</option>
+                    <option value="Cold">Cold</option>
+                    <option value="Nurture">Nurture</option>
+                    <option value="Active">Active</option>
+                    <option value="Dormant">Dormant</option>
+                    <option value="Disqualified">Disqualified</option>
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
+                  <span class="whitespace-nowrap">Acquisition:</span>
+                  <select
+                    class="select select-bordered select-sm"
+                    value={acquisitionFilter}
+                    onChange={(e: any) => setAcquisitionFilter?.(e.currentTarget.value)}
+                    data-testid="buyer-acquisition-filter"
+                  >
+                    <option value="all">All Sources</option>
+                    <option value="csv_import">CSV Import</option>
+                    <option value="directory_scrape">Directory Scrape</option>
+                    <option value="website_registration">Website Registration</option>
+                    <option value="inbound">Inbound</option>
+                    <option value="manual_entry">Manual Entry</option>
+                    <option value="prospect_conversion">Prospect Conversion</option>
+                    <option value="other">Other</option>
+                    <option value="unknown">Unknown</option>
+                  </select>
+                </label>
+
+                <label class="flex items-center gap-2 text-sm text-base-content/70">
                   <span class="whitespace-nowrap">Availability:</span>
                   <select
                     class="select select-bordered select-sm"
@@ -962,14 +1007,14 @@ export function BuyersPresenter({
                 </label>
 
                 <label class="flex items-center gap-2 text-sm text-base-content/70">
-                  <span class="whitespace-nowrap">Rep:</span>
+                  <span class="whitespace-nowrap">Relationship Owner:</span>
                   <select
                     class="select select-bordered select-sm max-w-44"
                     value={representativeFilter}
                     onChange={(e: any) => setRepresentativeFilter(e.currentTarget.value)}
                     data-testid="buyer-representative-filter"
                   >
-                    <option value="">All Reps</option>
+                    <option value="">All Relationship Owners</option>
                     <option value="__mine">Mine</option>
                     <option value="__unassigned">Unassigned</option>
                     {representatives.map((rep) => (
@@ -1139,7 +1184,7 @@ export function BuyersPresenter({
                     <th>Investor Intel</th>
                     <th>Markets</th>
                     <th>Source</th>
-                    <th>Owner</th>
+                    <th>Relationship Owner</th>
                     <th>Last Contacted</th>
                     {isNoAnswerView && <th>No Answer</th>}
                     <th></th>
@@ -1376,7 +1421,7 @@ export function BuyersPresenter({
                       class={activeListId === 'buyer-active-deals-list' ? 'active font-bold' : ''}
                       onClick={() => onSelectList('buyer-active-deals-list')}
                     >
-                      🤝 Active Deals
+                      🤝 Active Relationships
                     </button>
                   </li>
                   <li>
@@ -1511,6 +1556,16 @@ export function BuyersPresenter({
         onSetFollowUpStatus={setBuyerFollowUpStatus}
         onDeleteFollowUp={deleteBuyerFollowUp}
         onStopRecurringFollowUp={stopBuyerRecurringFollowUp}
+        onChangeRelationship={async (status, reason, notes) => {
+          if (!detailsBuyer) return;
+          await updateBuyerRelationship?.(detailsBuyer.id, status, reason, notes);
+        }}
+        onRecordMeaningfulInteraction={async () => {
+          if (!detailsBuyer) return;
+          const entered = window.prompt('Briefly describe the meaningful conversation (optional):');
+          if (entered === null) return;
+          await recordBuyerMeaningfulInteraction?.(detailsBuyer.id, entered.trim() || null);
+        }}
       />
 
       {/* Buyer follow-up create/reschedule: reuses the shared FollowUpModal

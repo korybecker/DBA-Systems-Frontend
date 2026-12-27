@@ -8,20 +8,14 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'preact/hooks';
 import {
-  apiGetAgent,
-  apiGetBuyer,
   apiGetCalendar,
   apiUpdateEvent,
   apiDeleteEvent,
   apiCreateEvent,
   apiStopRecurringEvents,
-  apiUpdateAgent,
-  apiMoveBuyer,
-  BUYER_NURTURE_LIST_ID,
 } from '../api/client';
 import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/types';
 import type { RecurrenceConfig } from '../lib/recurrence';
-import { isAgentInActiveDeals, isBuyerInActiveDeals } from '../lib/campaignLists';
 import { authState } from '../lib/auth';
 import { useOrgOperators } from './useOrgOperators';
 
@@ -204,37 +198,9 @@ export function useCalendar() {
     setAddEventDate(null);
   }, []);
 
-  // Scheduling an agent follow-up means the partner owns the next touch, so
-  // the agent belongs in Nurture. Best-effort: the event itself is the primary
-  // action and a status-move failure must not report the event as unscheduled.
-  const parkAgentInNurture = useCallback(async (agentId: string) => {
-    try {
-      // Global Active Deals rule: scheduling a follow-up must not demote an
-      // agent that is already in Active Deals. Fetch the current placement
-      // because calendar events only carry the agent id.
-      const agent = await apiGetAgent(agentId);
-      if (isAgentInActiveDeals(agent)) return;
-      await apiUpdateAgent(agentId, {
-        connection_status: 'Nurture',
-        list_id: 'agent-nurture-list',
-        last_contacted_at: new Date().toISOString(),
-      });
-    } catch (err) {
-      console.error('Failed to move agent to Nurture after scheduling a follow-up:', err);
-    }
-  }, []);
-
-  // Buyer follow-up equivalent of parkAgentInNurture: the buyer belongs in
-  // Nurture unless already in Active Deals. Best-effort for the same reason.
-  const parkBuyerInNurture = useCallback(async (buyerId: string) => {
-    try {
-      const buyer = await apiGetBuyer(buyerId);
-      if (isBuyerInActiveDeals(buyer)) return;
-      await apiMoveBuyer(buyerId, BUYER_NURTURE_LIST_ID);
-    } catch (err) {
-      console.error('Failed to move buyer to Nurture after scheduling a follow-up:', err);
-    }
-  }, []);
+  // Phase 1: scheduling/creating/rescheduling a follow-up NEVER changes
+  // relationship status, ownership, list membership or qualification. Those
+  // remain explicit relationship actions.
 
   // Create a polymorphic event (lead follow-up, agent meeting, or buyer
   // follow-up) via the backend, then refresh the calendar so the new day
@@ -267,8 +233,6 @@ export function useCalendar() {
               }
             : {}),
         });
-        if (agentId) await parkAgentInNurture(agentId);
-        if (buyerId) await parkBuyerInNurture(buyerId);
         setAddEventDate(null);
         reloadCalendar();
         return true;
@@ -277,7 +241,7 @@ export function useCalendar() {
         return false;
       }
     },
-    [parkAgentInNurture, parkBuyerInNurture, reloadCalendar],
+    [reloadCalendar],
   );
 
   // Stop a whole recurring follow-up series from a day-modal instance.
@@ -337,10 +301,6 @@ export function useCalendar() {
           // Assignee is immutable after creation; rescheduling only moves the
           // time and notes.
           await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
-          // Rescheduling is still a partner-owned follow-up; make sure the
-          // owner is in Nurture even if the original event predates the move.
-          if (followUpAgentId) await parkAgentInNurture(followUpAgentId);
-          if (followUpBuyerId) await parkBuyerInNurture(followUpBuyerId);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
@@ -352,7 +312,7 @@ export function useCalendar() {
       setFollowUpAssignedOperatorName(null);
       reloadCalendar();
     },
-    [followUpEventId, followUpAgentId, followUpBuyerId, parkAgentInNurture, parkBuyerInNurture, reloadCalendar],
+    [followUpEventId, reloadCalendar],
   );
 
   const handleFollowUpClose = useCallback(() => {

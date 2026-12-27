@@ -75,7 +75,7 @@ export interface PowerDialerPresenterProps {
   hasMorePages?: boolean;
   /**
    * Filtered/ad-hoc queue: hide the list-mutating quick actions (No Answer,
-   * Call Again). Nurture/Follow-up/Qualify remain and apply the Active Deals
+   * Call Again). Nurture/Follow-up/Qualify remain and apply the Active Relationships
    * preservation guard in the container.
    */
   adHoc?: boolean;
@@ -130,9 +130,9 @@ export interface PowerDialerPresenterProps {
   onReactivateBuyBox?: (boxId: string) => Promise<BuyerBuyBox>;
   /** Hide the notes textarea (legacy callers without a notes column). */
   hideNotes?: boolean;
-  /** Buyer dialer: send the current buyer to the Active Deals (qualified) queue. */
+  /** Buyer dialer: send the current buyer to the Active Relationships (qualified) queue. */
   onSendBuyerToActiveDeals?: (buyerId: string) => void;
-  /** True when the current buyer already sits in Active Deals. */
+  /** True when the current buyer already sits in Active Relationships. */
   isBuyerInActiveDeals?: boolean;
   /** Hide the Dead/trash button when the caller cannot soft-delete (non-admin buyers). */
   showDead?: boolean;
@@ -235,7 +235,7 @@ export interface PowerDialerPresenterProps {
 }
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
-  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, queueMode = 'shared', onQueueModeChange, ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, hasUpcomingEvent = false, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
+  const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, queueMode = 'shared', onQueueModeChange, ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal, onNoAnswer, onDead, onNurture, onCallAgain, onVerifyContact, onOpenOfferModal, onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, onCall, onHangup, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward, autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties, selectedPropertyId, onSelectProperty, isAddPropertyModalOpen, setAddPropertyModalOpen, newPropertyAddress, setNewPropertyAddress, onAddPocketListing, isAgentList, isBuyerEntity, hideNotes, onSendBuyerToActiveDeals, isBuyerInActiveDeals = false, showDead = true, showFollowUp = true, agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage, emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange, onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage, personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList, onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits, isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null, onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError, onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
 
@@ -631,6 +631,34 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                       ) : currentLead.owner_name ? (
                         <p class="text-sm text-base-content/70 mt-1">{currentLead.owner_name}</p>
                       ) : null}
+                      {!isBuyerList && ((currentLead as any).relationship_status || (currentLead as any).connection_status) && (
+                        <p
+                          class="text-xs text-base-content/60 mt-1 flex flex-wrap items-center gap-2"
+                          data-testid="dialer-relationship-info"
+                        >
+                          <span>
+                            Relationship:{' '}
+                            <span class="font-semibold">
+                              {(currentLead as any).relationship_status || (currentLead as any).connection_status}
+                            </span>
+                          </span>
+                          {((currentLead as any).relationship_owner_name ||
+                            (currentLead as any).owner_operator_name ||
+                            (currentLead as any).assigned_representative_name) && (
+                            <span>
+                              Owner:{' '}
+                              <span class="font-semibold">
+                                {(currentLead as any).relationship_owner_name ||
+                                  (currentLead as any).owner_operator_name ||
+                                  (currentLead as any).assigned_representative_name}
+                              </span>
+                            </span>
+                          )}
+                          {((currentLead as any).acquisition_method === 'directory_scrape' || isDirectoryAgent) && (
+                            <Badge variant="info" size="sm">Directory origin</Badge>
+                          )}
+                        </p>
+                      )}
                       {/* Touch counter: how many outbound attempts we have made
                           on this contact and how many they answered, so a
                           repeat follow-up is visible while re-dialing. */}
@@ -949,14 +977,13 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   outline
                   size="sm"
                   onClick={() => onNurture(currentLead.id)}
-                  disabled={isAgentList && hasUpcomingEvent}
                   title={
-                    isAgentList && hasUpcomingEvent
-                      ? 'A follow-up is already scheduled for this agent.'
+                    isAgentList || isBuyerEntity
+                      ? 'Explicitly set the relationship status to Nurture (independent of follow-ups).'
                       : 'Move to Nurture without scheduling a follow-up.'
                   }
                 >
-                  Nurture (no follow-up)
+                  Nurture
                 </Button>
               )}
               {onCallAgain && !adHoc && (
@@ -978,12 +1005,12 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   disabled={isBuyerInActiveDeals}
                   title={
                     isBuyerInActiveDeals
-                      ? 'This buyer is already in Active Deals.'
-                      : 'Qualify this buyer and move them to the Active Deals queue.'
+                      ? 'This buyer relationship is already Active.'
+                      : 'Set the buyer relationship to Active (does not qualify the buyer).'
                   }
                   data-testid="send-to-active-deals-btn"
                 >
-                  {isBuyerInActiveDeals ? 'In Active Deals' : 'Send to Active Deals'}
+                  {isBuyerInActiveDeals ? 'Relationship Active' : 'Set Relationship Active'}
                 </Button>
               )}
               {showOfferTools && !isBuyerList && onOpenOfferModal && (

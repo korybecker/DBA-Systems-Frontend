@@ -19,10 +19,13 @@ import {
   apiRequireAcademyRequalification,
   apiAssignAcademyCELesson,
   apiUpdateAcademyAssignmentDeadline,
+  apiGetTeamCatalog,
+  apiGetDeactivationImpact,
   APIError,
   type EmployeeCreatePayload,
   type EmployeeUpdatePayload,
   type TeamEmployee,
+  type TeamCatalogResponse,
 } from '../api/client';
 import type {
   AcademyAdminProgram,
@@ -34,7 +37,9 @@ import { useApiData } from './useApiData';
 
 export interface UseAdminTeamResult {
   employees: TeamEmployee[];
-  /** Active admin/manager operators — options for the Manager dropdowns. */
+  /** Fixed department/responsibility/preset catalog for the Team forms. */
+  teamCatalog: TeamCatalogResponse;
+  /** Active admin/manager operators â€” options for the Manager dropdowns. */
   managerOptions: TeamEmployee[];
   isLoading: boolean;
   error: string | null;
@@ -115,6 +120,15 @@ export function useAdminTeam(): UseAdminTeamResult {
     [],
   );
   const trainingPrograms = trainingProgramsData ?? [];
+  const { data: teamCatalogData } = useApiData<TeamCatalogResponse>(
+    () => apiGetTeamCatalog(),
+    [],
+  );
+  const teamCatalog: TeamCatalogResponse = teamCatalogData ?? {
+    departments: [],
+    responsibilities: [],
+    presets: [],
+  };
   const [trainingDetail, setTrainingDetail] = useState<AcademyEmployeeDetail | null>(null);
   const [trainingDetailLoading, setTrainingDetailLoading] = useState(false);
   const [trainingDetailError, setTrainingDetailError] = useState<string | null>(null);
@@ -272,7 +286,36 @@ export function useAdminTeam(): UseAdminTeamResult {
   const toggleActive = useCallback(
     async (employee: TeamEmployee) => {
       const action = employee.is_active ? 'deactivate' : 'reactivate';
-      if (!confirm(`Are you sure you want to ${action} ${employee.display_name}?`)) return;
+      if (employee.is_active) {
+        // Deactivation warning: relationships, assignments and follow-ups
+        // survive deactivation and are never silently redistributed.
+        let warning = `Are you sure you want to ${action} ${employee.display_name}?`;
+        try {
+          const impact = await apiGetDeactivationImpact(employee.id);
+          if (
+            impact.owned_agents ||
+            impact.owned_buyers ||
+            impact.assigned_leads ||
+            impact.outstanding_follow_ups ||
+            impact.assigned_conversations
+          ) {
+            warning =
+              `Deactivating ${employee.display_name} will NOT delete or redistribute their relationships. ` +
+              `Affected records: ${impact.owned_agents} owned agent relationship(s), ` +
+              `${impact.owned_buyers} owned buyer relationship(s), ` +
+              `${impact.assigned_leads} assigned lead(s) (${impact.assigned_prospects} prospect(s)), ` +
+              `${impact.outstanding_follow_ups} outstanding follow-up(s), ` +
+              `${impact.assigned_conversations} assigned conversation(s). ` +
+              `Reassign them from the Agents, Buyers and Prospects pages (Inactive Owners / Inactive Representatives filters). ` +
+              `Continue?`;
+          }
+        } catch {
+          // Impact summary is advisory; fall back to the standard confirmation.
+        }
+        if (!confirm(warning)) return;
+      } else if (!confirm(`Are you sure you want to ${action} ${employee.display_name}?`)) {
+        return;
+      }
       setBusyEmployeeId(employee.id);
       try {
         await apiUpdateEmployee(employee.id, { is_active: !employee.is_active });
@@ -443,6 +486,7 @@ export function useAdminTeam(): UseAdminTeamResult {
 
   return {
     employees,
+    teamCatalog,
     managerOptions,
     isLoading,
     error,
