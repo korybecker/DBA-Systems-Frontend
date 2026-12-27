@@ -68,6 +68,7 @@ import type {
 } from '../lib/calls';
 import type {
   OutstandingOutcomesResponse,
+  PostCallActionPayload,
   PostCallContext,
   PostCallOutcomeResponse,
   PostCallOutcomeSubmitPayload,
@@ -1938,6 +1939,11 @@ export async function apiCorrectPostCallOutcome(
     business_outcome: string;
     reason: string;
     meaningful_confirmed?: boolean;
+    actions?: PostCallActionPayload[];
+    requested_callback_scheduled_for?: string | null;
+    requested_callback_timezone?: string | null;
+    requested_callback_assignee_id?: string | null;
+    note?: string | null;
   },
   submissionId: string,
 ): Promise<PostCallOutcomeResponse> {

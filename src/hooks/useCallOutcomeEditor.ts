@@ -14,6 +14,7 @@ import {
 } from '../api/client';
 import type { CallItem } from '../lib/calls';
 import type {
+  PostCallActionPayload,
   PostCallContext,
   PostCallOutcome,
 } from '../lib/postCall';
@@ -42,6 +43,14 @@ export interface UseCallOutcomeEditorResult {
   setCorrectionReason: (v: string) => void;
   correctionMeaningful: boolean;
   setCorrectionMeaningful: (v: boolean) => void;
+  correctionDncConfirmed: boolean;
+  setCorrectionDncConfirmed: (v: boolean) => void;
+  correctionDncReason: string;
+  setCorrectionDncReason: (v: string) => void;
+  correctionCallbackTime: string;
+  setCorrectionCallbackTime: (v: string) => void;
+  correctionCallbackAssignee: string;
+  setCorrectionCallbackAssignee: (v: string) => void;
   correctionSubmitting: boolean;
   correctionError: string | null;
   canSubmitCorrection: boolean;
@@ -58,9 +67,13 @@ export function useCallOutcomeEditor(onChanged: () => void): UseCallOutcomeEdito
   const [context, setContext] = useState<PostCallContext | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [correctionOutcome, setCorrectionOutcome] = useState<PostCallOutcome | ''>('');
+  const [correctionOutcome, setCorrectionOutcomeState] = useState<PostCallOutcome | ''>('');
   const [correctionReason, setCorrectionReason] = useState('');
   const [correctionMeaningful, setCorrectionMeaningful] = useState(false);
+  const [correctionDncConfirmed, setCorrectionDncConfirmed] = useState(false);
+  const [correctionDncReason, setCorrectionDncReason] = useState('');
+  const [correctionCallbackTime, setCorrectionCallbackTime] = useState('');
+  const [correctionCallbackAssignee, setCorrectionCallbackAssignee] = useState('');
   const [correctionSubmitting, setCorrectionSubmitting] = useState(false);
   const [correctionError, setCorrectionError] = useState<string | null>(null);
   const submissionIdRef = useRef(newSubmissionId());
@@ -95,9 +108,13 @@ export function useCallOutcomeEditor(onChanged: () => void): UseCallOutcomeEdito
     (target: CallItem) => {
       setMode('correct');
       setCall(target);
-      setCorrectionOutcome((target.business_outcome as PostCallOutcome) || '');
+      setCorrectionOutcomeState((target.business_outcome as PostCallOutcome) || '');
       setCorrectionReason('');
       setCorrectionMeaningful(false);
+      setCorrectionDncConfirmed(false);
+      setCorrectionDncReason('');
+      setCorrectionCallbackTime('');
+      setCorrectionCallbackAssignee('');
       setCorrectionError(null);
       submissionIdRef.current = newSubmissionId();
       void loadContext(target);
@@ -120,30 +137,74 @@ export function useCallOutcomeEditor(onChanged: () => void): UseCallOutcomeEdito
     notifyPostCallChanged();
   }, [close, onChanged]);
 
+  const setCorrectionOutcome = useCallback((value: PostCallOutcome | '') => {
+    setCorrectionOutcomeState(value);
+    setCorrectionMeaningful(false);
+    if (value !== 'do_not_contact') {
+      setCorrectionDncConfirmed(false);
+      setCorrectionDncReason('');
+    }
+  }, []);
+
   const correctionNeedsMeaningfulConfirm =
     correctionOutcome !== '' &&
     POST_CALL_MEANINGFUL_CONFIRMABLE.includes(correctionOutcome as PostCallOutcome);
+  const correctionDncConfirmationRequired = correctionOutcome === 'do_not_contact';
   const canSubmitCorrection =
     mode === 'correct' &&
     !!call &&
     correctionOutcome !== '' &&
     correctionReason.trim().length > 0 &&
-    !correctionSubmitting;
+    !correctionSubmitting &&
+    !(correctionDncConfirmationRequired && !correctionDncConfirmed);
 
   const submitCorrection = useCallback(async () => {
     if (!call || !correctionOutcome || !correctionReason.trim() || correctionSubmitting) return;
+    if (correctionOutcome === 'do_not_contact' && !correctionDncConfirmed) return;
     setCorrectionSubmitting(true);
     setCorrectionError(null);
     try {
-      await apiCorrectPostCallOutcome(
-        call.id,
-        {
-          business_outcome: correctionOutcome,
-          reason: correctionReason.trim(),
-          ...(correctionNeedsMeaningfulConfirm ? { meaningful_confirmed: correctionMeaningful } : {}),
-        },
-        submissionIdRef.current,
-      );
+      const payload: {
+        business_outcome: PostCallOutcome;
+        reason: string;
+        meaningful_confirmed?: boolean;
+        actions?: PostCallActionPayload[];
+        requested_callback_scheduled_for?: string;
+        requested_callback_timezone?: string;
+        requested_callback_assignee_id?: string;
+      } = {
+        business_outcome: correctionOutcome,
+        reason: correctionReason.trim(),
+      };
+      if (correctionNeedsMeaningfulConfirm) {
+        payload.meaningful_confirmed = correctionMeaningful;
+      }
+      if (correctionOutcome === 'do_not_contact') {
+        payload.actions = [
+          {
+            type: 'do_not_contact',
+            confirmed: true,
+            reason: correctionDncReason.trim() || null,
+          },
+        ];
+      }
+      if (correctionOutcome === 'requested_callback') {
+        if (correctionCallbackTime) {
+          const parsed = new Date(correctionCallbackTime);
+          if (!Number.isNaN(parsed.getTime())) {
+            const timezone =
+              typeof Intl !== 'undefined'
+                ? Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+                : 'UTC';
+            payload.requested_callback_scheduled_for = parsed.toISOString();
+            payload.requested_callback_timezone = timezone;
+          }
+        }
+        if (correctionCallbackAssignee) {
+          payload.requested_callback_assignee_id = correctionCallbackAssignee;
+        }
+      }
+      await apiCorrectPostCallOutcome(call.id, payload, submissionIdRef.current);
       submissionIdRef.current = newSubmissionId();
       setCorrectionSubmitting(false);
       close();
@@ -162,6 +223,10 @@ export function useCallOutcomeEditor(onChanged: () => void): UseCallOutcomeEdito
     correctionSubmitting,
     correctionNeedsMeaningfulConfirm,
     correctionMeaningful,
+    correctionDncConfirmed,
+    correctionDncReason,
+    correctionCallbackTime,
+    correctionCallbackAssignee,
     close,
     onChanged,
   ]);
@@ -183,6 +248,14 @@ export function useCallOutcomeEditor(onChanged: () => void): UseCallOutcomeEdito
     setCorrectionReason,
     correctionMeaningful,
     setCorrectionMeaningful,
+    correctionDncConfirmed,
+    setCorrectionDncConfirmed,
+    correctionDncReason,
+    setCorrectionDncReason,
+    correctionCallbackTime,
+    setCorrectionCallbackTime,
+    correctionCallbackAssignee,
+    setCorrectionCallbackAssignee,
     correctionSubmitting,
     correctionError,
     canSubmitCorrection,

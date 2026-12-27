@@ -763,6 +763,88 @@ export function CallsPresenter({
                   ))}
                 </SelectInput>
               </FormField>
+              {outcomeEditor.correctionOutcome === 'do_not_contact' && (
+                <div className="space-y-2" data-testid="correction-dnc-section">
+                  <Alert variant="error" className="text-xs">
+                    Correcting to Do Not Contact will apply organization-wide all-channel
+                    suppression for this phone, set the linked contact's Do Not Contact flag,
+                    and dismiss applicable outstanding callbacks. Suppression can only be
+                    revoked by an administrator.
+                  </Alert>
+                  <FormField label="Do Not Contact reason (optional)">
+                    <TextInput
+                      type="text"
+                      value={outcomeEditor.correctionDncReason}
+                      onInput={(e: any) =>
+                        outcomeEditor.setCorrectionDncReason(e.currentTarget.value)
+                      }
+                      placeholder="Contact asked not to be contacted"
+                      data-testid="correction-dnc-reason"
+                    />
+                  </FormField>
+                  <label className="label cursor-pointer justify-start gap-2 py-1">
+                    <input
+                      type="checkbox"
+                      className="checkbox checkbox-sm checkbox-error"
+                      checked={outcomeEditor.correctionDncConfirmed}
+                      onChange={(e: any) =>
+                        outcomeEditor.setCorrectionDncConfirmed(!!e.target.checked)
+                      }
+                      data-testid="correction-dnc-confirm-checkbox"
+                    />
+                    <span className="label-text text-sm font-medium">
+                      I confirm I want to correct this outcome to Do Not Contact with these
+                      consequences
+                    </span>
+                  </label>
+                </div>
+              )}
+              {outcomeEditor.correctionOutcome === 'requested_callback' && (
+                <div className="space-y-2" data-testid="correction-callback-section">
+                  <p className="text-xs text-base-content/70">
+                    Creates or links the outstanding callback for this call/contact. Optionally
+                    schedule it and choose an assignee; leave the date empty for an unscheduled
+                    callback.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <FormField label="Callback date & time (optional)">
+                      <TextInput
+                        type="datetime-local"
+                        value={outcomeEditor.correctionCallbackTime}
+                        onInput={(e: any) =>
+                          outcomeEditor.setCorrectionCallbackTime(e.currentTarget.value)
+                        }
+                        data-testid="correction-callback-time"
+                      />
+                    </FormField>
+                    <FormField label="Assigned to (optional)">
+                      <SelectInput
+                        value={outcomeEditor.correctionCallbackAssignee}
+                        onChange={(e: any) =>
+                          outcomeEditor.setCorrectionCallbackAssignee(e.currentTarget.value)
+                        }
+                        data-testid="correction-callback-assignee"
+                      >
+                        <option value="">Relationship owner / me</option>
+                        {outcomeEditor.operators.map((op) => (
+                          <option key={op.id} value={op.id}>
+                            {op.display_name || op.username}
+                          </option>
+                        ))}
+                      </SelectInput>
+                    </FormField>
+                  </div>
+                </div>
+              )}
+              {outcomeEditor.context.business_outcome === 'do_not_contact' &&
+                outcomeEditor.correctionOutcome &&
+                outcomeEditor.correctionOutcome !== 'do_not_contact' && (
+                  <Alert variant="info" className="text-xs" testId="correction-dnc-no-revoke-note">
+                    The existing Do Not Contact suppression is an independent action and is not
+                    automatically revoked by correcting this outcome. An administrator must
+                    revoke it separately.
+                  </Alert>
+                )}
               {outcomeEditor.correctionNeedsMeaningfulConfirm && (
                 <label className="label cursor-pointer justify-start gap-2 py-1">
                   <input
