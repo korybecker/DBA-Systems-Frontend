@@ -113,6 +113,8 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             const status = item.status ?? 'Pending';
             const isCompleted = status === 'Completed';
             const isCanceled = status === 'Canceled';
+            const isNoShow = status === 'No Show';
+            const isAppointment = (item as any).event_purpose === 'appointment';
             const isRecurring = item.recurrence_id != null;
             const isSeriesCanceled = isRecurring && item.recurrence_canceled_at != null;
 
@@ -152,6 +154,13 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                     <div class="mb-1">
                       <Badge variant="error" size="sm" testId={`event-canceled-${item.id}`}>
                         Canceled
+                      </Badge>
+                    </div>
+                  )}
+                  {isNoShow && (
+                    <div class="mb-1">
+                      <Badge variant="warning" size="sm" testId={`event-no-show-${item.id}`}>
+                        No Show
                       </Badge>
                     </div>
                   )}
@@ -323,7 +332,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                       </Button>
                     )}
                     {/* Lifecycle actions — explicit status updates, never trashing */}
-                    {!isCompleted && !isCanceled && (
+                    {!isCompleted && !isCanceled && !isNoShow && (
                       <>
                         <Button
                           variant="success"
@@ -336,6 +345,19 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         >
                           ✓ Complete
                         </Button>
+                        {isAppointment && (
+                          <Button
+                            variant="warning"
+                            outline
+                            size="sm"
+                            className="w-full sm:flex-1"
+                            aria-label="Mark No Show"
+                            data-testid={`event-no-show-action-${item.id}`}
+                            onClick={() => onSetEventStatus(item.id, 'No Show')}
+                          >
+                            No Show
+                          </Button>
+                        )}
                         <Button
                           variant="warning"
                           outline
@@ -366,7 +388,7 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         Stop Recurring
                       </Button>
                     )}
-                    {isCanceled && (
+                    {(isCanceled || isNoShow) && (
                       <Button
                         variant="info"
                         outline

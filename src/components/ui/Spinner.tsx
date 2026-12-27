@@ -21,12 +21,15 @@ export interface LoadingBlockProps {
   height?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg';
   testId?: string;
+  /** Optional status text shown under the spinner. */
+  message?: string;
 }
 
-export function LoadingBlock({ height = 'h-64', size = 'lg', testId }: LoadingBlockProps) {
+export function LoadingBlock({ height = 'h-64', size = 'lg', testId, message }: LoadingBlockProps) {
   return (
-    <div class={`flex justify-center items-center ${height}`} data-testid={testId}>
+    <div class={`flex flex-col gap-2 justify-center items-center ${height}`} data-testid={testId}>
       <Spinner size={size} />
+      {message && <span class="text-xs text-base-content/60">{message}</span>}
     </div>
   );
 }

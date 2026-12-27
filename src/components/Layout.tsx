@@ -14,7 +14,7 @@ import { NotificationBell } from './common/NotificationBell';
 import { Badge, ThemeMenuList } from './ui';
 import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
 import { useCallsNavBadge } from '../hooks/useCallsNavBadge';
-import { CallbackResolutionPrompt } from './common/CallbackResolutionPrompt';
+import { PostCallHost } from './common/PostCallHost';
 import { ActiveCallBar } from './ActiveCallBar';
 import { useDropdownMenu } from '../hooks/useDropdownMenu';
 
@@ -403,7 +403,7 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
         {children}
       </main>
       <ActiveCallBar />
-      <CallbackResolutionPrompt />
+      <PostCallHost />
     </div>
   );
 }

@@ -49,7 +49,7 @@ export function ActiveCallBar() {
           <Button
             variant="error"
             size="sm"
-            onClick={hangup}
+            onClick={() => hangup()}
           >
             End Call
           </Button>

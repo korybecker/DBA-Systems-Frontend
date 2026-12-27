@@ -22,8 +22,6 @@ import { setupServer } from 'msw/node';
 
 import { PowerDialerContainer } from './PowerDialerContainer';
 import {
-  FACEBOOK_NO_ANSWER_LIST_ID,
-  NO_ANSWER_LIST_ID,
   PROSPECT_CALL_AGAIN_LIST_ID,
   PROSPECT_NURTURE_LIST_ID,
 } from '../../api/client';
@@ -420,36 +418,8 @@ describe('PowerDialerContainer Facebook queue', () => {
     expect(body.mode).toBe('shared');
   });
 
-  it('routes No Answer on a Facebook lead to the dialable Facebook list', async () => {
-    leads = [makeLead({ list_id: 'prospect-facebook-list' })];
-    render(<PowerDialerContainer listId="prospect-facebook-list" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
 
-    await waitFor(() => expect(patches.length).toBe(1));
-    expect(patches[0].path).toBe('/api/leads/lead-1');
-    expect(patches[0].body).toEqual({ list_id: FACEBOOK_NO_ANSWER_LIST_ID });
-  });
-
-  it('routes No Answer on a normal prospect list to the generic list', async () => {
-    leads = [makeLead({ id: 'lead-2', list_id: 'prospect-callbacks-list', address: '9 Elm St' })];
-    render(<PowerDialerContainer listId="prospect-callbacks-list" />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
-
-    await waitFor(() => expect(patches.length).toBe(1));
-    expect(patches[0].body).toEqual({ list_id: NO_ANSWER_LIST_ID });
-  });
-
-  it('keeps a second No Answer on the Facebook no-answer list', async () => {
-    leads = [makeLead({ list_id: FACEBOOK_NO_ANSWER_LIST_ID, address: '55 Oak Ave' })];
-    render(<PowerDialerContainer listId={FACEBOOK_NO_ANSWER_LIST_ID} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
-
-    await waitFor(() => expect(patches.length).toBe(1));
-    expect(patches[0].body).toEqual({ list_id: FACEBOOK_NO_ANSWER_LIST_ID });
-  });
 
   it('Qualify to Lead advances the queue for an already-Ingested Facebook lead', async () => {
     leads = [
@@ -530,48 +500,7 @@ describe('PowerDialerContainer Facebook queue', () => {
 });
 
 describe('PowerDialerContainer prospect workflow moves', () => {
-  it('moves a prospect to Nurture without creating an event', async () => {
-    leads = [
-      makeLead({
-        id: 'lead-20',
-        list_id: 'buyers-list',
-        address: '20 Park Ave',
-        kanban_stage: 'Prospect',
-      }),
-    ];
-    render(<PowerDialerContainer listId="buyers-list" />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
-
-    await waitFor(() => expect(patches.length).toBe(1));
-    expect(patches[0]).toMatchObject({
-      path: '/api/leads/lead-20',
-      body: { list_id: PROSPECT_NURTURE_LIST_ID },
-    });
-    expect(eventPosts).toHaveLength(0);
-  });
-
-  it('does not demote an active-pipeline lead to Nurture', async () => {
-    leads = [
-      makeLead({
-        id: 'lead-22',
-        list_id: 'buyers-list',
-        address: '22 Park Ave',
-        kanban_stage: 'Ingested',
-      }),
-    ];
-    render(<PowerDialerContainer listId="buyers-list" />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
-
-    await waitFor(() => expect(patches.length).toBe(1));
-    expect(patches[0]).toMatchObject({
-      path: '/api/leads/lead-22',
-      body: { notes: '' },
-    });
-    expect(patches[0].body.list_id).toBeUndefined();
-    expect(eventPosts).toHaveLength(0);
-  });
 
   it('moves a prospect to Call Again without creating an event', async () => {
     leads = [makeLead({ id: 'lead-21', list_id: 'buyers-list', address: '21 Park Ave' })];
@@ -650,43 +579,7 @@ describe('PowerDialerContainer agent qualify to Lead', () => {
 });
 
 describe('PowerDialerContainer agent follow-up split', () => {
-  it('moves the agent to Nurture without creating a calendar event', async () => {
-    agents = [makeAgent({ connection_status: 'Cold', list_id: null })];
-    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
-
-    await waitFor(() =>
-      expect(
-        patches.some(
-          (p) =>
-            p.path === '/api/agents/agent-1/relationship' &&
-            p.body.status === 'Nurture',
-        ),
-      ).toBe(true),
-    );
-    expect(eventPosts).toHaveLength(0);
-  });
-
-  it('explicitly sets Nurture even for a relationship that was Active', async () => {
-    agents = [
-      makeAgent({ connection_status: 'Active', relationship_status: 'Active', list_id: 'agent-active-deals-list' }),
-    ];
-    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Nurture' }));
-
-    await waitFor(() =>
-      expect(
-        patches.some(
-          (p) =>
-            p.path === '/api/agents/agent-1/relationship' &&
-            p.body.status === 'Nurture',
-        ),
-      ).toBe(true),
-    );
-    expect(eventPosts).toHaveLength(0);
-  });
 
   it('moves the agent to Call Again without changing its status or creating an event', async () => {
     agents = [makeAgent()];
@@ -707,49 +600,9 @@ describe('PowerDialerContainer agent follow-up split', () => {
     expect(eventPosts).toHaveLength(0);
   });
 
-  it('keeps Nurture enabled when the agent already has a Pending follow-up', async () => {
-    agents = [makeAgent()];
-    agentEvents = [{ id: 'event-1', status: 'Pending' }];
-    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
 
-    const nurture = await screen.findByRole('button', { name: 'Nurture' });
-    await waitFor(() => expect(nurture).not.toBeDisabled());
-  });
-
-  it('keeps Nurture enabled when the only event is completed', async () => {
-    agents = [makeAgent()];
-    agentEvents = [{ id: 'event-1', status: 'Completed' }];
-    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
-
-    const nurture = await screen.findByRole('button', { name: 'Nurture' });
-    await waitFor(() => expect(nurture).not.toBeDisabled());
-  });
 });
 
-describe('PowerDialerContainer agent No Answer', () => {
-  it('records No Answer through the dedicated endpoint (never a list PATCH)', async () => {
-    agents = [makeAgent({ list_id: 'agent-active-deals-list', no_answer_count: 0 })];
-    render(<PowerDialerContainer listId="agent-active-deals-list" isAgentList={true} />);
-
-    fireEvent.click(await screen.findByRole('button', { name: 'No Answer' }));
-
-    await waitFor(() => expect(noAnswerPosts.length).toBe(1));
-    expect(noAnswerPosts[0].path).toBe('/api/agents/agent-1/no-answer');
-    // The counter increment is server-side; the dialer must not PATCH the list.
-    expect(patches.filter((p) => p.path === '/api/agents/agent-1')).toHaveLength(0);
-  });
-
-  it('hides the No Answer action at the monotonic attempt cap', async () => {
-    agents = [makeAgent({ list_id: 'agent-no-answer-list', no_answer_count: 2 })];
-    render(<PowerDialerContainer listId="agent-no-answer-list" isAgentList={true} />);
-
-    await screen.findByTestId('dialer-address');
-    expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
-    // The caller is forced to resolve via follow-up or trash.
-    expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dead' })).toBeInTheDocument();
-  });
-});
 
 describe('PowerDialerContainer agent custom campaign list', () => {
   it('moves the dialed agent into the selected custom list', async () => {
@@ -886,24 +739,6 @@ describe('PowerDialerContainer filtered All (ad-hoc) queue', () => {
     expect(body.mode).toBe('shared');
   });
 
-  it('hides No Answer and Call Again in ad-hoc mode', async () => {
-    agents = [makeAgent({ connection_status: 'Cold', list_id: null })];
-    render(
-      <PowerDialerContainer
-        listId="all"
-        isAgentList={true}
-        adHoc={true}
-        market="Nashville, TN"
-      />,
-    );
-
-    await screen.findByTestId('dialer-address');
-    expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Call Again' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Nurture' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Qualify to Lead' })).toBeInTheDocument();
-  });
 
   it('loads buyers with every All-view filter and no list_id', async () => {
     buyers = [makeBuyer()];
@@ -1039,23 +874,6 @@ describe('PowerDialerContainer buyer dialer notes and Active Deals', () => {
     });
   });
 
-  it('persists buyer notes with No Answer', async () => {
-    buyers = [makeBuyer({ id: 'buyer-10', list_id: 'buyer-nurture-list' })];
-    render(<PowerDialerContainer listId="buyer-nurture-list" isBuyerEntity={true} />);
-
-    await screen.findByTestId('dialer-address');
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
-    const notes = screen.getByPlaceholderText('Notes during the call…') as HTMLTextAreaElement;
-    fireEvent.input(notes, { target: { value: 'Left voicemail' } });
-    await waitFor(() => expect(notes.value).toBe('Left voicemail'));
-    fireEvent.click(screen.getByRole('button', { name: 'No Answer' }));
-
-    await waitFor(() => expect(buyerMovePosts).toHaveLength(1));
-    expect(buyerMovePosts[0].path).toBe('/api/buyers/buyer-10/no-answer');
-    expect(buyerMovePosts[0].body.notes).toBe('Left voicemail');
-  });
 });
 
 describe('PowerDialerContainer in-call DTMF keypad', () => {

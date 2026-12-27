@@ -81,6 +81,7 @@ function baseProps(overrides: Record<string, unknown> = {}) {
     onDisposition: vi.fn(),
     onBack: vi.fn(),
     onOpenFollowUpModal: vi.fn(),
+    onCallAgain: vi.fn(),
     onNoAnswer: vi.fn(),
     onDead: vi.fn(),
     onOpenOfferModal: vi.fn(),
@@ -100,10 +101,12 @@ describe('PowerDialerPresenter offer-tool scoping', () => {
     expect(screen.queryByRole('button', { name: /Send Cash Offer/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /Verbal Offer Given/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Qualify to Lead' })).toBeNull();
-    // The three actions the cold caller keeps.
+    // Legacy dispositions (No Answer/Dead/Nurture) are retired from the strip;
+    // the unified post-call outcome form owns outcome capture.
     expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'No Answer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dead' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Call Again' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dead' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
   });
 
   it('shows the offer/qualify actions when showOfferTools is true', () => {
@@ -131,94 +134,60 @@ describe('PowerDialerPresenter offer-tool scoping', () => {
   });
 });
 
-describe('PowerDialerPresenter agent follow-up split', () => {
-  it('renders Nurture and Call Again for agent lists and wires the handlers', () => {
-    const onNurture = vi.fn();
-    const onCallAgain = vi.fn();
+describe('PowerDialerPresenter Phase 2D unified post-call workflow', () => {
+  it('renders the post-call panel instead of legacy actions while an outcome is pending', () => {
     render(
       <PowerDialerPresenter
         {...(baseProps({
-          isAgentList: true,
-          onNurture,
-          onCallAgain,
+          outcomePending: true,
+          postCallPanel: <div data-testid="test-post-call-panel">Unified panel</div>,
         }) as any)}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nurture' }));
-    expect(onNurture).toHaveBeenCalledWith('lead-1');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Call Again' }));
-    expect(onCallAgain).toHaveBeenCalledWith('lead-1');
+    expect(screen.getByTestId('test-post-call-panel')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send Cash Offer/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Call Again' })).toBeNull();
   });
 
-  it('leaves Nurture enabled even when a follow-up is already scheduled', () => {
+  it('renders auto-outcome notice for zero-click technical results', () => {
     render(
       <PowerDialerPresenter
         {...(baseProps({
-          isAgentList: true,
-          onNurture: vi.fn(),
-          onCallAgain: vi.fn(),
-          hasUpcomingEvent: true,
+          autoOutcomeNotice: 'Recorded automatically: No Answer — moving to next contact.',
         }) as any)}
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Nurture' })).not.toBeDisabled();
+    expect(screen.getByTestId('auto-outcome-notice')).toHaveTextContent(
+      'Recorded automatically: No Answer',
+    );
   });
 
-  it('shows both actions on prospect lists', () => {
-    const onNurture = vi.fn();
-    const onCallAgain = vi.fn();
-    render(
+  it('shows the dev mock No Answer simulation control only in mock mode', () => {
+    const onSimulateNoAnswer = vi.fn();
+    const { rerender } = render(
       <PowerDialerPresenter
         {...(baseProps({
-          isAgentList: false,
-          onNurture,
-          onCallAgain,
+          callStatus: 'connected',
+          isMock: true,
+          onSimulateNoAnswer,
         }) as any)}
       />,
     );
+    fireEvent.click(screen.getByTestId('mock-simulate-no-answer'));
+    expect(onSimulateNoAnswer).toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nurture' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Call Again' }));
-    expect(onNurture).toHaveBeenCalled();
-    expect(onCallAgain).toHaveBeenCalled();
-  });
-});
-
-describe('PowerDialerPresenter No Answer cap', () => {
-  it('hides No Answer for an agent at the cap', () => {
-    render(
+    rerender(
       <PowerDialerPresenter
         {...(baseProps({
-          isAgentList: true,
-          currentLead: makeLead({ no_answer_count: 2, list_id: 'agent-no-answer-list' }),
+          callStatus: 'connected',
+          isMock: false,
+          onSimulateNoAnswer,
         }) as any)}
       />,
     );
-
-    expect(screen.queryByRole('button', { name: 'No Answer' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dead' })).toBeInTheDocument();
-  });
-
-  it('keeps No Answer for an agent below the cap', () => {
-    render(
-      <PowerDialerPresenter
-        {...(baseProps({
-          isAgentList: true,
-          currentLead: makeLead({ no_answer_count: 1, list_id: 'agent-no-answer-list' }),
-        }) as any)}
-      />,
-    );
-
-    expect(screen.getByRole('button', { name: 'No Answer' })).toBeInTheDocument();
-  });
-
-  it('keeps No Answer for a prospect list (no count)', () => {
-    render(<PowerDialerPresenter {...(baseProps() as any)} />);
-    expect(screen.getByRole('button', { name: 'No Answer' })).toBeInTheDocument();
+    expect(screen.queryByTestId('mock-simulate-no-answer')).toBeNull();
   });
 });
 
@@ -538,7 +507,7 @@ describe('PowerDialerPresenter demo mode', () => {
     );
     expect(screen.queryByText(/Auto-Dial Next/)).toBeNull();
     expect(screen.getByTestId('dialer-call-disabled')).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /^Call / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Call \\+/ })).toBeNull();
     // Disposition/follow-up controls still work on dummy data.
     expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
   });

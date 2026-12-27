@@ -21,6 +21,7 @@ import {
   apiGetAgentEvents,
   apiGetCampaignLists,
   apiGetLeadsFiltered,
+  apiGetPostCallContext,
   apiReleaseDialerReservation,
   apiRenewDialerReservation,
   type DialerQueueEntityType,
@@ -75,7 +76,18 @@ import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isBuyerInActiveDeals, isDirectoryAgent } from '../../lib/campaignLists';
 import { centsToDollars, formatPrice } from '../../lib/format';
 import { agentEmailDisplay, usableAgentEmail } from '../../lib/email';
-import { Alert } from '../ui';
+import { Alert, LoadingBlock } from '../ui';
+import { PostCallForm } from '../common/PostCallForm';
+import {
+  POST_CALL_OUTCOME_LABELS,
+  type PostCallContext,
+  type PostCallOutcome,
+  type PostCallOutcomeResponse,
+} from '../../lib/postCall';
+import {
+  notifyPostCallChanged,
+  powerDialerEndedCall,
+} from '../../lib/postCallQueue';
 
 export interface PowerDialerContainerProps {
   listId: string;
@@ -318,7 +330,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     ownerQueueOperatorId: initialOwnerQueueOperatorId = null,
   } = props;
 
-  const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits, clearSentDigits } = useVoice();
+  const { status: callStatus, makeCall, hangup, isMuted, toggleMute, tagDisposition, sendDTMF, sentDigits,
+    clearSentDigits, isMock } = useVoice();
   const { operators: orgOperators } = useOrgOperators();
   const currentOperatorId = authState.value.profile?.id ?? null;
   const currentOperatorRole = authState.value.profile?.role;
@@ -367,6 +380,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   const [notesDraft, setNotesDraft] = useState('');
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [postCallContext, setPostCallContext] = useState<PostCallContext | null>(null);
+  const [postCallError, setPostCallError] = useState<string | null>(null);
+  const [postCallGate, setPostCallGate] = useState(false);
+  const [autoOutcomeNotice, setAutoOutcomeNotice] = useState<string | null>(null);
   const [isRecordingVerbalOffer, setIsRecordingVerbalOffer] = useState(false);
 
   // â”€â”€ Agent email editing state â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -495,13 +512,13 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       ['dialing', 'ringing', 'connected'].includes(prevStatus) &&
       ['ready', 'uninitialized'].includes(callStatus)
     ) {
-      if (!actionSuccessMessage) {
+      if (!actionSuccessMessage && !powerDialerEndedCall.value && !postCallContext && !postCallGate) {
         startAutoAdvanceCountdown();
       }
     }
 
     prevCallStatusRef.current = callStatus;
-  }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown]);
+  }, [callStatus, actionSuccessMessage, startAutoAdvanceCountdown, postCallContext, postCallGate]);
 
   // â”€â”€ Physical-keyboard DTMF (active call only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // While a call is live, a digit key sends the tone so the caller can navigate
@@ -572,17 +589,20 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     if (isAgentList) {
       makeCall(targetPhone, {
         agentId: currentEntity.id,
-        ...(adHoc ? { dialMode: 'adhoc' as const } : {}),
+        dialMode: adHoc ? 'adhoc' : 'queue',
+        postCallSurface: 'power_dialer',
       });
     } else if (isBuyerEntity) {
       makeCall(targetPhone, {
         buyerId: currentEntity.id,
-        ...(adHoc ? { dialMode: 'adhoc' as const } : {}),
+        dialMode: adHoc ? 'adhoc' : 'queue',
+        postCallSurface: 'power_dialer',
       });
     } else {
       makeCall(targetPhone, {
         leadId: currentEntity.id,
-        ...(adHoc ? { dialMode: 'adhoc' as const } : {}),
+        dialMode: adHoc ? 'adhoc' : 'queue',
+        postCallSurface: 'power_dialer',
       });
     }
   }, [queue, queueIndex, isAgentList, isBuyerEntity, adHoc, makeCall]);
@@ -623,6 +643,124 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     pushHistory({ index: queueIndex });
     setQueueIndex((prev) => prev + 1);
   }, [autoHangup, clearTimer, pushHistory, queueIndex]);
+
+  // ── Phase 2D unified post-call outcome flow ─────────────────────────────
+  const moveEntityToCallAgainList = useCallback(async (entityId: string, notes: string) => {
+    if (isAgentList) {
+      const updated = await apiUpdateAgent(entityId, {
+        list_id: AGENT_CALL_AGAIN_LIST_ID,
+        description: notes,
+        last_contacted_at: new Date().toISOString(),
+      });
+      updateQueueEntity(entityId, {
+        list_id: updated.list_id ?? AGENT_CALL_AGAIN_LIST_ID,
+        description: notes,
+      });
+    } else if (isBuyerEntity) {
+      const updated = await apiMoveBuyer(entityId, BUYER_CALL_AGAIN_LIST_ID, notes);
+      updateQueueEntity(entityId, {
+        list_id: updated.list_id ?? BUYER_CALL_AGAIN_LIST_ID,
+        notes: updated.notes ?? notes,
+        last_contacted_at: updated.last_contacted_at,
+      });
+    } else {
+      const updated = await apiUpdateLead(entityId, {
+        list_id: PROSPECT_CALL_AGAIN_LIST_ID,
+        notes,
+      });
+      updateQueueEntity(entityId, {
+        list_id: updated.list_id ?? PROSPECT_CALL_AGAIN_LIST_ID,
+        notes,
+      });
+    }
+  }, [isAgentList, isBuyerEntity, updateQueueEntity]);
+
+  const advanceAfterOutcome = useCallback(async (moveToCallAgain: boolean) => {
+    clearTimer();
+    const idx = queueIndexRef.current;
+    const entity = queue[idx];
+    if (moveToCallAgain && entity && !adHoc) {
+      try {
+        await moveEntityToCallAgainList(entity.id, notesDraft);
+      } catch (err) {
+        console.error('Failed to move contact to Call Again queue:', err);
+      }
+    }
+    setPostCallContext(null);
+    setPostCallError(null);
+    setPostCallGate(false);
+    setAutoOutcomeNotice(null);
+    powerDialerEndedCall.value = null;
+    setActionSuccessMessage(null);
+    pushHistory({ index: idx });
+    setQueueIndex((prev) => prev + 1);
+    notifyPostCallChanged();
+  }, [clearTimer, queue, adHoc, notesDraft, moveEntityToCallAgainList, pushHistory]);
+
+  const handleOutcomeSubmitted = useCallback(
+    (result: PostCallOutcomeResponse, options: { moveToCallAgain: boolean }) => {
+      // Keep an accessible record in the queue snapshot before moving on.
+      const idx = queueIndexRef.current;
+      const entity = queue[idx];
+      if (entity) {
+        const patch: Record<string, unknown> = {
+          business_outcome: result.business_outcome,
+        };
+        if (result.actions?.relationship_change) {
+          const rc = result.actions.relationship_change as Record<string, any>;
+          patch.relationship_status = rc.new_status;
+          patch.connection_status = rc.new_status;
+        }
+        if (result.actions?.lead_assigned_operator_id) {
+          patch.assigned_representative_id = result.actions.lead_assigned_operator_id;
+        }
+        updateQueueEntity(entity.id, patch);
+      }
+      void advanceAfterOutcome(options.moveToCallAgain);
+    },
+    [queue, updateQueueEntity, advanceAfterOutcome],
+  );
+
+  const endedPowerCall = powerDialerEndedCall.value;
+
+  useEffect(() => {
+    if (!endedPowerCall || !endedPowerCall.callSid) return;
+    let cancelled = false;
+    setPostCallGate(true);
+    setPostCallError(null);
+    setPostCallContext(null);
+    apiGetPostCallContext({ callSid: endedPowerCall.callSid })
+      .then((ctx) => {
+        if (cancelled) return;
+        if (ctx.outcome_state === 'recorded') {
+          if (ctx.business_outcome_source && ctx.business_outcome_source !== 'employee') {
+            const label = ctx.business_outcome
+              ? POST_CALL_OUTCOME_LABELS[ctx.business_outcome as PostCallOutcome] ||
+                ctx.business_outcome
+              : 'Technical result';
+            setAutoOutcomeNotice(`Recorded automatically: ${label} — moving to next contact.`);
+            window.setTimeout(() => {
+              if (!cancelled) void advanceAfterOutcome(false);
+            }, 900);
+          } else {
+            void advanceAfterOutcome(false);
+          }
+        } else if (ctx.outcome_state === 'required') {
+          setPostCallContext(ctx);
+        } else {
+          void advanceAfterOutcome(false);
+        }
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setPostCallError(
+          err?.detail?.detail || err?.detail || err?.message || 'Unable to load post-call details',
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [endedPowerCall?.at]);
 
   // Reset success message when queue changes
   useEffect(() => {
@@ -1880,10 +2018,33 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isRecordingVerbalOffer={isRecordingVerbalOffer}
         callStatus={callStatus}
         isMuted={isMuted}
+        isMock={isMock}
         onCall={handleCall}
         onHangup={hangup}
+        onSimulateNoAnswer={() => hangup('no_answer')}
         onToggleMute={toggleMute}
         actionSuccessMessage={actionSuccessMessage}
+        outcomePending={!!postCallContext || postCallGate}
+        autoOutcomeNotice={autoOutcomeNotice}
+        postCallPanel={
+          postCallContext ? (
+            <PostCallForm
+              context={postCallContext}
+              surface="dialer"
+              operators={orgOperators}
+              initialNote={notesDraft}
+              onNoteChange={setNotesDraft}
+              allowCallAgainQueue={!adHoc}
+              onSubmitted={handleOutcomeSubmitted}
+            />
+          ) : postCallError ? (
+            <Alert variant="error" className="text-sm">
+              {postCallError}
+            </Alert>
+          ) : postCallGate ? (
+            <LoadingBlock message="Checking call result…" />
+          ) : null
+        }
         onNextLead={handleNextLead}
         canGoBack={canGoBack}
         onGoBack={handleGoBack}

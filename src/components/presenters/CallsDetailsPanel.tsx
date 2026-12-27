@@ -44,6 +44,8 @@ export interface CallsDetailsPanelProps {
     notes?: string,
   ) => Promise<void>;
   forwardActionBusy?: boolean;
+  onRecordOutcome?: (call: CallItem) => void;
+  onCorrectOutcome?: (call: CallItem) => void;
 }
 
 function DirectionBadge({ direction }: { direction: 'inbound' | 'outbound' }) {
@@ -160,6 +162,8 @@ function CallDetailPanel({
   onSelectCall,
   onReviewForwarded,
   forwardActionBusy,
+  onRecordOutcome,
+  onCorrectOutcome,
 }: {
   detail: CallDetail;
   createRecordingAudioUrl: (recordingSid: string) => Promise<string>;
@@ -170,8 +174,11 @@ function CallDetailPanel({
     notes?: string,
   ) => Promise<void>;
   forwardActionBusy?: boolean;
+  onRecordOutcome?: (call: CallItem) => void;
+  onCorrectOutcome?: (call: CallItem) => void;
 }) {
   const { call, contact } = detail;
+  const linked = detail.linked_actions;
   const { contactHref, textHref, phone, metadata } = callActions(call, contact);
   const associatedEntries = Object.entries(detail.associated_context).filter(
     ([, value]) => value !== null && value !== undefined && value !== '',
@@ -220,6 +227,27 @@ function CallDetailPanel({
           <Link href={textHref} class="btn btn-ghost btn-sm">
             View in Messages
           </Link>
+        )}
+        {call.can_record_outcome && onRecordOutcome && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={() => onRecordOutcome(call)}
+            data-testid="call-record-outcome"
+          >
+            Record outcome
+          </Button>
+        )}
+        {call.can_correct_outcome && onCorrectOutcome && (
+          <Button
+            variant="ghost"
+            outline
+            size="sm"
+            onClick={() => onCorrectOutcome(call)}
+            data-testid="call-correct-outcome"
+          >
+            Correct outcome
+          </Button>
         )}
       </div>
 
@@ -273,9 +301,21 @@ function CallDetailPanel({
           <Field label="Duration">{formatCallDuration(call.duration)}</Field>
           <Field label="Relationship status">{contact.relationship_status || '—'}</Field>
           <Field label="Relationship owner">{contact.relationship_owner_name || '—'}</Field>
-          {call.business_outcome_label && (
-            <Field label="Business outcome">{call.business_outcome_label}</Field>
+          <Field label="Business outcome">{call.business_outcome_label || 'Not recorded'}</Field>
+          <Field label="Outcome state">
+            {call.outcome_state === 'required'
+              ? 'Outcome required'
+              : call.outcome_state === 'recorded'
+                ? 'Recorded'
+                : 'Not required'}
+            {call.business_outcome_source ? ` · ${call.business_outcome_source}` : ''}
+          </Field>
+          {call.outcome_recorded_at && (
+            <Field label="Outcome recorded">
+              {call.outcome_recorded_by_name || 'System'} · {formatTimestamp(call.outcome_recorded_at)}
+            </Field>
           )}
+          <Field label="Call context">{call.call_context}</Field>
         </dl>
         <details class="mt-3 text-sm" data-testid="call-admin-details">
           <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wide text-base-content/50 select-none">
@@ -342,6 +382,146 @@ function CallDetailPanel({
           <div class="text-sm text-base-content/60">No recording available.</div>
         )}
       </div>
+
+      {linked && (
+        <div data-testid="call-linked-actions">
+          <SectionTitle>Outcome attribution &amp; linked actions</SectionTitle>
+          <div class="space-y-2 text-sm">
+            {linked.events.length > 0 && (
+              <div>
+                <div class="text-xs font-semibold text-base-content/60 mb-1">
+                  Follow-ups &amp; appointments
+                </div>
+                <ul class="space-y-1.5">
+                  {linked.events.map((ev) => (
+                    <li key={ev.id} class="rounded-box bg-base-200/60 p-2">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="info" size="xs">
+                          {ev.event_purpose === 'appointment'
+                            ? 'Appointment'
+                            : ev.event_purpose === 'callback'
+                              ? 'Callback'
+                              : 'Follow-up'}
+                        </Badge>
+                        <Badge
+                          variant={
+                            ev.status === 'Completed'
+                              ? 'success'
+                              : ev.status === 'No Show'
+                                ? 'error'
+                                : ev.status === 'Canceled'
+                                  ? 'ghost'
+                                  : 'warning'
+                          }
+                          size="xs"
+                        >
+                          {ev.status}
+                        </Badge>
+                        <span class="text-xs text-base-content/60">
+                          {formatTimestamp(ev.event_time)}
+                        </span>
+                      </div>
+                      <div class="text-xs text-base-content/70 mt-1">
+                        Booked by {ev.booked_by_operator_name || '—'}
+                        {' · '}Assigned to {ev.assigned_operator_name || 'Unassigned'}
+                        {ev.completed_by_operator_id
+                          ? ` · Completed ${formatTimestamp(ev.completed_at)}`
+                          : ''}
+                        {ev.no_show_at ? ` · No show ${formatTimestamp(ev.no_show_at)}` : ''}
+                        {ev.reschedule_count
+                          ? ` · Rescheduled ${ev.reschedule_count}× (last ${formatTimestamp(ev.rescheduled_at)})`
+                          : ''}
+                      </div>
+                      {ev.notes && (
+                        <div class="text-xs text-base-content/60 mt-1 break-words">{ev.notes}</div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {linked.relationship_changes.length > 0 && (
+              <div>
+                <div class="text-xs font-semibold text-base-content/60 mb-1">
+                  Relationship changes
+                </div>
+                <ul class="space-y-1">
+                  {linked.relationship_changes.map((change) => (
+                    <li key={change.id} class="rounded-box bg-base-200/60 p-2 text-xs">
+                      <span class="font-medium">
+                        {change.previous_status || '—'} → {change.new_status || '—'}
+                      </span>
+                      {change.reason ? ` · ${change.reason}` : ''}
+                      {change.changed_by_name ? ` · by ${change.changed_by_name}` : ''}
+                      {change.notes ? (
+                        <div class="text-base-content/60 mt-0.5">{change.notes}</div>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {linked.suppressions.length > 0 && (
+              <div>
+                <div class="text-xs font-semibold text-base-content/60 mb-1">
+                  Do Not Contact suppression
+                </div>
+                <ul class="space-y-1">
+                  {linked.suppressions.map((s) => (
+                    <li key={s.id} class="rounded-box bg-base-200/60 p-2 text-xs">
+                      Channel: {s.channel} · Scope: {s.scope}
+                      {s.reason ? ` · ${s.reason}` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {linked.outcome_submissions.length > 0 && (
+              <div>
+                <div class="text-xs font-semibold text-base-content/60 mb-1">Outcome history</div>
+                <ul class="space-y-1">
+                  {linked.outcome_submissions.map((sub) => (
+                    <li key={sub.id} class="rounded-box bg-base-200/60 p-2 text-xs">
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-medium">
+                          {sub.submission_type === 'correction' ? 'Correction' : 'Recorded'}:
+                          {' '}
+                          {sub.previous_outcome
+                            ? `${sub.previous_outcome.replace(/_/g, ' ')} → `
+                            : ''}
+                          {sub.business_outcome.replace(/_/g, ' ')}
+                        </span>
+                        <span class="text-base-content/50">{formatTimestamp(sub.created_at)}</span>
+                      </div>
+                      <div class="text-base-content/60 mt-0.5">
+                        {sub.actor_name || 'System'}
+                        {sub.correction_reason ? ` · ${sub.correction_reason}` : ''}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {linked.meaningful_interaction && (
+              <div class="text-xs text-base-content/70">
+                Meaningful interaction recorded
+                {linked.meaningful_interaction.occurred_at
+                  ? ` · ${formatTimestamp(linked.meaningful_interaction.occurred_at)}`
+                  : ''}
+              </div>
+            )}
+            {linked.events.length === 0 &&
+              linked.relationship_changes.length === 0 &&
+              linked.suppressions.length === 0 &&
+              linked.outcome_submissions.length === 0 &&
+              !linked.meaningful_interaction && (
+                <div class="text-sm text-base-content/60">
+                  No outcome-linked actions recorded for this call.
+                </div>
+              )}
+          </div>
+        </div>
+      )}
 
       {detail.obligations.length > 0 && (
         <div>
@@ -542,6 +722,8 @@ export function CallsDetailsPanel({
   onClose,
   onReviewForwarded,
   forwardActionBusy,
+  onRecordOutcome,
+  onCorrectOutcome,
 }: CallsDetailsPanelProps) {
   return (
     <Card className="h-fit xl:sticky xl:top-20" testId="calls-details-card">
@@ -567,6 +749,8 @@ export function CallsDetailsPanel({
             onSelectCall={onSelectCall}
             onReviewForwarded={onReviewForwarded}
             forwardActionBusy={forwardActionBusy}
+            onRecordOutcome={onRecordOutcome}
+            onCorrectOutcome={onCorrectOutcome}
           />
         ) : obligationDetail ? (
           <ObligationDetailPanel detail={obligationDetail} onSelectCall={onSelectCall} />

@@ -15,10 +15,12 @@ export interface CallOptions {
   buyerId?: string;
   conferenceRoom?: string; // For Listen/Whisper/Barge
   role?: 'agent' | 'whisper' | 'barge'; // Conference role
-  /** Ad-hoc filtered queue: AMD must not rewrite list membership. */
-  dialMode?: 'queue' | 'adhoc';
+  /** Ad-hoc filtered queue or direct call context for Phase 2D auto-outcomes. */
+  dialMode?: 'queue' | 'adhoc' | 'direct';
   /** Phase 2C: callback return context; provider-initiated attempt linkage. */
   callbackObligationId?: string;
+  /** Phase 2D: 'power_dialer' keeps post-call inline; global opens the host. */
+  postCallSurface?: 'global' | 'power_dialer';
 }
 
 export type CallDisposition =
@@ -36,7 +38,12 @@ export interface TwilioVoiceContextType {
   activeContact: { name?: string; phone: string } | null;
   errorMessage: string | null;
   makeCall: (phoneNumber: string, options?: CallOptions) => Promise<void>;
-  hangup: () => void;
+  /** Optional mock-mode simulated result for QA technical auto-outcome flow. */
+  hangup: (
+    simulatedResult?: 'no_answer' | 'voicemail' | 'busy' | 'failed' | null,
+  ) => void;
+  /** True when Twilio is unconfigured and the dev mock call path is active. */
+  isMock: boolean;
   toggleMute: () => void;
   sendDTMF: (digit: string) => void;
   /**
