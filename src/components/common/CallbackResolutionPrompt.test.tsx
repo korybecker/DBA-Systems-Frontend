@@ -67,9 +67,10 @@ afterEach(() => {
 });
 
 describe('CallbackResolutionPrompt', () => {
-  it('resolves with call-log evidence and confirmed successful contact', async () => {
+  it('resolves with call-log evidence and explicit successful contact confirmation', async () => {
     const { getByTestId } = render(<CallbackResolutionPrompt />);
     fireEvent.input(getByTestId('callback-prompt-note'), { target: { value: 'Spoke with seller' } });
+    fireEvent.click(getByTestId('callback-prompt-spoke'));
     fireEvent.click(getByTestId('callback-prompt-resolve'));
     await waitFor(() => {
       expect(resolveMock).toHaveBeenCalledWith('cb-1', expect.objectContaining({
@@ -83,8 +84,20 @@ describe('CallbackResolutionPrompt', () => {
     expect(voiceState.clearCallbackPrompt).toHaveBeenCalled();
   });
 
-  it('keeps outstanding with successful contact confirmation', async () => {
+  it('Keep Outstanding does not record successful contact without explicit confirmation', async () => {
     const { getByTestId } = render(<CallbackResolutionPrompt />);
+    fireEvent.click(getByTestId('callback-prompt-keep'));
+    await waitFor(() => {
+      expect(keepMock).toHaveBeenCalledWith('cb-1', expect.objectContaining({
+        call_sid: 'CAsid1',
+        successful_contact: false,
+      }));
+    });
+  });
+
+  it('Keep Outstanding records successful contact only when explicitly confirmed', async () => {
+    const { getByTestId } = render(<CallbackResolutionPrompt />);
+    fireEvent.click(getByTestId('callback-prompt-spoke'));
     fireEvent.click(getByTestId('callback-prompt-keep'));
     await waitFor(() => {
       expect(keepMock).toHaveBeenCalledWith('cb-1', expect.objectContaining({
@@ -112,7 +125,7 @@ describe('CallbackResolutionPrompt', () => {
     };
     const { getByTestId } = render(<CallbackResolutionPrompt />);
     fireEvent.click(getByTestId('callback-prompt-schedule'));
-    expect(navigateMock).toHaveBeenCalledWith('/calls?obligation=cb-2&schedule=1&successful_contact=1');
+    expect(navigateMock).toHaveBeenCalledWith('/calls?obligation=cb-2&schedule=1&successful_contact=0');
     expect(voiceState.clearCallbackPrompt).toHaveBeenCalled();
   });
 });

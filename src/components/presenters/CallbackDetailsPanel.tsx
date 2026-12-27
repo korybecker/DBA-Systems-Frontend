@@ -17,6 +17,7 @@ import {
   callStateLabel,
   contactTypeLabel,
   formatCallDuration,
+  formatElapsedSince,
   formatTimestamp,
 } from '../../lib/calls';
 import {
@@ -275,6 +276,9 @@ export function CallbackDetailsPanel({ workspace }: { workspace: UseCallbackWork
               <Field label="Relationship owner">{item.relationship_owner_name || '—'}</Field>
               <Field label="Missed calls">{item.source_count}</Field>
               <Field label="Attempts">{item.attempt_count}</Field>
+              <Field label="Outstanding age">
+                {formatElapsedSince(item.first_missed_at || item.first_required_attention_at)}
+              </Field>
               <Field label="First missed">{formatTimestamp(item.first_missed_at || item.first_required_attention_at)}</Field>
               <Field label="Most recent missed">{formatTimestamp(item.last_missed_at || item.last_activity_at)}</Field>
               <Field label="First addressed">{formatTimestamp(item.first_addressed_at)}</Field>

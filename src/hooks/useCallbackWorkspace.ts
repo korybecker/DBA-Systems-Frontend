@@ -54,6 +54,8 @@ import { useWindowFocusSync } from './useWindowFocusSync';
 
 const PER_PAGE = 25;
 
+export type CallbackCardFilter = 'mine' | 'unassigned' | null;
+
 export type CallbackModalState =
   | { type: 'schedule'; item: CallbackItem; reschedule: boolean; successfulContact: boolean }
   | { type: 'assign'; item: CallbackItem }
@@ -107,6 +109,8 @@ type VoiceBridge = Pick<TwilioVoiceContextType, 'makeCall'> | null;
 export interface UseCallbackWorkspaceResult {
   tab: CallbackTab;
   setTab: (tab: CallbackTab) => void;
+  cardFilter: CallbackCardFilter;
+  focusCard: (card: 'mine' | 'unassigned' | 'scheduled' | 'overdue' | 'restricted') => void;
   responsibility: CallResponsibility;
   setResponsibility: (v: CallResponsibility) => void;
   contactType: string;
@@ -198,6 +202,7 @@ function callbackStateForTab(tab: CallbackTab): string {
 
 export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWorkspaceResult {
   const [tab, setTabState] = useState<CallbackTab>('needs_callback');
+  const [cardFilter, setCardFilter] = useState<CallbackCardFilter>(null);
   const [responsibility, setResponsibilityState] = useState<CallResponsibility>('all');
   const [contactType, setContactTypeState] = useState('');
   const [searchInput, setSearchInput] = useState('');
@@ -291,9 +296,12 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
     setErrorStatus(null);
 
     const isLegacy = tab === 'legacy_review';
-    const state = callbackStateForTab(tab);
-    const backendResponsibility =
-      responsibility === 'my_calls' ? 'assigned_to_me' : responsibility;
+    const state = cardFilter ? 'actionable' : callbackStateForTab(tab);
+    const backendResponsibility = cardFilter === 'mine'
+      ? 'assigned_to_me'
+      : cardFilter === 'unassigned'
+        ? 'unassigned'
+        : responsibility === 'my_calls' ? 'assigned_to_me' : responsibility;
 
     const promise: Promise<CallbackListResponse | null> = isLegacy
       ? apiListLegacyReview({ status: 'pending', page, per_page: PER_PAGE }).then((legacy) => {
@@ -306,11 +314,13 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
             backendResponsibility as any,
           contact_type: contactType || undefined,
           restricted:
-            tab === 'restricted'
-              ? 'true'
-              : ['needs_callback', 'scheduled', 'overdue'].includes(tab)
-                ? 'false'
-                : undefined,
+            cardFilter
+              ? 'false'
+              : tab === 'restricted'
+                ? 'true'
+                : ['needs_callback', 'scheduled', 'overdue'].includes(tab)
+                  ? 'false'
+                  : undefined,
           q: query || undefined,
           page,
           per_page: PER_PAGE,
@@ -340,7 +350,7 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
     return () => {
       cancelled = true;
     };
-  }, [tab, responsibility, contactType, query, page, refreshTick]);
+  }, [tab, cardFilter, responsibility, contactType, query, page, refreshTick]);
 
   // Detail + timeline fetch
   useEffect(() => {
@@ -437,6 +447,7 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
   }, [modal]);
 
   const setTab = useCallback((next: CallbackTab) => {
+    setCardFilter(null);
     setTabState(next);
     setPageState(1);
     setData(null);
@@ -444,14 +455,34 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
   }, []);
 
   const setResponsibility = useCallback((value: CallResponsibility) => {
+    setCardFilter(null);
     setResponsibilityState(value);
     setPageState(1);
   }, []);
 
   const setContactType = useCallback((value: string) => {
+    setCardFilter(null);
     setContactTypeState(value);
     setPageState(1);
   }, []);
+
+  const focusCard = useCallback(
+    (card: 'mine' | 'unassigned' | 'scheduled' | 'overdue' | 'restricted') => {
+      setPageState(1);
+      setData(null);
+      setLegacyData(null);
+      if (card === 'scheduled' || card === 'overdue' || card === 'restricted') {
+        setCardFilter(null);
+        setResponsibilityState('all');
+        setTabState(card);
+        return;
+      }
+      setTabState('needs_callback');
+      setResponsibilityState(card === 'mine' ? 'assigned_to_me' : 'unassigned');
+      setCardFilter(card);
+    },
+    [],
+  );
 
   const setPage = useCallback((value: number) => setPageState(value), []);
 
@@ -765,6 +796,8 @@ export function useCallbackWorkspace(voice: VoiceBridge = null): UseCallbackWork
   return {
     tab,
     setTab,
+    cardFilter,
+    focusCard,
     responsibility,
     setResponsibility,
     contactType,

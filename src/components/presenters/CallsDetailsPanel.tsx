@@ -270,28 +270,35 @@ function CallDetailPanel({
           <Field label="Type">{call.contact_type_label}</Field>
           <Field label="Employee">{call.employee_name || 'Not attributed'}</Field>
           <Field label="Call result">{call.result_label}</Field>
-          <Field label="Provider status">{call.provider_status || '—'}</Field>
           <Field label="Duration">{formatCallDuration(call.duration)}</Field>
-          {(call.inbound_handling || call.recording_duration) && (
-            <Field label="Call handling">
-              {call.inbound_handling === 'forwarded_unconfirmed'
-                ? 'Forwarded — Handling Unconfirmed'
-                : call.inbound_handling === 'forwarded_confirmed'
-                  ? 'Forwarded — Handling Confirmed'
-                  : call.inbound_handling || '—'}
-              {call.recording_duration ? ` · recording ${formatCallDuration(call.recording_duration)}` : ''}
-            </Field>
-          )}
-          <Field label="Meaningful interaction">{call.meaningful_interaction ? 'Yes' : 'No'}</Field>
           <Field label="Relationship status">{contact.relationship_status || '—'}</Field>
           <Field label="Relationship owner">{contact.relationship_owner_name || '—'}</Field>
-          {call.legacy_disposition && (
-            <Field label="Legacy disposition">{call.legacy_disposition}</Field>
-          )}
           {call.business_outcome_label && (
             <Field label="Business outcome">{call.business_outcome_label}</Field>
           )}
         </dl>
+        <details class="mt-3 text-sm" data-testid="call-admin-details">
+          <summary class="cursor-pointer text-xs font-semibold uppercase tracking-wide text-base-content/50 select-none">
+            Administrative &amp; technical details
+          </summary>
+          <dl class="grid grid-cols-2 gap-x-4 gap-y-3 mt-2">
+            <Field label="Provider status">{call.provider_status || '—'}</Field>
+            {(call.inbound_handling || call.recording_duration) && (
+              <Field label="Call handling">
+                {call.inbound_handling === 'forwarded_unconfirmed'
+                  ? 'Forwarded — Handling Unconfirmed'
+                  : call.inbound_handling === 'forwarded_confirmed'
+                    ? 'Forwarded — Handling Confirmed'
+                    : call.inbound_handling || '—'}
+                {call.recording_duration ? ` · recording ${formatCallDuration(call.recording_duration)}` : ''}
+              </Field>
+            )}
+            <Field label="Meaningful interaction">{call.meaningful_interaction ? 'Yes' : 'No'}</Field>
+            {call.legacy_disposition && (
+              <Field label="Legacy disposition">{call.legacy_disposition}</Field>
+            )}
+          </dl>
+        </details>
       </div>
 
       {!contact.restricted && (

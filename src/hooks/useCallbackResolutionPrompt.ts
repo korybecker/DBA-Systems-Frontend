@@ -6,7 +6,7 @@
  * navigation side effects live here.
  */
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import { useVoice } from './useVoice';
 import {
@@ -25,6 +25,14 @@ export function useCallbackResolutionPrompt() {
   const [dismissOpen, setDismissOpen] = useState(false);
   const [dismissReason, setDismissReason] = useState('already_handled');
   const [dismissNotes, setDismissNotes] = useState('');
+  const [spokeWithContact, setSpokeWithContact] = useState(false);
+
+  const promptKey = prompt?.obligationId || null;
+  useEffect(() => {
+    // Never infer human contact from browser call acceptance; require explicit
+    // employee confirmation for each prompt occurrence.
+    setSpokeWithContact(false);
+  }, [promptKey]);
 
   const reset = () => {
     setNote('');
@@ -32,6 +40,7 @@ export function useCallbackResolutionPrompt() {
     setBusy(false);
     setDismissOpen(false);
     setDismissNotes('');
+    setSpokeWithContact(false);
   };
 
   const close = () => {
@@ -55,7 +64,7 @@ export function useCallbackResolutionPrompt() {
         channel: prompt.connected ? 'call' : 'manual',
         source_type: prompt.callSid ? 'call_log' : null,
         source_id: prompt.callSid || null,
-        successful_contact: true,
+        successful_contact: spokeWithContact,
         reason: 'Resolved after callback call',
         note: note.trim() || null,
       });
@@ -73,7 +82,7 @@ export function useCallbackResolutionPrompt() {
     try {
       await apiKeepCallbackOutstanding(prompt.obligationId, {
         call_sid: prompt.callSid,
-        successful_contact: true,
+        successful_contact: spokeWithContact,
         note: note.trim() || null,
       });
       finish();
@@ -88,7 +97,7 @@ export function useCallbackResolutionPrompt() {
     const params = new URLSearchParams();
     params.set('obligation', prompt.obligationId);
     params.set('schedule', '1');
-    params.set('successful_contact', '1');
+    params.set('successful_contact', spokeWithContact ? '1' : '0');
     reset();
     voice.clearCallbackPrompt();
     navigate(`/calls?${params.toString()}`);
@@ -126,6 +135,8 @@ export function useCallbackResolutionPrompt() {
     setDismissReason,
     dismissNotes,
     setDismissNotes,
+    spokeWithContact,
+    setSpokeWithContact,
     close,
     handleResolve,
     handleKeep,

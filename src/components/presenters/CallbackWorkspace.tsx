@@ -11,12 +11,14 @@
 import { useMemo } from 'preact/hooks';
 import type { UseCallbackWorkspaceResult } from '../../hooks/useCallbackWorkspace';
 import { authState } from '../../lib/auth';
+import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
 import type { CallbackItem, CallResponsibility } from '../../lib/calls';
 import {
   CALLBACK_TAB_OPTIONS,
   RESPONSIBILITY_LABELS,
   callStateLabel,
   contactTypeLabel,
+  formatElapsedSince,
   formatTimestamp,
 } from '../../lib/calls';
 import {
@@ -41,26 +43,43 @@ function SummaryCards({ workspace }: { workspace: UseCallbackWorkspaceResult }) 
   const s = workspace.summary;
   if (!s) return null;
   const cards = [
-    { label: 'Personal actionable', value: s.personal, hint: 'Assigned to you', tone: 'primary' },
-    { label: 'Unassigned eligible', value: s.unassigned, hint: 'Available to claim', tone: 'info' },
-    { label: 'Scheduled', value: s.scheduled, hint: 'Future commitments', tone: 'neutral' },
-    { label: 'Overdue', value: s.overdue, hint: 'Past due now', tone: 'error' },
-    { label: 'Restricted', value: s.restricted, hint: 'Separate review', tone: 'warning' },
+    { key: 'mine' as const, label: 'My Callbacks', value: s.personal, hint: 'Assigned · needs action', tone: 'primary' },
+    { key: 'unassigned' as const, label: 'Unassigned', value: s.unassigned, hint: 'Eligible to claim', tone: 'info' },
+    { key: 'scheduled' as const, label: 'Scheduled', value: s.scheduled, hint: 'Future commitments', tone: 'neutral' },
+    { key: 'overdue' as const, label: 'Overdue', value: s.overdue, hint: 'Past due now', tone: 'error' },
+    { key: 'restricted' as const, label: 'Restricted', value: s.restricted, hint: 'Separate review', tone: 'warning' },
   ];
+  const isActive = (key: string) => {
+    if (key === 'mine' || key === 'unassigned') return workspace.cardFilter === key;
+    return workspace.tab === key && !workspace.cardFilter;
+  };
   return (
     <div class="grid grid-cols-2 sm:grid-cols-5 gap-2" data-testid="callback-summary-cards">
       {cards.map((card) => (
-        <div key={card.label} class="rounded-box bg-base-100 border border-base-300 p-3">
+        <button
+          key={card.key}
+          type="button"
+          onClick={() => workspace.focusCard(card.key)}
+          aria-pressed={isActive(card.key)}
+          data-testid={`callback-summary-card-${card.key}`}
+          class={`rounded-box border p-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+            isActive(card.key)
+              ? 'bg-primary/10 border-primary/50'
+              : 'bg-base-100 border-base-300 hover:bg-base-200/60'
+          }`}
+        >
           <div class="text-[11px] uppercase tracking-wide text-base-content/50">{card.label}</div>
           <div class="text-xl font-bold mt-0.5">{card.value}</div>
           <div class="text-[11px] text-base-content/60">{card.hint}</div>
-        </div>
+        </button>
       ))}
     </div>
   );
 }
 
 export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspaceResult }) {
+  const callbackWorkflow = useCallbackWorkflowConfig();
+  const workflowDisabled = callbackWorkflow ? !callbackWorkflow.enabled : false;
   const profile = authState.value.profile;
   const canUseTeam = profile?.role === 'manager' || profile?.role === 'admin';
   const canReviewLegacy = canUseTeam;
@@ -84,6 +103,23 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
 
   return (
     <div class="space-y-4" data-testid="callback-workspace">
+      {workflowDisabled && (
+        <Alert variant="info" testId="callback-rollback-banner">
+          Callback workflow activation is currently disabled. Existing callback obligations remain
+          visible and actionable here; new missed calls follow legacy callback lists until activation
+          is re-enabled.
+        </Alert>
+      )}
+      {workspace.cardFilter && (
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant="primary" size="sm" className="whitespace-nowrap">
+            Filter: {workspace.cardFilter === 'mine' ? 'My Callbacks' : 'Unassigned'} · actionable now
+          </Badge>
+          <Button variant="ghost" size="xs" onClick={() => workspace.setTab(workspace.tab)}>
+            Clear filter
+          </Button>
+        </div>
+      )}
       <SummaryCards workspace={workspace} />
 
       <Card>
@@ -151,8 +187,8 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
       ) : workspace.error ? (
         <Alert variant="error">{workspace.error}</Alert>
       ) : (
-        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_420px] gap-4 items-start">
-          <div class="min-w-0 space-y-3">
+        <div class="grid grid-cols-1 gap-4 items-start">
+          <div class="min-w-0 space-y-3 w-full">
             {workspace.actionSuccess && (
               <Alert variant="success" testId="callback-row-success">{workspace.actionSuccess}</Alert>
             )}
@@ -166,6 +202,7 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
                   framed
                   pinRows
                   testId="legacy-review-table"
+                  className="min-w-[860px]"
                   head={
                     <>
                       <th>Contact</th>
@@ -237,6 +274,7 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
                   framed
                   pinRows
                   testId="needs-callback-table"
+                  className="min-w-[1080px]"
                   head={
                     <>
                       <th>Contact</th>
@@ -277,9 +315,9 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
                           data-testid={`callback-row-${ob.id}`}
                         >
                           <td>
-                            <div class="font-medium max-w-[220px] truncate" title={ob.contact_name}>{ob.contact_name}</div>
-                            <div class="text-xs text-base-content/60">{ob.contact_phone || ob.phone_key}</div>
-                            {ob.identity_uncertain && <Badge variant="warning" size="xs">Identity uncertain</Badge>}
+                            <div class="font-medium break-words max-w-[260px]" title={ob.contact_name}>{ob.contact_name}</div>
+                            <div class="text-xs text-base-content/60 whitespace-nowrap">{ob.contact_phone || ob.phone_key}</div>
+                            {ob.identity_uncertain && <Badge variant="warning" size="xs" className="whitespace-nowrap">Identity uncertain</Badge>}
                           </td>
                           <td>
                             <Badge variant="secondary" size="xs">{contactTypeLabel(ob.contact_type)}</Badge>
@@ -297,7 +335,10 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
                             )}
                           </td>
                           <td class="text-sm whitespace-nowrap">
-                            {formatTimestamp(ob.first_missed_at || ob.first_required_attention_at)}
+                            <div class="font-semibold">{formatElapsedSince(ob.first_missed_at || ob.first_required_attention_at)}</div>
+                            <div class="text-xs text-base-content/60" title={formatTimestamp(ob.first_missed_at || ob.first_required_attention_at)}>
+                              {formatTimestamp(ob.first_missed_at || ob.first_required_attention_at)}
+                            </div>
                           </td>
                           <td class="text-sm">
                             <div>{ob.attempt_count}</div>
@@ -307,18 +348,27 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
                           </td>
                           <td>
                             <div class="flex flex-wrap items-center gap-1">
-                              <Badge variant={ob.state === 'needs_callback' ? 'warning' : ob.state === 'scheduled' ? 'info' : 'ghost'} size="xs">
+                              <Badge variant={ob.state === 'needs_callback' ? 'warning' : ob.state === 'scheduled' ? 'info' : 'ghost'} size="xs" className="whitespace-nowrap">
                                 {callStateLabel(ob.state)}
                               </Badge>
-                              {ob.is_overdue && <Badge variant="error" size="xs">Overdue</Badge>}
-                              {ob.is_restricted && <Badge variant="error" size="xs">Contact Restricted</Badge>}
+                              {ob.is_overdue && <Badge variant="error" size="xs" className="whitespace-nowrap">Overdue</Badge>}
+                              {ob.is_restricted && (
+                                <Badge
+                                  variant="error"
+                                  size="xs"
+                                  className="whitespace-nowrap"
+                                  title={(ob.restriction_reasons || []).join(' · ')}
+                                >
+                                  Contact Restricted
+                                </Badge>
+                              )}
                             </div>
                             {ob.scheduled_for && (
                               <div class="text-xs text-base-content/60 mt-0.5 whitespace-nowrap">{formatTimestamp(ob.scheduled_for)}</div>
                             )}
                           </td>
                           <td>
-                            <div class="flex flex-wrap justify-end gap-1">
+                            <div class="flex flex-wrap justify-end gap-1 min-w-[190px]">
                               {perms?.can_call && (
                                 <Button
                                   variant="primary"
@@ -399,9 +449,21 @@ export function CallbackWorkspace({ workspace }: { workspace: UseCallbackWorkspa
             )}
           </div>
 
-          <div class="min-w-0 xl:order-2">
-            <CallbackDetailsPanel workspace={workspace} />
-          </div>
+          {workspace.selectedId && (
+            <>
+              <div
+                class="fixed inset-0 z-40 bg-black/30"
+                aria-hidden="true"
+                onClick={workspace.clearSelection}
+              />
+              <div
+                class="fixed inset-y-0 right-0 z-50 w-full max-w-[460px] overflow-y-auto bg-base-100 p-3 shadow-2xl"
+                data-testid="callback-details-drawer"
+              >
+                <CallbackDetailsPanel workspace={workspace} />
+              </div>
+            </>
+          )}
         </div>
       )}
 

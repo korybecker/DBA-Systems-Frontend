@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/preact';
 import { CallbackWorkspace } from './CallbackWorkspace';
+import * as cfg from '../../hooks/useCallbackWorkflowConfig';
 import type { UseCallbackWorkspaceResult } from '../../hooks/useCallbackWorkspace';
 import type { CallbackItem } from '../../lib/calls';
 
@@ -63,6 +64,8 @@ function makeWorkspace(items: CallbackItem[], overrides: Partial<UseCallbackWork
   return {
     tab: 'needs_callback',
     setTab: vi.fn(),
+    cardFilter: null,
+    focusCard: vi.fn(),
     responsibility: 'all',
     setResponsibility: vi.fn(),
     contactType: '',
@@ -127,7 +130,7 @@ describe('CallbackWorkspace', () => {
     const item = makeItem();
     const ws = makeWorkspace([item]);
     const { getByTestId, queryByTestId } = render(<CallbackWorkspace workspace={ws} />);
-    expect(getByTestId('callback-summary-cards').textContent).toContain('Personal actionable');
+    expect(getByTestId('callback-summary-cards').textContent).toContain('My Callbacks');
     fireEvent.click(getByTestId('callback-call-cb-1'));
     expect(ws.callBack).toHaveBeenCalledWith(item);
     expect(queryByTestId('callback-claim-cb-1')).toBeNull();
@@ -151,6 +154,40 @@ describe('CallbackWorkspace', () => {
     expect(queryByTestId('callback-call-cb-1')).toBeNull();
     expect(queryByTestId('callback-schedule-cb-1')).toBeNull();
     expect(getByText('Contact Restricted')).toBeTruthy();
+  });
+
+  it('shows full-width table when no record is selected and a responsive drawer class when selected', () => {
+    const ws = makeWorkspace([makeItem()]);
+    const { queryByTestId, rerender, container } = render(<CallbackWorkspace workspace={ws} />);
+    expect(queryByTestId('callback-details-card')).toBeNull();
+    rerender(<CallbackWorkspace workspace={{ ...ws, selectedId: 'cb-1' }} />);
+    expect(queryByTestId('callback-details-card')).toBeTruthy();
+    expect(container.innerHTML).toContain('fixed inset-y-0 right-0 z-50');
+  });
+
+  it('summary cards are actionable filters with renamed labels', () => {
+    const ws = makeWorkspace([]);
+    const { getByTestId } = render(<CallbackWorkspace workspace={ws} />);
+    expect(getByTestId('callback-summary-card-mine').textContent).toContain('My Callbacks');
+    expect(getByTestId('callback-summary-card-unassigned').textContent).toContain('Unassigned');
+    fireEvent.click(getByTestId('callback-summary-card-mine'));
+    expect(ws.focusCard).toHaveBeenCalledWith('mine');
+    fireEvent.click(getByTestId('callback-summary-card-overdue'));
+    expect(ws.focusCard).toHaveBeenCalledWith('overdue');
+  });
+
+  it('shows rollback banner when callback workflow activation is disabled', () => {
+    // The hook returns null initially in unit tests without MSW; simulate the
+    // explicit global signal state to verify the disabled-mode contract.
+
+    cfg.callbackWorkflowConfigSignal.value = {
+      enabled: false, priority_ring_seconds: 10, pool_ring_seconds: 15,
+      overdue_grace_minutes: 15, overdue_worker_enabled: true,
+    };
+    const ws = makeWorkspace([makeItem()]);
+    const { queryByTestId } = render(<CallbackWorkspace workspace={ws} />);
+    expect(queryByTestId('callback-rollback-banner')).toBeTruthy();
+    cfg.callbackWorkflowConfigSignal.value = null;
   });
 
   it('renders lifecycle tabs and switches via hook', () => {

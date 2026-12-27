@@ -27,6 +27,7 @@ import {
   apiReleaseCallbackReservation,
   apiTagDisposition,
   apiPostMockCall,
+  apiEndMockCall,
   apiAttachInboundCallOperator,
   apiSetPresence,
   apiSetPresenceOnUnload,
@@ -648,6 +649,7 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         options.agentId || null,
         options.buyerId || null,
         options.callbackObligationId || null,
+        phoneNumber,
       )
         .then(({ call_sid }) => {
           mockCallSidRef.current = call_sid;
@@ -760,6 +762,11 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
 
   const hangup = useCallback(() => {
     if (mockModeRef.current) {
+      const endedSid = mockCallSidRef.current;
+      if (endedSid) {
+        // Simulated provider call-end path releases confirmed reservations.
+        apiEndMockCall(endedSid).catch(() => {});
+      }
       finishOutboundCallbackAttempt();
       stopTimer();
       setStatus('ready');

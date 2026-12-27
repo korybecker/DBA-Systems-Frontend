@@ -167,6 +167,23 @@ describe('useCallbackWorkspace', () => {
     await waitFor(() => expect(listMock.mock.calls.some((call) => call[0]?.contact_type === 'agent')).toBe(true));
   });
 
+  it('summary cards request actionable combined needs-callback + overdue queues', async () => {
+    const { result } = renderHook(() => useCallbackWorkspace());
+    await waitFor(() => expect(listMock).toHaveBeenCalled());
+    act(() => result.current.focusCard('mine'));
+    await waitFor(() => {
+      expect(listMock.mock.calls.some((call) =>
+        call[0]?.state === 'actionable' && call[0]?.responsibility === 'assigned_to_me' && call[0]?.restricted === 'false'
+      )).toBe(true);
+    });
+    act(() => result.current.focusCard('unassigned'));
+    await waitFor(() => {
+      expect(listMock.mock.calls.some((call) =>
+        call[0]?.state === 'actionable' && call[0]?.responsibility === 'unassigned'
+      )).toBe(true);
+    });
+  });
+
   it('claims a callback and auto-advances after resolving a terminal row', async () => {
     const { result } = renderHook(() => useCallbackWorkspace());
     await waitFor(() => expect(result.current.data?.items).toHaveLength(2));

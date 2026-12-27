@@ -1761,16 +1761,43 @@ export async function apiPostMockCall(
   agentId: string | null,
   buyerId: string | null = null,
   callbackObligationId: string | null = null,
-): Promise<{ call_sid: string; id: string; callback_obligation_id?: string | null }> {
-  return post<{ call_sid: string; id: string; callback_obligation_id?: string | null }>(
-    '/api/twilio/mock-call',
-    {
-      lead_id: leadId,
-      agent_id: agentId,
-      buyer_id: buyerId,
-      callback_obligation_id: callbackObligationId,
-    },
+  toNumber: string | null = null,
+): Promise<{
+  call_sid: string;
+  id: string;
+  callback_obligation_id?: string | null;
+  reservation_id?: string | null;
+}> {
+  return post<{
+    call_sid: string;
+    id: string;
+    callback_obligation_id?: string | null;
+    reservation_id?: string | null;
+  }>('/api/twilio/mock-call', {
+    lead_id: leadId,
+    agent_id: agentId,
+    buyer_id: buyerId,
+    callback_obligation_id: callbackObligationId,
+    to_number: toNumber,
+  });
+}
+
+/** Simulated provider call-end for dev mock calls (releases confirmed reservation). */
+export async function apiEndMockCall(callSid: string): Promise<{ status: string; call_sid: string }> {
+  return post<{ status: string; call_sid: string }>(
+    `/api/twilio/mock-call/${encodeURIComponent(callSid)}/end`,
   );
+}
+
+/** Effective callback workflow activation/config contract. */
+export async function apiGetCallbackWorkflowConfig(): Promise<{
+  enabled: boolean;
+  priority_ring_seconds: number;
+  pool_ring_seconds: number;
+  overdue_grace_minutes: number;
+  overdue_worker_enabled: boolean;
+}> {
+  return getNoStore('/api/callbacks/config');
 }
 
 /**

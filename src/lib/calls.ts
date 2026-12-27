@@ -419,13 +419,13 @@ export interface NeedsCallbackQuery {
 
 export const PRIMARY_VIEW_OPTIONS: ReadonlyArray<{ value: CallViewTab; label: string }> = [
   { value: 'all', label: 'All Calls' },
-  { value: 'needs_callback', label: 'Needs Callback' },
+  { value: 'needs_callback', label: 'Callbacks' },
   { value: 'missed', label: 'Missed' },
   { value: 'unknown', label: 'Unknown Callers' },
 ];
 
 export const CALLBACK_TAB_OPTIONS: ReadonlyArray<{ value: CallbackTab; label: string }> = [
-  { value: 'needs_callback', label: 'Needs Callback' },
+  { value: 'needs_callback', label: 'Outstanding' },
   { value: 'scheduled', label: 'Scheduled' },
   { value: 'overdue', label: 'Overdue' },
   { value: 'resolved', label: 'Resolved' },
@@ -541,6 +541,20 @@ export function resultBadgeVariant(resultCode: string): 'success' | 'warning' | 
   if (resultCode === 'failed' || resultCode === 'do_not_contact' || resultCode === 'wrong_number') return 'error';
   if (resultCode === 'requested_callback' || resultCode === 'not_interested' || resultCode === 'in_progress') return 'info';
   return 'ghost';
+}
+
+export function formatElapsedSince(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  if (!iso) return '—';
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '—';
+  const diffSec = Math.max(0, Math.floor((nowMs - then) / 1000));
+  if (diffSec < 60) return `${diffSec}s`;
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ${mins % 60}m`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ${hours % 24}h`;
 }
 
 export function formatTimestamp(value: string | null | undefined): string {

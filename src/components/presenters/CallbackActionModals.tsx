@@ -102,9 +102,12 @@ function ScheduleModal({
   reschedule: boolean;
   successfulContact: boolean;
 }) {
-  const existingWall = item.scheduled_event_time || null;
+  // scheduled_for is the authoritative UTC deadline. Convert it into the
+  // viewing employee's local timezone for forms; never prefer naive event_time
+  // (which is wall-clock for the scheduling employee and would shift across
+  // timezones when resubmitted unchanged).
   const [localValue, setLocalValue] = useState(
-    localInputValue(existingWall || item.scheduled_for),
+    localInputValue(item.scheduled_for || item.scheduled_event_time),
   );
   const [notes, setNotes] = useState(item.scheduled_event_notes || '');
   const [selectedEventId, setSelectedEventId] = useState('');
@@ -214,17 +217,16 @@ function ScheduleModal({
             data-testid="callback-schedule-notes"
           />
         </FormField>
-        {successfulContact && (
-          <label class="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="checkbox checkbox-sm"
-              checked={markSuccessful}
-              onChange={(e: any) => setMarkSuccessful(e.currentTarget.checked)}
-            />
-            Successful human contact occurred on the call
-          </label>
-        )}
+        <label class="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-sm"
+            checked={markSuccessful}
+            onChange={(e: any) => setMarkSuccessful(e.currentTarget.checked)}
+            data-testid="callback-schedule-successful-contact"
+          />
+          I spoke with the contact (successful human contact confirmed)
+        </label>
       </div>
     </Modal>
   );
@@ -333,7 +335,7 @@ function ResolveModal({ callbacks, item }: { callbacks: UseCallbackWorkspaceResu
   const [note, setNote] = useState('');
   const [sourceType, setSourceType] = useState('');
   const [sourceId, setSourceId] = useState('');
-  const [successfulContact, setSuccessfulContact] = useState(true);
+  const [successfulContact, setSuccessfulContact] = useState(false);
   const [confirmedFuture, setConfirmedFuture] = useState(false);
   const futureScheduled = item.state === 'scheduled' && item.scheduled_for && new Date(item.scheduled_for).getTime() > Date.now();
   const submit = () =>

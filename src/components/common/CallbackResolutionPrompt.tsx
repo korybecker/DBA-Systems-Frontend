@@ -25,6 +25,8 @@ export function CallbackResolutionPrompt() {
     setDismissReason,
     dismissNotes,
     setDismissNotes,
+    spokeWithContact,
+    setSpokeWithContact,
     close,
     handleResolve,
     handleKeep,
@@ -65,6 +67,16 @@ export function CallbackResolutionPrompt() {
                 onInput={(e: any) => setNote(e.currentTarget.value)}
                 data-testid="callback-prompt-note"
               />
+              <label class="flex items-center gap-2 text-xs whitespace-nowrap px-1">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-xs"
+                  checked={spokeWithContact}
+                  onChange={(e: any) => setSpokeWithContact(e.currentTarget.checked)}
+                  data-testid="callback-prompt-spoke"
+                />
+                I spoke with the contact
+              </label>
               <div class="flex flex-wrap gap-2 shrink-0">
                 <Button
                   variant="primary"

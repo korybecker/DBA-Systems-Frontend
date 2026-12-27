@@ -222,7 +222,7 @@ describe('CallsPresenter', () => {
     expect(table.getByText('Productive Conversation')).toBeInTheDocument();
     expect(table.getByText('Callback')).toBeInTheDocument();
     expect(screen.getByText('Showing 2 of 2 calls')).toBeInTheDocument();
-    expect(screen.getByText('Select a call or callback group to see details.')).toBeInTheDocument();
+    expect(screen.queryByText('Select a call or callback group to see details.')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('call-row-call-1'));
     expect(calls.selectCall).toHaveBeenCalledWith('call-1');

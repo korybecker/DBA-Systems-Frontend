@@ -616,24 +616,33 @@ export function CallsPresenter({
           {calls.error}
         </Alert>
       ) : (
-        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
-          <div class="min-w-0">
+        <div class="grid grid-cols-1 gap-4 items-start">
+          <div class="min-w-0 w-full">
             {calls.isCallbackView ? <NeedsCallbackTable calls={calls} /> : <CallsTable calls={calls} />}
           </div>
-          <div class="min-w-0 xl:order-2">
-            <CallsDetailsPanel
-              callDetail={calls.callDetail}
-              obligationDetail={calls.obligationDetail}
-              loading={calls.detailLoading}
-              error={calls.detailError}
-              restricted={calls.detailRestricted}
-              createRecordingAudioUrl={calls.createRecordingAudioUrl}
-              onSelectCall={calls.selectCall}
-              onClose={calls.clearSelection}
-              onReviewForwarded={callbacks?.reviewForwardedCall}
-              forwardActionBusy={callbacks?.actionBusy}
-            />
-          </div>
+          {(calls.callDetail || calls.obligationDetail || calls.detailLoading || calls.detailError) && (
+            <>
+              <div
+                class="fixed inset-0 z-40 bg-black/30"
+                aria-hidden="true"
+                onClick={calls.clearSelection}
+              />
+              <div class="fixed inset-y-0 right-0 z-50 w-full max-w-[460px] overflow-y-auto bg-base-100 p-3 shadow-2xl">
+                <CallsDetailsPanel
+                  callDetail={calls.callDetail}
+                  obligationDetail={calls.obligationDetail}
+                  loading={calls.detailLoading}
+                  error={calls.detailError}
+                  restricted={calls.detailRestricted}
+                  createRecordingAudioUrl={calls.createRecordingAudioUrl}
+                  onSelectCall={calls.selectCall}
+                  onClose={calls.clearSelection}
+                  onReviewForwarded={callbacks?.reviewForwardedCall}
+                  forwardActionBusy={callbacks?.actionBusy}
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
 

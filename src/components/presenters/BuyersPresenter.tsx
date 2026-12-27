@@ -15,6 +15,7 @@
  */
 
 import { useState } from 'preact/hooks';
+import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
 import { Link } from 'wouter-preact';
 import {
   Alert,
@@ -451,6 +452,8 @@ export function BuyersPresenter({
   batchTextError,
   onBatchText,
 }: BuyersPresenterProps) {
+  const callbackWorkflow = useCallbackWorkflowConfig();
+  const callbackWorkflowEnabled = callbackWorkflow?.enabled === true;
   const {
     campaignLists,
     openTabs,
@@ -1465,7 +1468,11 @@ export function BuyersPresenter({
                       type="button"
                     class={activeListId === 'buyer-callbacks-list' ? 'active font-bold' : ''}
                     onClick={() => {
-                      window.location.href = '/calls?view=needs_callback&contact_type=buyer';
+                      if (callbackWorkflowEnabled) {
+                        window.location.href = '/calls?view=needs_callback&contact_type=buyer';
+                      } else {
+                        onSelectList('buyer-callbacks-list');
+                      }
                     }}
                     >
                       📞 Callbacks
