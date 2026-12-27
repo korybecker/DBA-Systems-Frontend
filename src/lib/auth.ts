@@ -45,6 +45,8 @@ export interface OperatorProfile {
   agent_dialer_access: boolean;
   /** Independent buyer/disposition scope (Task 0.8; admins bypass). */
   buyer_dialer_access?: boolean;
+  /** Inbound-call eligibility (mirrors operators.receives_inbound_calls). */
+  receives_inbound_calls?: boolean;
   /** Tenant-isolated read-only demo organization: sample data only,
    *  calling/texting/emailing disabled (mirrors core.deps.require_not_demo). */
   is_demo?: boolean;
@@ -110,6 +112,17 @@ export const canAccessAgents = computed(
 // independent surfaces.
 export const canAccessBuyers = computed(
   () => isAdmin.value || (authState.value.profile?.buyer_dialer_access ?? false),
+);
+
+// Centralized Calls workspace: any communication scope or inbound-call
+// eligibility (mirrors backend CallsService._context), admins bypass.
+export const canAccessCalls = computed(
+  () =>
+    isAdmin.value ||
+    (authState.value.profile?.prospect_dialer_access ?? false) ||
+    (authState.value.profile?.agent_dialer_access ?? false) ||
+    (authState.value.profile?.buyer_dialer_access ?? false) ||
+    (authState.value.profile?.receives_inbound_calls ?? false),
 );
 
 // Tenant-isolated read-only demo account (backend /api/auth/me is_demo).

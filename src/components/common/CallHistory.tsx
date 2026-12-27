@@ -49,7 +49,7 @@ function formatDuration(seconds: number): string {
  * unmount. preload="none" parity is preserved: the fetch only happens when
  * the user expands the player via the "Load recording" affordance.
  */
-function RecordingPlayer({
+export function RecordingPlayer({
   recordingSid,
   createRecordingAudioUrl,
 }: {

@@ -8,7 +8,7 @@
 
 import { Link, useLocation } from 'wouter-preact';
 import { useEffect } from 'preact/hooks';
-import { authState, logout, isAdmin, isDemo, canAccessProspects, canAccessAgents, canAccessBuyers, operatorDisplayName } from '../lib/auth';
+import { authState, logout, isAdmin, isDemo, canAccessProspects, canAccessAgents, canAccessBuyers, canAccessCalls, operatorDisplayName } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
 import { NotificationBell } from './common/NotificationBell';
 import { Badge, ThemeMenuList } from './ui';
@@ -34,6 +34,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Execution',
     items: [
       { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
+      { href: '/calls', label: 'Calls', isActive: (loc) => loc.startsWith('/calls'), show: () => canAccessCalls.value },
       { href: '/messages', label: 'Messages', isActive: (loc) => loc.startsWith('/messages'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
       { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
       { href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing'), show: () => isAdmin.value },

@@ -24,6 +24,7 @@ import {
   canAccessProspects,
   canAccessAgents,
   canAccessBuyers,
+  canAccessCalls,
   authState,
   getToken,
   fetchMe,
@@ -39,6 +40,7 @@ import { Prospects } from './pages/Prospects';
 import { LeadImport } from './pages/LeadImport';
 import { PowerDialer } from './pages/PowerDialer';
 import { CalendarPage } from './pages/Calendar';
+import { Calls } from './pages/Calls';
 import { Analytics } from './pages/Analytics';
 import { Trash } from './pages/Trash';
 import { Documents } from './pages/Documents';
@@ -185,6 +187,9 @@ export function App() {
             }}
           </Route>
           <Route path="/calendar"><CalendarPage /></Route>
+          <Route path="/calls">
+            {canAccessCalls.value ? <Calls /> : <Redirect to="/dashboard" />}
+          </Route>
           <Route path="/analytics"><Analytics /></Route>
           <Route path="/documents"><Documents /></Route>
           {/* Trash mixes all three domains — visible with any scope; the page
