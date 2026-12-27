@@ -27,6 +27,8 @@ import {
   resultBadgeVariant,
 } from '../../lib/calls';
 import type { UseCallsResult } from '../../hooks/useCalls';
+import type { UseCallbackWorkspaceResult } from '../../hooks/useCallbackWorkspace';
+import { CallbackWorkspace } from './CallbackWorkspace';
 import {
   Alert,
   Badge,
@@ -310,13 +312,40 @@ function NeedsCallbackTable({
   );
 }
 
-export function CallsPresenter({ calls }: { calls: UseCallsResult }) {
+export function CallsPresenter({
+  calls,
+  callbacks,
+}: {
+  calls: UseCallsResult;
+  callbacks?: UseCallbackWorkspaceResult;
+}) {
   const profile = authState.value.profile;
   const role = profile?.role;
   const canUseTeam = role === 'manager' || role === 'admin';
   const operatorOptions = calls.filterOptions?.operators ?? [];
   const canFilterEmployee = operatorOptions.length > 1;
   const options = calls.filterOptions;
+
+  if (calls.view === 'needs_callback' && callbacks) {
+    return (
+      <div class="max-w-[1700px] mx-auto space-y-4">
+        <PageHeader
+          title="Calls"
+          subtitle="Manage outstanding callbacks, responsibility, scheduling, and communication history."
+        />
+        <div class="flex flex-wrap items-center gap-2">
+          <ButtonGroup<CallViewTab>
+            options={PRIMARY_VIEW_OPTIONS}
+            value={calls.view}
+            onChange={calls.setView}
+            size="sm"
+            activeVariant="primary"
+          />
+        </div>
+        <CallbackWorkspace workspace={callbacks} />
+      </div>
+    );
+  }
 
   const responsibilityOptions = useMemo(() => {
     const values: CallResponsibility[] = [
@@ -587,22 +616,33 @@ export function CallsPresenter({ calls }: { calls: UseCallsResult }) {
           {calls.error}
         </Alert>
       ) : (
-        <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
-          <div class="min-w-0">
+        <div class="grid grid-cols-1 gap-4 items-start">
+          <div class="min-w-0 w-full">
             {calls.isCallbackView ? <NeedsCallbackTable calls={calls} /> : <CallsTable calls={calls} />}
           </div>
-          <div class="min-w-0 xl:order-2">
-            <CallsDetailsPanel
-              callDetail={calls.callDetail}
-              obligationDetail={calls.obligationDetail}
-              loading={calls.detailLoading}
-              error={calls.detailError}
-              restricted={calls.detailRestricted}
-              createRecordingAudioUrl={calls.createRecordingAudioUrl}
-              onSelectCall={calls.selectCall}
-              onClose={calls.clearSelection}
-            />
-          </div>
+          {(calls.callDetail || calls.obligationDetail || calls.detailLoading || calls.detailError) && (
+            <>
+              <div
+                class="fixed inset-0 z-40 bg-black/30"
+                aria-hidden="true"
+                onClick={calls.clearSelection}
+              />
+              <div class="fixed inset-y-0 right-0 z-50 w-full max-w-[460px] overflow-y-auto bg-base-100 p-3 shadow-2xl">
+                <CallsDetailsPanel
+                  callDetail={calls.callDetail}
+                  obligationDetail={calls.obligationDetail}
+                  loading={calls.detailLoading}
+                  error={calls.detailError}
+                  restricted={calls.detailRestricted}
+                  createRecordingAudioUrl={calls.createRecordingAudioUrl}
+                  onSelectCall={calls.selectCall}
+                  onClose={calls.clearSelection}
+                  onReviewForwarded={callbacks?.reviewForwardedCall}
+                  forwardActionBusy={callbacks?.actionBusy}
+                />
+              </div>
+            </>
+          )}
         </div>
       )}
 

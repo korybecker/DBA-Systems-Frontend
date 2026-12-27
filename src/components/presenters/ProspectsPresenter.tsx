@@ -7,6 +7,7 @@
  */
 
 import { Link } from 'wouter-preact';
+import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
 import {
   Alert,
   Badge,
@@ -191,6 +192,8 @@ export function ProspectsPresenter({
   sourcing,
   isDemo = false,
 }: ProspectsPresenterProps) {
+  const callbackWorkflow = useCallbackWorkflowConfig();
+  const callbackWorkflowEnabled = callbackWorkflow?.enabled === true;
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
@@ -590,8 +593,14 @@ export function ProspectsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'prospect-callbacks-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-callbacks-list')}
+                class={activeListId === 'prospect-callbacks-list' ? 'active font-bold' : ''}
+                onClick={() => {
+                  if (callbackWorkflowEnabled) {
+                    window.location.href = '/calls?view=needs_callback&contact_type=lead';
+                  } else {
+                    onSelectList('prospect-callbacks-list');
+                  }
+                }}
                 >
                   📞 Callbacks
                 </button>
@@ -602,9 +611,15 @@ export function ProspectsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'prospect-callbacks-unknown-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-callbacks-unknown-list')}
-                  data-testid="callbacks-unknown-nav"
+                class={activeListId === 'prospect-callbacks-unknown-list' ? 'active font-bold' : ''}
+                onClick={() => {
+                  if (callbackWorkflowEnabled) {
+                    window.location.href = '/calls?view=needs_callback&contact_type=unknown';
+                  } else {
+                    onSelectList('prospect-callbacks-unknown-list');
+                  }
+                }}
+                data-testid="callbacks-unknown-nav"
                 >
                   📞 Callbacks Unknown
                 </button>

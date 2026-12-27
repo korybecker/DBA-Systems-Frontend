@@ -7,6 +7,7 @@
  */
 
 import { Link } from 'wouter-preact';
+import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
 import type { Agent, Market } from '../../lib/types';
 import type { OrgOperator } from '../../api/client';
 import type { CampaignList } from '../../api/client';
@@ -172,6 +173,8 @@ export function AgentsPresenter({
   onToggleSelectAllAgents,
   onBulkAssignOwner,
 }: AgentsPresenterProps) {
+  const callbackWorkflow = useCallbackWorkflowConfig();
+  const callbackWorkflowEnabled = callbackWorkflow?.enabled === true;
   // List claims remain informational/exclusive for administrative assignment;
   // concurrent dialing uses backend contact-level reservations, so a claim by
   // another representative no longer blocks launching the dialer.
@@ -628,8 +631,14 @@ export function AgentsPresenter({
               <li>
                 <button
                   type="button"
-                  class={activeListId === 'agent-callbacks-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-callbacks-list')}
+                class={activeListId === 'agent-callbacks-list' ? 'active font-bold' : ''}
+                onClick={() => {
+                  if (callbackWorkflowEnabled) {
+                    window.location.href = '/calls?view=needs_callback&contact_type=agent';
+                  } else {
+                    onSelectList('agent-callbacks-list');
+                  }
+                }}
                 >
                   📞 Callbacks
                 </button>
