@@ -944,7 +944,7 @@ export function AdminTeamPresenter({
             )}
             <p class="text-xs text-base-content/60 mt-2">
               Departmental affiliation and responsibilities describe operational
-              focus; existing roles, access scopes and Academy requirements remain authoritative.
+              focus; existing roles, access scopes and Academy requirements still apply.
             </p>
           </div>
 

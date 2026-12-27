@@ -38,6 +38,33 @@ export interface CampaignMembership {
   removal_reason?: string | null;
 }
 
+export interface PendingCommitment {
+  id: string;
+  event_time: string;
+  is_overdue: boolean;
+  status: 'overdue' | 'upcoming' | string;
+  assigned_operator_id?: string | null;
+  assigned_operator_name?: string | null;
+  scheduled_by_operator_id?: string | null;
+  scheduled_by_name?: string | null;
+  scheduled_at?: string | null;
+  notes?: string | null;
+}
+
+export interface MeaningfulInteractionRecord {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  source_type: 'call' | 'sms' | 'manual_conversation' | string;
+  source_id?: string | null;
+  notes?: string | null;
+  logged_by_operator_id?: string | null;
+  logged_by_name?: string | null;
+  occurred_at: string;
+  created_at: string;
+  source_label?: string;
+}
+
 export interface SharedRelationshipFields {
   relationship_status?: RelationshipStatus | string | null;
   relationship_established_at?: string | null;
@@ -50,8 +77,13 @@ export interface SharedRelationshipFields {
   maintenance_due_at?: string | null;
   maintenance_overdue?: boolean;
   next_commitment_at?: string | null;
+  next_overdue_commitment_at?: string | null;
   commitment_pending?: boolean;
   commitment_overdue?: boolean;
+  upcoming_commitment_count?: number;
+  overdue_commitment_count?: number;
+  pending_commitments?: PendingCommitment[];
+  meaningful_interactions?: MeaningfulInteractionRecord[];
   uncontacted?: boolean | null;
   contact_attempted?: boolean | null;
   successfully_contacted?: boolean | null;

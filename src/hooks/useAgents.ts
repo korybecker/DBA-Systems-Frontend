@@ -157,9 +157,11 @@ export function useAgents() {
       // Grab the first pending event — Completed/Canceled meetings are
       // history, not an "Upcoming Meeting" (DIAGRAMS.md 6c). Missing status
       // on older payloads is treated as Pending.
-      const pendingEvent = eventsList.find((e) => (e.status ?? 'Pending') === 'Pending');
-      if (pendingEvent) {
-        setAgentEvent(pendingEvent);
+      const pendingEvents = eventsList
+        .filter((e) => (e.status ?? 'Pending') === 'Pending')
+        .sort((a, b) => new Date(a.event_time).getTime() - new Date(b.event_time).getTime());
+      if (pendingEvents[0]) {
+        setAgentEvent(pendingEvents[0]);
       }
     } catch (e) {
       console.error('Failed to fetch agent data:', e);
@@ -488,7 +490,7 @@ export function useAgents() {
 
   const handleRecordMeaningfulInteraction = useCallback(
     async (agentId: string) => {
-      const entered = window.prompt('Briefly describe the meaningful conversation (optional):');
+      const entered = window.prompt('Log the conversation (optional notes):');
       if (entered === null) return;
       const updated = await apiRecordAgentMeaningfulInteraction(agentId, {
         notes: entered.trim() || null,

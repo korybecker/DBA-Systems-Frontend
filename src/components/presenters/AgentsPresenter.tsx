@@ -55,7 +55,7 @@ interface AgentsPresenterProps {
   showAgentDropdown: boolean;
   onShowAgentDropdown: (show: boolean) => void;
   onSearchSelectAgent: (agent: Agent) => void;
-  // Market filter (system views only — All Agents / Nurture / Active Deals /
+  // Market filter (system views only — All Agents / Nurture / Active Relationships /
   // No Answer / Callbacks; campaign lists never filter by market)
   markets: Market[];
   selectedMarket: string | null;
@@ -111,7 +111,7 @@ function ownerDisplay(
 function getStatusBadgeVariant(status: string): BadgeVariant {
   switch (status) {
     case 'Active':
-    case 'Active Deals': return 'success';
+    case 'Active Relationships': return 'success';
     case 'Nurture': return 'warning';
     case 'Dormant': return 'info';
     case 'Disqualified': return 'error';
@@ -317,7 +317,7 @@ export function AgentsPresenter({
             </div>
 
             <label class="flex items-center gap-2 text-sm text-base-content/70">
-              <span class="whitespace-nowrap">Owner:</span>
+                <span class="whitespace-nowrap">Relationship Owner:</span>
               <select
                 class="select select-bordered select-sm min-w-40"
                 value={ownerFilter}
@@ -325,10 +325,10 @@ export function AgentsPresenter({
                 data-testid="agent-owner-filter"
                 aria-label="Filter agents by relationship owner"
               >
-                <option value="">All Owners</option>
+                <option value="">All Relationship Owners</option>
                 <option value="mine">Mine</option>
                 <option value="unassigned">Unassigned</option>
-                <option value="inactive">Inactive Owners</option>
+                <option value="inactive">Inactive Relationship Owners</option>
                 {operators.map((op) => (
                   <option key={op.id} value={op.id}>
                     {op.display_name || op.username}
@@ -451,7 +451,7 @@ export function AgentsPresenter({
                 <th>Email</th>
                 <th>Phone</th>
                 <th>Status</th>
-                <th>Owner</th>
+                <th>Relationship Owner</th>
                 {isCallbacksView && <th>Last Callback</th>}
               </>
             }
@@ -604,7 +604,7 @@ export function AgentsPresenter({
                   class={activeListId === 'agent-active-deals-list' ? 'active font-bold' : ''}
                   onClick={() => onSelectList('agent-active-deals-list')}
                 >
-                  🤝 Active Deals
+                  🤝 Active Relationships
                 </button>
               </li>
               <li>

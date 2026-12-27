@@ -1191,7 +1191,7 @@ export async function apiRecordAgentMeaningfulInteraction(
   return postWithProblemDetail<Agent>(
     `/api/agents/${encodeURIComponent(agentId)}/meaningful-interaction`,
     body,
-    'Failed to record meaningful conversation.',
+    'Failed to log conversation.',
   );
 }
 
@@ -1202,7 +1202,7 @@ export async function apiRecordBuyerMeaningfulInteraction(
   return postWithProblemDetail<Buyer>(
     `/api/buyers/${encodeURIComponent(buyerId)}/meaningful-interaction`,
     body,
-    'Failed to record meaningful conversation.',
+    'Failed to log conversation.',
   );
 }
 

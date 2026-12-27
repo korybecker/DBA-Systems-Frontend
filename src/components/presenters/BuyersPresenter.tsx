@@ -5,7 +5,7 @@
  * from hooks/useBuyers.ts.
  *
  * Mirrors the Agents/Prospects IDE-style list layout: All Buyers + the seeded
- * buyer system queues (Active Deals, Nurture, No Answer, Call Again, Texted
+ * buyer system queues (Active Relationships, Nurture, No Answer, Call Again, Texted
  * Back, Callbacks), operator-created BUYER lists, the market filter (which
  * scopes the No Answer min-count floor server-side), and the power-dialer
  * launch. Blast History lives on a separate page tab so the dialing surface
@@ -1007,14 +1007,14 @@ export function BuyersPresenter({
                 </label>
 
                 <label class="flex items-center gap-2 text-sm text-base-content/70">
-                  <span class="whitespace-nowrap">Rep:</span>
+                  <span class="whitespace-nowrap">Relationship Owner:</span>
                   <select
                     class="select select-bordered select-sm max-w-44"
                     value={representativeFilter}
                     onChange={(e: any) => setRepresentativeFilter(e.currentTarget.value)}
                     data-testid="buyer-representative-filter"
                   >
-                    <option value="">All Reps</option>
+                    <option value="">All Relationship Owners</option>
                     <option value="__mine">Mine</option>
                     <option value="__unassigned">Unassigned</option>
                     {representatives.map((rep) => (
@@ -1184,7 +1184,7 @@ export function BuyersPresenter({
                     <th>Investor Intel</th>
                     <th>Markets</th>
                     <th>Source</th>
-                    <th>Owner</th>
+                    <th>Relationship Owner</th>
                     <th>Last Contacted</th>
                     {isNoAnswerView && <th>No Answer</th>}
                     <th></th>
@@ -1421,7 +1421,7 @@ export function BuyersPresenter({
                       class={activeListId === 'buyer-active-deals-list' ? 'active font-bold' : ''}
                       onClick={() => onSelectList('buyer-active-deals-list')}
                     >
-                      🤝 Active Deals
+                      🤝 Active Relationships
                     </button>
                   </li>
                   <li>

@@ -486,7 +486,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
             Buyer acquisition cohort for this period: direct CSV imports, migrated
             buyer-intent leads, prospect→buyer conversions, website signups, manual
             adds and Facebook adds. Imported contacts are not qualified buyers until
-            an explicit qualification event (first move into Active Deals or a
+                  an explicit qualification event (first move into Active Relationships or a
             prospect conversion). Buyer dials are outbound calls with buyer_id set.
           </p>
 
@@ -504,7 +504,7 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
                 title="Qualified Buyers (inventory)"
                 value={buyerPipeline.qualified_buyers}
                 desc="qualified_at is set"
-                tooltip="Active buyers with a durable qualification timestamp (qualified_at)."
+                tooltip="Active buyers with a recorded qualification date (qualified_at)."
               />
               <StatItem
                 compact
@@ -572,8 +572,8 @@ export function AnalyticsPresenter(props: AnalyticsPresenterProps) {
                 <th title="Outbound dials to agents from this source in the period">Dials</th>
                 <th title="Combined qualifying conversations / (dials + inbound calls)">Combined Contact Rate</th>
                 <th>Nurture</th>
-                <th>Active Deals</th>
-                <th title="Active Deals / Agents">Conversion Rate</th>
+                <th>Active Relationships</th>
+                <th title="Active Relationships / Agents">Conversion Rate</th>
               </>
             }
           >

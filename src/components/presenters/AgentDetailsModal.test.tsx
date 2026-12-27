@@ -298,3 +298,84 @@ describe('AgentDetailsModal relationship ownership (migration 089)', () => {
     expect(screen.getByTestId('agent-notes-attribution')).toHaveTextContent('Last edited by Bob Rep');
   });
 });
+
+describe('AgentDetailsModal relationship commitments and conversations', () => {
+  it('labels the action Log Conversation and shows sourced conversation records', () => {
+    renderModal({
+      onRecordMeaningfulInteraction: vi.fn(),
+      agent: {
+        ...AGENT,
+        meaningful_interactions: [
+          {
+            id: 'mi-1',
+            entity_type: 'agent',
+            entity_id: 'agent-1',
+            source_type: 'sms',
+            source_id: 'SM-1',
+            source_label: 'SMS',
+            notes: 'Asked for inventory update',
+            occurred_at: '2026-01-05T10:00:00+00:00',
+            created_at: '2026-01-05T10:00:00+00:00',
+          },
+        ],
+      },
+    });
+    expect(screen.getByTestId('agent-meaningful-interaction-btn')).toHaveTextContent('Log Conversation');
+    expect(screen.getByTestId('agent-conversations-list')).toHaveTextContent('SMS');
+    expect(screen.getByTestId('agent-conversations-list')).toHaveTextContent('Asked for inventory update');
+  });
+
+  it('distinguishes overdue and upcoming commitments with scheduler and assignee', () => {
+    renderModal({
+      agent: {
+        ...AGENT,
+        connection_status: 'Active',
+        relationship_status: 'Active',
+        pending_commitments: [
+          {
+            id: 'c-overdue',
+            event_time: '2026-01-01T10:00:00+00:00',
+            is_overdue: true,
+            status: 'overdue',
+            assigned_operator_name: 'Morgan Manager',
+            scheduled_by_name: 'Caller Two',
+          },
+          {
+            id: 'c-upcoming',
+            event_time: '2099-01-01T10:00:00+00:00',
+            is_overdue: false,
+            status: 'upcoming',
+            assigned_operator_name: 'Caller Two',
+            scheduled_by_name: 'Morgan Manager',
+          },
+        ],
+      },
+    });
+    const overdue = screen.getByTestId('agent-commitment-c-overdue');
+    const upcoming = screen.getByTestId('agent-commitment-c-upcoming');
+    expect(overdue).toHaveTextContent('Overdue');
+    expect(overdue).not.toHaveTextContent('Upcoming');
+    expect(overdue).toHaveTextContent('Scheduled by Caller Two');
+    expect(overdue).toHaveTextContent('Assigned to Morgan Manager');
+    expect(upcoming).toHaveTextContent('Upcoming');
+    expect(upcoming).toHaveTextContent('Scheduled by Morgan Manager');
+    expect(upcoming).toHaveTextContent('Assigned to Caller Two');
+  });
+
+  it('labels a past pending meeting as Overdue Meeting, never Upcoming', () => {
+    renderModal({
+      event: {
+        id: 'event-past',
+        status: 'Pending',
+        event_time: '2026-01-01T10:00:00+00:00',
+        notes: 'Past meeting',
+        assigned_by_operator_name: 'Caller Two',
+        assigned_operator_name: 'Morgan Manager',
+      },
+    });
+    expect(screen.getByText('Overdue Meeting')).toBeInTheDocument();
+    expect(screen.queryByText('Upcoming Meeting')).toBeNull();
+    expect(screen.getByText(/Scheduled by Caller Two/)).toBeInTheDocument();
+    expect(screen.getByText(/Assigned to Morgan Manager/)).toBeInTheDocument();
+  });
+});

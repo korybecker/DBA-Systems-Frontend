@@ -75,7 +75,7 @@ export interface PowerDialerPresenterProps {
   hasMorePages?: boolean;
   /**
    * Filtered/ad-hoc queue: hide the list-mutating quick actions (No Answer,
-   * Call Again). Nurture/Follow-up/Qualify remain and apply the Active Deals
+   * Call Again). Nurture/Follow-up/Qualify remain and apply the Active Relationships
    * preservation guard in the container.
    */
   adHoc?: boolean;
@@ -130,9 +130,9 @@ export interface PowerDialerPresenterProps {
   onReactivateBuyBox?: (boxId: string) => Promise<BuyerBuyBox>;
   /** Hide the notes textarea (legacy callers without a notes column). */
   hideNotes?: boolean;
-  /** Buyer dialer: send the current buyer to the Active Deals (qualified) queue. */
+  /** Buyer dialer: send the current buyer to the Active Relationships (qualified) queue. */
   onSendBuyerToActiveDeals?: (buyerId: string) => void;
-  /** True when the current buyer already sits in Active Deals. */
+  /** True when the current buyer already sits in Active Relationships. */
   isBuyerInActiveDeals?: boolean;
   /** Hide the Dead/trash button when the caller cannot soft-delete (non-admin buyers). */
   showDead?: boolean;

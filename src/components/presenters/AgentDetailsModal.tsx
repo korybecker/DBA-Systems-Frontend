@@ -79,6 +79,8 @@ interface Agent {
   next_commitment_at?: string | null;
   commitment_pending?: boolean;
   commitment_overdue?: boolean;
+  pending_commitments?: import('../../lib/types').PendingCommitment[];
+  meaningful_interactions?: import('../../lib/types').MeaningfulInteractionRecord[];
   acquisition_method?: string | null;
   acquisition_source?: string | null;
   acquired_by_name?: string | null;
@@ -788,7 +790,7 @@ export function AgentDetailsModal({
             <div class="w-full sm:w-80">
               <FormField
                 label="Campaign List"
-                hint="Sets the current campaign/queue pointer. Durable campaign memberships are managed below."
+                hint="Sets the agent's current campaign. Campaign memberships are managed below."
               >
                 <CampaignListPicker
                   lists={customAgentLists(campaignLists ?? [])}
@@ -817,7 +819,7 @@ export function AgentDetailsModal({
                 data-testid="agent-meaningful-interaction-btn"
                 onClick={() => onRecordMeaningfulInteraction()}
               >
-                Record meaningful conversation
+                Log Conversation
               </Button>
             )}
           </div>
@@ -844,9 +846,12 @@ export function AgentDetailsModal({
               </p>
             </div>
             <div>
-              <span class="text-xs text-base-content/60 uppercase tracking-wider">Maintenance</span>
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Commitments &amp; Check-in</span>
               <p class="font-medium" data-testid="agent-maintenance">
-                {describeMaintenance(agent).label}
+                {describeMaintenance(agent).commitmentSummary}
+              </p>
+              <p class="text-xs text-base-content/60" data-testid="agent-checkin-status">
+                {describeMaintenance(agent).checkInLabel}
               </p>
               {agent.next_check_in_at && (
                 <p class="text-xs text-base-content/60">Explicit check-in override set</p>
@@ -870,11 +875,43 @@ export function AgentDetailsModal({
               )}
             </div>
           </div>
+          {(agent.pending_commitments ?? []).length > 0 && (
+            <div class="mt-4" data-testid="agent-pending-commitments">
+              <span class="text-xs text-base-content/60 uppercase tracking-wider">Scheduled Commitments</span>
+              <div class="space-y-1 mt-1">
+                {(agent.pending_commitments ?? []).map((commitment) => (
+                  <div
+                    key={commitment.id}
+                    class={`flex flex-wrap items-center justify-between gap-2 rounded px-2 py-1 text-sm ${
+                      commitment.is_overdue ? 'bg-error/10' : 'bg-base-100'
+                    }`}
+                    data-testid={`agent-commitment-${commitment.id}`}
+                  >
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Badge variant={commitment.is_overdue ? 'error' : 'info'} size="sm">
+                        {commitment.is_overdue
+                          ? `Overdue · ${formatDateTime(commitment.event_time)}`
+                          : `Upcoming · ${formatDateTime(commitment.event_time)}`}
+                      </Badge>
+                      {commitment.notes && (
+                        <span class="text-xs text-base-content/70 truncate max-w-72">{commitment.notes}</span>
+                      )}
+                    </div>
+                    <div class="text-xs text-base-content/60">
+                      Scheduled by {commitment.scheduled_by_name || 'Unknown'}
+                      {' · '}
+                      Assigned to {commitment.assigned_operator_name || 'Unassigned'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div class="mt-4">
             <span class="text-xs text-base-content/60 uppercase tracking-wider">Campaign Memberships</span>
             <div class="flex flex-wrap items-center gap-2 mt-1" data-testid="agent-campaign-memberships">
               {(agent.campaign_memberships ?? []).length === 0 && (
-                <span class="text-sm text-base-content/50">No durable campaigns</span>
+                <span class="text-sm text-base-content/50">Not in any campaigns</span>
               )}
               {(agent.campaign_memberships ?? []).map((membership) => (
                 <span key={membership.id} class="badge badge-outline gap-1">
@@ -916,6 +953,36 @@ export function AgentDetailsModal({
                     <option key={campaign.id} value={campaign.id}>{campaign.name}</option>
                   ))}
               </select>
+            )}
+          </div>
+          <div class="mt-4">
+            <span class="text-xs text-base-content/60 uppercase tracking-wider">Recent Conversations</span>
+            {(agent.meaningful_interactions ?? []).length === 0 ? (
+              <p class="text-sm text-base-content/50 mt-1" data-testid="agent-conversations-empty">
+                No conversations logged yet.
+              </p>
+            ) : (
+              <ul class="space-y-1 mt-1" data-testid="agent-conversations-list">
+                {(agent.meaningful_interactions ?? []).slice(0, 5).map((interaction) => (
+                  <li key={interaction.id} class="text-sm flex flex-wrap items-baseline gap-2">
+                    <Badge variant="ghost" size="xs">
+                      {interaction.source_label ||
+                        (interaction.source_type === 'call'
+                          ? 'Call'
+                          : interaction.source_type === 'sms'
+                            ? 'SMS'
+                            : 'Manual conversation')}
+                    </Badge>
+                    <span class="text-xs text-base-content/60">
+                      {formatDateTime(interaction.occurred_at)}
+                      {interaction.logged_by_name ? ` · ${interaction.logged_by_name}` : ''}
+                    </span>
+                    {interaction.notes && (
+                      <span class="text-base-content/80 break-words">{interaction.notes}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </div>
@@ -980,19 +1047,33 @@ export function AgentDetailsModal({
       {/* ============================================ */}
       {/* Upcoming Meeting Display                     */}
       {/* ============================================ */}
-      {event && (
-        <Alert variant="info" icon={false} className="mb-6 flex-col items-start gap-1">
-          <h3 class="font-bold text-lg flex items-center gap-2">
-            📅 Upcoming Meeting
-          </h3>
-          <p class="font-medium">
-            {formatDateTimeShort(event.event_time)}
-          </p>
-          <p class="text-sm bg-base-100/50 p-2 rounded whitespace-pre-wrap mt-1 w-full">
-            {event.notes || <span class="italic opacity-60">No notes provided for this meeting.</span>}
-          </p>
-        </Alert>
-      )}
+      {event && (() => {
+        const eventDt = new Date(event.event_time);
+        const isOverdue = !Number.isNaN(eventDt.getTime()) && eventDt.getTime() < Date.now();
+        return (
+          <Alert
+            variant={isOverdue ? 'warning' : 'info'}
+            icon={false}
+            className="mb-6 flex-col items-start gap-1"
+          >
+            <h3 class="font-bold text-lg flex items-center gap-2">
+              {isOverdue ? 'Overdue Meeting' : 'Upcoming Meeting'}
+            </h3>
+            <p class="font-medium">
+              {formatDateTimeShort(event.event_time)}
+            </p>
+            <p class="text-xs text-base-content/60">
+              Scheduled by{' '}
+              {event.assigned_by_operator_name || event.created_by_operator_name || event.operator_id || 'Unknown'}
+              {' · '}
+              Assigned to {event.assigned_operator_name || 'Unassigned'}
+            </p>
+            <p class="text-sm bg-base-100/50 p-2 rounded whitespace-pre-wrap mt-1 w-full">
+              {event.notes || <span class="italic opacity-60">No notes provided for this meeting.</span>}
+            </p>
+          </Alert>
+        );
+      })()}
 
       {/* ============================================ */}
       {/* Action Buttons — Call, Text, Schedule, Trash */}

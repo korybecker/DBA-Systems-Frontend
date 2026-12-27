@@ -139,57 +139,74 @@ export interface MaintenanceSummary {
   commitmentPending: boolean;
   commitmentOverdue: boolean;
   dueAt: string | null;
+  commitmentSummary: string;
+  checkInLabel: string;
 }
 
 /** Display helper built from server-derived maintenance fields. */
 export function describeMaintenance(entity: SharedRelationshipFields): MaintenanceSummary {
-  if (entity.commitment_overdue && entity.next_commitment_at) {
-    return {
-      label: `Commitment overdue (${new Date(entity.next_commitment_at).toLocaleDateString()})`,
-      overdue: false,
-      commitmentAt: entity.next_commitment_at,
-      commitmentPending: true,
-      commitmentOverdue: true,
-      dueAt: entity.maintenance_due_at ?? null,
-    };
+  const overdueCount =
+    entity.overdue_commitment_count ??
+    (entity.pending_commitments ?? []).filter((c) => c.is_overdue).length;
+  const upcomingCount =
+    entity.upcoming_commitment_count ??
+    (entity.pending_commitments ?? []).filter((c) => !c.is_overdue).length;
+
+  const upcomingAt =
+    entity.next_commitment_at ||
+    (entity.pending_commitments ?? [])
+      .filter((c) => !c.is_overdue)
+      .map((c) => c.event_time)
+      .sort()[0] ||
+    null;
+  const overdueAt =
+    entity.next_overdue_commitment_at ||
+    (entity.pending_commitments ?? [])
+      .filter((c) => c.is_overdue)
+      .map((c) => c.event_time)
+      .sort()[0] ||
+    null;
+
+  let commitmentSummary: string;
+  if (overdueCount > 0 && upcomingCount > 0) {
+    commitmentSummary = `${overdueCount} overdue commitment${overdueCount === 1 ? '' : 's'} · Next upcoming ${new Date(upcomingAt!).toLocaleDateString()}`;
+  } else if (overdueCount > 0) {
+    commitmentSummary = `${overdueCount} overdue commitment${overdueCount === 1 ? '' : 's'}${overdueAt ? ` (${new Date(overdueAt).toLocaleDateString()})` : ''}`;
+  } else if (upcomingCount > 0 && upcomingAt) {
+    commitmentSummary = `${upcomingCount} upcoming commitment${upcomingCount === 1 ? '' : 's'} (next ${new Date(upcomingAt).toLocaleDateString()})`;
+  } else {
+    commitmentSummary = 'No scheduled commitments';
   }
-  if (entity.commitment_pending && entity.next_commitment_at) {
-    return {
-      label: `Scheduled commitment (${new Date(entity.next_commitment_at).toLocaleDateString()})`,
-      overdue: false,
-      commitmentAt: entity.next_commitment_at,
-      commitmentPending: true,
-      commitmentOverdue: false,
-      dueAt: entity.maintenance_due_at ?? null,
-    };
-  }
+
+  let checkInLabel: string;
+  let checkInOverdue = false;
   if (entity.maintenance_overdue && entity.maintenance_due_at) {
-    return {
-      label: `Check-in overdue (${new Date(entity.maintenance_due_at).toLocaleDateString()})`,
-      overdue: true,
-      commitmentAt: null,
-      commitmentPending: false,
-      commitmentOverdue: false,
-      dueAt: entity.maintenance_due_at,
-    };
+    checkInLabel = `Relationship check-in overdue (${new Date(entity.maintenance_due_at).toLocaleDateString()})`;
+    checkInOverdue = true;
+  } else if (entity.maintenance_due_at) {
+    checkInLabel = `Relationship check-in ${new Date(entity.maintenance_due_at).toLocaleDateString()}`;
+  } else {
+    checkInLabel = 'No recurring relationship check-in';
   }
-  if (entity.maintenance_due_at) {
-    return {
-      label: `Next check-in ${new Date(entity.maintenance_due_at).toLocaleDateString()}`,
-      overdue: false,
-      commitmentAt: null,
-      commitmentPending: false,
-      commitmentOverdue: false,
-      dueAt: entity.maintenance_due_at,
-    };
+
+  let label: string;
+  if (entity.commitment_overdue) {
+    label = commitmentSummary;
+  } else if (entity.commitment_pending) {
+    label = commitmentSummary;
+  } else {
+    label = checkInLabel;
   }
+
   return {
-    label: 'No recurring maintenance',
-    overdue: false,
-    commitmentAt: null,
-    commitmentPending: false,
-    commitmentOverdue: false,
-    dueAt: null,
+    label,
+    overdue: checkInOverdue || Boolean(entity.commitment_overdue),
+    commitmentAt: upcomingAt,
+    commitmentPending: Boolean(entity.commitment_pending),
+    commitmentOverdue: Boolean(entity.commitment_overdue),
+    dueAt: entity.maintenance_due_at ?? null,
+    commitmentSummary,
+    checkInLabel,
   };
 }
 
