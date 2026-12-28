@@ -185,8 +185,9 @@ export function useDeals() {
     received_at?: string | null;
     evidence_note?: string | null;
     evidence_reference?: string | null;
-  }) => {
-    if (!selectedLeadId) return;
+    idempotency_key?: string | null;
+  }): Promise<boolean> => {
+    if (!selectedLeadId) return false;
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -194,8 +195,10 @@ export function useDeals() {
       const res = await apiCreateDealReceipt(selectedLeadId, payload);
       setDetail(res);
       setSuccess('Receipt recorded.');
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not record receipt.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -207,7 +210,8 @@ export function useDeals() {
     evidence_note?: string | null;
     evidence_reference?: string | null;
     correction_reason: string;
-  }) => {
+    idempotency_key?: string | null;
+  }): Promise<boolean> => {
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -215,14 +219,19 @@ export function useDeals() {
       const res = await apiUpdateDealReceipt(receiptId, payload);
       setDetail(res);
       setSuccess('Receipt corrected.');
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not correct receipt.');
+      return false;
     } finally {
       setSaving(false);
     }
   }, []);
 
-  const voidReceipt = useCallback(async (receiptId: string, payload: { correction_reason: string }) => {
+  const voidReceipt = useCallback(async (receiptId: string, payload: {
+    correction_reason: string;
+    idempotency_key?: string | null;
+  }): Promise<boolean> => {
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -230,8 +239,10 @@ export function useDeals() {
       const res = await apiVoidDealReceipt(receiptId, payload);
       setDetail(res);
       setSuccess('Receipt voided.');
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not void receipt.');
+      return false;
     } finally {
       setSaving(false);
     }

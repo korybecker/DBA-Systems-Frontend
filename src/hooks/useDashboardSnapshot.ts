@@ -15,6 +15,7 @@ import {
   type PerformancePeriod,
   type PerformanceResponse,
 } from '../api/client';
+import { authState } from '../lib/auth';
 import type { CalendarDayItem, Lead } from '../lib/types';
 
 export function useDashboardSnapshot() {
@@ -48,7 +49,15 @@ export function useDashboardSnapshot() {
     let cancelled = false;
     setIsLoading(true);
     setError(null);
-    apiGetPerformance({ period })
+    const profile = authState.value.profile;
+    const selfId = profile?.id;
+    const role = profile?.role;
+    // Dashboard only needs scorecards + workload (never cohorts/campaigns or
+    // full role-card payloads for every employee).
+    const query = role === 'employee' || !role
+      ? { period, view: 'detail' as const, sections: 'scorecards,workload', operator_id: selfId }
+      : { period, view: 'team' as const, sections: 'scorecards,workload' };
+    apiGetPerformance(query)
       .then((perf) => {
         if (cancelled) return;
         setPerformance(perf);

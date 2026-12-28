@@ -8,7 +8,7 @@
  * displayed as unknown rather than zero.
  */
 
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   Alert,
   Badge,
@@ -155,6 +155,13 @@ function stageVariant(stage: string): 'success' | 'warning' | 'error' | 'info' |
   return 'outline';
 }
 
+function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `receipt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function MoneySummary(props: { label: string; value: number | null; tone?: string }) {
   return (
     <div class="stat bg-base-100 border border-base-300 rounded-box p-3">
@@ -169,9 +176,10 @@ function MoneySummary(props: { label: string; value: number | null; tone?: strin
 function EngagementRow(props: {
   engagement: DealEngagement;
   saving: boolean;
+  locked: boolean;
   onUpdate: (id: string, payload: { status: string; offer_amount: number | null }) => Promise<void>;
 }) {
-  const { engagement, saving, onUpdate } = props;
+  const { engagement, saving, locked, onUpdate } = props;
   const [status, setStatus] = useState(engagement.status);
   const [offer, setOffer] = useState(engagement.offer_amount != null ? String(engagement.offer_amount) : '');
   useEffect(() => {
@@ -201,19 +209,22 @@ function EngagementRow(props: {
         {engagement.next_follow_up_at && (
           <p class="text-xs text-base-content/50">Next follow-up: {formatDateTimeShort(engagement.next_follow_up_at)}</p>
         )}
+        {locked && (
+          <p class="text-xs text-warning">Authoritative assignment buyer engagement is locked after assignment execution; reopen/correct the deal to change it.</p>
+        )}
         <div class="flex flex-wrap items-end gap-2">
           <FormField label="Status" className="min-w-40">
-            <SelectInput value={status} onChange={(e) => setStatus((e.currentTarget as HTMLSelectElement).value)}>
+            <SelectInput disabled={locked || saving} value={status} onChange={(e) => setStatus((e.currentTarget as HTMLSelectElement).value)}>
               {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </SelectInput>
           </FormField>
           <FormField label="Offer amount ($)" className="min-w-36">
-            <TextInput type="number" min="0" step="100" value={offer} onInput={(e) => setOffer((e.currentTarget as HTMLInputElement).value)} />
+            <TextInput type="number" min="0" step="100" disabled={locked || saving} value={offer} onInput={(e) => setOffer((e.currentTarget as HTMLInputElement).value)} />
           </FormField>
           <Button
             size="sm"
             variant="primary"
-            disabled={saving}
+            disabled={saving || locked}
             onClick={() => onUpdate(engagement.id, { status, offer_amount: parseMoney(offer) })}
           >
             Update
@@ -229,18 +240,22 @@ function ReceiptRow(props: {
   canManage: boolean;
   canCorrect: boolean;
   saving: boolean;
-  onUpdate: (id: string, payload: { amount?: number; received_at?: string | null; evidence_note?: string | null; correction_reason: string }) => Promise<void>;
-  onVoid: (id: string, payload: { correction_reason: string }) => Promise<void>;
+  onUpdate: (id: string, payload: { amount?: number; received_at?: string | null; evidence_note?: string | null; correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
+  onVoid: (id: string, payload: { correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
 }) {
   const { receipt, canManage, canCorrect, saving } = props;
   const [amount, setAmount] = useState(receipt.amount != null ? String(receipt.amount) : '');
   const [receivedAt, setReceivedAt] = useState(receipt.received_at ? receipt.received_at.slice(0, 10) : '');
   const [reason, setReason] = useState('');
+  const correctKeyRef = useRef<string>('');
+  const voidKeyRef = useRef<string>('');
   useEffect(() => {
     setAmount(receipt.amount != null ? String(receipt.amount) : '');
     setReceivedAt(receipt.received_at ? receipt.received_at.slice(0, 10) : '');
     setReason('');
-  }, [receipt.amount, receipt.received_at, receipt.status]);
+    correctKeyRef.current = '';
+    voidKeyRef.current = '';
+  }, [receipt.id, receipt.amount, receipt.received_at, receipt.status]);
   const active = receipt.status === 'active';
   return (
     <tr>
@@ -260,11 +275,19 @@ function ReceiptRow(props: {
                 size="xs"
                 variant="ghost"
                 disabled={saving || reason.trim().length < 3}
-                onClick={() => props.onUpdate(receipt.id, {
-                  amount: parseMoney(amount) ?? undefined,
-                  received_at: nullableText(receivedAt),
-                  correction_reason: reason.trim(),
-                })}
+                onClick={async () => {
+                  if (!correctKeyRef.current) correctKeyRef.current = newIdempotencyKey();
+                  const ok = await props.onUpdate(receipt.id, {
+                    amount: parseMoney(amount) ?? undefined,
+                    received_at: nullableText(receivedAt),
+                    correction_reason: reason.trim(),
+                    idempotency_key: correctKeyRef.current,
+                  });
+                  if (ok) {
+                    correctKeyRef.current = '';
+                    setReason('');
+                  }
+                }}
               >
                 Correct
               </Button>
@@ -273,7 +296,17 @@ function ReceiptRow(props: {
                   size="xs"
                   variant="warning"
                   disabled={saving || reason.trim().length < 3}
-                  onClick={() => props.onVoid(receipt.id, { correction_reason: reason.trim() })}
+                  onClick={async () => {
+                    if (!voidKeyRef.current) voidKeyRef.current = newIdempotencyKey();
+                    const ok = await props.onVoid(receipt.id, {
+                      correction_reason: reason.trim(),
+                      idempotency_key: voidKeyRef.current,
+                    });
+                    if (ok) {
+                      voidKeyRef.current = '';
+                      setReason('');
+                    }
+                  }}
                 >
                   Void
                 </Button>
@@ -325,15 +358,17 @@ export interface DealsPresenterProps {
     received_at?: string | null;
     evidence_note?: string | null;
     evidence_reference?: string | null;
-  }) => Promise<void>;
+    idempotency_key?: string | null;
+  }) => Promise<boolean>;
   updateReceipt: (receiptId: string, payload: {
     amount?: number;
     received_at?: string | null;
     evidence_note?: string | null;
     evidence_reference?: string | null;
     correction_reason: string;
-  }) => Promise<void>;
-  voidReceipt: (receiptId: string, payload: { correction_reason: string }) => Promise<void>;
+    idempotency_key?: string | null;
+  }) => Promise<boolean>;
+  voidReceipt: (receiptId: string, payload: { correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
 }
 
 export function DealsPresenter(props: DealsPresenterProps) {
@@ -351,7 +386,9 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const [receiptAmount, setReceiptAmount] = useState('');
   const [receiptDate, setReceiptDate] = useState('');
   const [receiptNote, setReceiptNote] = useState('');
+  const [editTerminal, setEditTerminal] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const receiptKeyRef = useRef<string>('');
 
   useEffect(() => {
     setForm(detail ? emptyForm(detail) : null);
@@ -367,6 +404,8 @@ export function DealsPresenter(props: DealsPresenterProps) {
     setReceiptAmount('');
     setReceiptDate('');
     setReceiptNote('');
+    setEditTerminal(false);
+    receiptKeyRef.current = '';
     setLocalError(null);
   }, [detail?.lead.id, detail?.deal.stage, detail?.deal.transaction_type]);
 
@@ -380,6 +419,11 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const handleSaveDeal = async () => {
     if (!form || !detail) return;
     setLocalError(null);
+    const terminal = ['closed', 'fell_through'].includes(detail.deal.stage);
+    if (terminal && !form.correction_reason.trim()) {
+      setLocalError('An audited correction/reopen reason is required when editing a terminal deal.');
+      return;
+    }
     if (
       form.transaction_type === 'assignment'
       && ['assignment_signed', 'pending_closing', 'closed'].includes(form.stage)
@@ -409,11 +453,17 @@ export function DealsPresenter(props: DealsPresenterProps) {
       notes: nullableText(form.notes),
     };
     await props.saveDeal(payload);
+    setEditTerminal(false);
   };
 
   const handleAddEngagement = async () => {
     if (!selectedBuyerId) {
       setLocalError('Select a buyer for the engagement.');
+      return;
+    }
+    const executed = Boolean(detail?.deal.assignment_signed_at || detail?.deal.closed_at);
+    if (executed && newStatus === 'selected') {
+      setLocalError('The assignment buyer is locked after assignment execution; use an audited deal correction/reopening to change it.');
       return;
     }
     setLocalError(null);
@@ -462,6 +512,9 @@ export function DealsPresenter(props: DealsPresenterProps) {
     }
     return Array.from(map.entries());
   }, [buyers, detail]);
+
+  const terminalLocked = Boolean(detail && ['closed', 'fell_through'].includes(detail.deal.stage));
+  const executedAssignment = Boolean(detail?.deal.assignment_signed_at || detail?.deal.closed_at);
 
   return (
     <div class="space-y-6">
@@ -524,6 +577,30 @@ export function DealsPresenter(props: DealsPresenterProps) {
                       <div class="stat-value text-sm font-semibold">{detail.deal.closing_coordinator_name || 'Unassigned'}</div>
                     </div>
                   </div>
+                  {terminalLocked && !editTerminal ? (
+                    <div class="space-y-3">
+                      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                        <div><span class="text-base-content/50">Structure:</span> {TRANSACTION_TYPES.find((t) => t.value === (detail.deal.transaction_type || 'assignment'))?.label || detail.deal.transaction_type}</div>
+                        <div><span class="text-base-content/50">Buyer:</span> {detail.deal.assignment_buyer_name || '—'}</div>
+                        <div><span class="text-base-content/50">Assignment signed:</span> {detail.deal.assignment_signed_at ? formatDateTimeShort(detail.deal.assignment_signed_at) : 'Not applicable'}</div>
+                        <div><span class="text-base-content/50">Closed:</span> {detail.deal.closed_at ? formatDateTimeShort(detail.deal.closed_at) : '—'}</div>
+                        <div><span class="text-base-content/50">Closing target:</span> {detail.deal.closing_target_date || 'Unknown'}</div>
+                        <div><span class="text-base-content/50">Fell through:</span> {detail.deal.fell_through_at ? formatDateTimeShort(detail.deal.fell_through_at) : '—'}</div>
+                        <div class="lg:col-span-2"><span class="text-base-content/50">Notes:</span> {detail.deal.notes || '—'}</div>
+                      </div>
+                      <Alert variant="info">
+                        This is a terminal deal. Historical lifecycle and financial edits are locked behind an authorized, audited correction/reopening action.
+                      </Alert>
+                      {detail.permissions?.can_correct ? (
+                        <Button variant="warning" size="sm" onClick={() => setEditTerminal(true)} data-testid="deal-open-correction">
+                          Correct / reopen deal
+                        </Button>
+                      ) : (
+                        <p class="text-xs text-base-content/50">Only a manager or administrator with correction permission can reopen or correct this deal.</p>
+                      )}
+                    </div>
+                  ) : (
+                  <>
                   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     <FormField label="Transaction structure" hint="Creative/non-assignment structures do not require a fictional assignment agreement.">
                       <SelectInput
@@ -554,7 +631,7 @@ export function DealsPresenter(props: DealsPresenterProps) {
                       </SelectInput>
                     </FormField>
                     <FormField label="Correction / reopen reason" hint="Required for reopening a closed/fell-through deal or correcting milestone dates.">
-                      <TextInput value={form.correction_reason} disabled={!detail.permissions?.can_correct} onInput={(e) => setForm({ ...form, correction_reason: (e.currentTarget as HTMLInputElement).value })} placeholder="Audited reason when correcting or reopening" />
+                      <TextInput data-testid="deal-correction-reason" value={form.correction_reason} disabled={!detail.permissions?.can_correct} onInput={(e) => setForm({ ...form, correction_reason: (e.currentTarget as HTMLInputElement).value })} placeholder="Audited reason when correcting or reopening" />
                     </FormField>
                     <FormField label="Assignment buyer">
                       <SelectInput value={form.assignment_buyer_id} disabled={!detail.permissions?.can_write || !!detail.deal.buyer_details_restricted} onChange={(e) => setForm({ ...form, assignment_buyer_id: (e.currentTarget as HTMLSelectElement).value })}>
@@ -606,13 +683,24 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     <TextArea rows={2} disabled={!detail.permissions?.can_write} value={form.notes} onInput={(e) => setForm({ ...form, notes: (e.currentTarget as HTMLTextAreaElement).value })} />
                   </FormField>
                   <div class="flex flex-wrap items-center gap-2">
-                    <Button variant="primary" onClick={handleSaveDeal} disabled={saving || !detail.permissions?.can_write}>
-                      {saving ? 'Saving…' : detail.deal.deal_exists ? 'Save deal' : 'Start deal tracking'}
+                    <Button
+                      variant="primary"
+                      onClick={handleSaveDeal}
+                      disabled={saving || !detail.permissions?.can_write || (terminalLocked && !form.correction_reason.trim())}
+                    >
+                      {saving ? 'Saving…' : detail.deal.deal_exists ? (terminalLocked ? 'Save audited correction' : 'Save deal') : 'Start deal tracking'}
                     </Button>
+                    {terminalLocked && (
+                      <Button variant="ghost" size="sm" onClick={() => { setEditTerminal(false); setForm(emptyForm(detail)); }}>
+                        Cancel correction
+                      </Button>
+                    )}
                     <p class="text-xs text-base-content/50">
                       Leave unknown financial fields blank — blank is stored as unknown, not zero. Purchase price is contract value, not revenue. Actual receipts are recorded separately below by receipt date.
                     </p>
                   </div>
+                  </>
+                  )}
                 </CardBody>
               </Card>
 
@@ -627,15 +715,16 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     {detail.permissions?.can_manage_financials ? (
                       <div class="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
                         <FormField label="Amount ($)">
-                          <TextInput type="number" min="0" step="100" value={receiptAmount} onInput={(e: any) => setReceiptAmount(e.currentTarget.value)} />
+                          <TextInput data-testid="receipt-amount" type="number" min="0" step="100" value={receiptAmount} onInput={(e: any) => setReceiptAmount(e.currentTarget.value)} />
                         </FormField>
                         <FormField label="Receipt date">
-                          <TextInput type="date" value={receiptDate} onInput={(e: any) => setReceiptDate(e.currentTarget.value)} />
+                          <TextInput data-testid="receipt-date" type="date" value={receiptDate} onInput={(e: any) => setReceiptDate(e.currentTarget.value)} />
                         </FormField>
                         <FormField label="Evidence / reference">
-                          <TextInput value={receiptNote} onInput={(e: any) => setReceiptNote(e.currentTarget.value)} placeholder="Wire confirmation, check #, closing statement…" />
+                          <TextInput data-testid="receipt-evidence" value={receiptNote} onInput={(e: any) => setReceiptNote(e.currentTarget.value)} placeholder="Wire confirmation, check #, closing statement…" />
                         </FormField>
                         <Button
+                          data-testid="receipt-add-button"
                           size="sm"
                           variant="primary"
                           disabled={saving || parseMoney(receiptAmount) === null || (parseMoney(receiptAmount) ?? 0) <= 0}
@@ -646,14 +735,19 @@ export function DealsPresenter(props: DealsPresenterProps) {
                               setLocalError('Enter a positive receipt amount.');
                               return;
                             }
-                            await props.createReceipt({
+                            if (!receiptKeyRef.current) receiptKeyRef.current = newIdempotencyKey();
+                            const ok = await props.createReceipt({
                               amount,
                               received_at: nullableText(receiptDate),
                               evidence_note: nullableText(receiptNote),
+                              idempotency_key: receiptKeyRef.current,
                             });
-                            setReceiptAmount('');
-                            setReceiptDate('');
-                            setReceiptNote('');
+                            if (ok) {
+                              receiptKeyRef.current = '';
+                              setReceiptAmount('');
+                              setReceiptDate('');
+                              setReceiptNote('');
+                            }
                           }}
                         >
                           Add receipt
@@ -694,6 +788,9 @@ export function DealsPresenter(props: DealsPresenterProps) {
                 <Card>
                   <CardBody class="gap-2">
                     <CardTitle className="text-sm">Add buyer engagement</CardTitle>
+                    {executedAssignment && (
+                      <p class="text-xs text-warning">Assignment execution is complete. The authoritative selected buyer is locked; additional pursuits may be recorded as non-selected only. Reopen/correct the deal to change assignment buyer.</p>
+                    )}
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
                       <FormField label="Buyer">
                         <SelectInput value={selectedBuyerId} onChange={(e) => setSelectedBuyerId((e.currentTarget as HTMLSelectElement).value)}>
@@ -703,7 +800,7 @@ export function DealsPresenter(props: DealsPresenterProps) {
                       </FormField>
                       <FormField label="Status">
                         <SelectInput value={newStatus} onChange={(e) => setNewStatus((e.currentTarget as HTMLSelectElement).value)}>
-                          {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                          {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value} disabled={executedAssignment && s.value === 'selected'}>{s.label}</option>)}
                         </SelectInput>
                       </FormField>
                       <FormField label="Channel">
@@ -725,9 +822,20 @@ export function DealsPresenter(props: DealsPresenterProps) {
                   <EmptyState>No buyers recorded on this deal yet.</EmptyState>
                 ) : (
                   <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    {detail.engagements.map((eng) => (
-                      <EngagementRow key={eng.id} engagement={eng} saving={saving} onUpdate={props.updateEngagement} />
-                    ))}
+                    {detail.engagements.map((eng) => {
+                      const engagementLocked = executedAssignment && (
+                        eng.buyer_id === detail.deal.assignment_buyer_id || eng.status === 'selected'
+                      );
+                      return (
+                        <EngagementRow
+                          key={eng.id}
+                          engagement={eng}
+                          saving={saving}
+                          locked={Boolean(engagementLocked)}
+                          onUpdate={props.updateEngagement}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </section>

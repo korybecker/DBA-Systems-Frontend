@@ -6170,6 +6170,9 @@ export interface MetricValue {
   description?: string;
   note?: string;
   average_basis?: string;
+  known_count?: number | null;
+  unknown_count?: number | null;
+  completeness?: 'complete' | 'partial' | 'unknown' | 'not_applicable' | string | null;
 }
 
 export type MetricGroup = Record<string, MetricValue>;
@@ -6253,6 +6256,8 @@ export interface PerformanceResponse {
   company: { people_count: number; metrics: MetricGroups } | null;
   unattributed: Record<string, number>;
   data_quality: { notes: string[]; metrics: MetricGroup };
+  view?: string;
+  sections?: string[];
 }
 
 export interface PerformanceQuery {
@@ -6261,6 +6266,8 @@ export interface PerformanceQuery {
   end_date?: string;
   operator_id?: string;
   domain?: string;
+  view?: 'full' | 'detail' | 'team' | 'company';
+  sections?: string;
 }
 
 function phase4Query(params: Record<string, string | number | undefined | null>): string {
@@ -6304,6 +6311,8 @@ export async function apiGetPerformance(params: PerformanceQuery = {}): Promise<
     start_date: params.start_date,
     end_date: params.end_date,
     operator_id: params.operator_id,
+    view: params.view,
+    sections: params.sections,
   })}`);
 }
 
@@ -6350,6 +6359,18 @@ export async function apiGetPerformanceDrilldown(
 
 // ── Campaigns / markets / cohorts ───────────────────────────────────────────
 
+export interface CampaignFinancialCompletenessField {
+  known_count: number;
+  unknown_count: number;
+  completeness: 'complete' | 'partial' | 'unknown' | 'not_applicable' | string;
+}
+
+export interface CampaignFinancialCompleteness {
+  expected_assignment_fee: CampaignFinancialCompletenessField;
+  actual_assignment_fee: CampaignFinancialCompletenessField;
+  funds_received: CampaignFinancialCompletenessField;
+}
+
 export interface CampaignAggregate {
   contacts: number;
   leads: number;
@@ -6379,6 +6400,8 @@ export interface CampaignAggregate {
   source_normalized_count: number;
   source_unknown_count: number;
   raw_sources: Record<string, number>;
+  financial_completeness?: CampaignFinancialCompleteness;
+  financial_basis?: string;
 }
 
 export interface CampaignSummary extends CampaignAggregate {
@@ -6427,6 +6450,8 @@ export interface CampaignsResponse {
   markets: MarketRow[];
   org_totals: { contacts: number; leads: number; agents: number; buyers: number };
   non_additive_markets: boolean;
+  financial_basis?: string;
+  financial_period_note?: string;
   notes: string[];
 }
 
@@ -6765,6 +6790,7 @@ export async function apiCreateDealReceipt(leadId: string, payload: {
   evidence_note?: string | null;
   evidence_reference?: string | null;
   performed_by_operator_id?: string | null;
+  idempotency_key?: string | null;
 }): Promise<DealDetailResponse> {
   return post(`/api/deals/by-lead/${encodeURIComponent(leadId)}/receipts`, payload);
 }
@@ -6775,10 +6801,14 @@ export async function apiUpdateDealReceipt(receiptId: string, payload: {
   evidence_note?: string | null;
   evidence_reference?: string | null;
   correction_reason: string;
+  idempotency_key?: string | null;
 }): Promise<DealDetailResponse> {
   return patch(`/api/deals/receipts/${encodeURIComponent(receiptId)}`, payload);
 }
 
-export async function apiVoidDealReceipt(receiptId: string, payload: { correction_reason: string }): Promise<DealDetailResponse> {
+export async function apiVoidDealReceipt(receiptId: string, payload: {
+  correction_reason: string;
+  idempotency_key?: string | null;
+}): Promise<DealDetailResponse> {
   return post(`/api/deals/receipts/${encodeURIComponent(receiptId)}/void`, payload);
 }

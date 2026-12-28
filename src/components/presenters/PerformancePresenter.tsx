@@ -88,6 +88,9 @@ const DRILL_METRICS = new Set([
 ]);
 
 function metricValueText(metric: MetricValue): string {
+  const completeness = metric.completeness;
+  if (completeness === 'unknown') return 'Unknown';
+  if (completeness === 'not_applicable') return '—';
   if (!metric.available || metric.value === null || metric.value === undefined) return '—';
   if (metric.unit === 'rate') return `${(metric.value * 100).toFixed(1)}%`;
   if (metric.unit === 'currency') return formatCurrency(metric.value);
@@ -103,18 +106,22 @@ function metricValueText(metric: MetricValue): string {
 }
 
 function metricSubtext(metric: MetricValue): string {
-  if (!metric.available) return metric.note || 'No eligible denominator in this period';
+  if (!metric.available) return metric.note || 'Unavailable (no eligible data in this period)';
   if (metric.unit === 'rate') {
     const base = `${metric.numerator ?? 0} of ${metric.denominator ?? 0}`;
-    if (metric.threshold) {
-      return `${base} · min sample ${metric.threshold}`;
-    }
-    return base;
+    return metric.threshold ? `${base} · min sample ${metric.threshold}` : base;
   }
-  if (metric.unit === 'currency' && metric.value === 0) {
-    return 'Recorded value';
+  if (metric.completeness === 'partial' || metric.completeness === 'complete' || metric.completeness === 'not_applicable') {
+    const known = metric.known_count ?? 0;
+    const unknown = metric.unknown_count ?? 0;
+    if (metric.completeness === 'partial') return `${known} known, ${unknown} unknown`;
+    if (metric.completeness === 'complete') return 'Complete recorded total';
+    return 'No eligible financial activity';
   }
-  return metric.description ? metric.description.slice(0, 92) : '';
+  if (metric.sample_size && metric.sample_size > 0 && (metric.unit === 'days' || metric.unit === 'business_days')) {
+    return `Sample: ${metric.sample_size} record(s)`;
+  }
+  return '';
 }
 
 function metricValue(group: MetricGroup | undefined, key: string): MetricValue | null {
@@ -143,13 +150,20 @@ function MetricCard(props: {
         </span>
         <div class="flex flex-wrap justify-end gap-1">
           {metric.basis === 'legacy_estimate' && <Badge variant="warning" size="xs">Legacy estimate</Badge>}
+          {metric.completeness === 'unknown' && <Badge variant="warning" size="xs">Unknown</Badge>}
+          {metric.completeness === 'partial' && <Badge variant="warning" size="xs">Partial total</Badge>}
+          {metric.completeness === 'complete' && <Badge variant="success" size="xs">Complete</Badge>}
+          {metric.completeness === 'not_applicable' && <Badge variant="outline" size="xs">N/A</Badge>}
           {metric.unit === 'rate' && metric.available && metric.sufficient_sample === false && (
             <Badge variant="warning" size="xs">Insufficient sample</Badge>
+          )}
+          {metric.unit === 'rate' && metric.available && metric.sufficient_sample === true && (
+            <Badge variant="outline" size="xs">Sample ready</Badge>
           )}
         </div>
       </div>
       <div class={`${compact ? 'text-xl' : 'text-2xl'} font-bold mt-1`}>{metricValueText(metric)}</div>
-      <div class="text-xs text-base-content/50 mt-1 break-words">{metricSubtext(metric)}</div>
+      <div class="text-xs text-base-content/50 mt-1 break-words" title={metric.description}>{metricSubtext(metric)}</div>
     </>
   );
   if (clickable) {
@@ -177,16 +191,25 @@ function MetricGrid(props: {
   keys?: string[];
 }) {
   const { group, onDrilldown, keys } = props;
+  const [expanded, setExpanded] = useState(false);
   if (!group) return null;
   const entries = keys
     ? keys.map((k) => metricValue(group, k)).filter((m): m is MetricValue => Boolean(m))
     : Object.values(group).filter((m) => m.key !== 'buyer_human_contacts');
   if (entries.length === 0) return null;
+  const visibleEntries = expanded || entries.length <= 6 ? entries : entries.slice(0, 6);
   return (
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-      {entries.map((m) => (
-        <MetricCard key={m.key} metric={m} onDrilldown={onDrilldown} compact />
-      ))}
+    <div class="space-y-2">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {visibleEntries.map((m) => (
+          <MetricCard key={m.key} metric={m} onDrilldown={onDrilldown} compact />
+        ))}
+      </div>
+      {entries.length > 6 && (
+        <Button size="xs" variant="ghost" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show fewer metrics' : `Show all ${entries.length} metrics`}
+        </Button>
+      )}
     </div>
   );
 }
@@ -261,11 +284,10 @@ function RoleScorecards(props: {
 
 function PersonSnapshot(props: { person: PerformancePerson; onDrilldown?: (metric: MetricValue) => void }) {
   const { person, onDrilldown } = props;
-  const { metrics } = person;
   return (
     <div class="space-y-5">
       <Card>
-        <CardBody class="gap-3">
+        <CardBody class="gap-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="text-xl">{person.name}</CardTitle>
@@ -279,15 +301,7 @@ function PersonSnapshot(props: { person: PerformancePerson; onDrilldown?: (metri
               {person.current_role_labels.map((label) => <Badge key={label} variant="outline" size="sm">{label}</Badge>)}
             </div>
           </div>
-          <MetricGrid
-            group={metrics.results}
-            onDrilldown={onDrilldown}
-            keys={[
-              'appointments_booked', 'appointments_completed', 'drafts_sent',
-              'offers_submitted', 'contracts_signed', 'assignments_secured',
-              'deals_closed', 'actual_assignment_fee_cents',
-            ]}
-          />
+          <p class="text-xs text-base-content/50">Role scorecards below use metrics attributed to the role held when each activity occurred. Select any metric with a drilldown affordance to view evidence.</p>
         </CardBody>
       </Card>
       <RoleScorecards person={person} onDrilldown={onDrilldown} />
@@ -365,16 +379,107 @@ const ROLE_GROUP_ORDER: { key: string; label: string }[] = [
   { key: 'unspecified', label: 'Unspecified role' },
 ];
 
+type TeamColumn = { label: string; metricKey: string };
+
+const ROLE_TEAM_COLUMNS: Record<string, TeamColumn[]> = {
+  acquisitions_appointment_setter: [
+    { label: 'Valid attempts', metricKey: 'valid_attempts' },
+    { label: 'Human contacts', metricKey: 'human_contacts' },
+    { label: 'Meaningful', metricKey: 'meaningful_conversations' },
+    { label: 'Booked', metricKey: 'appointments_booked' },
+    { label: 'Completed', metricKey: 'appointments_completed' },
+    { label: 'No-show', metricKey: 'appointments_no_show' },
+    { label: 'Show rate', metricKey: 'appointment_show_rate' },
+    { label: 'Assisted contracts', metricKey: 'assisted_contracts_signed' },
+  ],
+  full_cycle_acquisitions_representative: [
+    { label: 'Valid attempts', metricKey: 'valid_attempts' },
+    { label: 'Human contacts', metricKey: 'human_contacts' },
+    { label: 'Meaningful', metricKey: 'meaningful_conversations' },
+    { label: 'Conducted', metricKey: 'appointments_conducted' },
+    { label: 'Drafts sent', metricKey: 'drafts_sent' },
+    { label: 'Offers submitted', metricKey: 'offers_submitted' },
+    { label: 'Contracts', metricKey: 'contracts_signed' },
+    { label: 'Offer → contract', metricKey: 'offer_to_contract_rate' },
+  ],
+  dispositions_representative: [
+    { label: 'Buyer qualifications', metricKey: 'buyer_qualifications' },
+    { label: 'Buyer engagements', metricKey: 'buyer_engagements' },
+    { label: 'Buyer offers', metricKey: 'buyer_offers_made' },
+    { label: 'Assignments secured', metricKey: 'assignments_secured' },
+    { label: 'Deals closed', metricKey: 'deals_closed' },
+    { label: 'Actual fees', metricKey: 'actual_assignment_fee_cents' },
+  ],
+  transaction_coordinator: [
+    { label: 'Closings coordinated', metricKey: 'closings_coordinated' },
+    { label: 'On time', metricKey: 'on_time_closings' },
+    { label: 'Late', metricKey: 'late_closings' },
+    { label: 'Unknown target', metricKey: 'unknown_target_closings' },
+    { label: 'Avg contract → close', metricKey: 'avg_days_contract_to_close' },
+  ],
+  administrator: [
+    { label: 'Contracts', metricKey: 'contracts_signed' },
+    { label: 'Assignments secured', metricKey: 'assignments_secured' },
+    { label: 'Deals closed', metricKey: 'deals_closed' },
+  ],
+  unspecified: [
+    { label: 'Valid attempts', metricKey: 'valid_attempts' },
+    { label: 'Human contacts', metricKey: 'human_contacts' },
+    { label: 'Meaningful', metricKey: 'meaningful_conversations' },
+    { label: 'Contracts', metricKey: 'contracts_signed' },
+    { label: 'Assignments secured', metricKey: 'assignments_secured' },
+    { label: 'Deals closed', metricKey: 'deals_closed' },
+  ],
+};
+
+function findMetricInGroups(groups: Record<string, MetricGroup> | undefined, key: string): MetricValue | null {
+  if (!groups) return null;
+  for (const group of Object.values(groups)) {
+    if (group && group[key]) return group[key];
+  }
+  return null;
+}
+
+function roleSpecificMetric(person: PerformancePerson, role: string, key: string): MetricValue | null {
+  if (role === 'unspecified') {
+    return findMetricInGroups(person.metrics as unknown as Record<string, MetricGroup>, key);
+  }
+  const card = person.role_scorecards?.[role];
+  if (!card) return null;
+  const fromGroups = findMetricInGroups(card.metric_groups, key);
+  if (fromGroups) return fromGroups;
+  return findMetricInGroups(card.all_metrics as unknown as Record<string, MetricGroup> | undefined, key);
+}
+
 function TeamView(props: {
   people: PerformancePerson[];
   onDrilldown: (metric: MetricValue, operatorId?: string) => void;
+  operatorDetail: PerformancePerson | null;
+  operatorDetailLoading: boolean;
+  onLoadOperatorDetail: (operatorId: string) => void;
+  onClearOperatorDetail: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string>('');
-  const selected = props.people.find((p) => p.operator_id === selectedId) ?? null;
+  const [search, setSearch] = useState('');
+  const [includeInactive, setIncludeInactive] = useState(true);
+  const [sortMode, setSortMode] = useState<'name' | 'primary_desc'>('name');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return props.people.filter((person) => {
+      if (!includeInactive && !person.is_active) return false;
+      if (!q) return true;
+      return (
+        person.name.toLowerCase().includes(q)
+        || (person.username || '').toLowerCase().includes(q)
+        || person.current_role_labels.join(' ').toLowerCase().includes(q)
+      );
+    });
+  }, [props.people, search, includeInactive]);
 
   const groups = useMemo(() => {
     const map = new Map<string, PerformancePerson[]>();
-    for (const person of props.people) {
+    for (const person of filtered) {
       const roles = person.current_roles.length > 0 ? person.current_roles : ['unspecified'];
       for (const role of roles) {
         const list = map.get(role) ?? [];
@@ -383,80 +488,130 @@ function TeamView(props: {
       }
     }
     return ROLE_GROUP_ORDER
-      .map((g) => ({ ...g, people: map.get(g.key) ?? [] }))
+      .map((g) => {
+        const cols = ROLE_TEAM_COLUMNS[g.key] ?? [];
+        const people = [...(map.get(g.key) ?? [])];
+        if (sortMode === 'name') {
+          people.sort((a, b) => a.name.localeCompare(b.name));
+        } else if (cols.length > 0) {
+          const key = cols[0].metricKey;
+          people.sort((a, b) => {
+            const av = Number(roleSpecificMetric(a, g.key, key)?.value ?? -1);
+            const bv = Number(roleSpecificMetric(b, g.key, key)?.value ?? -1);
+            return bv - av || a.name.localeCompare(b.name);
+          });
+        }
+        return { ...g, people, columns: cols };
+      })
       .filter((g) => g.people.length > 0);
-  }, [props.people]);
+  }, [filtered, sortMode]);
 
-  const summaryColumns = (
-    <>
-      <th class="min-w-44">Employee</th>
-      <th class="text-right">Valid attempts</th>
-      <th class="text-right">Human contacts</th>
-      <th class="text-right">Meaningful</th>
-      <th class="text-right">Appts booked</th>
-      <th class="text-right">Appts completed</th>
-      <th class="text-right">Contracts</th>
-      <th class="text-right">Assignments</th>
-      <th class="text-right">Closed</th>
-      <th class="text-right">Overdue commitments</th>
-      <th />
-    </>
-  );
+  const selectPerson = (person: PerformancePerson) => {
+    if (selectedId === person.operator_id) {
+      setSelectedId('');
+      props.onClearOperatorDetail();
+      return;
+    }
+    setSelectedId(person.operator_id);
+    props.onLoadOperatorDetail(person.operator_id);
+  };
 
   return (
-    <div class="space-y-6">
+    <div class="space-y-5">
+      <div class="flex flex-wrap items-end gap-3">
+        <FormField label="Filter employees" className="min-w-64">
+          <TextInput
+            data-testid="team-search"
+            value={search}
+            onInput={(e: any) => setSearch(e.currentTarget.value)}
+            placeholder="Name, username, or responsibility…"
+          />
+        </FormField>
+        <FormField label="Sort within group" className="min-w-44">
+          <SelectInput value={sortMode} onChange={(e: any) => setSortMode(e.currentTarget.value as 'name' | 'primary_desc')}>
+            <option value="name">Name A–Z</option>
+            <option value="primary_desc">Primary metric high–low</option>
+          </SelectInput>
+        </FormField>
+        <label class="label cursor-pointer gap-2 pb-2">
+          <input
+            type="checkbox"
+            class="checkbox checkbox-sm"
+            checked={includeInactive}
+            onChange={(e: any) => setIncludeInactive(Boolean(e.currentTarget.checked))}
+          />
+          <span class="label-text text-sm">Include inactive / departed history</span>
+        </label>
+        <span class="text-xs text-base-content/50 pb-2">{filtered.length} of {props.people.length} employees</span>
+      </div>
       <Alert variant="info">
-        Employees are grouped by responsibility so comparable work is compared. For employees whose responsibility changed during the period, open their role cards to see metrics attributed to the role held when each activity occurred.
+        Employees are grouped by responsibility and each group shows only role-specific historical values (the role held when the activity occurred). A multi-responsibility employee appears in each relevant group with that role's metrics — never with unrestricted overall numbers repeated. Inactive departed employees remain visible in historical reporting when included.
       </Alert>
+      {groups.length === 0 && <EmptyState>No employees match this filter.</EmptyState>}
       {groups.map((group) => (
         <section key={group.key} class="space-y-2">
-          <h3 class="text-lg font-semibold">{group.label}</h3>
-          <DataTable framed head={summaryColumns} testId={`team-table-${group.key}`}>
-            {group.people.map((person) => {
-              const a = person.metrics.activity;
-              const r = person.metrics.results;
-              const w = person.metrics.workload;
-              return (
-                <tr key={person.operator_id} class={selectedId === person.operator_id ? 'bg-base-200' : ''}>
-                  <td>
-                    <div class="font-semibold">
-                      {person.name}
-                      {!person.is_active && <span class="text-xs text-base-content/50 font-normal"> (inactive)</span>}
-                    </div>
-                    <div class="text-xs text-base-content/50">{person.current_role_labels.join(' · ')}</div>
-                  </td>
-                  <td class="text-right">
-                    {(() => {
-                      const m = metricValue(a, 'valid_attempts');
-                      return m ? metricValueText(m) : '—';
-                    })()}
-                  </td>
-                  <td class="text-right">{metricNumber(a, 'human_contacts')}</td>
-                  <td class="text-right">{metricNumber(a, 'meaningful_conversations')}</td>
-                  <td class="text-right">{metricNumber(a, 'appointments_booked')}</td>
-                  <td class="text-right">{metricNumber(a, 'appointments_completed')}</td>
-                  <td class="text-right">{metricNumber(r, 'contracts_signed')}</td>
-                  <td class="text-right">{metricNumber(r, 'assignments_secured')}</td>
-                  <td class="text-right">{metricNumber(r, 'deals_closed')}</td>
-                  <td class="text-right">{metricNumber(w, 'overdue_commitments_total')}</td>
-                  <td class="text-right">
-                    <Button size="xs" variant="ghost" onClick={() => setSelectedId(selectedId === person.operator_id ? '' : person.operator_id)}>
-                      {selectedId === person.operator_id ? 'Hide' : 'Role cards'}
-                    </Button>
-                  </td>
-                </tr>
-              );
-            })}
+          <div class="flex items-center justify-between">
+            <h3 class="text-lg font-semibold">{group.label}</h3>
+            <span class="text-xs text-base-content/50">{group.people.length} employee(s)</span>
+          </div>
+          <DataTable
+            framed
+            testId={`team-table-${group.key}`}
+            head={(
+              <>
+                <th class="min-w-48">Employee</th>
+                {group.columns.map((c) => <th key={c.metricKey} class="text-right whitespace-nowrap">{c.label}</th>)}
+                <th />
+              </>
+            )}
+          >
+            {group.people.map((person) => (
+              <tr key={`${group.key}-${person.operator_id}`} class={selectedId === person.operator_id ? 'bg-base-200' : ''}>
+                <td>
+                  <div class="font-semibold">
+                    {person.name}
+                    {!person.is_active && <span class="text-xs text-base-content/50 font-normal"> (inactive)</span>}
+                  </div>
+                  <div class="text-xs text-base-content/50">
+                    {person.is_active ? 'Active' : 'Inactive / departed'}
+                    {person.current_roles.length > 1 ? ' · multiple responsibilities' : ''}
+                  </div>
+                </td>
+                {group.columns.map((c) => {
+                  const m = roleSpecificMetric(person, group.key, c.metricKey);
+                  return (
+                    <td key={c.metricKey} class="text-right whitespace-nowrap">
+                      {m ? metricValueText(m) : '—'}
+                    </td>
+                  );
+                })}
+                <td class="text-right">
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    data-testid={`team-detail-${group.key}-${person.operator_id}`}
+                    onClick={() => selectPerson(person)}
+                  >
+                    {selectedId === person.operator_id ? 'Hide role cards' : 'Role cards'}
+                  </Button>
+                </td>
+              </tr>
+            ))}
           </DataTable>
         </section>
       ))}
-      {selected && (
+      {selectedId && (
         <section class="space-y-3">
           <div class="flex items-center justify-between">
-            <h3 class="text-lg font-semibold">Role scorecards — {selected.name}</h3>
-            <Button size="xs" variant="ghost" onClick={() => setSelectedId('')}>Close</Button>
+            <h3 class="text-lg font-semibold">
+              Role scorecards — {props.operatorDetail?.name || props.people.find((p) => p.operator_id === selectedId)?.name}
+            </h3>
+            <Button size="xs" variant="ghost" onClick={() => { setSelectedId(''); props.onClearOperatorDetail(); }}>Close</Button>
           </div>
-          <RoleScorecards person={selected} onDrilldown={(m) => props.onDrilldown(m, selected.operator_id)} />
+          {props.operatorDetailLoading && <LoadingBlock />}
+          {!props.operatorDetailLoading && props.operatorDetail && (
+            <RoleScorecards person={props.operatorDetail} onDrilldown={(m) => props.onDrilldown(m, props.operatorDetail!.operator_id)} />
+          )}
         </section>
       )}
     </div>
@@ -466,10 +621,9 @@ function TeamView(props: {
 function FunnelStep(props: {
   label: string;
   value: number;
-  previous?: number;
+  available?: boolean;
   onDrilldown?: () => void;
 }) {
-  const rate = props.previous && props.previous > 0 ? props.value / props.previous : null;
   return (
     <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border border-base-300 rounded-box bg-base-100">
       <button
@@ -480,10 +634,9 @@ function FunnelStep(props: {
       >
         {props.label}
       </button>
-      <div class="flex items-center gap-3 text-sm">
-        <span class="font-semibold">{new Intl.NumberFormat('en-US').format(props.value)}</span>
-        {rate !== null && <Badge variant="outline" size="sm">{(rate * 100).toFixed(1)}% of previous</Badge>}
-      </div>
+      <span class="text-sm font-semibold">
+        {props.available === false ? '—' : new Intl.NumberFormat('en-US').format(props.value)}
+      </span>
     </div>
   );
 }
@@ -506,25 +659,30 @@ function AcquisitionFunnel(props: { metrics: MetricGroups; onDrilldown: (m: Metr
   return (
     <div class="space-y-6">
       <section class="space-y-2">
-        <h3 class="text-lg font-semibold">Acquisition-to-disposition funnel</h3>
-        <p class="text-xs text-base-content/60">Period activity/results (event dates in the selected period). Rates are adjacent-step ratios; cohort conversion is on the Cohorts tab.</p>
+        <h3 class="text-lg font-semibold">Reporting-period activity counts</h3>
+        <p class="text-xs text-base-content/60">
+          Counts use event/period dates in the selected period. They are not a sequential conversion funnel: valid paths may skip appointments or drafts (e.g., direct offers/contracts), and dispositions/creative structures differ. Denominator-aligned operational rates are shown separately below; genuine acquisition-cohort conversion lives on the Cohort effectiveness tab.
+        </p>
         <div class="space-y-2">
-          {steps.map((step, index) => {
+          {steps.map((step) => {
             const m = metricValue(step.group, step.key);
-            const value = metricNumber(step.group, step.key);
             return (
               <FunnelStep
                 key={step.key}
                 label={step.label}
-                value={value}
-                previous={index > 0 ? metricNumber(steps[index - 1].group, steps[index - 1].key) : undefined}
-                onDrilldown={m && DRILL_METRICS.has(m.key) ? () => props.onDrilldown(m) : undefined}
+                value={metricNumber(step.group, step.key)}
+                available={Boolean(m?.available)}
+                onDrilldown={m && DRILL_METRICS.has(m.key) && m.available ? () => props.onDrilldown(m) : undefined}
               />
             );
           })}
         </div>
       </section>
-      <MetricSection title="Conversion rates" group={props.metrics.conversion} onDrilldown={props.onDrilldown} />
+      <section class="space-y-2">
+        <h3 class="text-lg font-semibold">Denominator-aligned operational rates</h3>
+        <p class="text-xs text-base-content/60">Each rate below exposes its own numerator, denominator, and minimum sample threshold. Values are never artificially capped at 100%.</p>
+        <MetricGrid group={props.metrics.conversion} onDrilldown={props.onDrilldown} />
+      </section>
     </div>
   );
 }
@@ -533,18 +691,35 @@ function DispositionsView(props: { metrics: MetricGroups; onDrilldown: (m: Metri
   return (
     <div class="space-y-6">
       <Alert variant="info">
-        A signed assignment agreement is a disposition milestone; only a completed closing is a closed deal. Purchase price is acquisition contract value, not revenue. Unknown financial inputs remain unknown.
+        A signed assignment agreement is a disposition milestone; only a completed closing is a closed deal. Purchase price is acquisition contract value, not revenue. Unknown financial inputs remain unknown with completeness indicators.
       </Alert>
-      <MetricSection title="Dispositions funnel" group={props.metrics.dispositions} onDrilldown={props.onDrilldown} />
-      <MetricSection title="Financial results" group={props.metrics.results} onDrilldown={props.onDrilldown} keys={[
-        'actual_assignment_fee_cents', 'expected_assignment_fee_cents',
-        'buyer_assignment_price_cents', 'funds_received_cents',
-        'outstanding_receivables_cents', 'deal_gross_profit_cents',
-        'avg_days_contract_to_assignment', 'avg_days_contract_to_close',
-      ]} />
-      <MetricSection title="Conversion" group={props.metrics.conversion} onDrilldown={props.onDrilldown} keys={[
-        'buyer_qualification_rate', 'offer_to_assignment_rate', 'assignment_to_close_rate',
-      ]} />
+      <section class="space-y-2">
+        <h3 class="text-lg font-semibold">Dispositions activity & milestones</h3>
+        <p class="text-xs text-base-content/60">Period counts by event date; an unsuccessful buyer pursuit is not a fell-through deal or completed disposition.</p>
+        <MetricGrid group={props.metrics.dispositions} onDrilldown={props.onDrilldown} />
+      </section>
+      <section class="space-y-2">
+        <h3 class="text-lg font-semibold">Financial results</h3>
+        <p class="text-xs text-base-content/60">Actual receipts are reported by receipt date on the Performance/Dashboard period filters; expected/actual fees, outstanding amounts, and gross profit preserve unknown vs known/completeness.</p>
+        <MetricGrid
+          group={props.metrics.results}
+          onDrilldown={props.onDrilldown}
+          keys={[
+            'actual_assignment_fee_cents', 'expected_assignment_fee_cents',
+            'buyer_assignment_price_cents', 'funds_received_cents',
+            'outstanding_receivables_cents', 'deal_gross_profit_cents',
+            'avg_days_contract_to_assignment', 'avg_days_contract_to_close',
+          ]}
+        />
+      </section>
+      <section class="space-y-2">
+        <h3 class="text-lg font-semibold">Conversion rates</h3>
+        <MetricGrid
+          group={props.metrics.conversion}
+          onDrilldown={props.onDrilldown}
+          keys={['buyer_qualification_rate', 'offer_to_assignment_rate', 'assignment_to_close_rate']}
+        />
+      </section>
     </div>
   );
 }
@@ -556,7 +731,7 @@ function RelationshipsView(props: { data: PerformanceResponse; onDrilldown: (m: 
       <MetricSection title="Organization / team relationship development" group={agg.relationships} onDrilldown={props.onDrilldown} />
       <DataTable framed head={<><th>Employee</th><th class="text-right">New established</th><th class="text-right">Nurture → Active</th><th class="text-right">Reactivated</th><th class="text-right">Meaningful interactions</th><th class="text-right">Recent meaningful</th><th class="text-right">Overdue check-ins</th><th class="text-right">Check-in adherence</th></>}>
         {props.data.people.map((p) => {
-          const rel = p.metrics.relationships;
+          const rel = p.metrics?.relationships ?? {};
           const adm = metricValue(rel, 'relationship_checkin_adherence_rate');
           return (
             <tr key={p.operator_id}>
@@ -566,7 +741,7 @@ function RelationshipsView(props: { data: PerformanceResponse; onDrilldown: (m: 
               <td class="text-right">{metricNumber(rel, 'relationships_reactivated')}</td>
               <td class="text-right">{metricNumber(rel, 'relationship_meaningful_interactions')}</td>
               <td class="text-right">{metricNumber(rel, 'relationships_recent_meaningful')}</td>
-              <td class="text-right">{metricNumber(p.metrics.workload, 'overdue_relationship_maintenance')}</td>
+              <td class="text-right">{metricNumber(p.metrics?.workload, 'overdue_relationship_maintenance')}</td>
               <td class="text-right">{adm ? metricValueText(adm) : '—'}</td>
             </tr>
           );
@@ -585,7 +760,7 @@ function WorkloadView(props: { data: PerformanceResponse }) {
       </Alert>
       <DataTable framed head={<><th>Employee</th><th class="text-right">Active assigned</th><th class="text-right">Unworked past threshold</th><th class="text-right">Oldest unworked</th><th class="text-right">Worked · needs decision</th><th class="text-right">Overdue commitments</th><th class="text-right">Overdue events</th><th class="text-right">SMS responses overdue</th><th class="text-right">SMS commitments overdue</th><th class="text-right">Parked due</th><th class="text-right">Overdue check-ins</th></>}>
         {props.data.people.map((p) => {
-          const w = p.metrics.workload;
+          const w = p.metrics?.workload ?? {};
           return (
             <tr key={p.operator_id}>
               <td class="font-medium">{p.name}{!p.is_active && <span class="text-xs text-base-content/50"> (inactive)</span>}</td>
@@ -749,6 +924,37 @@ function CampaignsView(props: {
           </SelectInput>
         </FormField>
       </div>
+      <section class="space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="text-base font-semibold">Cohort-lifetime financial results</h3>
+          <Badge variant="outline" size="sm" data-testid="campaign-financial-basis">{c.financial_basis || 'cohort_lifetime_to_date'}</Badge>
+        </div>
+        <p class="text-xs text-base-content/60">{c.financial_period_note || 'Reporting-period financial transactions are reported on Performance/Dashboard.'}</p>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {([
+            ['Expected assignment fee', c.summary.expected_assignment_fee, c.summary.financial_completeness?.expected_assignment_fee],
+            ['Actual assignment fee', c.summary.actual_assignment_fee, c.summary.financial_completeness?.actual_assignment_fee],
+            ['Funds received', c.summary.funds_received, c.summary.financial_completeness?.funds_received],
+          ] as const).map(([label, value, meta]) => (
+            <div key={label} class="card bg-base-100 border border-base-300 p-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-base-content/70">{label}</span>
+                {meta && (
+                  <Badge variant={meta.completeness === 'unknown' ? 'warning' : meta.completeness === 'partial' ? 'warning' : meta.completeness === 'complete' ? 'success' : 'outline'} size="xs">
+                    {meta.completeness === 'partial' ? `Partial (${meta.known_count} known / ${meta.unknown_count} unknown)` : meta.completeness === 'unknown' ? 'Unknown' : meta.completeness === 'complete' ? 'Complete' : 'Not applicable'}
+                  </Badge>
+                )}
+              </div>
+              <div class="text-xl font-bold mt-1">
+                {value === null || value === undefined ? 'Unknown' : formatCurrency(value)}
+              </div>
+              {meta && meta.unknown_count > 0 && meta.known_count > 0 && (
+                <div class="text-xs text-base-content/50 mt-1">{meta.known_count} known, {meta.unknown_count} unknown deal(s)</div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
       <ul class="list-disc pl-5 text-xs text-base-content/60 space-y-1">
         {c.notes.map((note) => <li key={note}>{note}</li>)}
       </ul>
@@ -936,11 +1142,13 @@ export interface PerformancePresenterProps {
   setStartDate: (v: string) => void;
   endDate: string;
   setEndDate: (v: string) => void;
-  selectedOperatorId: string;
-  setSelectedOperatorId: (v: string) => void;
   tab: PerformanceTab;
   setTab: (t: PerformanceTab) => void;
   data: PerformanceResponse | null;
+  operatorDetail: PerformancePerson | null;
+  operatorDetailLoading: boolean;
+  loadOperatorDetail: (operatorId: string) => void;
+  clearOperatorDetail: () => void;
   registry: RegistryResponse | null;
   campaigns: CampaignsResponse | null;
   cohorts: CohortsResponse | null;
@@ -989,19 +1197,19 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
 
   useEffect(() => {
     if (!tabs.some((t) => t.key === props.tab)) {
-      props.setTab('personal');
+      props.setTab(isAdmin ? 'company' : isManager ? 'team' : 'personal');
     }
-  }, [tabs, props.tab]);
+  }, [tabs, props.tab, isAdmin, isManager]);
 
-  if (props.isLoading && !data) return <LoadingBlock />;
-  if (props.error && !data) return <Alert variant="error">{props.error}</Alert>;
-  if (!data) return <EmptyState>No performance response was returned for this scope.</EmptyState>;
-
-  const personal = data.my_scorecard
-    ?? data.people.find((p) => p.operator_id === selfId)
-    ?? data.people[0]
-    ?? null;
-  const aggregateMetrics = (isAdmin && data.company?.metrics) || data.team?.metrics || data.aggregate.metrics;
+  const personal = data
+    ? (data.my_scorecard
+      ?? data.people.find((p) => p.operator_id === selfId)
+      ?? data.people[0]
+      ?? null)
+    : null;
+  const aggregateMetrics = data
+    ? ((isAdmin && data.company?.metrics) || data.team?.metrics || data.aggregate.metrics)
+    : null;
 
   const handleDrilldown = (metric: MetricValue, operatorId?: string) => props.openDrilldown(metric, operatorId);
 
@@ -1018,8 +1226,13 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
               setStartDate={props.setStartDate}
               endDate={props.endDate}
               setEndDate={props.setEndDate}
-              periodInfo={data.period}
+              periodInfo={data?.period}
             />
+            {data?.generated_at && (
+              <span class="text-xs text-base-content/50 pb-2" data-testid="performance-freshness">
+                Updated {formatDateTimeShort(data.generated_at)}
+              </span>
+            )}
             <Button size="sm" variant="ghost" onClick={props.refresh}>Refresh</Button>
           </div>
         }
@@ -1041,17 +1254,30 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
         ))}
       </div>
 
-      {props.tab === 'personal' && (
+      {!data && props.tab !== 'campaigns' && props.tab !== 'cohorts' && (
+        props.isLoading
+          ? <LoadingBlock />
+          : <EmptyState>No performance response was returned for this scope.</EmptyState>
+      )}
+
+      {data && props.tab === 'personal' && (
         personal
           ? <PersonSnapshot person={personal} onDrilldown={handleDrilldown} />
           : <EmptyState>No performance record was found for your employee profile.</EmptyState>
       )}
 
-      {props.tab === 'team' && (isManager || isAdmin) && (
-        <TeamView people={data.people} onDrilldown={handleDrilldown} />
+      {data && props.tab === 'team' && (isManager || isAdmin) && (
+        <TeamView
+          people={data.people}
+          onDrilldown={handleDrilldown}
+          operatorDetail={props.operatorDetail}
+          operatorDetailLoading={props.operatorDetailLoading}
+          onLoadOperatorDetail={props.loadOperatorDetail}
+          onClearOperatorDetail={props.clearOperatorDetail}
+        />
       )}
 
-      {props.tab === 'company' && isAdmin && (
+      {data && props.tab === 'company' && isAdmin && (
         <div class="space-y-6">
           <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Visible employees</div><div class="stat-value text-xl">{data.people.length}</div></div>
@@ -1064,15 +1290,15 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
         </div>
       )}
 
-      {props.tab === 'acquisition' && (isManager || isAdmin) && (
+      {data && props.tab === 'acquisition' && (isManager || isAdmin) && aggregateMetrics && (
         <AcquisitionFunnel metrics={aggregateMetrics} onDrilldown={handleDrilldown} />
       )}
 
-      {props.tab === 'dispositions' && (isManager || isAdmin) && (
+      {data && props.tab === 'dispositions' && (isManager || isAdmin) && aggregateMetrics && (
         <DispositionsView metrics={aggregateMetrics} onDrilldown={handleDrilldown} />
       )}
 
-      {props.tab === 'relationships' && (isManager || isAdmin) && (
+      {data && props.tab === 'relationships' && (isManager || isAdmin) && (
         <RelationshipsView data={data} onDrilldown={handleDrilldown} />
       )}
 
@@ -1094,9 +1320,9 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
         />
       )}
 
-      {props.tab === 'workload' && <WorkloadView data={data} />}
+      {data && props.tab === 'workload' && <WorkloadView data={data} />}
 
-      {props.tab === 'data_quality' && (isManager || isAdmin) && (
+      {data && props.tab === 'data_quality' && (isManager || isAdmin) && (
         <DataQualityView
           data={data}
           isAdmin={isAdmin}
