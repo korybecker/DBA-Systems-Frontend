@@ -556,21 +556,30 @@ export function BuyersPresenter({
     }
   }
   const adHocQuery = adHocParams.toString();
+  const buyerOwnerIsRepresentative =
+    !!representativeFilter &&
+    !representativeFilter.startsWith('__') &&
+    representatives.some((r) => r.id === representativeFilter);
   const ownerQueueQuery =
     representativeFilter === '__mine'
       ? 'mode=mine'
-      : representativeFilter && !representativeFilter.startsWith('__')
+      : buyerOwnerIsRepresentative
         ? `mode=owner&owner=${encodeURIComponent(representativeFilter)}`
-        : 'mode=shared';
+        : representativeFilter === '__inactive'
+          ? ''
+          : 'mode=shared';
+  const inactiveBuyerOwnerView = representativeFilter === '__inactive';
 
   const dialerHref =
-    activeListId && buyers.length > 0
-      ? `/dialer/${activeListId}?type=buyer&${ownerQueueQuery}${
-          marketFilter ? `&market=${encodeURIComponent(marketFilter)}` : ''
-        }`
-      : !activeListId && hasActiveFilters && buyers.length > 0
-        ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=buyer&${ownerQueueQuery}${adHocQuery ? `&${adHocQuery}` : ''}`
-        : null;
+    inactiveBuyerOwnerView
+      ? null
+      : activeListId && buyers.length > 0
+        ? `/dialer/${activeListId}?type=buyer&${ownerQueueQuery}${
+            marketFilter ? `&market=${encodeURIComponent(marketFilter)}` : ''
+          }`
+        : !activeListId && hasActiveFilters && buyers.length > 0
+          ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=buyer&${ownerQueueQuery}${adHocQuery ? `&${adHocQuery}` : ''}`
+          : null;
 
   const detailsListName = detailsBuyer?.list_id
     ? (BUYER_SYSTEM_LISTS[detailsBuyer.list_id] ??

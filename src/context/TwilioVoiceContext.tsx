@@ -723,6 +723,13 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         options.callbackObligationId || null,
         phoneNumber,
         mockDialMode === 'direct' ? 'direct' : mockDialMode === 'adhoc' ? 'adhoc' : 'queue',
+        options.callbackObligationId
+          ? undefined
+          : {
+              queue_mode: options.queueMode || null,
+              queue_owner_operator_id: options.queueOwnerOperatorId || null,
+              queue_list_id: options.queueListId || null,
+            },
       )
         .then(({ call_sid }) => {
           mockCallSidRef.current = call_sid;
@@ -774,9 +781,13 @@ export function TwilioVoiceProvider({ children }: { children: ComponentChildren 
         ...(options.role && { role: options.role }),
         // Phase 2D: explicit context so direct calls never get queue mechanics.
         dial_mode: options.dialMode || 'direct',
-        ...(options.callbackObligationId && {
-          callback_obligation_id: options.callbackObligationId,
-        }),
+        ...(options.callbackObligationId
+          ? { callback_obligation_id: options.callbackObligationId }
+          : {
+              ...(options.queueMode && { queue_mode: options.queueMode }),
+              ...(options.queueOwnerOperatorId && { queue_owner_operator_id: options.queueOwnerOperatorId }),
+              ...(options.queueListId && { queue_list_id: options.queueListId }),
+            }),
         ...(operator && { operator }),
       };
 

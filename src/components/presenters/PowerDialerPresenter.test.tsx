@@ -512,3 +512,129 @@ describe('PowerDialerPresenter demo mode', () => {
     expect(screen.getByRole('button', { name: 'Follow-up' })).toBeInTheDocument();
   });
 });
+
+
+describe('PowerDialerPresenter empty queue states (Phase 2E corrections)', () => {
+  const queueProps = {
+    currentLead: null,
+    queueLength: 0,
+    queueEligibility: {
+      entity_type: 'agent',
+      mode: 'shared',
+      list_id: 'ascending-list',
+      ad_hoc: false,
+      scope_total: 2,
+      eligible_count: 0,
+      eligible_available_count: 0,
+      excluded: { assigned_to_representative: 2 },
+      dominant_reason: 'assigned_to_representative',
+      dominant_reason_label: 'assigned to another representative',
+      reason_labels: { assigned_to_representative: 'assigned to another representative' },
+    },
+    queueMode: 'shared',
+    ownerName: null,
+    onQueueModeChange: vi.fn(),
+    showQueueModeControls: true,
+    canCoverOtherQueues: true,
+    queueOperators: [{ id: 'op-1', username: 'rep', display_name: 'Rep One', role: 'employee', manager_id: null }],
+    ownerQueueOperatorId: null,
+    onOwnerQueueChange: vi.fn(),
+    isAgentList: true,
+    campaignLists: [
+      { id: 'phase1-qa-nashville-directory', name: 'QA Phase 1: Nashville Directory', list_type: 'AGENT', created_at: '2026-01-01T00:00:00Z' },
+      { id: 'phase2e-qa-directory-mixed', name: 'QA Phase 2E Synthetic Directory (Mixed Eligibility)', list_type: 'AGENT', created_at: '2026-01-01T00:00:00Z' },
+    ],
+    currentListId: 'phase1-qa-nashville-directory',
+    onRetry: vi.fn(),
+  };
+
+  it('keeps toolbar/navigation and explains no eligible agents in Shared Queue', () => {
+    const props: any = baseProps(queueProps);
+    render(<PowerDialerPresenter {...(props as any)} />);
+    expect(screen.getByTestId('power-dialer-presenter')).toHaveAttribute('data-queue-state', 'no-eligible');
+    expect(screen.getByTestId('dialer-empty-title')).toHaveTextContent('Agents Power Dialer');
+    expect(screen.getByTestId('dialer-empty-heading')).toHaveTextContent('No eligible agents in Shared Queue');
+    expect(screen.getByTestId('dialer-empty-message')).toHaveTextContent('This campaign contains 2 agents');
+    expect(screen.getByTestId('dialer-empty-exclusions')).toHaveTextContent('assigned to another representative');
+    expect(screen.getByTestId('dialer-empty-guidance')).toHaveTextContent('Shared Queue only includes unassigned cold relationships');
+    expect(screen.getByTestId('dialer-queue-mode-select')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-empty-campaign-select')).toBeInTheDocument();
+    expect((screen.getByTestId('dialer-empty-campaign-select') as HTMLSelectElement).value).toBe('phase1-qa-nashville-directory');
+    expect(screen.getByTestId('dialer-empty-back')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-empty-refresh')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-empty-counts')).toHaveTextContent('2 total in scope');
+    expect(screen.queryByText('No leads found for this list.')).toBeNull();
+    // No misleading progress bar/percent in an empty state.
+    expect(screen.queryByRole('progressbar')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('dialer-empty-back'));
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('dialer-empty-refresh'));
+    expect(props.onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByTestId('dialer-queue-mode-select'), { target: { value: 'mine' } });
+    expect(props.onQueueModeChange).toHaveBeenCalledWith('mine');
+  });
+
+  it('distinguishes an empty campaign, exhausted session, loading, and API failure', () => {
+    const { unmount } = render(
+      <PowerDialerPresenter {...(baseProps({
+        ...queueProps,
+        queueEligibility: { ...queueProps.queueEligibility, scope_total: 0, eligible_count: 0, excluded: {}, dominant_reason: null, dominant_reason_label: null },
+      }) as any)} />,
+    );
+    expect(screen.getByTestId('power-dialer-presenter')).toHaveAttribute('data-queue-state', 'empty-campaign');
+    expect(screen.getByTestId('dialer-empty-message')).toHaveTextContent('contains no agents');
+    unmount();
+
+    const exhausted = render(
+      <PowerDialerPresenter {...(baseProps({
+        ...queueProps, queueLength: 3, queueEligibility: null, queueMode: 'mine',
+      }) as any)} />,
+    );
+    expect(screen.getByTestId('power-dialer-presenter')).toHaveAttribute('data-queue-state', 'exhausted');
+    expect(screen.getByTestId('dialer-empty-message')).toHaveTextContent('worked through all 3 agents');
+    expect(screen.getByTestId('dialer-queue-mode-select')).toBeInTheDocument();
+    expect(screen.queryByText(/100%/)).toBeNull();
+    exhausted.unmount();
+
+    const loading = render(
+      <PowerDialerPresenter {...(baseProps({ ...queueProps, loading: true }) as any)} />,
+    );
+    expect(screen.getByTestId('dialer-empty-loading')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-queue-mode-select')).toBeInTheDocument();
+    loading.unmount();
+
+    const failure = render(
+      <PowerDialerPresenter {...(baseProps({
+        ...queueProps, queueError: 'Network timeout while loading queue',
+      }) as any)} />,
+    );
+    expect(screen.getByTestId('power-dialer-presenter')).toHaveAttribute('data-queue-state', 'error');
+    expect(screen.getByTestId('dialer-empty-error')).toHaveTextContent('Network timeout while loading queue');
+    expect(screen.getByTestId('dialer-retry-button')).toBeInTheDocument();
+    expect(screen.getByTestId('dialer-empty-back')).toBeInTheDocument();
+    failure.unmount();
+  });
+
+  it('uses buyer and seller-prospect terminology', () => {
+    const { unmount } = render(
+      <PowerDialerPresenter {...(baseProps({
+        ...queueProps, isAgentList: false, isBuyerEntity: true,
+        queueEligibility: { ...queueProps.queueEligibility, entity_type: 'buyer', scope_total: 1, excluded: { established_relationship: 1 }, reason_labels: { established_relationship: 'established relationships are not eligible for shared cold outreach' } },
+      }) as any)} />,
+    );
+    expect(screen.getByTestId('dialer-empty-heading')).toHaveTextContent('No eligible buyers in Shared Queue');
+    expect(screen.getByTestId('dialer-empty-message')).toHaveTextContent('This campaign contains 1 buyer');
+    expect(screen.getByTestId('dialer-empty-title')).toHaveTextContent('Buyers Power Dialer');
+    unmount();
+
+    render(
+      <PowerDialerPresenter {...(baseProps({
+        ...queueProps, isAgentList: false, isBuyerEntity: false,
+        queueEligibility: { ...queueProps.queueEligibility, entity_type: 'lead', scope_total: 1 },
+      }) as any)} />,
+    );
+    expect(screen.getByTestId('dialer-empty-heading')).toHaveTextContent('seller prospects');
+    expect(screen.getByTestId('dialer-empty-title')).toHaveTextContent('Prospects Power Dialer');
+  });
+});

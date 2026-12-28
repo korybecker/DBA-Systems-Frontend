@@ -8,7 +8,7 @@
 
 import type { ComponentChildren } from 'preact';
 import type { BuyerIntelligence, Lead } from '../../lib/types';
-import type { CampaignList } from '../../api/client';
+import type { CampaignList, DialerQueueEligibilityResponse } from '../../api/client';
 import type { CallStatus } from '../../context/TwilioVoiceContext.types';
 import { formatPrice } from '../../lib/format';
 import { buyerIntelligenceHighlights, buyerProviderLabel } from '../../hooks/useBuyers';
@@ -151,6 +151,13 @@ export interface PowerDialerPresenterProps {
    */
   onQualifyToLead?: () => void;
   onBack: () => void;
+  /** Phase 2E corrections: empty/error/exhausted queue chrome + eligibility info. */
+  onRetry?: () => void;
+  queueError?: string | null;
+  queueEligibility?: DialerQueueEligibilityResponse | null;
+  queueEligibilityLoading?: boolean;
+  skipNotice?: string | null;
+  onDismissSkipNotice?: () => void;
   onOpenFollowUpModal: (leadId: string) => void;
   onNoAnswer: (leadId: string) => void;
   onDead: (leadId: string) => void;
@@ -215,8 +222,10 @@ export interface PowerDialerPresenterProps {
   // ── Custom campaign list (agent lists only) ────────────────
   /** Custom agent lists offered by the picker (system lists filtered inside). */
   campaignLists?: CampaignList[];
-  /** The dialed agent's current list id. */
+  /** The dialed entity's current list id. */
   currentAgentListId?: string | null;
+  /** The URL-scoped queue/list id for the empty-state campaign selector. */
+  currentListId?: string | null;
   /** Move the dialed agent into a custom list. */
   onAssignCampaignList?: (listId: string, list?: CampaignList) => void | Promise<void>;
   /** Create a custom list and return it so the picker can select it. */
@@ -253,17 +262,253 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
     agentEmail, onAgentEmailChange, onSaveAgentEmail, isSavingEmail, emailSaveMessage,
     emailSaveError, isDirectoryAgent, agentPersonalPhone, onAgentPersonalPhoneChange,
     onSaveAgentPersonalPhone, isSavingPersonalPhone, personalPhoneSaveMessage,
-    personalPhoneSaveError, campaignLists, currentAgentListId, onAssignCampaignList,
+    personalPhoneSaveError, campaignLists, currentAgentListId, currentListId, onAssignCampaignList,
     onCreateCampaignList, showOfferTools = true, onSendDTMF, sentDigits, onClearSentDigits,
     isKeypadOpen, onToggleKeypad, buyerIntelligence = null, buyerProfile = null,
     onSaveBuyerQualification, onVerifyBuyer, buyBoxes = [], buyBoxesLoading = false, buyBoxesError = null, isSavingBuyBox = false, buyBoxActionError = null, onClearBuyBoxActionError,
-    onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false } = props;
+    onCreateBuyBox, onDeactivateBuyBox, onReactivateBuyBox, isDemo = false,
+    onRetry, queueError = null, queueEligibility = null, queueEligibilityLoading = false,
+    skipNotice = null, onDismissSkipNotice } = props;
 
   const isCallActive = ['dialing', 'ringing', 'connected'].includes(callStatus || '');
+  const entityTerms = isAgentList
+    ? { singular: 'agent', plural: 'agents', origin: 'Agents' }
+    : isBuyerEntity
+      ? { singular: 'buyer', plural: 'buyers', origin: 'Buyers' }
+      : { singular: 'seller prospect', plural: 'seller prospects', origin: 'Prospects' };
+  const queueScopeLabel = queueMode === 'mine'
+    ? 'My Queue'
+    : queueMode === 'owner'
+      ? (ownerName ? `${ownerName}'s queue` : 'Coverage queue')
+      : 'Shared Queue';
+
+  const renderQueueState = (kind: 'loading' | 'error' | 'exhausted' | 'empty') => {
+    const isExhausted = kind === 'exhausted';
+    const isLoading = kind === 'loading' || (kind === 'empty' && queueEligibilityLoading && !queueEligibility && !queueError);
+    const isError = kind === 'error' || (kind === 'empty' && !!queueError);
+    const eligibility = queueEligibility;
+    const excludedEntries = eligibility
+      ? Object.entries(eligibility.excluded || {}).sort((a, b) => b[1] - a[1])
+      : [];
+    const reasonLabels = eligibility?.reason_labels || {};
+    const eligible = eligibility?.eligible_count ?? 0;
+    const scopeTotal = eligibility?.scope_total ?? 0;
+    const available = eligibility?.eligible_available_count ?? 0;
+    const noEligible = !isError && !isExhausted && eligibility && scopeTotal > 0 && eligible === 0;
+    const exhaustedByEligibility = !isError && !isExhausted && eligibility && scopeTotal > 0 && eligible > 0 && available === 0;
+    const emptyCampaign = !isError && !isExhausted && eligibility && scopeTotal === 0;
+    let heading = `No ${entityTerms.plural} available`;
+    let lead = '';
+    let guidance = '';
+    if (isExhausted) {
+      heading = 'Queue complete for this session';
+      lead = `You have worked through all ${queueLength} ${entityTerms.plural} loaded in this session.`;
+      guidance = 'Refresh to look for newly eligible contacts or switch queues. Contacts remain in their original list/campaign for historical attribution; established relationships are never made dialable by expanding import campaigns.';
+    } else if (isError) {
+      heading = `Could not load this ${entityTerms.singular} queue`;
+      lead = queueError || 'The queue request failed. Your current filters and queue selection were preserved.';
+      guidance = 'Retry the request, switch to another queue, or return to the originating page.';
+    } else if (noEligible) {
+      heading = `No eligible ${entityTerms.plural} in ${queueScopeLabel}`;
+      lead = `This ${adHoc ? 'filtered queue' : 'campaign'} contains ${scopeTotal} ${scopeTotal === 1 ? entityTerms.singular : entityTerms.plural}, but none are currently eligible for ${queueScopeLabel}.`;
+      guidance = queueMode === 'shared'
+        ? 'Shared Queue only includes unassigned cold relationships. Owned or established relationships stay with their owner and should not be dialed by expanding the original import campaign. Try My Queue, Coverage (if authorized), another campaign, or refresh.'
+        : `No ${entityTerms.plural} in this scope currently meet all ownership, relationship, retry, DNC, commitment, and communication-hold rules. Refresh or try another queue.`;
+    } else if (exhaustedByEligibility) {
+      heading = `All eligible ${entityTerms.plural} already worked`;
+      lead = `${eligible} ${eligible === 1 ? entityTerms.singular + ' is' : entityTerms.plural + ' are'} eligible in ${queueScopeLabel}, but already processed in this session.`;
+      guidance = 'Refresh to check for newly eligible contacts or switch queues.';
+    } else if (emptyCampaign) {
+      heading = `No ${entityTerms.plural} in this ${adHoc ? 'queue' : 'campaign'}`;
+      lead = `This ${adHoc ? 'filtered queue' : 'campaign'} currently contains no ${entityTerms.plural}.`;
+      guidance = 'Choose another campaign or queue, clear or adjust filters, or refresh.';
+    } else if (!isLoading && !isError) {
+      heading = `No eligible ${entityTerms.plural} in ${queueScopeLabel}`;
+      lead = `There are no ${entityTerms.plural} available in this campaign or queue right now.`;
+      guidance = 'Refresh, switch queues, or return to the originating page.';
+    }
+
+    const queueState = isError ? 'error' : isLoading ? 'loading' : isExhausted || exhaustedByEligibility ? 'exhausted' : noEligible ? 'no-eligible' : emptyCampaign ? 'empty-campaign' : 'empty';
+    return (
+      <div class="space-y-3" data-testid="power-dialer-presenter" data-queue-state={queueState}>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <Button variant="neutral" outline size="sm" onClick={onBack} data-testid="dialer-empty-back">
+              ← Back to {entityTerms.origin}
+            </Button>
+            <h1 class="text-lg font-bold m-0" data-testid="dialer-empty-title">{entityTerms.origin} Power Dialer</h1>
+            <Badge variant="outline" size="sm">{queueScopeLabel}</Badge>
+            {isExhausted && <Badge variant="info" size="sm">Session complete · {queueLength} processed</Badge>}
+          </div>
+          <Button
+            variant="primary"
+            outline
+            size="sm"
+            onClick={() => onRetry?.()}
+            loading={isLoading || queueEligibilityLoading}
+            disabled={!onRetry}
+            data-testid={isError ? 'dialer-retry-button' : 'dialer-empty-refresh'}
+          >
+            {isError ? 'Retry' : 'Refresh queue'}
+          </Button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 rounded-box border border-base-300 bg-base-100 px-3 py-2" data-testid="dialer-empty-toolbar">
+          {campaignLists && campaignLists.length > 0 && (
+            <div class="flex items-center gap-2 min-w-0" data-testid="dialer-empty-campaign-selector">
+              <span class="text-xs uppercase tracking-wider text-base-content/50">List</span>
+              <select
+                class="select select-bordered select-xs max-w-[18rem]"
+                aria-label="Campaign or list"
+                data-testid="dialer-empty-campaign-select"
+                value={currentListId && campaignLists.some((l) => l.id === currentListId) ? currentListId : ''}
+                onChange={(e: any) => {
+                  const nextId = e.currentTarget.value;
+                  if (!nextId) return;
+                  const params = new URLSearchParams();
+                  params.set('type', isAgentList ? 'agent' : isBuyerEntity ? 'buyer' : 'prospect');
+                  params.set('mode', queueMode);
+                  if (queueMode === 'owner' && ownerQueueOperatorId) {
+                    params.set('owner', ownerQueueOperatorId);
+                  }
+                  window.location.href = `/dialer/${encodeURIComponent(nextId)}?${params.toString()}`;
+                }}
+              >
+                <option value="">Select campaign/list…</option>
+                {campaignLists.map((l) => (
+                  <option key={l.id} value={l.id}>{l.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {isAgentList && campaignLists && campaignLists.length > 0 && !currentListId && (
+            <span class="text-xs text-base-content/60" data-testid="dialer-empty-campaign-hint">
+              {campaignLists.length} lists available
+            </span>
+          )}
+          {showQueueModeControls && onQueueModeChange && (
+            <div class="flex flex-wrap items-center gap-2" data-testid="dialer-queue-mode">
+              <span class="text-xs uppercase tracking-wider text-base-content/50">Queue</span>
+              <select
+                class="select select-bordered select-xs"
+                aria-label="Dialer queue mode"
+                data-testid="dialer-queue-mode-select"
+                value={queueMode}
+                onChange={(e: any) => onQueueModeChange(e.currentTarget.value as 'shared' | 'mine' | 'owner')}
+              >
+                <option value="shared">Shared Queue</option>
+                <option value="mine">My Queue</option>
+                {canCoverOtherQueues && <option value="owner">Cover Representative…</option>}
+              </select>
+              {queueMode === 'owner' && (
+                <select
+                  class="select select-bordered select-xs"
+                  aria-label="Representative queue to cover"
+                  data-testid="dialer-owner-queue-select"
+                  value={ownerQueueOperatorId ?? ''}
+                  onChange={(e: any) => onOwnerQueueChange?.(e.currentTarget.value || null)}
+                >
+                  <option value="">Select representative…</option>
+                  {queueOperators.map((op) => (
+                    <option key={op.id} value={op.id}>
+                      {op.display_name || op.username || op.id}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span class="text-xs text-base-content/60" data-testid="dialer-owner-indicator">
+                Owner: {ownerName || 'Unassigned'}
+              </span>
+            </div>
+          )}
+          {showQueueModeControls && (
+            <span class="text-[11px] text-base-content/50">
+              Shared Queue excludes representatives' established/owned relationships.
+            </span>
+          )}
+        </div>
+
+        {skipNotice && (
+          <Alert variant="warning" icon={false} className="text-sm" role="status" testId="dialer-skip-notice">
+            <span class="inline-flex items-center gap-2 flex-wrap">
+              {skipNotice}
+              <button type="button" class="btn btn-ghost btn-xs" onClick={onDismissSkipNotice} aria-label="Dismiss">✕</button>
+            </span>
+          </Alert>
+        )}
+
+        <Card class="shadow border border-base-300" testId="dialer-empty-card">
+          <CardBody class="gap-3 p-5">
+            {isLoading ? (
+              <LoadingBlock testId="dialer-empty-loading" />
+            ) : (
+              <>
+                <CardTitle size="base">
+                  <span data-testid="dialer-empty-heading">{heading}</span>
+                </CardTitle>
+                {isError ? (
+                  <Alert variant="error" role="alert" testId="dialer-empty-error">{lead}</Alert>
+                ) : (
+                  <p class="text-sm text-base-content/80" data-testid="dialer-empty-message">{lead}</p>
+                )}
+                {noEligible && excludedEntries.length > 0 && (
+                  <div class="rounded-box bg-base-200/60 border border-base-300 p-3" data-testid="dialer-empty-exclusions">
+                    <div class="text-xs font-semibold uppercase tracking-wide text-base-content/50 mb-1">
+                      Why contacts are not eligible
+                    </div>
+                    <ul class="text-sm space-y-0.5">
+                      {excludedEntries.map(([reason, count]) => (
+                        <li key={reason}>• {count} {count === 1 ? 'contact' : 'contacts'}: {reasonLabels[reason] || reason}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {eligibility && noEligible && (
+                  <div class="text-xs text-base-content/55" data-testid="dialer-empty-counts">
+                    {eligibility.scope_total} total in scope · {eligibility.eligible_count} eligible · {eligibility.eligible_available_count} available in this session
+                  </div>
+                )}
+                {guidance && (
+                  <p class="text-xs text-base-content/65" data-testid="dialer-empty-guidance">{guidance}</p>
+                )}
+                <div class="flex flex-wrap gap-2">
+                  {isError && (
+                    <Button variant="primary" onClick={() => onRetry?.()} data-testid="dialer-empty-retry-primary">
+                      Retry
+                    </Button>
+                  )}
+                  {!isExhausted && (
+                    <Button variant="ghost" outline onClick={() => onRetry?.()} data-testid="dialer-empty-refresh-secondary">
+                      Refresh
+                    </Button>
+                  )}
+                  <Button variant="ghost" onClick={onBack} data-testid="dialer-empty-back-primary">
+                    Back to {entityTerms.origin}
+                  </Button>
+                </div>
+              </>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+    );
+  };
 
   // ── Loading State ──────────────────────────────────────────
   if (loading) {
-    return <LoadingBlock testId="power-dialer-presenter" />;
+    return renderQueueState('loading');
+  }
+  if (queueError) {
+    return renderQueueState('error');
+  }
+  if (!currentLead && queueLength > 0) {
+    if (hasMorePages || isLoadingMore) {
+      return renderQueueState('loading');
+    }
+    return renderQueueState('exhausted');
+  }
+  if (!currentLead) {
+    return renderQueueState('empty');
   }
 
   // ── List Complete (queue exhausted) ────────────────────────
@@ -480,6 +725,15 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
       {isDemo && (
         <Alert variant="warning" icon={false} className="text-sm" role="status" testId="dialer-demo-notice">
           Calling is disabled in the demo account. You can still review sample contacts and log dispositions.
+        </Alert>
+      )}
+
+      {skipNotice && (
+        <Alert variant="warning" icon={false} className="text-sm" role="status" testId="dialer-skip-notice">
+          <span class="inline-flex items-center gap-2 flex-wrap">
+            {skipNotice}
+            <button type="button" class="btn btn-ghost btn-xs" onClick={onDismissSkipNotice} aria-label="Dismiss">✕</button>
+          </span>
         </Alert>
       )}
 

@@ -27,6 +27,7 @@ import {
   apiResolveSmsObligation,
   apiRetrySmsMessage,
   apiScheduleSmsCommitment,
+  apiSearchSmsContacts,
   apiSendSms,
   apiSendSmsBatch,
   apiSendSmsConversationMessage,
@@ -37,6 +38,7 @@ import {
   type SmsConversationContextResponse,
   type SmsEntityKind,
   type SmsMessage,
+  type SmsContactSearchItem,
   type SmsResponseSettings,
   type SmsWorkspaceConversation,
   type SmsWorkspaceCounts,
@@ -247,6 +249,10 @@ export interface UseMessagesWorkspaceResult {
   addNote: (body: string) => Promise<void>;
   logMeaningful: (notes?: string) => Promise<void>;
   associateContact: (body: Parameters<typeof apiAssociateSmsConversation>[1]) => Promise<void>;
+  searchAssociationContacts: (
+    query: string,
+    kind?: 'prospect' | 'agent' | 'buyer',
+  ) => Promise<SmsContactSearchItem[]>;
   detachContact: (reason?: string) => Promise<void>;
   classifyConversation: (body: Parameters<typeof apiClassifySmsConversation>[1]) => Promise<void>;
   applyDnc: (notes?: string) => Promise<void>;
@@ -811,6 +817,23 @@ export function useMessagesWorkspace(): UseMessagesWorkspaceResult {
     }
   }, [runMutation, persistQuery]);
 
+  const searchAssociationContacts = useCallback(async (
+    query: string,
+    kind?: 'prospect' | 'agent' | 'buyer',
+  ): Promise<SmsContactSearchItem[]> => {
+    try {
+      const result = await apiSearchSmsContacts({
+        q: query.trim() || undefined,
+        kind: kind || undefined,
+        conversation_id: selectedIdRef.current || undefined,
+        limit: 20,
+      });
+      return result.items || [];
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('Failed to search contacts.');
+    }
+  }, []);
+
   const detachContact = useCallback(async (reason?: string) => {
     const id = selectedIdRef.current;
     if (!id) return;
@@ -899,6 +922,7 @@ export function useMessagesWorkspace(): UseMessagesWorkspaceResult {
     addNote,
     logMeaningful,
     associateContact,
+    searchAssociationContacts,
     detachContact,
     classifyConversation,
     applyDnc,

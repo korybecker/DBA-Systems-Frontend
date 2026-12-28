@@ -1779,6 +1779,7 @@ export async function apiPostMockCall(
   callbackObligationId: string | null = null,
   toNumber: string | null = null,
   dialMode: 'queue' | 'adhoc' | 'direct' = 'queue',
+  queueContext?: DialerQueueContext,
 ): Promise<{
   call_sid: string;
   id: string;
@@ -1797,6 +1798,9 @@ export async function apiPostMockCall(
     callback_obligation_id: callbackObligationId,
     to_number: toNumber,
     dial_mode: dialMode,
+    ...(queueContext?.queue_mode ? { queue_mode: queueContext.queue_mode } : {}),
+    ...(queueContext?.queue_owner_operator_id ? { queue_owner_operator_id: queueContext.queue_owner_operator_id } : {}),
+    ...(queueContext?.queue_list_id ? { queue_list_id: queueContext.queue_list_id } : {}),
   });
 }
 
@@ -2363,6 +2367,58 @@ export async function apiAcquireNextDialerContact(
     '/api/dialer/queue/next',
     params,
     'Failed to load the next contact.',
+  );
+}
+
+export interface DialerQueueEligibilityResponse {
+  entity_type: DialerQueueEntityType;
+  mode: DialerQueueMode;
+  list_id: string | null;
+  ad_hoc: boolean;
+  scope_total: number;
+  eligible_count: number;
+  eligible_available_count: number;
+  excluded: Record<string, number>;
+  dominant_reason: string | null;
+  dominant_reason_label: string | null;
+  reason_labels: Record<string, string>;
+}
+
+export interface DialerQueueContext {
+  queue_mode?: DialerQueueMode | null;
+  queue_owner_operator_id?: string | null;
+  queue_list_id?: string | null;
+}
+
+export interface CampaignDispatchCheckResponse {
+  allowed: boolean;
+  reason: string | null;
+  detail: string | null;
+}
+
+export async function apiGetDialerQueueEligibility(
+  params: DialerQueueNextParams,
+): Promise<DialerQueueEligibilityResponse> {
+  return postWithProblemDetail<DialerQueueEligibilityResponse>(
+    '/api/dialer/queue/eligibility',
+    params,
+    'Failed to load queue eligibility.',
+  );
+}
+
+export async function apiCheckCampaignDispatch(body: {
+  entity_type: DialerQueueEntityType;
+  entity_id: string;
+  dial_mode: 'queue' | 'adhoc' | 'direct';
+  queue_mode?: DialerQueueMode | null;
+  queue_owner_operator_id?: string | null;
+  queue_list_id?: string | null;
+  to_number?: string | null;
+}): Promise<CampaignDispatchCheckResponse> {
+  return postWithProblemDetail<CampaignDispatchCheckResponse>(
+    '/api/dialer/dispatch-check',
+    body,
+    'Failed to validate contact eligibility.',
   );
 }
 
@@ -4743,6 +4799,61 @@ export async function apiAddSmsConversationNote(
     `/api/sms/conversations/${encodeURIComponent(conversationId)}/notes`,
     { body },
     'Failed to add internal note',
+  );
+}
+
+export interface SmsContactSearchItem {
+  entity_kind: 'prospect' | 'agent' | 'buyer';
+  entity_id: string;
+  name: string;
+  subtitle: string;
+  phone: string | null;
+  phones: Array<{ label: string; phone: string }>;
+  suggested?: boolean;
+  existing_conversation_id?: string | null;
+}
+
+export interface SmsContactSearchResponse {
+  items: SmsContactSearchItem[];
+  total: number;
+}
+
+export async function apiSearchSmsContacts(params: {
+  q?: string;
+  kind?: 'prospect' | 'agent' | 'buyer' | 'lead';
+  conversation_id?: string;
+  limit?: number;
+}): Promise<SmsContactSearchResponse> {
+  return get<SmsContactSearchResponse>(`/api/sms/contacts/search${toQuery(params)}`);
+}
+
+export interface SmsContactEvidenceMessage {
+  id: string;
+  conversation_id: string;
+  direction: 'inbound' | 'outbound';
+  body: string;
+  created_at: string;
+  operator_id?: string | null;
+  sender_operator_id?: string | null;
+  operator_name?: string | null;
+  status?: string | null;
+  classification?: string | null;
+  origin?: string | null;
+  from_phone?: string | null;
+  to_phone?: string | null;
+  company_number?: string | null;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+}
+
+export async function apiGetContactSmsEvidence(params: {
+  contact_type?: string | null;
+  contact_id?: string | null;
+  phone_key?: string | null;
+  limit?: number;
+}): Promise<{ items: SmsContactEvidenceMessage[] }> {
+  return get<{ items: SmsContactEvidenceMessage[] }>(
+    `/api/sms/contact-messages${toQuery(params)}`,
   );
 }
 

@@ -6,7 +6,9 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render } from '@testing-library/preact';
+import { fireEvent, render, waitFor } from '@testing-library/preact';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
 import { CallbackActionModals } from './CallbackActionModals';
 
 function localInputFromIso(iso: string): string {
@@ -127,5 +129,69 @@ describe('CallbackActionModals', () => {
       item,
       expect.objectContaining({ successful_contact: false }),
     );
+  });
+});
+
+
+describe('CallbackActionModals contact-scoped SMS evidence picker', () => {
+  it('loads contact SMS messages, selects evidence, and submits the message id', async () => {
+    const server = setupServer(
+      http.get('/api/sms/contact-messages', ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get('contact_type')).toBe('lead');
+        expect(url.searchParams.get('contact_id')).toBe('lead-1');
+        expect(url.searchParams.get('phone_key')).toBe('6155558401');
+        return HttpResponse.json({
+          items: [
+            {
+              id: 'msg-in-1', conversation_id: 'conv-1', direction: 'inbound',
+              body: 'Can you call me back?', created_at: '2026-12-28T14:00:00.000Z',
+              operator_name: null, status: 'sent', classification: 'human', origin: 'inbound',
+              from_phone: '+16155558401', to_phone: '+16155559000',
+              contact_name: 'Seller One', contact_phone: '+16155558401',
+            },
+            {
+              id: 'msg-out-1', conversation_id: 'conv-1', direction: 'outbound',
+              body: 'Calling you now.', created_at: '2026-12-28T14:05:00.000Z',
+              operator_name: 'Rep One', status: 'delivered', classification: null, origin: 'manual',
+              from_phone: '+16155559000', to_phone: '+16155558401',
+              contact_name: 'Seller One', contact_phone: '+16155558401',
+            },
+          ],
+        });
+      }),
+    );
+    server.listen({ onUnhandledRequest: 'error' });
+    try {
+      const item = { ...baseItem, state: 'needs_callback', scheduled_for: null };
+      const callbacks = makeCallbacks({
+        type: 'resolve', item, reschedule: false, successfulContact: false,
+      });
+      const { getByTestId, findByTestId, getByText } = render(
+        <CallbackActionModals callbacks={callbacks} candidates={[]} />,
+      );
+      // Manual supporting-message id input must not be shown for SMS evidence.
+      fireEvent.change(getByTestId('callback-resolve-source-type'), { target: { value: 'sms_message' } });
+      const msgButton = await findByTestId('callback-sms-evidence-msg-in-1');
+      expect(msgButton).toHaveTextContent('Inbound');
+      expect(msgButton).toHaveTextContent('Can you call me back?');
+      expect(getByTestId('callback-sms-evidence-msg-out-1')).toHaveTextContent('Outbound');
+      expect(getByTestId('callback-sms-evidence-msg-out-1')).toHaveTextContent('Rep One');
+      expect(getByTestId('callback-sms-evidence-msg-out-1')).toHaveTextContent('Calling you now.');
+      expect(getByText(/Contact:/)).toHaveTextContent('Seller One');
+      expect(document.querySelector('[data-testid="callback-resolve-source-id"]')).toBeNull();
+
+      fireEvent.click(getByTestId('callback-sms-evidence-msg-out-1'));
+      expect(getByTestId('callback-resolve-sms-selected')).toHaveTextContent('Outbound');
+      expect(getByTestId('callback-resolve-sms-selected')).toHaveTextContent('Rep One');
+      fireEvent.click(getByTestId('callback-modal-submit'));
+
+      await waitFor(() => expect(callbacks.resolve).toHaveBeenCalledTimes(1));
+      const payload = callbacks.resolve.mock.calls[0][1];
+      expect(payload.source_type).toBe('sms_message');
+      expect(payload.source_id).toBe('msg-out-1');
+    } finally {
+      server.close();
+    }
   });
 });
