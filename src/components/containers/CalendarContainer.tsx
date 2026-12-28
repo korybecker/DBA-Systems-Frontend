@@ -8,6 +8,7 @@
 import { CalendarPresenter } from '../presenters/CalendarPresenter';
 import { DayLeadsModal } from '../presenters/DayLeadsModal';
 import { AddEventModal, type EventOwnerType } from '../presenters/AddEventModal';
+import { EventCompletionModal } from '../presenters/EventCompletionModal';
 import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../../lib/auth';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
@@ -16,8 +17,9 @@ import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
 import { apiSearchAgents, apiSearchBuyers, apiSearchLeads } from '../../api/client';
 import { Alert } from '../ui';
 import { useLocation } from 'wouter-preact';
-import { useCallback } from 'preact/hooks';
+import { useCallback, useState } from 'preact/hooks';
 import type { CalendarDayItem } from '../../lib/types';
+import type { EventStatus } from '../../lib/types';
 
 export function CalendarContainer() {
   const [, navigate] = useLocation();
@@ -60,8 +62,25 @@ export function CalendarContainer() {
     handleFollowUpClose,
     handleDeleteEvent,
     handleSetEventStatus,
+    handleCompleteEvent,
     handleOfferSuccess,
   } = useCalendar();
+
+  const [completionTarget, setCompletionTarget] = useState<{ item: CalendarDayItem; status: 'Completed' | 'No Show' } | null>(null);
+  const [completionError, setCompletionError] = useState<string | null>(null);
+  const [completionSaving, setCompletionSaving] = useState(false);
+
+  const handleRequestStatus = useCallback((eventId: string, status: EventStatus) => {
+    if (status === 'Completed' || status === 'No Show') {
+      const item = selectedDayLeads.find((ev) => ev.id === eventId);
+      if (item) {
+        setCompletionError(null);
+        setCompletionTarget({ item, status });
+      }
+      return;
+    }
+    handleSetEventStatus(eventId, status);
+  }, [selectedDayLeads, handleSetEventStatus]);
 
   // Open the event's entity details: lead events go to the LeadDetail page
   // (/leads/:id); agent/buyer events deep-link to /agents?agent=<id> or
@@ -122,13 +141,42 @@ export function CalendarContainer() {
           onClose={onCloseDayModal}
           onReschedule={handleReschedule}
           onDeleteEvent={handleDeleteEvent}
-          onSetEventStatus={handleSetEventStatus}
+          onSetEventStatus={handleRequestStatus}
           onCancelRecurring={handleCancelRecurring}
           onSendOffer={setOfferTarget}
           onAddEvent={() => handleOpenAddEvent(selectedDayDate!)}
           onViewDetails={handleViewDetails}
           currentOperatorId={currentOperatorId}
           currentUsername={currentUsername}
+        />
+      )}
+
+      {completionTarget && (
+        <EventCompletionModal
+          item={completionTarget.item}
+          status={completionTarget.status}
+          assignees={orgOperators}
+          defaultConductorId={currentOperatorId}
+          saving={completionSaving}
+          error={completionError}
+          onClose={() => {
+            if (!completionSaving) {
+              setCompletionTarget(null);
+              setCompletionError(null);
+            }
+          }}
+          onConfirm={async (payload) => {
+            if (!completionTarget) return;
+            setCompletionSaving(true);
+            setCompletionError(null);
+            const err = await handleCompleteEvent(completionTarget.item.id, completionTarget.status, payload);
+            setCompletionSaving(false);
+            if (err) {
+              setCompletionError(err);
+            } else {
+              setCompletionTarget(null);
+            }
+          }}
         />
       )}
 

@@ -42,6 +42,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
       { href: '/calls', label: 'Calls', isActive: (loc) => loc.startsWith('/calls'), show: () => canAccessCalls.value },
       { href: '/messages', label: 'Messages', isActive: (loc) => loc.startsWith('/messages'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
+      { href: '/deals', label: 'Deals', isActive: (loc) => loc.startsWith('/deals'), show: () => canAccessProspects.value || canAccessBuyers.value },
       { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
       { href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing'), show: () => isAdmin.value },
     ],
@@ -51,7 +52,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Intelligence',
     items: [
       { href: '/dashboard', label: 'Dashboard', isActive: (loc) => loc === '/' || loc === '/dashboard' },
-      { href: '/analytics', label: 'Analytics', isActive: (loc) => loc.startsWith('/analytics') },
+      { href: '/analytics', label: 'Performance', isActive: (loc) => loc.startsWith('/analytics') || loc.startsWith('/performance') },
     ],
   },
   {
@@ -409,7 +410,9 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
       {/* Main Content Area — Phase 3 work/inventory pages use available desktop width */}
       <main
         class={`flex-grow p-4 lg:p-8 mx-auto w-full ${
-          location.startsWith('/work') || location.startsWith('/inventory')
+          location.startsWith('/work') || location.startsWith('/inventory') ||
+          location.startsWith('/analytics') || location.startsWith('/performance') ||
+          location.startsWith('/deals')
             ? 'max-w-[1800px]'
             : 'max-w-7xl'
         }`}

@@ -275,6 +275,11 @@ export interface CalendarDayItem {
   rescheduled_at?: string | null;
   reschedule_count?: number | null;
   no_show_at?: string | null;
+  conducted_by_operator_id?: string | null;
+  conducted_by_operator_name?: string | null;
+  no_show_by_operator_id?: string | null;
+  completion_evidence_type?: string | null;
+  completion_evidence_id?: string | null;
 }
 
 export interface CalendarResponse {

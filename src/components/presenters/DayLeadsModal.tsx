@@ -114,7 +114,9 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
             const isCompleted = status === 'Completed';
             const isCanceled = status === 'Canceled';
             const isNoShow = status === 'No Show';
-            const isAppointment = (item as any).event_purpose === 'appointment';
+            const purpose = item.event_purpose || 'follow_up';
+            const isAppointment = purpose === 'appointment';
+            const purposeLabel = isAppointment ? 'Appointment' : purpose === 'callback' ? 'Callback' : 'Follow-up';
             const isRecurring = item.recurrence_id != null;
             const isSeriesCanceled = isRecurring && item.recurrence_canceled_at != null;
 
@@ -250,6 +252,18 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                         Completed by {item.completed_by_operator_name}
                       </Badge>
                     )}
+                  </div>
+
+                  {/* Activity category — appointments, follow-ups and callbacks
+                      are explicitly distinct throughout Calendar. */}
+                  <div>
+                    <Badge
+                      variant={isAppointment ? 'primary' : purpose === 'callback' ? 'warning' : 'outline'}
+                      size="sm"
+                      testId={`event-purpose-${item.id}`}
+                    >
+                      {purposeLabel}
+                    </Badge>
                   </div>
 
                   {/* Buyer-specific info */}

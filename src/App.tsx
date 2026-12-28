@@ -45,6 +45,7 @@ import { PowerDialer } from './pages/PowerDialer';
 import { CalendarPage } from './pages/Calendar';
 import { Calls } from './pages/Calls';
 import { Analytics } from './pages/Analytics';
+import { Deals } from './pages/Deals';
 import { Trash } from './pages/Trash';
 import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
@@ -209,6 +210,10 @@ export function App() {
             {canAccessCalls.value ? <Calls /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/analytics"><Analytics /></Route>
+          <Route path="/performance"><Analytics /></Route>
+          <Route path="/deals">
+            {canAccessProspects.value || canAccessBuyers.value ? <Deals /> : <Redirect to="/dashboard" />}
+          </Route>
           <Route path="/documents"><Documents /></Route>
           {/* Trash mixes all three domains — visible with any scope; the page
               itself filters its sections by scope. */}

@@ -56,6 +56,7 @@ export interface FollowUpModalProps {
     notes: string,
     recurrence: RecurrenceConfig | null,
     assignedOperatorId: string | null,
+    purpose?: 'follow_up' | 'appointment' | 'callback',
   ) => void;
 }
 
@@ -75,6 +76,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
   const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
   const [formError, setFormError] = useState<string | null>(null);
   const [assigneeId, setAssigneeId] = useState<string>(defaultAssigneeId ?? '');
+  const [purpose, setPurpose] = useState<'follow_up' | 'appointment' | 'callback'>('follow_up');
 
   const selectedAssigneeId = editingEventId
     ? (initialAssigneeId ?? '')
@@ -99,6 +101,7 @@ export function FollowUpModal(props: FollowUpModalProps) {
     setRecurrence({ weekdays: [], times: {}, until: null });
     setFormError(null);
     setAssigneeId(editingEventId ? (initialAssigneeId ?? '') : (defaultAssigneeId ?? ''));
+    setPurpose('follow_up');
     dateValRef.current = initialDate;
     timeValRef.current = initialTime;
     notesValRef.current = initialNotes;
@@ -128,20 +131,36 @@ export function FollowUpModal(props: FollowUpModalProps) {
         setFormError('Select at least one weekday with a time for the recurring follow-up.');
         return;
       }
-      onSchedule(
-        leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, recurrence,
-        editingEventId ? null : (selectedAssigneeId || null),
-      );
+      const baseArgs: [
+        string | null, string | null, string | null, string, string,
+        RecurrenceConfig | null, string | null,
+      ] = [
+        leadId || null, agentId || null, buyerId || null, followUpAt,
+        finalNotes, recurrence, editingEventId ? null : (selectedAssigneeId || null),
+      ];
+      if (!editingEventId && purpose !== 'follow_up') {
+        onSchedule(...baseArgs, purpose);
+      } else {
+        onSchedule(...baseArgs);
+      }
       return;
     }
 
     const finalTime = timeValRef.current;
     const followUpAt = finalDate && finalTime ? `${finalDate}T${finalTime}:00` : '';
     if (followUpAt) {
-      onSchedule(
-        leadId || null, agentId || null, buyerId || null, followUpAt, finalNotes, null,
-        editingEventId ? null : (selectedAssigneeId || null),
-      );
+      const baseArgs: [
+        string | null, string | null, string | null, string, string,
+        RecurrenceConfig | null, string | null,
+      ] = [
+        leadId || null, agentId || null, buyerId || null, followUpAt,
+        finalNotes, null, editingEventId ? null : (selectedAssigneeId || null),
+      ];
+      if (!editingEventId && purpose !== 'follow_up') {
+        onSchedule(...baseArgs, purpose);
+      } else {
+        onSchedule(...baseArgs);
+      }
     }
   };
 
@@ -183,6 +202,20 @@ export function FollowUpModal(props: FollowUpModalProps) {
               className="mb-3"
               testId="follow-up-recurring-toggle"
             />
+          )}
+
+          {!editingEventId && (
+            <FormField label="Category" className="mb-3">
+              <SelectInput
+                data-testid="follow-up-purpose-select"
+                value={purpose}
+                onChange={(e: any) => setPurpose(e.currentTarget.value)}
+              >
+                <option value="appointment">Appointment</option>
+                <option value="follow_up">Follow-up</option>
+                <option value="callback">Callback</option>
+              </SelectInput>
+            </FormField>
           )}
 
           {/* Assignee is chosen only at creation; rescheduling shows the
