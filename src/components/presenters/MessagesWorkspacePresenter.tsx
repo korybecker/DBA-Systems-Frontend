@@ -692,7 +692,10 @@ function ThreadPanel({
             <MessageBubble
               key={message.id}
               message={message}
-              canRetry={canRetry}
+              canRetry={
+                canRetry &&
+                !workspace.messages.some((other) => other.retry_of_message_id === message.id)
+              }
               retrying={workspace.sending}
               onRetry={() => void workspace.retryMessage(message.id)}
             />
@@ -1010,7 +1013,10 @@ export interface MessagesWorkspacePresenterProps {
 }
 
 export function MessagesWorkspacePresenter({ workspace, isDemo = false }: MessagesWorkspacePresenterProps) {
-  const [contextOpen, setContextOpen] = useState(true);
+  const [contextOpen, setContextOpen] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 1280px)').matches;
+  });
   const [modal, setModal] = useState<MessagesModal>(null);
   const [batchOpen, setBatchOpen] = useState(false);
   const selected = workspace.selectedConversation;
