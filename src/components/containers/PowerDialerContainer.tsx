@@ -1997,14 +1997,22 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // â”€â”€ Back navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleBack = useCallback(() => {
-    if (isAgentList) {
+    let decodedList = listId || '';
+    try {
+      decodedList = decodeURIComponent(listId || '');
+    } catch {
+      decodedList = listId || '';
+    }
+    if (decodedList.startsWith('work:')) {
+      window.location.href = `/work?domain=${phase3Domain}`;
+    } else if (isAgentList) {
       window.location.href = '/agents';
     } else if (isBuyerEntity) {
       window.location.href = '/buyers';
     } else {
       window.location.href = '/prospects';
     }
-  }, [isAgentList, isBuyerEntity]);
+  }, [isAgentList, isBuyerEntity, listId, phase3Domain]);
 
   // â”€â”€ Compute derived values and Map Entity to Lead interface â”€â”€
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import {
+  apiClearWorkCallAgain,
   apiGetWorkItems,
   apiGetWorkSummary,
   apiListInventoryCampaigns,
@@ -336,6 +337,18 @@ export function WorkContainer() {
       await refreshAll();
     } catch (err) {
       setActionError((err as Error).message || 'Could not move contact to Call Again.');
+    } finally { setBusy(null); }
+  }
+
+  async function handleClearCallAgain(item: WorkItem) {
+    setBusy(`clear-ca-${item.id}`);
+    setActionError(null);
+    try {
+      await apiClearWorkCallAgain(domain, item.id);
+      setNotice(`${item.name || 'Contact'} returned to its normal queue.`);
+      await refreshAll();
+    } catch (err) {
+      setActionError((err as Error).message || 'Could not clear Call Again.');
     } finally { setBusy(null); }
   }
 
@@ -791,7 +804,9 @@ export function WorkContainer() {
                                 {item.commitment_action_url ? (
                                   <a class="btn btn-ghost btn-xs" href={item.commitment_action_url}>Open</a>
                                 ) : null}
-                                {queue !== 'call_again' && queue !== 'parked' && queue !== 'not_interested' ? (
+                                {queue === 'call_again' ? (
+                                  <Button variant="ghost" size="xs" outline loading={busy === `clear-ca-${item.id}`} onClick={() => void handleClearCallAgain(item)}>Clear Call Again</Button>
+                                ) : queue !== 'parked' && queue !== 'not_interested' ? (
                                   <Button variant="ghost" size="xs" loading={busy === `ca-${item.id}`} onClick={() => void handleCallAgain(item)}>Call Again</Button>
                                 ) : null}
                                 {queue === 'parked' ? (

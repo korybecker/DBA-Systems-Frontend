@@ -624,6 +624,21 @@ describe('PowerDialerPresenter empty queue states (Phase 2E corrections)', () =>
     expect(values).toContain('mine');
   });
 
+  it('offers a recoverable My Work return when a Phase 3 queue scope is invalid', () => {
+    render(
+      <PowerDialerPresenter {...(baseProps({
+        ...queueProps,
+        hideSharedQueue: true,
+        queueError: 'Invalid queue selection scope. Return to My Work and restart the selection.',
+      }) as any)} />,
+    );
+    expect(screen.getByTestId('power-dialer-presenter')).toHaveAttribute('data-queue-state', 'error');
+    expect(screen.getByTestId('dialer-empty-error')).toHaveTextContent('Invalid queue selection scope');
+    expect(screen.getByTestId('dialer-empty-back')).toHaveTextContent('Back to My Work');
+    expect(screen.getByTestId('dialer-empty-back-primary')).toHaveTextContent('Back to My Work');
+    expect(screen.getByTestId('dialer-empty-guidance')).toHaveTextContent('Return to My Work and restart the selection');
+  });
+
   it('uses buyer and seller-prospect terminology', () => {
     const { unmount } = render(
       <PowerDialerPresenter {...(baseProps({

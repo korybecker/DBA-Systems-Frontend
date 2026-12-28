@@ -45,6 +45,7 @@ vi.mock('../../api/client', () => ({
   apiListInventoryCampaigns: vi.fn(),
   apiListInventoryRepresentatives: vi.fn(),
   apiMarkWorkCallAgain: vi.fn(),
+  apiClearWorkCallAgain: vi.fn(),
   apiParkWorkContact: vi.fn(),
   apiUnparkWorkContact: vi.fn(),
   apiReturnUntouched: vi.fn(),
@@ -65,6 +66,7 @@ vi.mock('../../api/client', () => ({
 
 import {
   apiAllocateInventory,
+  apiClearWorkCallAgain,
   apiGetInventoryAttention,
   apiGetInventoryAttribution,
   apiGetInventoryCapacity,
@@ -202,6 +204,32 @@ describe('My Work corrections', () => {
     const padded = payload + '='.repeat((4 - payload.length % 4) % 4);
     const decoded = JSON.parse(atob(padded.replace(/-/g, '+').replace(/_/g, '/')));
     expect(decoded.search).toBe('Alice');
+  });
+
+  it('shows Clear Call Again on manual retries and Open on parked follow-ups', async () => {
+    vi.mocked(apiGetWorkSummary).mockResolvedValue({
+      domain: 'agent', operator_id: 'op-1', labels: {}, dialer_queues: { call_again: 'work:call_again' },
+      counts: {
+        work_queue: 0, blocked: 0, no_answer: 0, call_again: 1, needs_followup: 0,
+        parked: 0, not_interested: 0, followups_due: 1, overdue: 0, check_in_due: 0,
+        relationships: { nurture: 0, active: 0, dormant: 0 },
+        unworked_assigned: 0, work_queue_ready: 0, no_answer_ready: 0, call_again_ready: 1,
+      },
+      retry_interval_minutes: 240, attempt_cap: 2,
+    });
+    vi.mocked(apiGetWorkItems).mockResolvedValue({
+      domain: 'agent', operator_id: 'op-1', queue: 'call_again', queue_label: 'Call Again',
+      dialer_queue_key: 'work:call_again',
+      items: [workItem({ queue: 'call_again', manual_call_again_at: '2026-12-28T00:00:00+00:00', dialer_key: 'work:call_again' })],
+      total: 1, page: 1, per_page: 25, pages: 1,
+    });
+    vi.mocked(apiClearWorkCallAgain).mockResolvedValue();
+    localStorage.setItem('phase3_test_call_again_queue', 'call_again');
+    window.history.replaceState(null, '', '/work?domain=agent&queue=call_again');
+    render(<WorkContainer />);
+    await screen.findByText('Alice Agent');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Call Again' }));
+    await waitFor(() => expect(apiClearWorkCallAgain).toHaveBeenCalledWith('agent', 'agent-1'));
   });
 });
 

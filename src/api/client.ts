@@ -6097,6 +6097,14 @@ export async function apiMarkWorkCallAgain(domain: InventoryDomain, entityId: st
   );
 }
 
+export async function apiClearWorkCallAgain(domain: InventoryDomain, entityId: string): Promise<void> {
+  await postWithProblemDetail(
+    `/api/work/contacts/${domain}/${encodeURIComponent(entityId)}/clear-call-again`,
+    undefined,
+    'Could not clear Call Again.',
+  );
+}
+
 export async function apiParkWorkContact(
   domain: InventoryDomain,
   entityId: string,
