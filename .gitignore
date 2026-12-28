@@ -15,6 +15,7 @@ Thumbs.db
 
 # Log & test coverage files
 *.log
+logs/
 coverage/
 
 # Tests
