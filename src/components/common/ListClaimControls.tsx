@@ -25,6 +25,8 @@ export interface ListClaimControlsProps {
   isClaimedByMe: (claimedByUserId: string | null | undefined) => boolean;
   onClaimList: (listId: string) => void;
   onUnclaimList: (listId: string) => void;
+  /** Phase 3: allocation retires list claiming; callers hide controls. */
+  hidden?: boolean;
 }
 
 export function ListClaimControls({
@@ -35,7 +37,9 @@ export function ListClaimControls({
   isClaimedByMe,
   onClaimList,
   onUnclaimList,
+  hidden = false,
 }: ListClaimControlsProps) {
+  if (hidden) return null;
   const isBusy = busyListId === list.id;
   const claimedBy = list.claimed_by_user_id ?? null;
   const mine = isClaimedByMe(claimedBy);

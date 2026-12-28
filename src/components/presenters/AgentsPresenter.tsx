@@ -8,6 +8,7 @@
 
 import { Link } from 'wouter-preact';
 import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
+import { usePhase3Config } from '../../hooks/usePhase3Config';
 import type { Agent, Market } from '../../lib/types';
 import type { OrgOperator } from '../../api/client';
 import type { CampaignList } from '../../api/client';
@@ -175,6 +176,14 @@ export function AgentsPresenter({
 }: AgentsPresenterProps) {
   const callbackWorkflow = useCallbackWorkflowConfig();
   const callbackWorkflowEnabled = callbackWorkflow?.enabled === true;
+  const { allocationEnabled: phase3Allocation, workQueuesEnabled: phase3Work } = usePhase3Config();
+  const selectOrWork = (legacyListId: string, queueKey: string) => {
+    if (phase3Work) {
+      window.location.href = `/work?domain=agent&queue=${queueKey}`;
+    } else {
+      onSelectList(legacyListId);
+    }
+  };
   // List claims remain informational/exclusive for administrative assignment;
   // concurrent dialing uses backend contact-level reservations, so a claim by
   // another representative no longer blocks launching the dialer.
@@ -272,7 +281,7 @@ export function AgentsPresenter({
                 📞 Start Dialing
               </Link>
             )}
-            {activeListId && activeListClaimedByOther && (
+            {!phase3Allocation && activeListId && activeListClaimedByOther && (
               <span class="text-xs text-warning px-2">
                 Claimed by {activeList?.claimed_by_name || 'another caller'}
               </span>
@@ -608,7 +617,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-nurture-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-nurture-list')}
+                  onClick={() => selectOrWork('agent-nurture-list', 'relationship_nurture')}
                 >
                   🌱 Nurture
                 </button>
@@ -617,7 +626,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-active-deals-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-active-deals-list')}
+                  onClick={() => selectOrWork('agent-active-deals-list', 'relationship_active')}
                 >
                   🤝 Active Relationships
                 </button>
@@ -626,7 +635,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-no-answer-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-no-answer-list')}
+                  onClick={() => selectOrWork('agent-no-answer-list', 'no_answer')}
                 >
                   🚫 No Answer
                 </button>
@@ -662,7 +671,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-call-again-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-call-again-list')}
+                  onClick={() => selectOrWork('agent-call-again-list', 'call_again')}
                 >
                   🔁 Call Again
                 </button>
@@ -716,7 +725,7 @@ export function AgentsPresenter({
                         )}
                         <ListClaimControls
                           list={list}
-                          busyListId={claimBusyListId}
+                          busyListId={claimBusyListId} hidden={phase3Allocation}
                           canClaimHere={canClaimHere}
                           canAdminRelease={canAdminRelease}
                           isClaimedByMe={isClaimedByMe}
@@ -769,7 +778,7 @@ export function AgentsPresenter({
                       )}
                       <ListClaimControls
                         list={list}
-                        busyListId={claimBusyListId}
+                        busyListId={claimBusyListId} hidden={phase3Allocation}
                         canClaimHere={canClaimHere}
                         canAdminRelease={canAdminRelease}
                         isClaimedByMe={isClaimedByMe}
