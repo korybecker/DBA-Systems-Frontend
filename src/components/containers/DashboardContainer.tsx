@@ -1,25 +1,27 @@
 /**
  * frontend/src/components/containers/DashboardContainer.tsx
  *
- * Phase 4 dashboard container — wires the scoped canonical performance
- * snapshot (useDashboardSnapshot) to DashboardPerformancePresenter, plus
- * recent documents and the manager/admin live-call monitor. Legacy static
- * target widgets and the universal team leaderboard are replaced by the
- * role-aware Performance page.
+ * Dashboard container with Phase 4 feature-flag compatibility. When Phase 4
+ * is disabled or the config check fails, renders the legacy Dashboard so
+ * existing workflows remain usable. Enabled renders the canonical scoped
+ * performance snapshot while calendar reminders/recent activity load
+ * independently of analytics requests.
  */
 
 import { DashboardPerformancePresenter } from '../presenters/DashboardPerformancePresenter';
 import { RecentDocuments } from '../presenters/RecentDocuments';
 import { LiveCallMonitor } from '../presenters/LiveCallMonitor';
+import { LegacyDashboardContainer } from './LegacyDashboardContainer';
 import { useDashboardSnapshot } from '../../hooks/useDashboardSnapshot';
 import { useRecentDocuments } from '../../hooks/useRecentDocuments';
 import { useLiveCallMonitor } from '../../hooks/useLiveCallMonitor';
+import { usePhase4Config } from '../../hooks/usePhase4Config';
 import { canViewTeamMetrics } from '../../lib/auth';
 import { useCallback } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import type { CalendarDayItem } from '../../lib/types';
 
-export function DashboardContainer() {
+function Phase4DashboardContainer() {
   const [, navigate] = useLocation();
   const snapshot = useDashboardSnapshot();
   const documents = useRecentDocuments(5);
@@ -47,4 +49,14 @@ export function DashboardContainer() {
       )}
     </div>
   );
+}
+
+export function DashboardContainer() {
+  const config = usePhase4Config();
+  if (!config.loaded) {
+    // Legacy dashboard is safe to render while availability resolves; it does
+    // not call Phase 4 endpoints.
+    return <LegacyDashboardContainer />;
+  }
+  return config.enabled ? <Phase4DashboardContainer /> : <LegacyDashboardContainer />;
 }

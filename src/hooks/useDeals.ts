@@ -14,6 +14,9 @@ import {
   apiCreateBuyerEngagement,
   apiUpdateBuyerEngagement,
   apiRecordDealEmailReply,
+  apiCreateDealReceipt,
+  apiUpdateDealReceipt,
+  apiVoidDealReceipt,
   apiSearchDealBuyers,
   apiGetOrgOperators,
   type DealDetailResponse,
@@ -177,6 +180,63 @@ export function useDeals() {
     }
   }, [selectedLeadId]);
 
+  const createReceipt = useCallback(async (payload: {
+    amount: number;
+    received_at?: string | null;
+    evidence_note?: string | null;
+    evidence_reference?: string | null;
+  }) => {
+    if (!selectedLeadId) return;
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await apiCreateDealReceipt(selectedLeadId, payload);
+      setDetail(res);
+      setSuccess('Receipt recorded.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not record receipt.');
+    } finally {
+      setSaving(false);
+    }
+  }, [selectedLeadId]);
+
+  const updateReceipt = useCallback(async (receiptId: string, payload: {
+    amount?: number;
+    received_at?: string | null;
+    evidence_note?: string | null;
+    evidence_reference?: string | null;
+    correction_reason: string;
+  }) => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await apiUpdateDealReceipt(receiptId, payload);
+      setDetail(res);
+      setSuccess('Receipt corrected.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not correct receipt.');
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  const voidReceipt = useCallback(async (receiptId: string, payload: { correction_reason: string }) => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await apiVoidDealReceipt(receiptId, payload);
+      setDetail(res);
+      setSuccess('Receipt voided.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not void receipt.');
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
   return {
     list,
     page,
@@ -199,5 +259,8 @@ export function useDeals() {
     addEngagement,
     updateEngagement,
     recordEmailReply,
+    createReceipt,
+    updateReceipt,
+    voidReceipt,
   };
 }

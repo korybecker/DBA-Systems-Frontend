@@ -1,13 +1,17 @@
 /**
  * frontend/src/pages/Analytics.tsx
  *
- * Phase 4 Performance & Analytics page. Replaces the legacy org-wide-only
- * Analytics page with the canonical role-scoped PerformanceContainer while
- * keeping the /analytics route stable.
+ * Analytics route with Phase 4 compatibility: canonical Performance page when
+ * enabled, legacy Analytics page when disabled/rollback.
  */
 
+import { LoadingBlock } from '../components/ui';
 import { PerformanceContainer } from '../components/containers/PerformanceContainer';
+import { AnalyticsContainer } from '../components/containers/AnalyticsContainer';
+import { usePhase4Config } from '../hooks/usePhase4Config';
 
 export function Analytics() {
-  return <PerformanceContainer />;
+  const config = usePhase4Config();
+  if (!config.loaded) return <LoadingBlock />;
+  return config.enabled ? <PerformanceContainer /> : <AnalyticsContainer />;
 }

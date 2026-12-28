@@ -6267,6 +6267,13 @@ function phase4Query(params: Record<string, string | number | undefined | null>)
   return toQuery(params);
 }
 
+export async function apiGetPhase4Config(): Promise<{
+  enabled: boolean;
+  features: { performance: boolean; deals: boolean };
+}> {
+  return get('/api/analytics/phase4-config');
+}
+
 export async function apiGetAnalyticsRegistry(): Promise<{
   categories: { key: string; label: string }[];
   metrics: MetricValue[];
@@ -6437,6 +6444,9 @@ export async function apiGetCampaigns(
 export interface CohortDomainBlock {
   domain: string;
   acquired: number;
+  matured_contacts: number;
+  immature_contacts: number;
+  fully_matured: boolean;
   milestones: Record<string, number>;
   rates: Record<string, number | null>;
   pending: Record<string, number>;
@@ -6452,15 +6462,16 @@ export interface CohortsResponse {
   observe_until: string;
   matured: boolean;
   immature: boolean;
+  partially_matured: boolean;
   elapsed_days: number;
   cohort_immature: boolean;
   pending_outcomes: string;
   domains: Record<string, CohortDomainBlock>;
   totals: {
     acquired: number;
-    milestones: Record<string, number>;
-    rates: Record<string, number | null>;
-    pending: Record<string, number>;
+    matured_contacts: number;
+    immature_contacts: number;
+    by_domain: Record<string, { acquired: number; matured_contacts: number; immature_contacts: number }>;
   };
   notes: string[];
 }
@@ -6501,6 +6512,16 @@ export type DealStage =
   | 'closed'
   | 'fell_through';
 
+export interface DealFinancialCompleteness {
+  acquisition_price_known: boolean;
+  expected_fee_known: boolean;
+  actual_fee_known: boolean;
+  actual_costs_known: boolean;
+  funds_received_known: boolean;
+  outstanding_known: boolean;
+  gross_profit_known: boolean;
+}
+
 export interface DealRecord {
   deal_id: string | null;
   lead_id: string;
@@ -6508,6 +6529,14 @@ export interface DealRecord {
   deal_exists: boolean;
   stage: DealStage;
   stage_label: string;
+  transaction_type?: 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other';
+  permissions?: Record<string, boolean>;
+  financial_completeness?: DealFinancialCompleteness;
+  funds_received_known?: boolean;
+  receipts_count?: number;
+  disposition_financials_restricted?: boolean;
+  acquisition_price_restricted?: boolean;
+  buyer_details_restricted?: boolean;
   assignment_buyer_id: string | null;
   assignment_buyer_name: string | null;
   acquisition_purchase_price: number | null;
@@ -6593,6 +6622,25 @@ export interface DealEmailReply {
   evidence_note: string | null;
 }
 
+export interface DealReceipt {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  amount_cents: number;
+  amount: number | null;
+  received_at: string;
+  evidence_note: string | null;
+  evidence_reference: string | null;
+  recorded_by_operator_id: string | null;
+  recorded_by_name: string | null;
+  status: 'active' | 'voided';
+  voided_at: string | null;
+  voided_by_operator_id: string | null;
+  void_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface DealDetailResponse {
   lead: {
     id: string;
@@ -6605,6 +6653,8 @@ export interface DealDetailResponse {
     contract_signed_at?: string | null;
   };
   deal: DealRecord;
+  permissions: Record<string, boolean>;
+  receipts: DealReceipt[];
   engagements: DealEngagement[];
   email_replies: DealEmailReply[];
   events: DealEvent[];
@@ -6623,7 +6673,11 @@ export interface DealsListResponse {
 
 export interface DealUpdatePayload {
   stage?: Exclude<DealStage, 'not_started'>;
+  transaction_type?: 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other';
   assignment_buyer_id?: string | null;
+  performed_by_operator_id?: string | null;
+  correction_reason?: string | null;
+  evidence_reference?: string | null;
   acquisition_purchase_price?: number | null;
   buyer_assignment_price?: number | null;
   expected_assignment_fee?: number | null;
@@ -6703,4 +6757,28 @@ export async function apiRecordDealEmailReply(leadId: string, payload: {
   evidence_note: string;
 }): Promise<DealDetailResponse> {
   return post(`/api/deals/by-lead/${encodeURIComponent(leadId)}/email-replies`, payload);
+}
+
+export async function apiCreateDealReceipt(leadId: string, payload: {
+  amount: number;
+  received_at?: string | null;
+  evidence_note?: string | null;
+  evidence_reference?: string | null;
+  performed_by_operator_id?: string | null;
+}): Promise<DealDetailResponse> {
+  return post(`/api/deals/by-lead/${encodeURIComponent(leadId)}/receipts`, payload);
+}
+
+export async function apiUpdateDealReceipt(receiptId: string, payload: {
+  amount?: number;
+  received_at?: string | null;
+  evidence_note?: string | null;
+  evidence_reference?: string | null;
+  correction_reason: string;
+}): Promise<DealDetailResponse> {
+  return patch(`/api/deals/receipts/${encodeURIComponent(receiptId)}`, payload);
+}
+
+export async function apiVoidDealReceipt(receiptId: string, payload: { correction_reason: string }): Promise<DealDetailResponse> {
+  return post(`/api/deals/receipts/${encodeURIComponent(receiptId)}/void`, payload);
 }

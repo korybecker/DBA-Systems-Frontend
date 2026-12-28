@@ -845,14 +845,14 @@ function CohortsView(props: {
       </div>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Cohort acquired</div><div class="stat-value text-xl">{c.totals.acquired}</div></div>
-        <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Contracts signed</div><div class="stat-value text-xl">{c.totals.milestones.contracts_signed ?? 0}</div></div>
-        <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Closed deals</div><div class="stat-value text-xl">{c.totals.milestones.deals_closed ?? 0}</div></div>
-        <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Matured</div><div class="stat-value text-xl">{c.matured ? 'Yes' : 'No'}</div></div>
+        <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Fully observed contacts</div><div class="stat-value text-xl">{c.totals.matured_contacts}</div></div>
+        <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Immature contacts</div><div class="stat-value text-xl">{c.totals.immature_contacts}</div></div>
+        <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Observation window</div><div class="stat-value text-xl">{c.window_days}d</div></div>
       </div>
       {Object.values(c.domains).map((block) => (
         <section key={block.domain} class="space-y-2">
-          <h4 class="font-semibold capitalize">{block.domain} cohort — {block.acquired} acquired</h4>
-          <DataTable framed head={<><th>Milestone</th><th class="text-right">Reached</th><th class="text-right">Rate</th><th class="text-right">Pending / not yet</th></>}>
+          <h4 class="font-semibold capitalize">{block.domain} cohort — {block.acquired} acquired · {block.matured_contacts} fully observed · {block.immature_contacts} immature</h4>
+          <DataTable framed head={<><th>Milestone</th><th class="text-right">Reached</th><th class="text-right">Rate (domain cohort)</th><th class="text-right">Pending / not yet</th></>}>
             {Object.entries(block.milestones).map(([key, raw]) => {
               const reached = Number(raw ?? 0);
               const rate = block.rates[key];

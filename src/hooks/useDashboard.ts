@@ -34,45 +34,39 @@ export function useDashboard() {
     let cancelled = false;
 
     const fetchDashboardData = async () => {
+      let metricsError: unknown = null;
+      // Step 1: metrics resolve first (staged fetch contract). A metrics
+      // failure must never block calendar reminders or recent activity.
       try {
-        // Step 1: Fetch metrics first so the metrics section renders
-        // before calendar/leads data arrives. This prevents the existing
-        // tests' findyByText(/3/) from matching multiple elements when
-        // "123 Battle St" (address contains "3") and "10:30" (time)
-        // later appear in the Battle Plan section.
         const metricsData = await apiGetDashboardMetrics();
         if (cancelled) return;
         setData(metricsData);
-        setIsLoading(false);
+      } catch (err) {
+        metricsError = err;
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
 
-        // Step 2: Fetch calendar, leads, and one activity response per
-        // dashboard timeframe in the background. The buckets are cached so
-        // switching the timeframe buttons only re-selects state.
-        const [calendarRes, leadsRes, dailyAct, monthlyAct, yearlyAct] = await Promise.all([
-          apiGetCalendar(new Date().getFullYear(), new Date().getMonth() + 1),
-          apiGetLeads(5),
-          apiGetAnalyticsActivity('daily').catch(() => null),
-          apiGetAnalyticsActivity('monthly').catch(() => null),
-          apiGetAnalyticsActivity('yearly').catch(() => null),
-        ]);
-        if (cancelled) return;
-
-        // Derive today's date string in UTC (YYYY-MM-DD)
+      // Step 2: calendar, leads, and activity are loaded independently.
+      const [calendarRes, leadsRes, dailyAct, monthlyAct, yearlyAct] = await Promise.all([
+        apiGetCalendar(new Date().getFullYear(), new Date().getMonth() + 1).catch(() => null),
+        apiGetLeads(5).catch(() => null),
+        apiGetAnalyticsActivity('daily').catch(() => null),
+        apiGetAnalyticsActivity('monthly').catch(() => null),
+        apiGetAnalyticsActivity('yearly').catch(() => null),
+      ]);
+      if (cancelled) return;
+      if (calendarRes) {
         const now = new Date();
         const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-
-        // Extract today's follow-ups from calendar response
-        const todaysItems = calendarRes.days[todayStr] ?? [];
-        setTodaysFollowUps(todaysItems);
-
-        // Store recent leads and the per-timeframe activity buckets
-        setRecentActivity(leadsRes.items);
-        setActivityByPeriod({ daily: dailyAct, monthly: monthlyAct, yearly: yearlyAct });
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'An error occurred');
-          setIsLoading(false);
-        }
+        setTodaysFollowUps(calendarRes.days[todayStr] ?? []);
+      } else {
+        setTodaysFollowUps([]);
+      }
+      setRecentActivity(leadsRes ? leadsRes.items : []);
+      setActivityByPeriod({ daily: dailyAct, monthly: monthlyAct, yearly: yearlyAct });
+      if (metricsError) {
+        setError(metricsError instanceof Error ? metricsError.message : 'An error occurred');
       }
     };
 

@@ -17,6 +17,7 @@ import { useCallsNavBadge } from '../hooks/useCallsNavBadge';
 import { PostCallHost } from './common/PostCallHost';
 import { ActiveCallBar } from './ActiveCallBar';
 import { useDropdownMenu } from '../hooks/useDropdownMenu';
+import { usePhase4Config, phase4Config } from '../hooks/usePhase4Config';
 
 type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
 type NavGroup = { id: string; label: string; items: NavItem[]; show?: () => boolean };
@@ -67,7 +68,14 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 function visibleItems(items: NavItem[]): NavItem[] {
-  return items.filter((item) => (item.show ? item.show() : true));
+  return items
+    .filter((item) => {
+      if (item.href === '/deals' && !phase4Config.value.enabled) return false;
+      return item.show ? item.show() : true;
+    })
+    .map((item) => item.href === '/analytics'
+      ? { ...item, label: phase4Config.value.enabled ? 'Performance' : 'Analytics' }
+      : item);
 }
 
 function visibleGroups(): NavGroup[] {
@@ -205,6 +213,7 @@ function TrainingShell({ children }: { children: preact.ComponentChildren }) {
 }
 
 function FullLayout({ children }: { children: preact.ComponentChildren }) {
+  usePhase4Config();
   const [location] = useLocation();
   // Unread SMS dot on the Messages nav item (20s poll + focus sync).
   const smsUnread = useSmsNavBadge();

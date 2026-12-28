@@ -27,31 +27,32 @@ export function useDashboardSnapshot() {
   const [reloadToken, setReloadToken] = useState(0);
   const refresh = useCallback(() => setReloadToken((n) => n + 1), []);
 
+  // Calendar reminders and recent leads are independent of analytics success.
+  useEffect(() => {
+    let cancelled = false;
+    const now = new Date();
+    apiGetCalendar(now.getFullYear(), now.getMonth() + 1)
+      .then((calendarRes) => {
+        if (cancelled) return;
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        setTodaysFollowUps(calendarRes.days[todayStr] ?? []);
+      })
+      .catch(() => { if (!cancelled) setTodaysFollowUps([]); });
+    apiGetLeads(5)
+      .then((leadsRes) => { if (!cancelled) setRecentActivity(leadsRes.items); })
+      .catch(() => { if (!cancelled) setRecentActivity([]); });
+    return () => { cancelled = true; };
+  }, [reloadToken]);
+
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
     setError(null);
     apiGetPerformance({ period })
-      .then(async (perf) => {
+      .then((perf) => {
         if (cancelled) return;
         setPerformance(perf);
         setIsLoading(false);
-        try {
-          const [calendarRes, leadsRes] = await Promise.all([
-            apiGetCalendar(new Date().getFullYear(), new Date().getMonth() + 1),
-            apiGetLeads(5),
-          ]);
-          if (cancelled) return;
-          const now = new Date();
-          const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-          setTodaysFollowUps(calendarRes.days[todayStr] ?? []);
-          setRecentActivity(leadsRes.items);
-        } catch {
-          if (!cancelled) {
-            setTodaysFollowUps([]);
-            setRecentActivity([]);
-          }
-        }
       })
       .catch((err) => {
         if (cancelled) return;

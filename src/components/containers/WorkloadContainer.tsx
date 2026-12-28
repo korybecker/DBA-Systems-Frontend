@@ -24,6 +24,7 @@ import {
   type WorkloadRow,
 } from '../../api/client';
 import { usePhase3Config } from '../../hooks/usePhase3Config';
+import { usePhase4Config } from '../../hooks/usePhase4Config';
 import { authState, canAccessAgents, canAccessBuyers, canAccessProspects, isAdmin } from '../../lib/auth';
 import { encodeWorkQueueKey, formatOutcomeLabel, formatSourceLabel } from '../../lib/workQueues';
 import {
@@ -67,6 +68,7 @@ function daysAgoLabel(date: string | null | undefined): string {
 export function WorkloadContainer() {
   const [, navigate] = useLocation();
   const { isLoading, error: configError, allocationEnabled } = usePhase3Config();
+  const phase4 = usePhase4Config();
   const canManage = isAdmin.value || authState.value.profile?.role === 'manager';
   const availableDomains = useMemo<InventoryDomain[]>(() => {
     const domains: InventoryDomain[] = [];
@@ -114,15 +116,18 @@ export function WorkloadContainer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain, allocationEnabled, canManage]);
 
-  // Phase 4 canonical workload health (same registry as Performance/Dashboard).
+  // Phase 4 canonical workload health (only when Phase 4 is enabled).
   useEffect(() => {
-    if (!canManage) return;
+    if (!canManage || !phase4.enabled) {
+      setHealth(null);
+      return;
+    }
     let cancelled = false;
     apiGetWorkloadHealth('this_month')
       .then((res) => { if (!cancelled) setHealth(res); })
       .catch(() => { if (!cancelled) setHealth(null); });
     return () => { cancelled = true; };
-  }, [canManage]);
+  }, [canManage, phase4.enabled]);
 
   useEffect(() => {
     if (!allocationEnabled || !canManage) return;

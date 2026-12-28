@@ -64,6 +64,7 @@ import { TrainingPreviewLesson, TrainingPreviewProgram } from './pages/TrainingP
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
 import { loadSmsTemplates } from './hooks/useSmsTemplates';
+import { loadPhase4Config, phase4Config } from './hooks/usePhase4Config';
 
 import { TwilioVoiceProvider } from './context/TwilioVoiceContext';
 
@@ -88,6 +89,13 @@ export function App() {
   }, []);
 
   const loggedIn = isAuthenticated.value;
+  const phase4 = phase4Config.value;
+
+  useEffect(() => {
+    if (loggedIn && authState.value.profile) {
+      void loadPhase4Config();
+    }
+  }, [loggedIn, authState.value.profile]);
 
   // Hydrate the SMS template registry the pickers read. Best-effort: a failure
   // leaves the static fallback (lib/smsTemplates.ts) in place. Skipped for
@@ -210,9 +218,15 @@ export function App() {
             {canAccessCalls.value ? <Calls /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/analytics"><Analytics /></Route>
-          <Route path="/performance"><Analytics /></Route>
+          <Route path="/performance">
+            {phase4.loaded && phase4.enabled ? <Analytics /> : <Redirect to="/analytics" />}
+          </Route>
           <Route path="/deals">
-            {canAccessProspects.value || canAccessBuyers.value ? <Deals /> : <Redirect to="/dashboard" />}
+            {!phase4.loaded
+              ? <div class="p-8 flex justify-center"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+              : phase4.enabled && (canAccessProspects.value || canAccessBuyers.value)
+                ? <Deals />
+                : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/documents"><Documents /></Route>
           {/* Trash mixes all three domains — visible with any scope; the page
