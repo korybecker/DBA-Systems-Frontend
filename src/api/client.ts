@@ -5654,3 +5654,25 @@ export async function apiGetAcademyPreviewWorkspace(
     `/api/training/admin/lessons/${encodeURIComponent(lessonId)}/preview/workspace`,
   );
 }
+
+// ── Phase 3 inventory / work queue configuration ──────────────────────────
+
+export interface Phase3Config {
+  inventory_allocation_enabled: boolean;
+  work_queues_enabled: boolean;
+  continuous_allocation_enabled: boolean;
+  continuous_allocation_available: boolean;
+  continuous_allocation_batch_size: number;
+  allocation_cap: number;
+  retry_interval_minutes: number;
+  no_contact_attempt_cap: number;
+}
+
+export interface Phase3ConfigEnvelope {
+  flags: Record<string, boolean>;
+  config: Phase3Config;
+}
+
+export async function apiGetInventoryConfig(): Promise<Phase3ConfigEnvelope> {
+  return get<Phase3ConfigEnvelope>('/api/inventory/config');
+}
