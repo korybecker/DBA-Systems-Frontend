@@ -1,25 +1,25 @@
 /**
  * frontend/src/hooks/useSmsNavBadge.ts
  *
- * The /messages nav unread dot: polls apiGetSmsUnreadCounts on a cadence
- * matching the notification bell (20s) plus useWindowFocusSync, and exposes
- * the total for Layout to render a Badge on the Messages nav item.
- * Mirrors NotificationBell — no realtime push, polling keeps it live.
+ * Messages navigation badge: actionable response work only (Needs Response
+ * assigned/effective or unassigned in scope, counted once including overdue).
+ * Unread indicators stay separate in the conversation list/bell. Polls the
+ * workspace summary endpoint with focus sync + immediate custom-event refresh.
  */
 
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import { apiGetSmsUnreadCounts } from '../api/client';
+import { apiGetSmsWorkspaceSummary } from '../api/client';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
-export const SMS_NAV_POLL_MS = 20_000;
+export const SMS_NAV_POLL_MS = 30_000;
 
 export function useSmsNavBadge(): number {
   const [total, setTotal] = useState(0);
 
   const load = useCallback(async () => {
     try {
-      const counts = await apiGetSmsUnreadCounts();
-      setTotal(counts.total ?? 0);
+      const summary = await apiGetSmsWorkspaceSummary();
+      setTotal(summary.counts?.badge ?? 0);
     } catch {
       // Silent — the badge is cosmetic; a 401 redirects via handleResponse.
     }
@@ -28,7 +28,12 @@ export function useSmsNavBadge(): number {
   useEffect(() => {
     load();
     const interval = window.setInterval(load, SMS_NAV_POLL_MS);
-    return () => window.clearInterval(interval);
+    const onChanged = () => { void load(); };
+    window.addEventListener('messages-changed', onChanged);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('messages-changed', onChanged);
+    };
   }, [load]);
 
   useWindowFocusSync(load);

@@ -623,7 +623,10 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-texted-back-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-texted-back-list')}
+                  onClick={() => {
+                    window.location.href = '/messages?view=needs_response&kind=agent';
+                  }}
+                  data-testid="agents-texted-back-nav"
                 >
                   💬 Texted Back
                 </button>

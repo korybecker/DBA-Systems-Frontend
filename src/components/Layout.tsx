@@ -90,8 +90,13 @@ function NavLabel({
     <>
       {item.label}
       {isMessages && smsUnread > 0 && (
-        <Badge variant="primary" size="xs" testId="sms-nav-badge">
-          {smsUnread}
+        <Badge
+          variant="primary"
+          size="xs"
+          testId="sms-nav-badge"
+          aria-label={`${smsUnread} text conversations need attention`}
+        >
+          {smsUnread > 99 ? '99+' : smsUnread}
         </Badge>
       )}
       {isCalls && callsBadge > 0 && (
