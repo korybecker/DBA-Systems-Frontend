@@ -11,9 +11,11 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import {
   apiGetInventoryAttention,
+  apiGetInventoryAttribution,
   apiGetInventoryWorkload,
   apiListInventoryRepresentatives,
   apiReassignInventory,
+  type InventoryAttribution,
   type InventoryContactRow,
   type InventoryDomain,
   type InventoryRepresentative,
@@ -57,6 +59,7 @@ export function WorkloadContainer() {
   const [rows, setRows] = useState<WorkloadRow[]>([]);
   const [totals, setTotals] = useState<Record<string, number>>({});
   const [attention, setAttention] = useState<InventoryContactRow[]>([]);
+  const [attribution, setAttribution] = useState<InventoryAttribution | null>(null);
   const [reps, setReps] = useState<InventoryRepresentative[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,13 +92,15 @@ export function WorkloadContainer() {
     setLoading(true);
     setError(null);
     try {
-      const [work, att] = await Promise.all([
+      const [work, att, attrib] = await Promise.all([
         apiGetInventoryWorkload(domain, true),
         apiGetInventoryAttention(domain),
+        apiGetInventoryAttribution(domain),
       ]);
       setRows(Array.isArray(work.items) ? work.items : []);
       setTotals(work.totals || {});
       setAttention(Array.isArray(att.items) ? att.items : []);
+      setAttribution(attrib);
       setSelected([]);
     } catch (err) {
       setError((err as Error).message || 'Could not load workload.');
@@ -177,6 +182,38 @@ export function WorkloadContainer() {
         <Card><CardBody class="p-3"><div class="text-xs text-base-content/60">Worked (assigned)</div><div class="text-2xl font-semibold">{totals.assigned_worked ?? 0}</div></CardBody></Card>
         <Card><CardBody class="p-3"><div class="text-xs text-base-content/60">Total Owned</div><div class="text-2xl font-semibold">{totals.total_owned ?? 0}</div></CardBody></Card>
       </div>
+
+      {attribution ? (
+        <Card>
+          <CardBody>
+            <CardTitle>Attribution Snapshot — {DOMAIN_META[domain].label}</CardTitle>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-3 text-sm">
+              <div><div class="text-xs text-base-content/60">Imported rows / unique</div><div class="font-semibold">{attribution.imports.rows_received} / {attribution.imports.unique_created}</div><div class="text-xs text-base-content/60">{attribution.imports.matched_existing} matched existing · {attribution.imports.duplicates} duplicate</div></div>
+              <div><div class="text-xs text-base-content/60">Allocations</div><div class="font-semibold">{Object.values(attribution.allocations).reduce((a, b) => a + b, 0)}</div><div class="text-xs text-base-content/60">{attribution.allocations.active ?? 0} active</div></div>
+              <div><div class="text-xs text-base-content/60">Outreach completed</div><div class="font-semibold">{attribution.outcomes.outreach_completed}</div><div class="text-xs text-base-content/60">Median allocation → first outreach: {attribution.outcomes.median_hours_allocation_to_first_outreach ?? '—'} h</div></div>
+              <div><div class="text-xs text-base-content/60">Contact / meaningful</div><div class="font-semibold">{Math.round(attribution.outcomes.contact_rate * 100)}% / {attribution.outcomes.meaningful_interactions}</div><div class="text-xs text-base-content/60">{attribution.outcomes.attempts} attempts · {attribution.outcomes.contacts_attempted} contacts attempted</div></div>
+            </div>
+            {attribution.by_source.length > 0 ? (
+              <div class="overflow-x-auto mt-3">
+                <table class="table table-xs">
+                  <thead><tr><th>Source</th><th class="text-right">Contacts</th><th class="text-right">Available</th><th class="text-right">Assigned</th><th class="text-right">Worked</th><th class="text-right">Relationships</th></tr></thead>
+                  <tbody>
+                    {attribution.by_source.slice(0, 8).map((s) => (
+                      <tr key={s.source}>
+                        <td>{s.source}</td><td class="text-right">{s.contacts}</td><td class="text-right">{s.available}</td>
+                        <td class="text-right">{s.assigned}</td><td class="text-right">{s.worked}</td><td class="text-right">{s.relationships}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+            <div class="text-xs text-base-content/55 mt-2">
+              Foundations only; comprehensive Analytics dashboard redesign remains deferred. Attribution separates importer, allocation recipient, caller, relationship establisher and current owner in the API.
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
 
       <Card>
         <CardBody>

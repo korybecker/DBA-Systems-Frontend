@@ -5900,6 +5900,28 @@ export async function apiGetInventoryWorkload(
   return get(`/api/inventory/workload?domain=${encodeURIComponent(domain)}&include_inactive=${includeInactive}`);
 }
 
+export interface InventoryAttribution {
+  domain: InventoryDomain;
+  inventory: Record<string, number>;
+  imports: { rows_received: number; unique_created: number; matched_existing: number; duplicates: number; invalid: number };
+  allocations: Record<string, number>;
+  outcomes: {
+    attempts: number;
+    contacts_attempted: number;
+    contacts_with_human_outcome: number;
+    contact_rate: number;
+    meaningful_interactions: number;
+    outreach_completed: number;
+    median_hours_allocation_to_first_outreach: number | null;
+  };
+  by_representative: Array<Record<string, number | string | null>>;
+  by_source: Array<{ source: string; contacts: number; available: number; assigned: number; worked: number; relationships: number }>;
+}
+
+export async function apiGetInventoryAttribution(domain: InventoryDomain): Promise<InventoryAttribution> {
+  return get(`/api/inventory/attribution?domain=${encodeURIComponent(domain)}`);
+}
+
 export async function apiGetInventoryAttention(
   domain: InventoryDomain,
 ): Promise<{ domain: InventoryDomain; items: InventoryContactRow[]; total: number }> {
