@@ -598,12 +598,15 @@ export async function apiImportLeads(
     requestId?: string;
     /** Explicit investment markets for a buyer campaign import (never inferred from mailing). */
     investmentMarkets?: Array<{ city?: string | null; state: string }>;
+    /** Optional existing campaign to append to (Phase 3). */
+    campaignListId?: string;
   },
 ): Promise<BulkImportResponse> {
   return postWithProblemDetail<BulkImportResponse>(
     '/api/leads/import',
     {
       list_name: listName,
+      ...(options?.campaignListId ? { campaign_list_id: options.campaignListId } : {}),
       is_buyer_list: options?.isBuyerList ?? false,
       leads,
       ...(options?.requestId ? { request_id: options.requestId } : {}),
@@ -5675,4 +5678,205 @@ export interface Phase3ConfigEnvelope {
 
 export async function apiGetInventoryConfig(): Promise<Phase3ConfigEnvelope> {
   return get<Phase3ConfigEnvelope>('/api/inventory/config');
+}
+
+// ── Phase 3 shared inventory / allocation / Needs Review ──────────────────
+
+export type InventoryDomain = 'agent' | 'buyer' | 'lead';
+
+export interface InventoryCounts {
+  unique_total: number;
+  available: number;
+  unallocated_blocked: number;
+  assigned_unworked_ready: number;
+  assigned_unworked_blocked: number;
+  assigned_worked: number;
+  worked_unowned: number;
+  needs_review: number;
+  established_relationships: number;
+  disqualified: number;
+  restricted: number;
+}
+
+export interface InventoryCampaign {
+  id: string;
+  organization_id?: string | null;
+  name: string;
+  domain: InventoryDomain;
+  list_type: string;
+  campaign_role: string;
+  source_channel?: string | null;
+  market_city?: string | null;
+  market_state?: string | null;
+  is_directory: boolean;
+  is_system: boolean;
+  shared_allocation_enabled: boolean;
+  archived_at?: string | null;
+  deleted_at?: string | null;
+  created_at?: string | null;
+  counts: InventoryCounts;
+}
+
+export interface InventoryCampaignListResponse {
+  items: InventoryCampaign[];
+  total: number;
+}
+
+export interface InventoryContactRow {
+  id: string;
+  name?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  state?: string | null;
+  status?: string | null;
+  acquisition_source?: string | null;
+  acquisition_method?: string | null;
+  owner_operator_id?: string | null;
+  owner_username?: string | null;
+  owner_name?: string | null;
+  original_campaign_list_id?: string | null;
+  created_at?: string | null;
+  first_outreach_completed_at?: string | null;
+  last_completed_outcome?: string | null;
+  no_contact_attempt_count: number;
+  inventory_state?: string | null;
+  exclusion_reason?: string | null;
+}
+
+export interface InventoryContactListResponse {
+  campaign: InventoryCampaign;
+  view: string;
+  items: InventoryContactRow[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface AllocationResponse {
+  batch_id: string;
+  domain: InventoryDomain;
+  campaign_id: string;
+  requested_count: number;
+  allocated_count: number;
+  status: string;
+  contact_ids: string[];
+  remaining_eligible: number;
+  cap: number;
+  active_unworked_before: number;
+  cap_limited: boolean;
+  cap_override_applied: boolean;
+  idempotent_replay: boolean;
+}
+
+export async function apiListInventoryCampaigns(
+  domain: InventoryDomain,
+  includeArchived = false,
+): Promise<InventoryCampaignListResponse> {
+  return get<InventoryCampaignListResponse>(
+    `/api/inventory/campaigns?domain=${encodeURIComponent(domain)}&include_archived=${includeArchived ? 'true' : 'false'}`,
+  );
+}
+
+export async function apiListInventoryCampaignContacts(
+  campaignId: string,
+  domain: InventoryDomain,
+  view: string,
+  opts: { page?: number; per_page?: number; market?: string; source?: string } = {},
+): Promise<InventoryContactListResponse> {
+  const params = toQuery({
+    domain,
+    view,
+    page: opts.page,
+    per_page: opts.per_page,
+    market: opts.market,
+    source: opts.source,
+  });
+  return get<InventoryContactListResponse>(
+    `/api/inventory/campaigns/${encodeURIComponent(campaignId)}/contacts?${params}`,
+  );
+}
+
+export async function apiAllocateInventory(data: {
+  domain: InventoryDomain;
+  campaign_id: string;
+  count: number;
+  entity_id?: string;
+  target_operator_id?: string;
+  filters?: Record<string, unknown>;
+  idempotency_key?: string;
+  cap_override?: number;
+  override_reason?: string;
+}): Promise<AllocationResponse> {
+  return postWithProblemDetail<AllocationResponse>(
+    '/api/inventory/allocations',
+    data,
+    'Could not allocate contacts.',
+  );
+}
+
+export async function apiReturnUntouched(
+  data: { domain: InventoryDomain; entity_ids: string[]; reason?: string },
+): Promise<{ returned_count: number; skipped: { entity_id: string; reason: string }[] }> {
+  return postWithProblemDetail(
+    '/api/inventory/allocations/return',
+    data,
+    'Could not return contacts to shared inventory.',
+  );
+}
+
+export async function apiArchiveInventoryCampaign(
+  campaignId: string,
+  domain: InventoryDomain,
+  reason?: string,
+): Promise<InventoryCampaign> {
+  return postWithProblemDetail<InventoryCampaign>(
+    `/api/inventory/campaigns/${encodeURIComponent(campaignId)}/archive?domain=${encodeURIComponent(domain)}`,
+    { reason },
+    'Could not archive campaign.',
+  );
+}
+
+export async function apiRestoreInventoryCampaign(
+  campaignId: string,
+  domain: InventoryDomain,
+): Promise<InventoryCampaign> {
+  return postWithProblemDetail<InventoryCampaign>(
+    `/api/inventory/campaigns/${encodeURIComponent(campaignId)}/restore?domain=${encodeURIComponent(domain)}`,
+    undefined,
+    'Could not restore campaign.',
+  );
+}
+
+export async function apiListInventoryReview(
+  domain: InventoryDomain,
+  page = 1,
+  perPage = 50,
+): Promise<{ items: InventoryContactRow[]; total: number; page: number; per_page: number; pages: number }> {
+  return get(`/api/inventory/review?domain=${encodeURIComponent(domain)}&page=${page}&per_page=${perPage}`);
+}
+
+export interface InventoryRepresentative {
+  id: string;
+  username: string;
+  name: string;
+  role: string;
+  agent_access: boolean;
+  buyer_access: boolean;
+  lead_access: boolean;
+}
+
+export async function apiListInventoryRepresentatives(): Promise<{ items: InventoryRepresentative[]; total: number }> {
+  return get('/api/inventory/representatives');
+}
+
+export async function apiResolveInventoryReview(data: {
+  domain: InventoryDomain;
+  entity_ids: string[];
+  action: 'assign' | 'not_inventory';
+  target_operator_id?: string;
+  reason?: string;
+}): Promise<{ resolved_count: number; skipped: { entity_id: string; reason: string }[] }> {
+  return postWithProblemDetail('/api/inventory/review/resolve', data, 'Could not resolve review items.');
 }
