@@ -25,8 +25,14 @@ import {
   timeInputToMinutes,
 } from '../../lib/messages';
 
+export interface ResolveEvidence {
+  source_type: string;
+  source_id: string;
+  label: string;
+}
+
 export type MessagesModal =
-  | { type: 'resolve' }
+  | { type: 'resolve'; evidence?: ResolveEvidence; defaultReason?: string; defaultChannel?: string }
   | { type: 'dismiss' }
   | { type: 'schedule' }
   | { type: 'associate' }
@@ -63,7 +69,15 @@ export function MessagesActionModals({
   if (!modal) return null;
   return (
     <>
-      {modal.type === 'resolve' && <ResolveModal workspace={workspace} onClose={onClose} />}
+      {modal.type === 'resolve' && (
+        <ResolveModal
+          workspace={workspace}
+          onClose={onClose}
+          evidence={modal.evidence}
+          defaultReason={modal.defaultReason}
+          defaultChannel={modal.defaultChannel}
+        />
+      )}
       {modal.type === 'dismiss' && <DismissModal workspace={workspace} onClose={onClose} />}
       {modal.type === 'schedule' && <ScheduleModal workspace={workspace} onClose={onClose} />}
       {modal.type === 'associate' && <AssociateModal workspace={workspace} onClose={onClose} />}
@@ -74,8 +88,20 @@ export function MessagesActionModals({
   );
 }
 
-function ResolveModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceResult; onClose: () => void }) {
-  const [reason, setReason] = useState('mark_addressed');
+function ResolveModal({
+  workspace,
+  onClose,
+  evidence,
+  defaultReason,
+  defaultChannel,
+}: {
+  workspace: UseMessagesWorkspaceResult;
+  onClose: () => void;
+  evidence?: ResolveEvidence;
+  defaultReason?: string;
+  defaultChannel?: string;
+}) {
+  const [reason, setReason] = useState(defaultReason || 'mark_addressed');
   const [notes, setNotes] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -84,15 +110,17 @@ function ResolveModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceR
       setLocalError('Notes are required when the reason is Other.');
       return;
     }
-    const channel = reason === 'phone_call' ? 'call'
+    const inferredChannel = reason === 'phone_call' ? 'call'
       : reason === 'appointment_booked' || reason === 'meeting' ? 'in_person'
       : reason === 'callback_resolved' ? 'call'
       : 'manual';
+    const channel = evidence && defaultChannel ? defaultChannel : inferredChannel;
     try {
       await workspace.resolveObligation({
         reason,
         channel,
-        source_type: 'manual',
+        source_type: evidence ? evidence.source_type : 'manual',
+        source_id: evidence?.source_id,
         notes: notes.trim() || undefined,
       });
       onClose();
@@ -119,6 +147,11 @@ function ResolveModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceR
       <p class="text-sm text-base-content/70 mb-3">
         This closes the current response cycle as resolved. Reading a conversation alone never addresses it.
       </p>
+      {evidence && (
+        <Alert variant="info" className="mb-3 text-sm" testId="messages-resolve-evidence">
+          Resolving with linked evidence: {evidence.label}
+        </Alert>
+      )}
       {localError && <Alert variant="error" className="mb-3 text-sm">{localError}</Alert>}
       <div class="flex flex-col gap-3">
         <FormField label="Resolution reason">

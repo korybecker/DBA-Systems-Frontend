@@ -127,7 +127,13 @@ function makeContext(id: string) {
     notes: id === 'conv-1'
       ? [{ id: 'note-1', body: 'Existing internal note', author_name: 'Rita Rep', created_at: NOW }]
       : [],
-    recent_calls: [],
+    recent_calls: id === 'conv-1'
+      ? [{
+          id: 'call-1', direction: 'outbound', disposition: 'Interested',
+          duration: 180, answered_at: NOW, meaningful_interaction: 1,
+          created_at: NOW,
+        }]
+      : [],
     permissions: { can_view: true, can_reply: true, can_assign: true, can_resolve: true, can_manage_identity: true },
   };
 }
@@ -168,6 +174,7 @@ const server = setupServer(
 let sendCalls: any[] = [];
 let resolveCalls: any[] = [];
 let noteCalls: any[] = [];
+let meaningfulCalls: any[] = [];
 
 beforeAll(() => {
   server.listen();
@@ -194,6 +201,14 @@ beforeAll(() => {
         author_name: 'Rita Rep', created_at: NOW,
       });
     }),
+    http.post('/api/sms/conversations/:id/meaningful', async ({ request, params }) => {
+      const body = (await request.json()) as any;
+      meaningfulCalls.push({ id: params.id, body });
+      return HttpResponse.json({
+        inserted: true, id: 'mi-1', source_type: 'sms_episode',
+        cycle_key: 'ob-1:2026-12-28T13:00:00Z', conversation_id: params.id,
+      });
+    }),
   );
 });
 afterAll(() => server.close());
@@ -201,6 +216,7 @@ beforeEach(() => {
   sendCalls = [];
   resolveCalls = [];
   noteCalls = [];
+  meaningfulCalls = [];
   window.history.replaceState({}, '', '/messages');
 });
 afterEach(() => {
@@ -292,5 +308,27 @@ describe('Messages workspace', () => {
     render(<Harness />);
     await waitFor(() => expect(screen.getByTestId('conversation-conv-1')).toBeInTheDocument());
     expect(screen.getByTestId('messages-view-needs_response')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('logs a meaningful exchange explicitly and resolves an SMS with linked call evidence', async () => {
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('conversation-conv-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('conversation-conv-1'));
+    await waitFor(() => expect(screen.getByTestId('messages-log-meaningful')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('messages-log-meaningful'));
+    await waitFor(() => expect(meaningfulCalls).toHaveLength(1));
+    expect(meaningfulCalls[0].id).toBe('conv-1');
+
+    await waitFor(() => expect(screen.getByTestId('resolve-with-call-call-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('resolve-with-call-call-1'));
+    expect(screen.getByTestId('messages-resolve-evidence')).toHaveTextContent('Outbound call');
+    fireEvent.click(screen.getByTestId('messages-resolve-submit'));
+
+    await waitFor(() => expect(resolveCalls).toHaveLength(1));
+    expect(resolveCalls[0].body.reason).toBe('phone_call');
+    expect(resolveCalls[0].body.channel).toBe('call');
+    expect(resolveCalls[0].body.source_type).toBe('call_log');
+    expect(resolveCalls[0].body.source_id).toBe('call-1');
   });
 });

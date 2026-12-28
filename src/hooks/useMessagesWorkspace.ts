@@ -21,6 +21,7 @@ import {
   apiGetSmsResponseSettings,
   apiGetSmsWorkspaceConversations,
   apiGetSmsWorkspaceSummary,
+  apiLogSmsMeaningful,
   apiMarkSmsConversationRead,
   apiReopenSmsObligation,
   apiResolveSmsObligation,
@@ -244,6 +245,7 @@ export interface UseMessagesWorkspaceResult {
   reopenObligation: () => Promise<void>;
   scheduleCommitment: (body: Parameters<typeof apiScheduleSmsCommitment>[1]) => Promise<void>;
   addNote: (body: string) => Promise<void>;
+  logMeaningful: (notes?: string) => Promise<void>;
   associateContact: (body: Parameters<typeof apiAssociateSmsConversation>[1]) => Promise<void>;
   detachContact: (reason?: string) => Promise<void>;
   classifyConversation: (body: Parameters<typeof apiClassifySmsConversation>[1]) => Promise<void>;
@@ -783,6 +785,18 @@ export function useMessagesWorkspace(): UseMessagesWorkspaceResult {
     await runMutation(() => apiAddSmsConversationNote(id, body), 'Internal note added.');
   }, [runMutation]);
 
+  const logMeaningful = useCallback(async (notes?: string) => {
+    const id = selectedIdRef.current;
+    if (!id) return;
+    const result = await runMutation(
+      () => apiLogSmsMeaningful(id, notes),
+      'Meaningful SMS exchange logged.',
+    );
+    if (result && (result as any).inserted === false) {
+      setNotice('This exchange is already recorded as meaningful.');
+    }
+  }, [runMutation]);
+
   const associateContact = useCallback(async (body: Parameters<typeof apiAssociateSmsConversation>[1]) => {
     const id = selectedIdRef.current;
     if (!id) return;
@@ -883,6 +897,7 @@ export function useMessagesWorkspace(): UseMessagesWorkspaceResult {
     reopenObligation,
     scheduleCommitment,
     addNote,
+    logMeaningful,
     associateContact,
     detachContact,
     classifyConversation,

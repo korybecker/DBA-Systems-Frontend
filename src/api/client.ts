@@ -4700,6 +4700,17 @@ export async function apiReopenSmsObligation(
   );
 }
 
+export async function apiLogSmsMeaningful(
+  conversationId: string,
+  notes?: string,
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/meaningful`,
+    { notes },
+    'Failed to log meaningful exchange',
+  );
+}
+
 export async function apiScheduleSmsCommitment(
   conversationId: string,
   body: {
