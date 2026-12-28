@@ -406,8 +406,14 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
         </div>
       )}
 
-      {/* Main Content Area */}
-      <main class="flex-grow p-4 lg:p-8 max-w-7xl mx-auto w-full">
+      {/* Main Content Area — Phase 3 work/inventory pages use available desktop width */}
+      <main
+        class={`flex-grow p-4 lg:p-8 mx-auto w-full ${
+          location.startsWith('/work') || location.startsWith('/inventory')
+            ? 'max-w-[1800px]'
+            : 'max-w-7xl'
+        }`}
+      >
         {children}
       </main>
       <ActiveCallBar />

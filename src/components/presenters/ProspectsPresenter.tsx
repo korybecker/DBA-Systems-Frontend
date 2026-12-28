@@ -203,6 +203,13 @@ export function ProspectsPresenter({
       onSelectList(legacyListId);
     }
   };
+  const selectOrInventory = (listId: string) => {
+    if (phase3Allocation) {
+      window.location.href = `/inventory?domain=lead&campaign=${encodeURIComponent(listId)}`;
+    } else {
+      onSelectList(listId);
+    }
+  };
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
@@ -213,9 +220,11 @@ export function ProspectsPresenter({
   // scoped by the persisted lead city/state, not by list membership, so it
   // includes prospects already sitting in Nurture/Call Again/etc.
   const adHocDialerHref =
-    !activeListId && selectedMarket && leads.length > 0
-      ? `/dialer/${AD_HOC_DIALER_LIST_ID}?market=${encodeURIComponent(selectedMarket)}`
-      : null;
+    (phase3Allocation || phase3Work)
+      ? null
+      : !activeListId && selectedMarket && leads.length > 0
+        ? `/dialer/${AD_HOC_DIALER_LIST_ID}?market=${encodeURIComponent(selectedMarket)}`
+        : null;
 
   // Callbacks views add a "Last Callback" column (most recent missed inbound
   // call) so callers don't have to open each lead to see when they called.
@@ -252,7 +261,7 @@ export function ProspectsPresenter({
                   role="tab"
                   type="button"
                   class={`tab ${activeListId === tab.id ? 'tab-active font-bold' : ''}`}
-                  onClick={() => onSelectList(tab.id)}
+                  onClick={() => selectOrInventory(tab.id)}
                 >
                   {tab.name}
                   {tab.last_texted_at && (
@@ -292,13 +301,19 @@ export function ProspectsPresenter({
             )}
             {/* Concurrent dialing uses backend contact-level reservations, so
                 another rep's informational list claim never blocks dialing. */}
-            {activeListId && leads.length > 0 && !isBatchTextList && (
+            {activeListId && leads.length > 0 && !isBatchTextList && !(phase3Allocation || phase3Work) && (
               <Link
                 href={`/dialer/${activeListId}${activeList?.is_buyer_list ? '?type=buyer' : ''}`}
                 class="btn btn-success btn-sm"
               >
                 📞 Start Dialing
               </Link>
+            )}
+            {(phase3Allocation || phase3Work) && (
+              <>
+                <Link href="/work?domain=lead&queue=work_queue" class="btn btn-primary btn-sm">My Work</Link>
+                <Link href="/inventory?domain=lead" class="btn btn-ghost btn-sm">Shared Inventory</Link>
+              </>
             )}
             {!phase3Allocation && activeListId && activeListClaimedByOther && (
               <span class="text-xs text-warning px-2">
@@ -649,7 +664,7 @@ export function ProspectsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'prospect-facebook-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-facebook-list')}
+                  onClick={() => selectOrInventory('prospect-facebook-list')}
                 >
                   📘 Facebook Inbound
                 </button>
@@ -658,7 +673,7 @@ export function ProspectsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'prospect-facebook-no-answer-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-facebook-no-answer-list')}
+                  onClick={() => selectOrWork('prospect-facebook-no-answer-list', 'no_answer')}
                 >
                   📘 Facebook: No Answer
                 </button>
@@ -673,7 +688,7 @@ export function ProspectsPresenter({
                     <button
                       type="button"
                       class={activeListId === list.id ? 'active font-bold' : ''}
-                      onClick={() => onSelectList(list.id)}
+                      onClick={() => selectOrInventory(list.id)}
                     >
                       <span class="flex-1 min-w-0 truncate text-left">{list.name}</span>
                       {list.last_texted_at && (

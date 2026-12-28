@@ -616,6 +616,14 @@ describe('PowerDialerPresenter empty queue states (Phase 2E corrections)', () =>
     failure.unmount();
   });
 
+  it('hides Shared Queue when Phase 3 allocation replaces shared dialing', () => {
+    render(<PowerDialerPresenter {...(baseProps({ ...queueProps, hideSharedQueue: true }) as any)} />);
+    const select = screen.getByTestId('dialer-queue-mode-select') as HTMLSelectElement;
+    const values = Array.from(select.options).map((o) => o.value);
+    expect(values).not.toContain('shared');
+    expect(values).toContain('mine');
+  });
+
   it('uses buyer and seller-prospect terminology', () => {
     const { unmount } = render(
       <PowerDialerPresenter {...(baseProps({

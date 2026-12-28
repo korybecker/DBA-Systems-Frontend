@@ -5777,6 +5777,18 @@ export interface BalancedAllocationResponse {
   targets: string[];
 }
 
+export interface PersonalAllocationCapacity {
+  domain: InventoryDomain;
+  operator_id: string;
+  cap: number;
+  active_unworked: number;
+  remaining_capacity: number;
+}
+
+export async function apiGetInventoryCapacity(domain: InventoryDomain): Promise<PersonalAllocationCapacity> {
+  return get(`/api/inventory/capacity?domain=${encodeURIComponent(domain)}`);
+}
+
 export async function apiListInventoryCampaigns(
   domain: InventoryDomain,
   includeArchived = false,
@@ -5801,7 +5813,7 @@ export async function apiListInventoryCampaignContacts(
     source: opts.source,
   });
   return get<InventoryContactListResponse>(
-    `/api/inventory/campaigns/${encodeURIComponent(campaignId)}/contacts?${params}`,
+    `/api/inventory/campaigns/${encodeURIComponent(campaignId)}/contacts${params}`,
   );
 }
 
@@ -5810,6 +5822,7 @@ export async function apiAllocateInventory(data: {
   campaign_id: string;
   count: number;
   entity_id?: string;
+  entity_ids?: string[];
   target_operator_id?: string;
   target_operator_ids?: string[];
   filters?: Record<string, unknown>;
@@ -5889,8 +5902,14 @@ export interface WorkloadRow {
   work_queue: number;
   blocked: number;
   assigned_worked: number;
-  assigned_other: number;
+  established_relationships: number;
+  disqualified: number;
+  restricted: number;
+  other_owned: number;
   total_owned: number;
+  oldest_unworked_allocated_at?: string | null;
+  oldest_unworked_age_days?: number | null;
+  last_activity_at?: string | null;
 }
 
 export async function apiGetInventoryWorkload(
@@ -5898,6 +5917,16 @@ export async function apiGetInventoryWorkload(
   includeInactive = true,
 ): Promise<{ domain: InventoryDomain; items: WorkloadRow[]; total: number; totals: Record<string, number> }> {
   return get(`/api/inventory/workload?domain=${encodeURIComponent(domain)}&include_inactive=${includeInactive}`);
+}
+
+export async function apiGetInventoryWorkloadContacts(
+  domain: InventoryDomain,
+  operatorId: string,
+  bucket: string,
+  search?: string,
+): Promise<{ domain: InventoryDomain; operator_id: string; bucket: string; items: WorkItem[]; total: number }> {
+  const params = toQuery({ domain, operator_id: operatorId, bucket, search });
+  return get(`/api/inventory/workload/contacts${params}`);
 }
 
 export interface InventoryAttribution {
@@ -5994,10 +6023,20 @@ export interface WorkSummary {
 }
 
 export interface WorkItem extends InventoryContactRow {
+  allocated_at?: string | null;
+  last_attempt_at?: string | null;
+  manual_call_again_at?: string | null;
+  parked_at?: string | null;
+  parked_note?: string | null;
+  parked_follow_up_at?: string | null;
   queue: string;
   queue_label: string;
   available_to_dial: boolean;
   dialer_key?: string | null;
+  commitment_label?: string | null;
+  commitment_type?: string | null;
+  commitment_due_at?: string | null;
+  commitment_action_url?: string | null;
 }
 
 export interface WorkListResponse {
@@ -6018,18 +6057,36 @@ export async function apiGetWorkSummary(
   operatorId?: string,
 ): Promise<WorkSummary> {
   const params = toQuery({ domain, operator_id: operatorId });
-  return get<WorkSummary>(`/api/work/summary?${params}`);
+  return get<WorkSummary>(`/api/work/summary${params}`);
 }
 
 export async function apiGetWorkItems(
   domain: InventoryDomain,
   queue: string,
-  opts: { page?: number; per_page?: number; operator_id?: string } = {},
+  opts: {
+    page?: number;
+    per_page?: number;
+    operator_id?: string;
+    search?: string;
+    market?: string;
+    campaign_id?: string;
+    source?: string;
+    method?: string;
+    status?: string;
+    outcome?: string;
+    readiness?: string;
+    sort?: string;
+    direction?: string;
+  } = {},
 ): Promise<WorkListResponse> {
   const params = toQuery({
-    domain, queue, page: opts.page, per_page: opts.per_page, operator_id: opts.operator_id,
+    domain, queue, page: opts.page, per_page: opts.per_page,
+    operator_id: opts.operator_id, search: opts.search, market: opts.market,
+    campaign_id: opts.campaign_id, source: opts.source, method: opts.method,
+    status: opts.status, outcome: opts.outcome, readiness: opts.readiness,
+    sort: opts.sort, direction: opts.direction,
   });
-  return get<WorkListResponse>(`/api/work/items?${params}`);
+  return get<WorkListResponse>(`/api/work/items${params}`);
 }
 
 export async function apiMarkWorkCallAgain(domain: InventoryDomain, entityId: string): Promise<void> {
