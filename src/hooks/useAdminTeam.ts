@@ -316,9 +316,20 @@ export function useAdminTeam(): UseAdminTeamResult {
       } else if (!confirm(`Are you sure you want to ${action} ${employee.display_name}?`)) {
         return;
       }
+      let returnUntouched = false;
+      if (employee.is_active) {
+        returnUntouched = confirm(
+          `Return ${employee.display_name}'s genuinely untouched allocations to Shared Inventory?\n\n` +
+          'OK = return untouched allocations (recommended). Cancel = keep all allocations and review inactive-owner records in Workload. ' +
+          'Worked contacts and established relationships are never released automatically.',
+        );
+      }
       setBusyEmployeeId(employee.id);
       try {
-        await apiUpdateEmployee(employee.id, { is_active: !employee.is_active });
+        await apiUpdateEmployee(employee.id, {
+          is_active: !employee.is_active,
+          ...(employee.is_active ? { return_untouched_allocations: returnUntouched } : {}),
+        });
         await refetch();
       } catch (err) {
         alert(err instanceof APIError ? err.message : `Failed to ${action} employee.`);

@@ -38,6 +38,7 @@ import { LeadDetail } from './pages/LeadDetail';
 import { Agents } from './pages/Agents';
 import { SharedInventory } from './pages/SharedInventory';
 import { Work } from './pages/Work';
+import { Workload } from './pages/Workload';
 import { Prospects } from './pages/Prospects';
 import { LeadImport } from './pages/LeadImport';
 import { PowerDialer } from './pages/PowerDialer';
@@ -183,6 +184,11 @@ export function App() {
           <Route path="/work">
             {canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value
               ? <Work />
+              : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/workload">
+            {isAdmin.value || authState.value.profile?.role === 'manager'
+              ? <Workload />
               : <Redirect to="/dashboard" />}
           </Route>
           {/* The dialer serves all three domains; the ?type= param picks the

@@ -44,6 +44,7 @@ import {
   apiRecordBuyerNoAnswer,
   apiMarkWorkCallAgain,
   apiParkWorkContact,
+  apiAllocateInventory,
   apiMoveBuyer,
   apiDeleteBuyer,
   apiRecordVerbalOffer,
@@ -341,7 +342,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { operators: orgOperators } = useOrgOperators();
   const currentOperatorId = authState.value.profile?.id ?? null;
   const currentOperatorRole = authState.value.profile?.role;
-  const { allocationEnabled, workQueuesEnabled: phase3Work } = usePhase3Config();
+  const { allocationEnabled, workQueuesEnabled: phase3Work, phase3: phase3Config } = usePhase3Config();
   const phase3Domain: 'agent' | 'buyer' | 'lead' = isAgentList ? 'agent' : (isBuyerEntity || isBuyerList) ? 'buyer' : 'lead';
   const canCoverOtherQueues = isAdmin.value || currentOperatorRole === 'manager';
   const [queueMode, setQueueMode] = useState<DialerQueueMode>(
@@ -971,10 +972,42 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
       const items: any[] = [];
       for (let i = 0; i < ACQUIRE_BATCH_SIZE; i += 1) {
-        const response = await apiAcquireNextDialerContact({
+        let response = await apiAcquireNextDialerContact({
           ...eligibilityBase,
           exclude_ids: [...allocatedIdsRef.current],
         });
+        // Phase 3 optional continuous allocation: when the personal Work
+        // Queue is empty and explicitly enabled/bounded for this domain,
+        // pull the configured batch from the selected shared campaign.
+        if (
+          !response.contact && i === 0 && phase3Work &&
+          decodeURIComponent(listId || '') === 'work:work_queue' &&
+          phase3Config.config.continuous_allocation_enabled &&
+          typeof window !== 'undefined' &&
+          window.localStorage.getItem(`phase3_continuous_enabled_${phase3Domain}`) === '1'
+        ) {
+          const contCampaign = window.localStorage.getItem(`phase3_continuous_campaign_${phase3Domain}`);
+          if (contCampaign) {
+            try {
+              const alloc = await apiAllocateInventory({
+                domain: phase3Domain,
+                campaign_id: contCampaign,
+                count: phase3Config.config.continuous_allocation_batch_size,
+                continuous: true,
+                idempotency_key: `continuous-${phase3Domain}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+              });
+              if (!('batches' in alloc) && alloc.allocated_count > 0) {
+                response = await apiAcquireNextDialerContact({
+                  ...eligibilityBase,
+                  exclude_ids: [...allocatedIdsRef.current],
+                });
+              }
+            } catch {
+              // Continuous allocation is best-effort; fall through to the
+              // normal empty-queue state with eligibility/exclusion reasons.
+            }
+          }
+        }
         const contact = response.contact;
         if (!contact) break;
         const contactId = String(contact.id);
@@ -1015,6 +1048,9 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       queueMode,
       ownerQueueOperatorId,
       currentOperatorId,
+      phase3Work,
+      phase3Domain,
+      phase3Config,
     ],
   );
 

@@ -5770,6 +5770,13 @@ export interface AllocationResponse {
   idempotent_replay: boolean;
 }
 
+export interface BalancedAllocationResponse {
+  requested_count: number;
+  allocated_count: number;
+  batches: AllocationResponse[];
+  targets: string[];
+}
+
 export async function apiListInventoryCampaigns(
   domain: InventoryDomain,
   includeArchived = false,
@@ -5804,12 +5811,14 @@ export async function apiAllocateInventory(data: {
   count: number;
   entity_id?: string;
   target_operator_id?: string;
+  target_operator_ids?: string[];
   filters?: Record<string, unknown>;
   idempotency_key?: string;
   cap_override?: number;
   override_reason?: string;
-}): Promise<AllocationResponse> {
-  return postWithProblemDetail<AllocationResponse>(
+  continuous?: boolean;
+}): Promise<AllocationResponse | BalancedAllocationResponse> {
+  return postWithProblemDetail<AllocationResponse | BalancedAllocationResponse>(
     '/api/inventory/allocations',
     data,
     'Could not allocate contacts.',
@@ -5869,6 +5878,58 @@ export interface InventoryRepresentative {
 
 export async function apiListInventoryRepresentatives(): Promise<{ items: InventoryRepresentative[]; total: number }> {
   return get('/api/inventory/representatives');
+}
+
+export interface WorkloadRow {
+  operator_id: string;
+  username: string;
+  name: string;
+  role: string;
+  is_active: boolean;
+  work_queue: number;
+  blocked: number;
+  assigned_worked: number;
+  assigned_other: number;
+  total_owned: number;
+}
+
+export async function apiGetInventoryWorkload(
+  domain: InventoryDomain,
+  includeInactive = true,
+): Promise<{ domain: InventoryDomain; items: WorkloadRow[]; total: number; totals: Record<string, number> }> {
+  return get(`/api/inventory/workload?domain=${encodeURIComponent(domain)}&include_inactive=${includeInactive}`);
+}
+
+export async function apiGetInventoryAttention(
+  domain: InventoryDomain,
+): Promise<{ domain: InventoryDomain; items: InventoryContactRow[]; total: number }> {
+  return get(`/api/inventory/attention?domain=${encodeURIComponent(domain)}`);
+}
+
+export async function apiReassignInventory(data: {
+  domain: InventoryDomain;
+  entity_ids: string[];
+  target_operator_id: string;
+  transfer_commitments?: boolean;
+  reason?: string;
+}): Promise<{
+  reassigned_count: number;
+  skipped: { entity_id: string; reason: string }[];
+  transferred: { events: number; callbacks: number; conversations: number };
+}> {
+  return postWithProblemDetail('/api/inventory/allocations/reassign', data, 'Could not reassign contacts.');
+}
+
+export async function apiReturnUntouchedForOperator(data: {
+  operator_id: string;
+  domain?: InventoryDomain;
+  reason?: string;
+}): Promise<{ returned_count: number; skipped: { entity_id: string; reason: string }[] }> {
+  return postWithProblemDetail(
+    '/api/inventory/allocations/return-for-operator',
+    data,
+    'Could not return untouched allocations.',
+  );
 }
 
 export async function apiResolveInventoryReview(data: {
