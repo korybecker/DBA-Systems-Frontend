@@ -42,6 +42,8 @@ import {
   apiVerifyBuyer,
   apiRecordAgentNoAnswer,
   apiRecordBuyerNoAnswer,
+  apiMarkWorkCallAgain,
+  apiParkWorkContact,
   apiMoveBuyer,
   apiDeleteBuyer,
   apiRecordVerbalOffer,
@@ -339,7 +341,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { operators: orgOperators } = useOrgOperators();
   const currentOperatorId = authState.value.profile?.id ?? null;
   const currentOperatorRole = authState.value.profile?.role;
-  const { allocationEnabled } = usePhase3Config();
+  const { allocationEnabled, workQueuesEnabled: phase3Work } = usePhase3Config();
+  const phase3Domain: 'agent' | 'buyer' | 'lead' = isAgentList ? 'agent' : (isBuyerEntity || isBuyerList) ? 'buyer' : 'lead';
   const canCoverOtherQueues = isAdmin.value || currentOperatorRole === 'manager';
   const [queueMode, setQueueMode] = useState<DialerQueueMode>(
     initialQueueModeProp === 'shared' && allocationEnabled ? 'mine' : initialQueueModeProp,
@@ -713,6 +716,11 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // ── Phase 2D unified post-call outcome flow ─────────────────────────────
   const moveEntityToCallAgainList = useCallback(async (entityId: string, notes: string) => {
+    if (phase3Work) {
+      await apiMarkWorkCallAgain(phase3Domain, entityId);
+      updateQueueEntity(entityId, { notes });
+      return;
+    }
     if (isAgentList) {
       const updated = await apiUpdateAgent(entityId, {
         list_id: AGENT_CALL_AGAIN_LIST_ID,
@@ -740,7 +748,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         notes,
       });
     }
-  }, [isAgentList, isBuyerEntity, updateQueueEntity]);
+  }, [isAgentList, isBuyerEntity, updateQueueEntity, phase3Work, phase3Domain]);
 
   const advanceAfterOutcome = useCallback(async (moveToCallAgain: boolean) => {
     clearTimer();
@@ -1326,6 +1334,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         if (inActivePipeline) {
           await apiUpdateLead(entityId, { notes: notesDraft });
           updateQueueEntity(entityId, { notes: notesDraft });
+        } else if (phase3Work) {
+          await apiParkWorkContact('lead', entityId, { note: notesDraft || undefined });
+          updateQueueEntity(entityId, { notes: notesDraft });
+          setActionSuccessMessage('Contact parked.');
         } else {
           const updated = await apiUpdateLead(entityId, {
             list_id: PROSPECT_NURTURE_LIST_ID,
@@ -1344,7 +1356,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     }
   }, [
     isAgentList, isBuyerEntity, tagDisposition, clearTimer, notesDraft,
-    updateQueueEntity, pushHistory, queueIndex, queue,
+    updateQueueEntity, pushHistory, queueIndex, queue, phase3Work,
   ]);
 
   // â”€â”€ Call Again â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -1354,7 +1366,10 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     tagDisposition('Follow-up');
     clearTimer();
     try {
-      if (isAgentList) {
+      if (phase3Work) {
+        await apiMarkWorkCallAgain(phase3Domain, entityId);
+        updateQueueEntity(entityId, { notes: notesDraft });
+      } else if (isAgentList) {
         const updated = await apiUpdateAgent(entityId, {
           list_id: AGENT_CALL_AGAIN_LIST_ID,
           description: notesDraft,
@@ -1386,7 +1401,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to move to Call Again');
     }
-  }, [isAgentList, isBuyerEntity, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex]);
+  }, [isAgentList, isBuyerEntity, tagDisposition, clearTimer, notesDraft, updateQueueEntity, pushHistory, queueIndex, phase3Work, phase3Domain]);
 
   // â”€â”€ Send buyer to Active Deals (qualified pool) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   // Explicit qualification action in the buyer power dialer: moves the buyer

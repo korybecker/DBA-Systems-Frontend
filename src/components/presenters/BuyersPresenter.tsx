@@ -16,6 +16,7 @@
 
 import { useState } from 'preact/hooks';
 import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
+import { usePhase3Config } from '../../hooks/usePhase3Config';
 import { Link } from 'wouter-preact';
 import {
   Alert,
@@ -454,6 +455,14 @@ export function BuyersPresenter({
 }: BuyersPresenterProps) {
   const callbackWorkflow = useCallbackWorkflowConfig();
   const callbackWorkflowEnabled = callbackWorkflow?.enabled === true;
+  const { allocationEnabled: phase3Allocation, workQueuesEnabled: phase3Work } = usePhase3Config();
+  const selectOrWork = (legacyListId: string, queueKey: string) => {
+    if (phase3Work) {
+      window.location.href = `/work?domain=buyer&queue=${queueKey}`;
+    } else {
+      onSelectList(legacyListId);
+    }
+  };
   const {
     campaignLists,
     openTabs,
@@ -818,7 +827,7 @@ export function BuyersPresenter({
                     📞 Start Dialing
                   </Link>
                 )}
-                {activeListId && activeListClaimedByOther && (
+                {!phase3Allocation && activeListId && activeListClaimedByOther && (
                   <span class="text-xs text-warning px-2">
                     Claimed by {activeList?.claimed_by_name || 'another caller'}
                   </span>
@@ -1431,7 +1440,7 @@ export function BuyersPresenter({
                     <button
                       type="button"
                       class={activeListId === 'buyer-active-deals-list' ? 'active font-bold' : ''}
-                      onClick={() => onSelectList('buyer-active-deals-list')}
+                      onClick={() => selectOrWork('buyer-active-deals-list', 'relationship_active')}
                     >
                       🤝 Active Relationships
                     </button>
@@ -1440,7 +1449,7 @@ export function BuyersPresenter({
                     <button
                       type="button"
                       class={activeListId === 'buyer-nurture-list' ? 'active font-bold' : ''}
-                      onClick={() => onSelectList('buyer-nurture-list')}
+                      onClick={() => selectOrWork('buyer-nurture-list', 'relationship_nurture')}
                     >
                       🌱 Nurture
                     </button>
@@ -1449,7 +1458,7 @@ export function BuyersPresenter({
                     <button
                       type="button"
                       class={activeListId === 'buyer-no-answer-list' ? 'active font-bold' : ''}
-                      onClick={() => onSelectList('buyer-no-answer-list')}
+                      onClick={() => selectOrWork('buyer-no-answer-list', 'no_answer')}
                     >
                       🚫 No Answer
                     </button>
@@ -1458,7 +1467,7 @@ export function BuyersPresenter({
                     <button
                       type="button"
                       class={activeListId === 'buyer-call-again-list' ? 'active font-bold' : ''}
-                      onClick={() => onSelectList('buyer-call-again-list')}
+                      onClick={() => selectOrWork('buyer-call-again-list', 'call_again')}
                     >
                       🔁 Call Again
                     </button>
@@ -1506,7 +1515,7 @@ export function BuyersPresenter({
                         )}
                         <ListClaimControls
                           list={listItem}
-                          busyListId={claimBusyListId}
+                          busyListId={claimBusyListId} hidden={phase3Allocation}
                           canClaimHere={canClaimHere}
                           canAdminRelease={canAdminRelease}
                           isClaimedByMe={isClaimedByMe}

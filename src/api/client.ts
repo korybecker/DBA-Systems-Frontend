@@ -5880,3 +5880,99 @@ export async function apiResolveInventoryReview(data: {
 }): Promise<{ resolved_count: number; skipped: { entity_id: string; reason: string }[] }> {
   return postWithProblemDetail('/api/inventory/review/resolve', data, 'Could not resolve review items.');
 }
+
+// ── Phase 3 personal work queues ──────────────────────────────────────────
+
+export interface WorkSummary {
+  domain: InventoryDomain;
+  operator_id: string;
+  operator_name?: string | null;
+  labels: Record<string, string>;
+  dialer_queues: Record<string, string>;
+  counts: {
+    work_queue: number;
+    blocked: number;
+    no_answer: number;
+    call_again: number;
+    needs_followup: number;
+    parked: number;
+    not_interested: number;
+    followups_due: number;
+    overdue: number;
+    check_in_due: number;
+    relationships: { nurture: number; active: number; dormant: number };
+    unworked_assigned: number;
+    work_queue_ready: number;
+    no_answer_ready: number;
+    call_again_ready: number;
+  };
+  retry_interval_minutes: number;
+  attempt_cap: number;
+}
+
+export interface WorkItem extends InventoryContactRow {
+  queue: string;
+  queue_label: string;
+  available_to_dial: boolean;
+  dialer_key?: string | null;
+}
+
+export interface WorkListResponse {
+  domain: InventoryDomain;
+  operator_id: string;
+  queue: string;
+  queue_label: string;
+  dialer_queue_key?: string | null;
+  items: WorkItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export async function apiGetWorkSummary(
+  domain: InventoryDomain,
+  operatorId?: string,
+): Promise<WorkSummary> {
+  const params = toQuery({ domain, operator_id: operatorId });
+  return get<WorkSummary>(`/api/work/summary?${params}`);
+}
+
+export async function apiGetWorkItems(
+  domain: InventoryDomain,
+  queue: string,
+  opts: { page?: number; per_page?: number; operator_id?: string } = {},
+): Promise<WorkListResponse> {
+  const params = toQuery({
+    domain, queue, page: opts.page, per_page: opts.per_page, operator_id: opts.operator_id,
+  });
+  return get<WorkListResponse>(`/api/work/items?${params}`);
+}
+
+export async function apiMarkWorkCallAgain(domain: InventoryDomain, entityId: string): Promise<void> {
+  await postWithProblemDetail(
+    `/api/work/contacts/${domain}/${encodeURIComponent(entityId)}/call-again`,
+    undefined,
+    'Could not move contact to Call Again.',
+  );
+}
+
+export async function apiParkWorkContact(
+  domain: InventoryDomain,
+  entityId: string,
+  data: { note?: string; follow_up_at?: string } = {},
+): Promise<void> {
+  await postWithProblemDetail(
+    `/api/work/contacts/${domain}/${encodeURIComponent(entityId)}/park`,
+    data,
+    'Could not park contact.',
+  );
+}
+
+export async function apiUnparkWorkContact(domain: InventoryDomain, entityId: string): Promise<void> {
+  await postWithProblemDetail(
+    `/api/work/contacts/${domain}/${encodeURIComponent(entityId)}/unpark`,
+    undefined,
+    'Could not unpark contact.',
+  );
+}

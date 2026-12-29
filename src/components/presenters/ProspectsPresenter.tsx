@@ -8,6 +8,7 @@
 
 import { Link } from 'wouter-preact';
 import { useCallbackWorkflowConfig } from '../../hooks/useCallbackWorkflowConfig';
+import { usePhase3Config } from '../../hooks/usePhase3Config';
 import {
   Alert,
   Badge,
@@ -194,6 +195,14 @@ export function ProspectsPresenter({
 }: ProspectsPresenterProps) {
   const callbackWorkflow = useCallbackWorkflowConfig();
   const callbackWorkflowEnabled = callbackWorkflow?.enabled === true;
+  const { allocationEnabled: phase3Allocation, workQueuesEnabled: phase3Work } = usePhase3Config();
+  const selectOrWork = (legacyListId: string, queueKey: string) => {
+    if (phase3Work) {
+      window.location.href = `/work?domain=lead&queue=${queueKey}`;
+    } else {
+      onSelectList(legacyListId);
+    }
+  };
   // The power dialer is exclusive to the claiming caller: block launching
   // into a list another caller has claimed.
   const activeList = campaignLists.find((l) => l.id === activeListId) ?? null;
@@ -271,7 +280,7 @@ export function ProspectsPresenter({
                 list blasts it instead of dialing, and campaign lists (e.g.
                 a freshly CSV-imported Propwire/DealMachine list) can text
                 all numbers on the list. */}
-            {activeListId && leads.length > 0 && !activeListClaimedByOther && !isDemo && (
+            {activeListId && leads.length > 0 && (!activeListClaimedByOther || phase3Allocation) && !isDemo && (
               <Button
                 variant="primary"
                 size="sm"
@@ -291,7 +300,7 @@ export function ProspectsPresenter({
                 📞 Start Dialing
               </Link>
             )}
-            {activeListId && activeListClaimedByOther && (
+            {!phase3Allocation && activeListId && activeListClaimedByOther && (
               <span class="text-xs text-warning px-2">
                 Claimed by {activeList?.claimed_by_name || 'another caller'}
               </span>
@@ -567,7 +576,7 @@ export function ProspectsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'prospect-nurture-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-nurture-list')}
+                  onClick={() => selectOrWork('prospect-nurture-list', 'parked')}
                 >
                   🌱 Nurture
                 </button>
@@ -576,7 +585,7 @@ export function ProspectsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'prospect-no-answer-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-no-answer-list')}
+                  onClick={() => selectOrWork('prospect-no-answer-list', 'no_answer')}
                 >
                   🚫 No Answer
                 </button>
@@ -631,7 +640,7 @@ export function ProspectsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'prospect-call-again-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-call-again-list')}
+                  onClick={() => selectOrWork('prospect-call-again-list', 'call_again')}
                 >
                   🔁 Call Again
                 </button>
@@ -674,7 +683,7 @@ export function ProspectsPresenter({
                       )}
                       <ListClaimControls
                         list={list}
-                        busyListId={claimBusyListId}
+                        busyListId={claimBusyListId} hidden={phase3Allocation}
                         canClaimHere={canClaimHere}
                         canAdminRelease={canAdminRelease}
                         isClaimedByMe={isClaimedByMe}
