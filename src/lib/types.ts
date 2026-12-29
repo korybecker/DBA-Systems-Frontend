@@ -1078,7 +1078,7 @@ export interface SmsMessage {
   conversation_id: string;
   direction: 'inbound' | 'outbound';
   body: string;
-  status: 'sent' | 'delivered' | 'failed';
+  status: 'queued' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'undelivered';
   created_at: string;
   // Attachment count stamped at insert time; media[] fills in as the backend
   // stores each attachment. num_media > media.length means "still loading".
@@ -1088,6 +1088,21 @@ export interface SmsMessage {
   // external contact is the sender).
   operator_id?: string | null;
   operator_name?: string | null;
+  // Phase 2E immutable snapshots / delivery evidence
+  sender_operator_id?: string | null;
+  from_phone?: string | null;
+  to_phone?: string | null;
+  company_number?: string | null;
+  origin?: string | null;
+  classification?: string | null;
+  provider_status?: string | null;
+  error_code?: string | null;
+  batch_id?: string | null;
+  template_key?: string | null;
+  is_batch?: boolean;
+  reply_to_message_id?: string | null;
+  retry_of_message_id?: string | null;
+  status_updated_at?: string | null;
 }
 
 export interface SmsBatchRecipient {

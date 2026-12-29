@@ -4108,7 +4108,7 @@ export interface SmsMessage {
   conversation_id: string;
   direction: 'inbound' | 'outbound';
   body: string;
-  status: 'sent' | 'delivered' | 'failed';
+  status: 'queued' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'undelivered';
   created_at: string;
   // Attachment count; media[] fills in once the backend finishes storing them
   // (num_media > media.length => render a loading placeholder).
@@ -4116,6 +4116,20 @@ export interface SmsMessage {
   media: SmsMessageMedia[];
   operator_id?: string | null;
   operator_name?: string | null;
+  sender_operator_id?: string | null;
+  from_phone?: string | null;
+  to_phone?: string | null;
+  company_number?: string | null;
+  origin?: string | null;
+  classification?: string | null;
+  provider_status?: string | null;
+  error_code?: string | null;
+  batch_id?: string | null;
+  template_key?: string | null;
+  is_batch?: boolean;
+  reply_to_message_id?: string | null;
+  retry_of_message_id?: string | null;
+  status_updated_at?: string | null;
 }
 
 /** Result of POST /api/sms/media — a staged outbound image upload. */
@@ -4166,6 +4180,7 @@ export interface SmsBatchResult {
   skipped_count: number;
   suppressed_count?: number;
   skipped: SmsBatchSkipped[];
+  batch_id?: string | null;
 }
 
 export interface SmsUnreadCounts {
@@ -4453,6 +4468,349 @@ export async function apiMarkSmsConversationRead(conversationId: string): Promis
  */
 export async function apiGetSmsUnreadCounts(): Promise<SmsUnreadCounts> {
   return getNoStore<SmsUnreadCounts>('/api/sms/unread-counts');
+}
+
+// ── Phase 2E Messages workspace / response workflows ─────────────────────────
+
+export type SmsWorkspaceView =
+  | 'needs_response'
+  | 'mine'
+  | 'unassigned'
+  | 'awaiting'
+  | 'scheduled'
+  | 'overdue'
+  | 'all'
+  | 'unread'
+  | 'unknown'
+  | 'resolved'
+  | 'dismissed'
+  | 'restricted';
+
+export type SmsResponseState = 'needs_response' | 'awaiting_reply' | 'resolved' | 'dismissed' | 'none';
+
+export interface SmsWorkspaceConversation {
+  id: string;
+  organization_id?: string;
+  entity_kind: SmsEntityKind;
+  entity_id: string | null;
+  contact_name: string | null;
+  contact_phone: string;
+  status: 'open' | 'closed';
+  unread_count: number;
+  last_message_at: string;
+  last_message_body: string | null;
+  last_message_direction: 'inbound' | 'outbound' | null;
+  last_message_origin?: string | null;
+  last_message_is_batch?: number | boolean | null;
+  last_message_classification?: string | null;
+  opted_out_at?: string | null;
+  assigned_operator_id?: string | null;
+  assigned_operator_name?: string | null;
+  assignment_source?: string;
+  conversation_assigned_manually?: boolean;
+  relationship_owner_operator_id?: string | null;
+  relationship_owner_name?: string | null;
+  response_state: SmsResponseState;
+  has_open_obligation?: boolean;
+  obligation_id?: string | null;
+  due_at?: string | null;
+  is_overdue: boolean;
+  is_overdue_response?: boolean;
+  has_overdue_commitment?: boolean;
+  is_scheduled: boolean;
+  is_restricted: boolean;
+  is_unknown: boolean;
+  cycle_started_at?: string | null;
+  first_addressed_at?: string | null;
+  resolved_at?: string | null;
+  dismissed_at?: string | null;
+  dismissal_reason?: string | null;
+  resolution_reason?: string | null;
+  resolution_channel?: string | null;
+  reopened_count?: number;
+  last_meaningful_at?: string | null;
+  next_commitment_at?: string | null;
+  next_commitment_type?: string | null;
+  overdue_commitment_at?: string | null;
+  latest_outbound_company_number?: string | null;
+  latest_inbound_contact_phone?: string | null;
+  preferred_reply_phone?: string | null;
+  preferred_from_number?: string | null;
+}
+
+export interface SmsWorkspaceCounts {
+  needs_response: number;
+  mine: number;
+  unassigned: number;
+  awaiting: number;
+  scheduled: number;
+  overdue: number;
+  all: number;
+  unread: number;
+  unknown: number;
+  resolved: number;
+  dismissed: number;
+  restricted: number;
+  badge: number;
+  unread_messages: number;
+  unread_conversations: number;
+  overdue_total: number;
+}
+
+export interface SmsResponseSettings {
+  organization_id: string;
+  overdue_monitoring_enabled: boolean;
+  timezone: string;
+  business_days: number[];
+  business_start_minutes: number;
+  business_end_minutes: number;
+  response_threshold_minutes: number;
+  is_persisted?: boolean;
+  updated_by_operator_id?: string | null;
+  updated_at?: string | null;
+}
+
+export interface SmsWorkspaceListResponse {
+  items: SmsWorkspaceConversation[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+  counts: SmsWorkspaceCounts;
+  settings: SmsResponseSettings;
+  workflow_enabled: boolean;
+}
+
+export interface SmsWorkspaceSummaryResponse {
+  counts: SmsWorkspaceCounts;
+  settings: SmsResponseSettings;
+  workflow_enabled: boolean;
+}
+
+export interface SmsConversationContextResponse {
+  conversation: SmsWorkspaceConversation;
+  contact: {
+    type: SmsEntityKind;
+    id: string | null;
+    name: string | null;
+    phone: string | null;
+    phones: Array<{ label: string; phone: string }>;
+    relationship_status?: string | null;
+    owner_operator_id?: string | null;
+    owner_name?: string | null;
+    property_address?: string | null;
+    kanban_stage?: string | null;
+    lead_source?: string | null;
+    opportunity_summary?: string | null;
+    [key: string]: unknown;
+  };
+  obligations: Record<string, unknown>[];
+  obligation: Record<string, unknown> | null;
+  commitments: Record<string, unknown>[];
+  notes: Record<string, unknown>[];
+  recent_calls: Record<string, unknown>[];
+  permissions: {
+    can_view: boolean;
+    can_reply: boolean;
+    can_assign: boolean;
+    can_resolve: boolean;
+    can_manage_identity: boolean;
+  };
+}
+
+export async function apiGetSmsWorkspaceConversations(params: {
+  view?: SmsWorkspaceView;
+  q?: string;
+  entity_kind?: SmsEntityKind;
+  assignee_operator_id?: string;
+  relationship_owner_operator_id?: string;
+  unread_only?: boolean;
+  unknown_only?: boolean;
+  restricted_only?: boolean;
+  response_state?: SmsResponseState;
+  sort?: string;
+  page?: number;
+  per_page?: number;
+}): Promise<SmsWorkspaceListResponse> {
+  return getNoStore<SmsWorkspaceListResponse>(`/api/sms/workspace/conversations${toQuery(params)}`);
+}
+
+export async function apiGetSmsWorkspaceSummary(): Promise<SmsWorkspaceSummaryResponse> {
+  return getNoStore<SmsWorkspaceSummaryResponse>('/api/sms/workspace/summary');
+}
+
+export async function apiGetSmsConversationContext(
+  conversationId: string,
+): Promise<SmsConversationContextResponse> {
+  return get<SmsConversationContextResponse>(
+    `/api/sms/workspace/conversations/${encodeURIComponent(conversationId)}/context`,
+  );
+}
+
+export interface SmsConversationSendInput {
+  body: string;
+  media_ids?: string[];
+  client_request_id: string;
+  contact_phone?: string;
+  reply_to_message_id?: string;
+  retry_of_message_id?: string;
+}
+
+export async function apiSendSmsConversationMessage(
+  conversationId: string,
+  input: SmsConversationSendInput,
+): Promise<SmsMessage> {
+  return postWithProblemDetail<SmsMessage>(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/messages`,
+    input,
+    'Failed to send text',
+  );
+}
+
+export async function apiResolveSmsObligation(
+  conversationId: string,
+  body: { reason: string; channel?: string; source_type?: string; source_id?: string; notes?: string },
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/obligation/resolve`,
+    body,
+    'Failed to address conversation',
+  );
+}
+
+export async function apiDismissSmsObligation(
+  conversationId: string,
+  body: { reason: string; notes?: string; source_type?: string; source_id?: string },
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/obligation/dismiss`,
+    body,
+    'Failed to dismiss conversation',
+  );
+}
+
+export async function apiReopenSmsObligation(
+  conversationId: string,
+  body: { reason?: string } = {},
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/obligation/reopen`,
+    body,
+    'Failed to reopen conversation',
+  );
+}
+
+export async function apiScheduleSmsCommitment(
+  conversationId: string,
+  body: {
+    commitment_type: 'follow_up' | 'callback' | 'appointment';
+    scheduled_for: string;
+    notes?: string;
+    assigned_operator_id?: string;
+    mark_addressed?: boolean;
+    resolution_reason?: string;
+  },
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/schedule`,
+    body,
+    'Failed to schedule follow-up',
+  );
+}
+
+export async function apiGetSmsConversationNotes(
+  conversationId: string,
+): Promise<{ items: Record<string, unknown>[] }> {
+  return get(`/api/sms/conversations/${encodeURIComponent(conversationId)}/notes`);
+}
+
+export async function apiAddSmsConversationNote(
+  conversationId: string,
+  body: string,
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/notes`,
+    { body },
+    'Failed to add internal note',
+  );
+}
+
+export async function apiAssociateSmsConversation(
+  conversationId: string,
+  body: {
+    action: 'associate' | 'create';
+    entity_kind?: 'prospect' | 'agent' | 'buyer';
+    entity_id?: string;
+    name?: string;
+    address?: string;
+    confirm_merge?: boolean;
+    reason?: string;
+  },
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/associate`,
+    body,
+    'Failed to update contact association',
+  );
+}
+
+export async function apiDetachSmsConversation(
+  conversationId: string,
+  reason?: string,
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/detach`,
+    { reason },
+    'Failed to detach contact',
+  );
+}
+
+export async function apiClassifySmsConversation(
+  conversationId: string,
+  body: { classification: 'spam' | 'wrong_number' | 'vendor' | 'unrelated'; notes?: string; clear?: boolean },
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/classify`,
+    body,
+    'Failed to classify conversation',
+  );
+}
+
+export async function apiApplySmsDnc(
+  conversationId: string,
+  notes?: string,
+): Promise<Record<string, unknown>> {
+  return postWithProblemDetail(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/dnc`,
+    { notes },
+    'Failed to apply Do Not Contact',
+  );
+}
+
+export async function apiRetrySmsMessage(
+  conversationId: string,
+  messageId: string,
+  body: { client_request_id: string; contact_phone?: string },
+): Promise<SmsMessage> {
+  return postWithProblemDetail<SmsMessage>(
+    `/api/sms/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/retry`,
+    body,
+    'Failed to retry message',
+  );
+}
+
+export async function apiGetSmsResponseSettings(): Promise<SmsResponseSettings> {
+  return get<SmsResponseSettings>('/api/sms/response-settings');
+}
+
+export async function apiUpdateSmsResponseSettings(
+  body: Omit<SmsResponseSettings, 'organization_id' | 'is_persisted' | 'updated_by_operator_id' | 'updated_at'>,
+): Promise<SmsResponseSettings> {
+  return putWithProblemDetail<SmsResponseSettings>(
+    '/api/sms/response-settings',
+    body,
+    'Failed to update response settings',
+  );
 }
 
 /**

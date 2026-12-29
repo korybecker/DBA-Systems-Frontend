@@ -1458,7 +1458,10 @@ export function BuyersPresenter({
                     <button
                       type="button"
                       class={activeListId === 'buyer-texted-back-list' ? 'active font-bold' : ''}
-                      onClick={() => onSelectList('buyer-texted-back-list')}
+                      onClick={() => {
+                        window.location.href = '/messages?view=needs_response&kind=buyer';
+                      }}
+                      data-testid="buyers-texted-back-nav"
                     >
                       💬 Texted Back
                     </button>

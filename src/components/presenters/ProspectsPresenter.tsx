@@ -585,7 +585,10 @@ export function ProspectsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'prospect-texted-back-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('prospect-texted-back-list')}
+                  onClick={() => {
+                    window.location.href = '/messages?view=needs_response&kind=prospect';
+                  }}
+                  data-testid="prospects-texted-back-nav"
                 >
                   💬 Texted Back
                 </button>
