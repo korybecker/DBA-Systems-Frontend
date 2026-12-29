@@ -30,6 +30,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/prospects', label: 'Prospects', isActive: (loc) => loc.startsWith('/prospects'), show: () => canAccessProspects.value },
       { href: '/buyers', label: 'Buyers', isActive: (loc) => loc.startsWith('/buyers'), show: () => canAccessBuyers.value },
       { href: '/work', label: 'My Work', isActive: (loc) => loc.startsWith('/work'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
+      { href: '/workload', label: 'Workload', isActive: (loc) => loc.startsWith('/workload'), show: () => isAdmin.value || authState.value.profile?.role === 'manager' },
       { href: '/agents', label: 'Agents', isActive: (loc) => loc.startsWith('/agents'), show: () => canAccessAgents.value },
       { href: '/inventory', label: 'Shared Inventory', isActive: (loc) => loc.startsWith('/inventory'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
     ],

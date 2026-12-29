@@ -20,6 +20,7 @@ import {
   apiListInventoryCampaigns,
   apiListInventoryRepresentatives,
   apiListInventoryReview,
+  apiReassignInventory,
   apiResolveInventoryReview,
   apiRestoreInventoryCampaign,
   apiReturnUntouched,
@@ -150,6 +151,13 @@ export function SharedInventoryContainer() {
   const [capOverride, setCapOverride] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
   const [lastAllocation, setLastAllocation] = useState<AllocationResponse | null>(null);
+  const [balancedMode, setBalancedMode] = useState(false);
+  const [balancedRepIds, setBalancedRepIds] = useState<string[]>([]);
+  const [reassignOpen, setReassignOpen] = useState(false);
+  const [reassignTarget, setReassignTarget] = useState('');
+  const [reassignTransfer, setReassignTransfer] = useState(true);
+  const [reassignReason, setReassignReason] = useState('');
+  const [reassignResult, setReassignResult] = useState<string | null>(null);
 
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewItems, setReviewItems] = useState<InventoryContactRow[]>([]);
@@ -263,6 +271,8 @@ export function SharedInventoryContainer() {
     setCapOverride('');
     setOverrideReason('');
     setLastAllocation(null);
+    setBalancedMode(false);
+    setBalancedRepIds([]);
     setActionError(null);
     setAllocateOpen(true);
   }
@@ -295,25 +305,34 @@ export function SharedInventoryContainer() {
     setBusy('pull');
     setActionError(null);
     try {
+      const useBalanced = isManager && balancedMode && balancedRepIds.length > 0;
       const result = await apiAllocateInventory({
         domain,
         campaign_id: selectedCampaign.id,
         count: n,
-        target_operator_id: targetOperatorId || undefined,
+        target_operator_id: !useBalanced && targetOperatorId ? targetOperatorId : undefined,
+        target_operator_ids: useBalanced ? balancedRepIds : undefined,
         filters,
         idempotency_key: `pull-${selectedCampaign.id}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-        cap_override: capOverride.trim() ? cap : undefined,
-        override_reason: capOverride.trim() ? overrideReason.trim() : undefined,
+        cap_override: !useBalanced && capOverride.trim() ? cap : undefined,
+        override_reason: !useBalanced && capOverride.trim() ? overrideReason.trim() : undefined,
       });
-      setLastAllocation(result);
-      setNotice(
-        result.allocated_count > 0
-          ? `Allocated ${result.allocated_count} of ${result.requested_count} contact(s). ${result.remaining_eligible} eligible remain.`
-          : `No eligible contacts were available. ${result.remaining_eligible} eligible remain.`,
-      );
+      if ('batches' in result) {
+        setLastAllocation(null);
+        setNotice(
+          `Distributed ${result.allocated_count} of ${result.requested_count} contact(s) across ${result.targets.length} representative(s).`,
+        );
+      } else {
+        setLastAllocation(result);
+        setNotice(
+          result.allocated_count > 0
+            ? `Allocated ${result.allocated_count} of ${result.requested_count} contact(s). ${result.remaining_eligible} eligible remain.`
+            : `No eligible contacts were available. ${result.remaining_eligible} eligible remain.`,
+        );
+      }
       setAllocateOpen(false);
-      setSelectedId(result.campaign_id);
-      setView(result.allocated_count > 0 ? 'available' : view);
+      setSelectedId(selectedCampaign.id);
+      setView('available');
       setPage(1);
       await loadCampaigns(domain, showArchived);
     } catch (err) {
@@ -400,6 +419,44 @@ export function SharedInventoryContainer() {
       await loadContacts(selectedCampaign.id, domain, view, page);
     } catch (err) {
       setActionError((err as Error).message || 'Could not return contacts.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitReassign() {
+    if (!reassignTarget || selectedContactIds.length === 0) {
+      setActionError('Select a representative to receive the reassigned contacts.');
+      return;
+    }
+    setBusy('reassign');
+    setActionError(null);
+    try {
+      const res = await apiReassignInventory({
+        domain,
+        entity_ids: selectedContactIds,
+        target_operator_id: reassignTarget,
+        transfer_commitments: reassignTransfer,
+        reason: reassignReason.trim() || undefined,
+      });
+      const movedText = `Transferred ${res.transferred.events} event(s), ${res.transferred.callbacks} callback(s), ${res.transferred.conversations} conversation(s).`;
+      setReassignResult(`Reassigned ${res.reassigned_count} contact(s). ${movedText}`);
+      setNotice(`Reassigned ${res.reassigned_count} contact(s). ${movedText}`);
+      if (res.skipped?.length) {
+        setActionError(
+          `${res.skipped.length} skipped: ${res.skipped.map((s) => s.reason.replace(/_/g, ' ')).join(', ')}`,
+        );
+      }
+      setReassignOpen(false);
+      setSelectedContactIds([]);
+      await loadCampaigns(domain, showArchived);
+      if (selectedContactIds.length >= 0) {
+        // keep selected campaign open; if selectedId still exists, refresh view
+        const still = campaigns.find((c) => c.id === selectedId);
+        if (still) await loadContacts(still.id, domain, view, page);
+      }
+    } catch (err) {
+      setActionError((err as Error).message || 'Could not reassign contacts.');
     } finally {
       setBusy(null);
     }
@@ -680,7 +737,22 @@ export function SharedInventoryContainer() {
                 <Button outline size="sm" loading={busy === 'return'} onClick={() => void handleReturnSelected()}>
                   Return Untouched to Shared Inventory
                 </Button>
-                <span class="text-xs text-base-content/60">Only genuinely untouched allocations are eligible to return.</span>
+                {isManager ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => {
+                      setReassignTarget('');
+                      setReassignTransfer(true);
+                      setReassignReason('');
+                      setReassignResult(null);
+                      setReassignOpen(true);
+                    }}
+                  >
+                    Reassign Selected
+                  </Button>
+                ) : null}
+                <span class="text-xs text-base-content/60">Only genuinely untouched allocations are eligible to return. Reassignment preserves worked state and history.</span>
               </div>
             ) : null}
             {contactsError ? <Alert variant="error">{contactsError}</Alert> : null}
@@ -929,8 +1001,41 @@ export function SharedInventoryContainer() {
           </div>
           {isManager ? (
             <>
+              <div class="rounded-box border border-base-300 p-2 space-y-2">
+                <label class="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-sm"
+                    checked={balancedMode}
+                    onChange={(e) => setBalancedMode((e.target as HTMLInputElement).checked)}
+                  />
+                  Distribute evenly across multiple representatives
+                </label>
+                {balancedMode ? (
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                    {representatives
+                      .filter((rep) => rep[`${domain === 'lead' ? 'lead' : domain}_access` as keyof InventoryRepresentative])
+                      .map((rep) => (
+                        <label key={rep.id} class="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            class="checkbox checkbox-sm"
+                            checked={balancedRepIds.includes(rep.id)}
+                            onChange={(e) => {
+                              const checked = (e.target as HTMLInputElement).checked;
+                              setBalancedRepIds((prev) =>
+                                checked ? [...prev, rep.id] : prev.filter((id) => id !== rep.id),
+                              );
+                            }}
+                          />
+                          {rep.name} ({rep.username})
+                        </label>
+                      ))}
+                  </div>
+                ) : null}
+              </div>
               <FormField label="Assign to (manager/admin optional)">
-                <SelectInput value={targetOperatorId} onChange={(e) => setTargetOperatorId((e.target as HTMLSelectElement).value)}>
+                <SelectInput value={targetOperatorId} onChange={(e) => setTargetOperatorId((e.target as HTMLSelectElement).value)} disabled={balancedMode}>
                   <option value="">Myself</option>
                   {representatives
                     .filter((rep) => rep[`${domain === 'lead' ? 'lead' : domain}_access` as keyof InventoryRepresentative])
@@ -939,6 +1044,7 @@ export function SharedInventoryContainer() {
                     ))}
                 </SelectInput>
               </FormField>
+              {!balancedMode ? (
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <FormField label="Cap override (admin/manager)">
                   <TextInput type="number" min={1} value={capOverride} onInput={(e) => setCapOverride((e.target as HTMLInputElement).value)} placeholder="Leave blank for organization cap" />
@@ -947,6 +1053,7 @@ export function SharedInventoryContainer() {
                   <TextInput value={overrideReason} onInput={(e) => setOverrideReason((e.target as HTMLInputElement).value)} placeholder="Required when overriding cap" />
                 </FormField>
               </div>
+              ) : null}
             </>
           ) : null}
           <div class="flex justify-end gap-2 pt-2">
@@ -961,6 +1068,42 @@ export function SharedInventoryContainer() {
               {lastAllocation.cap_limited ? ' The organization allocation cap limited this pull.' : ''}
             </Alert>
           ) : null}
+        </div>
+      </Modal>
+
+      <Modal open={reassignOpen} onClose={() => { if (busy !== 'reassign') setReassignOpen(false); }} title={`Reassign ${selectedContactIds.length} contact(s)`}>
+        <div class="space-y-3" data-testid="reassign-modal">
+          <p class="text-sm text-base-content/70">
+            Reassignment preserves work state, history and existing outcomes. Worked contacts are not reset into initial Work Queue. Only commitments belonging to the old owner or unassigned are eligible to transfer.
+          </p>
+          {reassignResult ? <Alert variant="success" class="text-sm">{reassignResult}</Alert> : null}
+          {actionError ? <Alert variant="error">{actionError}</Alert> : null}
+          <FormField label="New responsible representative">
+            <SelectInput value={reassignTarget} onChange={(e) => setReassignTarget((e.target as HTMLSelectElement).value)}>
+              <option value="">Choose representative...</option>
+              {representatives
+                .filter((rep) => rep[`${domain === 'lead' ? 'lead' : domain}_access` as keyof InventoryRepresentative])
+                .map((rep) => (
+                  <option key={rep.id} value={rep.id}>{rep.name} ({rep.username})</option>
+                ))}
+            </SelectInput>
+          </FormField>
+          <label class="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              class="checkbox checkbox-sm mt-0.5"
+              checked={reassignTransfer}
+              onChange={(e) => setReassignTransfer((e.target as HTMLInputElement).checked)}
+            />
+            <span>Transfer open follow-ups, callbacks and SMS conversation assignments (audited, checked by default)</span>
+          </label>
+          <FormField label="Reassignment reason (optional)">
+            <TextInput value={reassignReason} onInput={(e) => setReassignReason((e.target as HTMLInputElement).value)} placeholder="e.g., Territory change / workload balance" />
+          </FormField>
+          <div class="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setReassignOpen(false)} disabled={busy === 'reassign'}>Cancel</Button>
+            <Button variant="primary" loading={busy === 'reassign'} onClick={() => void submitReassign()} data-testid="confirm-reassign">Reassign Contacts</Button>
+          </div>
         </div>
       </Modal>
     </div>

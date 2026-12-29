@@ -12,9 +12,11 @@ import { useLocation } from 'wouter-preact';
 import {
   apiGetWorkItems,
   apiGetWorkSummary,
+  apiListInventoryCampaigns,
   apiMarkWorkCallAgain,
   apiParkWorkContact,
   apiUnparkWorkContact,
+  type InventoryCampaign,
   type InventoryDomain,
   type WorkItem,
   type WorkListResponse,
@@ -138,6 +140,9 @@ export function WorkContainer() {
   const [parkNote, setParkNote] = useState('');
   const [parkFollowUp, setParkFollowUp] = useState('');
   const [parkBusy, setParkBusy] = useState(false);
+  const [continuousCampaigns, setContinuousCampaigns] = useState<InventoryCampaign[]>([]);
+  const [continuousCampaignId, setContinuousCampaignId] = useState('');
+  const [continuousEnabled, setContinuousEnabled] = useState(false);
 
   const groups = useMemo(() => queueGroups(domain), [domain]);
   const allQueues = useMemo(() => groups.flatMap((g) => g.queues), [groups]);
@@ -159,7 +164,20 @@ export function WorkContainer() {
     setList(null);
     setNotice(null);
     setActionError(null);
+    setContinuousEnabled(window.localStorage.getItem(`phase3_continuous_enabled_${domain}`) === '1');
+    setContinuousCampaignId(window.localStorage.getItem(`phase3_continuous_campaign_${domain}`) || '');
   }, [domain, queue, workQueuesEnabled]);
+
+  useEffect(() => {
+    if (!workQueuesEnabled || !phase3.config.continuous_allocation_enabled) {
+      setContinuousCampaigns([]);
+      return;
+    }
+    void apiListInventoryCampaigns(domain, false)
+      .then((res) => setContinuousCampaigns((Array.isArray(res?.items) ? res.items : []).filter((c) => c.counts.available > 0)))
+      .catch(() => setContinuousCampaigns([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [domain, workQueuesEnabled, phase3.config.continuous_allocation_enabled]);
 
   async function loadSummary() {
     if (!workQueuesEnabled) return;
@@ -341,7 +359,49 @@ export function WorkContainer() {
           {summaryLoading && !summary ? (
             <LoadingBlock message="Loading queues..." height="h-32" />
           ) : (
-            groups.map((group) => (
+            <>
+              {phase3.config.continuous_allocation_enabled ? (
+                <Card>
+                  <CardBody class="p-3 space-y-2">
+                    <CardTitle class="text-sm">Continuous Allocation</CardTitle>
+                    <label class="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        class="checkbox checkbox-sm mt-0.5"
+                        checked={continuousEnabled}
+                        onChange={(e) => {
+                          const checked = (e.target as HTMLInputElement).checked;
+                          setContinuousEnabled(checked);
+                          window.localStorage.setItem(`phase3_continuous_enabled_${domain}`, checked ? '1' : '0');
+                        }}
+                        data-testid="continuous-allocation-enabled"
+                      />
+                      <span>Auto-pull the next batch when my Work Queue is empty while dialing.</span>
+                    </label>
+                    <FormField label="Pull from campaign">
+                      <select
+                        class="select select-bordered select-sm w-full"
+                        value={continuousCampaignId}
+                        onChange={(e) => {
+                          const val = (e.target as HTMLSelectElement).value;
+                          setContinuousCampaignId(val);
+                          window.localStorage.setItem(`phase3_continuous_campaign_${domain}`, val);
+                        }}
+                        data-testid="continuous-allocation-campaign"
+                      >
+                        <option value="">Choose campaign...</option>
+                        {continuousCampaigns.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name} ({c.counts.available} available)</option>
+                        ))}
+                      </select>
+                    </FormField>
+                    <div class="text-xs text-base-content/60">
+                      Off by default. Bounded to {phase3.config.continuous_allocation_batch_size} contacts per pull and capped by active unworked allocations; allocation stays persistent after logout.
+                    </div>
+                  </CardBody>
+                </Card>
+              ) : null}
+              {groups.map((group) => (
               <Card key={group.title}>
                 <CardBody class="p-3">
                   <CardTitle class="text-sm">{group.title}</CardTitle>
@@ -369,7 +429,8 @@ export function WorkContainer() {
                   </nav>
                 </CardBody>
               </Card>
-            ))
+              ))}
+            </>
           )}
         </aside>
 
