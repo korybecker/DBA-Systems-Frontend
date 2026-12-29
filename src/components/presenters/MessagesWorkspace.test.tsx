@@ -230,7 +230,7 @@ describe('Messages workspace', () => {
     await waitFor(() => expect(screen.getByText('Sent by Rita Rep')).toBeInTheDocument());
     expect(screen.getByTestId('delivery-msg-1b')).toHaveTextContent('Undelivered');
     expect(screen.getByText(/via \+15551110001/)).toBeInTheDocument();
-    expect(screen.getByTestId('retry-message-msg-1b')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('retry-message-msg-1b')).toBeInTheDocument());
     expect(screen.getByTestId('messages-context-panel')).toHaveTextContent('Existing internal note');
     expect(screen.getByTestId('messages-context-panel')).toHaveTextContent('123 QA Way, Nashville, TN');
   });
