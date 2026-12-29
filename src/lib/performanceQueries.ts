@@ -26,16 +26,44 @@ interface ScopeProfileLike {
   id?: string;
   username?: string;
   role?: string;
-  organization?: { id?: string } | null;
+  manager_id?: string | null;
+  prospect_dialer_access?: boolean;
+  agent_dialer_access?: boolean;
+  buyer_dialer_access?: boolean;
+  receives_inbound_calls?: boolean;
+  is_demo?: boolean;
+  training_restricted?: boolean;
+  training_required?: boolean;
+  training_qualification_required?: boolean;
+  training_requalification_required?: boolean;
+  qualification_status?: string;
+  organization?: { id?: string; is_demo?: boolean } | null;
   organization_id?: string | null;
 }
 
-export function performanceScopeKey(profile: ScopeProfileLike | null | undefined): string {
+export function performanceScopeKey(
+  profile: ScopeProfileLike | null | undefined,
+  options: { trainingContext?: boolean } = {},
+): string {
+  // Include every identity/permission dimension that can change which
+  // analytics rows the server is allowed to return. Authentication changes
+  // also clear the cache directly; this guards profile refreshes in place.
   return JSON.stringify([
     profile?.organization?.id ?? profile?.organization_id ?? '',
+    profile?.organization?.is_demo === true || profile?.is_demo === true,
     profile?.id ?? '',
     profile?.username ?? '',
     profile?.role ?? '',
+    profile?.manager_id ?? '',
+    profile?.prospect_dialer_access === true,
+    profile?.agent_dialer_access === true,
+    profile?.buyer_dialer_access === true,
+    profile?.receives_inbound_calls === true,
+    profile?.training_restricted === true,
+    profile?.training_required === true,
+    profile?.training_requalification_required === true,
+    profile?.qualification_status ?? '',
+    options.trainingContext === true,
   ]);
 }
 

@@ -120,8 +120,8 @@ export function DashboardPerformancePresenter(props: DashboardPerformancePresent
         {personal && personal.metrics ? (
           <>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <SnapshotStat label="Valid attempts" metric={personal.metrics.activity.valid_attempts} />
-              <SnapshotStat label="Human contacts" metric={personal.metrics.activity.human_contacts} />
+              <SnapshotStat label="Valid call attempts" metric={personal.metrics.activity.valid_attempts} />
+              <SnapshotStat label="Live contacts" metric={personal.metrics.activity.human_contacts} />
               <SnapshotStat label="Meaningful conversations" metric={personal.metrics.activity.meaningful_conversations} />
               <SnapshotStat label="Appointments booked" metric={personal.metrics.activity.appointments_booked} />
               <SnapshotStat label="Appointments completed" metric={personal.metrics.activity.appointments_completed} />
@@ -149,8 +149,8 @@ export function DashboardPerformancePresenter(props: DashboardPerformancePresent
             <Button size="sm" variant="ghost" onClick={() => navigate('/analytics')}>View team & role comparisons</Button>
           </div>
           <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <SnapshotStat label="Valid attempts" metric={aggregate.activity.valid_attempts} />
-            <SnapshotStat label="Human contacts" metric={aggregate.activity.human_contacts} />
+            <SnapshotStat label="Valid call attempts" metric={aggregate.activity.valid_attempts} />
+            <SnapshotStat label="Live contacts" metric={aggregate.activity.human_contacts} />
             <SnapshotStat label="Appointments booked" metric={aggregate.activity.appointments_booked} />
             <SnapshotStat label="Contracts secured" metric={aggregate.results.contracts_signed} />
             <SnapshotStat label="Assignments secured" metric={aggregate.results.assignments_secured} />

@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { authState } from '../lib/auth';
+import { trainingContextActive } from '../lib/academy';
 import {
   apiGetPerformance,
   apiGetAnalyticsRegistry,
@@ -105,10 +106,14 @@ export function defaultTabForRole(role: string | undefined | null): PerformanceT
 
 export function usePerformance() {
   const profile = authState.value.profile;
+  const authenticated = authState.value.isAuthenticated && Boolean(profile);
   const isAdmin = profile?.role === 'admin';
   const isManager = profile?.role === 'manager';
   const selfId = profile?.id ?? '';
-  const scopeKey = performanceScopeKey(profile as never);
+  const trainingContext = trainingContextActive.value;
+  const scopeKey = performanceScopeKey(profile as never, {
+    trainingContext,
+  });
 
   const [period, setPeriod] = useState<PerformancePeriod>('this_month');
   const [startDate, setStartDate] = useState('');
@@ -133,9 +138,17 @@ export function usePerformance() {
   const detailCacheRef = useRef(new Map<string, { person: PerformancePerson; at: number }>());
   const detailContextRef = useRef('');
   const drilldownContextRef = useRef('');
-  const currentContext = `${period}|${startDate}|${endDate}`;
+  const currentContext = `${scopeKey}|${trainingContext ? 'training' : 'prod'}|${period}|${startDate}|${endDate}`;
   const currentContextRef = useRef(currentContext);
   currentContextRef.current = currentContext;
+
+  // A different identity/organization/permission scope must not keep tab
+  // choice, local detail cache, or visible role cards from the prior session.
+  useEffect(() => {
+    tabTouchedRef.current = false;
+    setTabState(defaultTabForRole(profile?.role));
+    detailCacheRef.current.clear();
+  }, [scopeKey, trainingContext, profile?.role]);
 
   useEffect(() => {
     if (!tabTouchedRef.current) {
@@ -186,8 +199,8 @@ export function usePerformance() {
     setDrilldownLoading(false);
   }, [abortDrilldown]);
 
-  // Period changes must never leave old-period detail/drilldown visible and
-  // must cancel any in-flight requests for the previous period.
+  // Period/scope changes must never leave old-context detail/drilldown visible
+  // and must cancel any in-flight requests for the previous context.
   useEffect(() => {
     abortDetail();
     abortDrilldown();
@@ -198,7 +211,7 @@ export function usePerformance() {
     setLocalError(null);
     detailContextRef.current = '';
     drilldownContextRef.current = '';
-  }, [period, startDate, endDate, abortDetail, abortDrilldown]);
+  }, [currentContext, abortDetail, abortDrilldown]);
 
   useEffect(() => () => {
     abortDetail();
@@ -256,7 +269,7 @@ export function usePerformance() {
     return null;
   }, [period, startDate, endDate, selfId, isAdmin]);
 
-  const mainQuery = customInvalid ? null : queryForTab(tab);
+  const mainQuery = authenticated && !customInvalid ? queryForTab(tab) : null;
   const mainKey = mainQuery ? performanceCacheKey(scopeKey, mainQuery) : null;
   const mainFetcher = (signal: AbortSignal) => apiGetPerformance(mainQuery as PerformanceQuery, { signal });
   const main = useCachedQuery<PerformanceResponse>(
@@ -272,7 +285,7 @@ export function usePerformance() {
   );
 
   const secondaryKey = (() => {
-    if (!isAdmin || customInvalid || (tab !== 'campaigns' && tab !== 'cohorts')) return null;
+    if (!authenticated || !isAdmin || customInvalid || (tab !== 'campaigns' && tab !== 'cohorts')) return null;
     const base = {
       period,
       start_date: period === 'custom' ? startDate : undefined,
@@ -305,20 +318,24 @@ export function usePerformance() {
   const cohorts = tab === 'cohorts' ? (secondary.data as CohortsResponse | null) : null;
 
   const loadOperatorDetail = useCallback(async (operatorId: string) => {
-    if (customInvalid) return;
-    const cacheKey = `${operatorId}|${period}|${startDate}|${endDate}`;
+    if (!authenticated || customInvalid) return;
+    const contextAtStart = currentContextRef.current;
+    const cacheKey = `${contextAtStart}|${operatorId}`;
     const cached = detailCacheRef.current.get(cacheKey);
     if (cached && Date.now() - cached.at < PERFORMANCE_CACHE_TTL_MS) {
-      abortDrilldown();
+      // Cancel any in-flight detail for a previously selected employee and
+      // bind the cached hit to the current context identity before rendering.
+      abortDetail();
+      detailContextRef.current = contextAtStart;
       setOperatorDetail(cached.person);
       setOperatorDetailLoading(false);
+      setLocalError(null);
       return;
     }
     abortDetail();
     const controller = new AbortController();
     detailAbortRef.current = controller;
     const seq = detailSeqRef.current;
-    const contextAtStart = currentContextRef.current;
     setOperatorDetailLoading(true);
     setLocalError(null);
     try {
@@ -344,7 +361,11 @@ export function usePerformance() {
       detailContextRef.current = contextAtStart;
       setOperatorDetail(person);
     } catch (err) {
-      if (seq === detailSeqRef.current && !isAbortError(err)) {
+      if (
+        seq === detailSeqRef.current
+        && contextAtStart === currentContextRef.current
+        && !isAbortError(err)
+      ) {
         setLocalError(err instanceof Error ? err.message : 'Could not load employee role scorecards.');
       }
     } finally {
@@ -353,10 +374,10 @@ export function usePerformance() {
         setOperatorDetailLoading(false);
       }
     }
-  }, [period, startDate, endDate, customInvalid, abortDetail, abortDrilldown]);
+  }, [authenticated, period, startDate, endDate, customInvalid, abortDetail]);
 
   const openDrilldown = useCallback(async (metric: MetricValue, operatorId?: string) => {
-    if (customInvalid) return;
+    if (!authenticated || customInvalid) return;
     abortDrilldown();
     const controller = new AbortController();
     drilldownAbortRef.current = controller;
@@ -377,7 +398,11 @@ export function usePerformance() {
       drilldownContextRef.current = contextAtStart;
       setDrilldown(res);
     } catch (err) {
-      if (seq === drilldownSeqRef.current && !isAbortError(err)) {
+      if (
+        seq === drilldownSeqRef.current
+        && contextAtStart === currentContextRef.current
+        && !isAbortError(err)
+      ) {
         setLocalError(err instanceof Error ? err.message : 'Could not load drilldown evidence.');
       }
     } finally {
@@ -386,7 +411,7 @@ export function usePerformance() {
         setDrilldownLoading(false);
       }
     }
-  }, [period, startDate, endDate, tab, selfId, customInvalid, abortDrilldown]);
+  }, [authenticated, period, startDate, endDate, tab, selfId, customInvalid, abortDrilldown]);
 
   const saveSettings = useCallback(async (payload: {
     timezone?: string;

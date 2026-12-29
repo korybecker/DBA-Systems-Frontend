@@ -51,6 +51,7 @@ import type {
 import { getToken, logout } from '../lib/auth';
 import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
+import { clearAnalyticsQueryCache } from '../lib/analyticsQueryCache';
 import type {
   CallDetail,
   CallFilterOptions,
@@ -941,6 +942,7 @@ export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise
   if (!response.ok) {
     await handleProblemDetail(response, 'Failed to create employee');
   }
+  clearAnalyticsQueryCache();
   return response.json() as Promise<TeamEmployee>;
 }
 
@@ -958,6 +960,7 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
   if (!response.ok) {
     await handleProblemDetail(response, 'Failed to update employee');
   }
+  clearAnalyticsQueryCache();
   return response.json() as Promise<TeamEmployee>;
 }
 

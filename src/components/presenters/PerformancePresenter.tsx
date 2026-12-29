@@ -383,8 +383,8 @@ type TeamColumn = { label: string; metricKey: string };
 
 const ROLE_TEAM_COLUMNS: Record<string, TeamColumn[]> = {
   acquisitions_appointment_setter: [
-    { label: 'Valid attempts', metricKey: 'valid_attempts' },
-    { label: 'Human contacts', metricKey: 'human_contacts' },
+    { label: 'Valid call attempts', metricKey: 'valid_attempts' },
+    { label: 'Live contacts', metricKey: 'human_contacts' },
     { label: 'Meaningful', metricKey: 'meaningful_conversations' },
     { label: 'Booked', metricKey: 'appointments_booked' },
     { label: 'Completed', metricKey: 'appointments_completed' },
@@ -393,8 +393,8 @@ const ROLE_TEAM_COLUMNS: Record<string, TeamColumn[]> = {
     { label: 'Assisted contracts', metricKey: 'assisted_contracts_signed' },
   ],
   full_cycle_acquisitions_representative: [
-    { label: 'Valid attempts', metricKey: 'valid_attempts' },
-    { label: 'Human contacts', metricKey: 'human_contacts' },
+    { label: 'Valid call attempts', metricKey: 'valid_attempts' },
+    { label: 'Live contacts', metricKey: 'human_contacts' },
     { label: 'Meaningful', metricKey: 'meaningful_conversations' },
     { label: 'Conducted', metricKey: 'appointments_conducted' },
     { label: 'Drafts sent', metricKey: 'drafts_sent' },
@@ -423,8 +423,8 @@ const ROLE_TEAM_COLUMNS: Record<string, TeamColumn[]> = {
     { label: 'Deals closed', metricKey: 'deals_closed' },
   ],
   unspecified: [
-    { label: 'Valid attempts', metricKey: 'valid_attempts' },
-    { label: 'Human contacts', metricKey: 'human_contacts' },
+    { label: 'Valid call attempts', metricKey: 'valid_attempts' },
+    { label: 'Live contacts', metricKey: 'human_contacts' },
     { label: 'Meaningful', metricKey: 'meaningful_conversations' },
     { label: 'Contracts', metricKey: 'contracts_signed' },
     { label: 'Assignments secured', metricKey: 'assignments_secured' },
@@ -645,8 +645,8 @@ function AcquisitionFunnel(props: { metrics: MetricGroups; onDrilldown: (m: Metr
   const a = props.metrics.activity;
   const r = props.metrics.results;
   const steps = [
-    { key: 'valid_attempts', group: a, label: 'Valid outbound attempts' },
-    { key: 'human_contacts', group: a, label: 'Human contacts' },
+    { key: 'valid_attempts', group: a, label: 'Valid call attempts' },
+    { key: 'human_contacts', group: a, label: 'Live contacts' },
     { key: 'meaningful_conversations', group: a, label: 'Meaningful conversations' },
     { key: 'appointments_booked', group: a, label: 'Appointments booked' },
     { key: 'appointments_completed', group: a, label: 'Appointments completed' },
@@ -860,10 +860,10 @@ function DataQualityView(props: {
               <FormField label="Reporting timezone">
                 <TextInput value={timezone} onInput={(e) => setTimezone((e.currentTarget as HTMLInputElement).value)} />
               </FormField>
-              <FormField label="Min valid attempts (contact rate)">
+              <FormField label="Min valid call attempts (contact rate)">
                 <TextInput type="number" min="1" value={validAttempts} onInput={(e) => setValidAttempts((e.currentTarget as HTMLInputElement).value)} />
               </FormField>
-              <FormField label="Min human contacts (meaningful rate)">
+              <FormField label="Min live contacts (meaningful rate)">
                 <TextInput type="number" min="1" value={humanContacts} onInput={(e) => setHumanContacts((e.currentTarget as HTMLInputElement).value)} />
               </FormField>
               <FormField label="Min meaningful conversations (booking rate)">
@@ -960,7 +960,7 @@ function CampaignsView(props: {
       </ul>
       <section class="space-y-2">
         <h3 class="text-lg font-semibold">Original acquisition sources</h3>
-        <DataTable framed head={<><th>Source</th><th class="text-right">Contacts</th><th class="text-right">Worked</th><th class="text-right">Worked rate</th><th class="text-right">Human contacted</th><th class="text-right">Qualified buyers</th><th class="text-right">Contracts</th><th class="text-right">Assignments</th><th class="text-right">Closed</th><th>Raw labels preserved</th></>}>
+        <DataTable framed head={<><th>Source</th><th class="text-right">Contacts</th><th class="text-right">Worked</th><th class="text-right">Worked rate</th><th class="text-right">Live contacted</th><th class="text-right">Qualified buyers</th><th class="text-right">Contracts</th><th class="text-right">Assignments</th><th class="text-right">Closed</th><th>Raw labels preserved</th></>}>
           {c.sources.map((s: CampaignSourceRow) => (
             <tr key={s.source}>
               <td class="font-medium">{s.source}{!s.normalized && <span class="text-xs text-base-content/50"> (raw / unmatched)</span>}</td>
@@ -1287,7 +1287,7 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
         <div class="space-y-6">
           <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Visible employees</div><div class="stat-value text-xl">{data.people.length}</div></div>
-            <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Valid attempts</div><div class="stat-value text-xl">{metricNumber(data.aggregate.metrics.activity, 'valid_attempts')}</div></div>
+            <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Valid call attempts</div><div class="stat-value text-xl">{metricNumber(data.aggregate.metrics.activity, 'valid_attempts')}</div></div>
             <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Contracts secured</div><div class="stat-value text-xl">{metricNumber(data.aggregate.metrics.results, 'contracts_signed')}</div></div>
             <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Assignments secured</div><div class="stat-value text-xl">{metricNumber(data.aggregate.metrics.results, 'assignments_secured')}</div></div>
             <div class="stat bg-base-100 border border-base-300 rounded-box p-3"><div class="stat-title text-xs">Closed deals</div><div class="stat-value text-xl">{metricNumber(data.aggregate.metrics.results, 'deals_closed')}</div></div>

@@ -7,6 +7,8 @@
 
 import { signal, computed } from '@preact/signals';
 import { apiGetMe, apiLogin, APIError } from '../api/client';
+import { clearAnalyticsQueryCache } from './analyticsQueryCache';
+import { performanceScopeKey } from './performanceQueries';
 
 // Constants
 const ACCESS_TOKEN_KEY = 'access_token';
@@ -203,6 +205,9 @@ export const operatorDisplayName = computed(() => {
  */
 export function saveToken(token: string): void {
   localStorage.setItem(ACCESS_TOKEN_KEY, token);
+  // A new authenticated session must never reuse analytics cached for a prior
+  // login, organization, role or effective permission scope.
+  clearAnalyticsQueryCache();
   authState.value = {
     ...authState.value,
     token,
@@ -238,6 +243,7 @@ export function getOperatorUsername(): string | null {
  */
 export function removeToken(): void {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
+  clearAnalyticsQueryCache();
   authState.value = {
     isAuthenticated: false,
     token: null,
@@ -255,6 +261,13 @@ export async function fetchMe(): Promise<OperatorProfile | null> {
   if (!token) return null;
   try {
     const profile = await apiGetMe();
+    const previousProfile = authState.value.profile;
+    if (
+      previousProfile
+      && performanceScopeKey(previousProfile as never) !== performanceScopeKey(profile as never)
+    ) {
+      clearAnalyticsQueryCache();
+    }
     authState.value = {
       ...authState.value,
       username: profile.username,

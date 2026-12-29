@@ -240,6 +240,15 @@ export function markScopeStale(scopePrefix: string): void {
   }
 }
 
+/** Mark one cached query stale so the next subscriber revalidates it even
+ *  when its TTL has not elapsed (used by explicit Dashboard Refresh). */
+export function markQueryStale(key: string): void {
+  const entry = entries.get(key);
+  if (entry) {
+    entry.updatedAt = 0;
+  }
+}
+
 export function clearAnalyticsQueryCache(): void {
   for (const entry of entries.values()) {
     if (entry.controller) {

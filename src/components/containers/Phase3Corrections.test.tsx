@@ -40,6 +40,7 @@ vi.mock('../../hooks/usePhase3Config', () => ({
 }));
 
 vi.mock('../../api/client', () => ({
+  apiGetPhase4Config: vi.fn().mockResolvedValue({ enabled: false, flags: {} }),
   apiGetWorkSummary: vi.fn(),
   apiGetWorkItems: vi.fn(),
   apiListInventoryCampaigns: vi.fn(),
@@ -312,6 +313,8 @@ describe('Workload corrections', () => {
     });
     render(<WorkloadContainer />);
     await screen.findByText('Team Assignments');
+    // Load completes asynchronously after the shell renders.
+    await screen.findByText('Test User');
     // 2+1+3+4+0+1+0 = 11
     const row = screen.getByText('Test User').closest('tr')!;
     expect(row.textContent).toContain('11');

@@ -25,8 +25,12 @@ import {
   apiGetPerformanceDrilldown,
 } from '../api/client';
 import type { DrilldownResponse, PerformanceResponse } from '../api/client';
-import { authState } from '../lib/auth';
-import { getQuerySnapshot, seedQueryData } from '../lib/analyticsQueryCache';
+import { authState, removeToken } from '../lib/auth';
+import {
+  analyticsCacheSize,
+  getQuerySnapshot,
+  seedQueryData,
+} from '../lib/analyticsQueryCache';
 import {
   performanceCacheKey,
   performanceScopeKey,
@@ -388,6 +392,101 @@ describe('usePerformance lazy loading and staleness corrections', () => {
     await waitFor(() => expect(result.current.data).not.toBeNull());
     expect(apiGetPerformance).not.toHaveBeenCalled();
     expect((result.current.data as unknown as { aggregate: { metrics: Record<string, unknown> } }).aggregate.metrics).not.toHaveProperty('workload');
+  });
+
+  it('reopens cached employee role cards and rebinds them to the current context identity', async () => {
+    setRole('manager', 'mgr-reopen');
+    const person = { operator_id: 'emp-reopen', name: 'Reopen Employee', role_scorecards: {}, metrics: null };
+    vi.mocked(apiGetPerformance).mockImplementation((query) => {
+      if (query?.view === 'detail') {
+        return Promise.resolve({
+          ...stubResponse('detail'),
+          people: [person as never],
+          my_scorecard: person as never,
+        });
+      }
+      return Promise.resolve(stubResponse('team'));
+    });
+    const { result } = renderHook(() => usePerformance());
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    await act(async () => { await result.current.loadOperatorDetail('emp-reopen'); });
+    await waitFor(() => expect(result.current.operatorDetail?.operator_id).toBe('emp-reopen'));
+    expect(vi.mocked(apiGetPerformance).mock.calls.filter((call) => call[0]?.view === 'detail')).toHaveLength(1);
+
+    act(() => result.current.clearOperatorDetail());
+    expect(result.current.operatorDetail).toBeNull();
+    await act(async () => { await result.current.loadOperatorDetail('emp-reopen'); });
+    await waitFor(() => expect(result.current.operatorDetail?.operator_id).toBe('emp-reopen'));
+    // Cached hit must not make a second detail request and must render.
+    expect(vi.mocked(apiGetPerformance).mock.calls.filter((call) => call[0]?.view === 'detail')).toHaveLength(1);
+  });
+
+  it('prevents a slower previous employee detail request from overwriting the current selection', async () => {
+    setRole('manager', 'mgr-detail-race');
+    const pending = new Map<string, ReturnType<typeof deferred<PerformanceResponse>>>();
+    const signals = new Map<string, AbortSignal | undefined>();
+    vi.mocked(apiGetPerformance).mockImplementation((query, options) => {
+      if (query?.view === 'detail') {
+        const id = String(query.operator_id);
+        const d = deferred<PerformanceResponse>();
+        pending.set(id, d);
+        signals.set(id, options?.signal);
+        return d.promise;
+      }
+      return Promise.resolve(stubResponse('team'));
+    });
+    const { result } = renderHook(() => usePerformance());
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    act(() => { void result.current.loadOperatorDetail('emp-a'); });
+    await waitFor(() => expect(pending.has('emp-a')).toBe(true));
+    act(() => { void result.current.loadOperatorDetail('emp-b'); });
+    await waitFor(() => expect(pending.has('emp-b')).toBe(true));
+    expect(signals.get('emp-a')?.aborted).toBe(true);
+
+    const personB = { operator_id: 'emp-b', name: 'Employee B', role_scorecards: {}, metrics: null };
+    const personA = { operator_id: 'emp-a', name: 'Employee A', role_scorecards: {}, metrics: null };
+    await act(async () => {
+      pending.get('emp-b')?.resolve({ ...stubResponse('detail-b'), people: [personB as never], my_scorecard: personB as never });
+    });
+    await waitFor(() => expect(result.current.operatorDetail?.operator_id).toBe('emp-b'));
+    await act(async () => {
+      pending.get('emp-a')?.resolve({ ...stubResponse('detail-a'), people: [personA as never], my_scorecard: personA as never });
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(result.current.operatorDetail?.operator_id).toBe('emp-b');
+  });
+
+  it('isolates cached analytics when organization or effective permission scope changes', async () => {
+    setRole('employee', 'emp-scope');
+    vi.mocked(apiGetPerformance)
+      .mockResolvedValueOnce(stubResponse('org-one'))
+      .mockResolvedValueOnce(stubResponse('org-two'));
+    const { result } = renderHook(() => usePerformance());
+    await waitFor(() => expect((result.current.data as unknown as { __tag: string })?.__tag).toBe('org-one'));
+
+    act(() => {
+      authState.value = {
+        ...authState.value,
+        profile: {
+          ...(authState.value.profile as never as Record<string, unknown>),
+          organization: { id: 'org-2', name: 'Org Two', is_approved: true },
+          prospect_dialer_access: true,
+        } as never,
+      };
+    });
+    expect(result.current.data).toBeNull();
+    await waitFor(() => expect((result.current.data as unknown as { __tag: string })?.__tag).toBe('org-two'));
+    expect(apiGetPerformance).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears sensitive analytics cache on logout', async () => {
+    setRole('admin', 'admin-logout');
+    vi.mocked(apiGetPerformance).mockResolvedValue(stubResponse());
+    const { result } = renderHook(() => usePerformance());
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    expect(analyticsCacheSize()).toBeGreaterThan(0);
+    act(() => removeToken());
+    expect(analyticsCacheSize()).toBe(0);
   });
 });
 
