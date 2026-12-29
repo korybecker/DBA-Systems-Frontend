@@ -1,0 +1,965 @@
+/**
+ * frontend/src/components/presenters/DealsPresenter.tsx
+ *
+ * Phase 4D practical deal-tracking workspace. List deals, open a deal, update
+ * lifecycle/financials, manage multiple buyer engagements, log verified email
+ * replies, and inspect evidence-backed contributions/history. Purchase price is
+ * shown as acquisition contract value, never revenue; unknown financials are
+ * displayed as unknown rather than zero.
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardTitle,
+  DataTable,
+  EmptyState,
+  FormField,
+  LoadingBlock,
+  PageHeader,
+  Pagination,
+  SelectInput,
+  TextArea,
+  TextInput,
+} from '../ui';
+import { formatCurrency, formatDateTimeShort } from '../../lib/format';
+import type { DealDetailResponse, DealEngagement, DealReceipt, DealStage, DealUpdatePayload, DealsListResponse } from '../../api/client';
+import type { DealBuyerOption } from '../../hooks/useDeals';
+
+const STAGE_LABELS: Record<string, string> = {
+  not_started: 'Not Started',
+  buyer_interest: 'Buyer Interest',
+  negotiating: 'Negotiating',
+  assignment_pending: 'Assignment Pending',
+  assignment_signed: 'Assignment Signed',
+  pending_closing: 'Pending Closing',
+  closed: 'Closed',
+  fell_through: 'Fell Through',
+};
+
+const ENGAGEMENT_STATUSES = [
+  { value: 'interested', label: 'Interested' },
+  { value: 'negotiating', label: 'Negotiating' },
+  { value: 'offer_made', label: 'Offer Made' },
+  { value: 'offer_rejected', label: 'Offer Rejected' },
+  { value: 'offer_withdrawn', label: 'Offer Withdrawn' },
+  { value: 'selected', label: 'Selected' },
+  { value: 'not_selected', label: 'Not Selected' },
+];
+
+const ENGAGEMENT_CHANNELS = ['call', 'sms', 'email', 'manual', 'other'];
+
+const TRANSACTION_TYPES = [
+  { value: 'assignment', label: 'Wholesale assignment' },
+  { value: 'double_close', label: 'Double close (no assignment agreement)' },
+  { value: 'sub_to', label: 'Subject-To (Sub-To)' },
+  { value: 'creative_financing', label: 'Creative financing' },
+  { value: 'other', label: 'Other / custom structure' },
+];
+
+function stageOptionsFor(transactionType: string): string[] {
+  if (transactionType === 'assignment') {
+    return ['buyer_interest', 'negotiating', 'assignment_pending', 'assignment_signed', 'pending_closing', 'closed', 'fell_through'];
+  }
+  return ['buyer_interest', 'negotiating', 'pending_closing', 'closed', 'fell_through'];
+}
+
+const CONTRIBUTION_LABELS: Record<string, string> = {
+  buyer_engagement: 'Buyer engagement',
+  buyer_negotiation: 'Buyer negotiation',
+  buyer_offer_made: 'Buyer offer / negotiation',
+  buyer_engagement_selected: 'Buyer selected',
+  buyer_engagement_lost: 'Buyer pursuit closed',
+  email_reply_recorded: 'Verified email reply',
+  assignment_prepared: 'Assignment prepared',
+  assignment_secured: 'Assignment secured',
+  closing_coordinated: 'Closing coordination',
+  deal_closed: 'Closing completed',
+  deal_fell_through: 'Deal fell through',
+  funds_received_recorded: 'Funds received recorded',
+};
+
+const BASIS_LABELS: Record<string, string> = {
+  recorded: 'Recorded evidence',
+  derived_legacy: 'Derived from history',
+  explicit_role: 'Explicit role',
+};
+
+interface DealFormState {
+  stage: string;
+  transaction_type: string;
+  performed_by_operator_id: string;
+  correction_reason: string;
+  assignment_buyer_id: string;
+  acquisition_purchase_price: string;
+  buyer_assignment_price: string;
+  expected_assignment_fee: string;
+  actual_assignment_fee: string;
+  actual_assignment_costs: string;
+  assignment_signed_at: string;
+  closed_at: string;
+  fell_through_at: string;
+  fell_through_reason: string;
+  closing_coordinator_operator_id: string;
+  closing_target_date: string;
+  financing_structure: string;
+  notes: string;
+}
+
+function emptyForm(detail: DealDetailResponse): DealFormState {
+  const d = detail.deal;
+  const datePart = (value: string | null) => (value ? value.slice(0, 10) : '');
+  return {
+    stage: d.stage === 'not_started' ? 'buyer_interest' : d.stage,
+    transaction_type: d.transaction_type ?? 'assignment',
+    performed_by_operator_id: '',
+    correction_reason: '',
+    assignment_buyer_id: d.assignment_buyer_id ?? '',
+    acquisition_purchase_price: d.acquisition_purchase_price != null ? String(d.acquisition_purchase_price) : '',
+    buyer_assignment_price: d.buyer_assignment_price != null ? String(d.buyer_assignment_price) : '',
+    expected_assignment_fee: d.expected_assignment_fee != null ? String(d.expected_assignment_fee) : '',
+    actual_assignment_fee: d.actual_assignment_fee != null ? String(d.actual_assignment_fee) : '',
+    actual_assignment_costs: d.actual_assignment_costs != null ? String(d.actual_assignment_costs) : '',
+    assignment_signed_at: datePart(d.assignment_signed_at),
+    closed_at: datePart(d.closed_at),
+    fell_through_at: datePart(d.fell_through_at),
+    fell_through_reason: d.fell_through_reason ?? '',
+    closing_coordinator_operator_id: d.closing_coordinator_operator_id ?? '',
+    closing_target_date: d.closing_target_date ? d.closing_target_date.slice(0, 10) : '',
+    financing_structure: d.financing_structure ?? '',
+    notes: d.notes ?? '',
+  };
+}
+
+function parseMoney(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function nullableText(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function stageVariant(stage: string): 'success' | 'warning' | 'error' | 'info' | 'outline' {
+  if (stage === 'closed') return 'success';
+  if (stage === 'fell_through') return 'error';
+  if (stage === 'assignment_signed' || stage === 'pending_closing') return 'info';
+  if (stage === 'assignment_pending' || stage === 'negotiating') return 'warning';
+  return 'outline';
+}
+
+function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `receipt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function MoneySummary(props: { label: string; value: number | null; tone?: string }) {
+  return (
+    <div class="stat bg-base-100 border border-base-300 rounded-box p-3">
+      <div class="stat-title text-xs">{props.label}</div>
+      <div class={`stat-value text-lg ${props.tone ?? ''}`}>
+        {props.value === null || props.value === undefined ? 'Unknown' : formatCurrency(props.value)}
+      </div>
+    </div>
+  );
+}
+
+function EngagementRow(props: {
+  engagement: DealEngagement;
+  saving: boolean;
+  locked: boolean;
+  onUpdate: (id: string, payload: { status: string; offer_amount: number | null }) => Promise<void>;
+}) {
+  const { engagement, saving, locked, onUpdate } = props;
+  const [status, setStatus] = useState(engagement.status);
+  const [offer, setOffer] = useState(engagement.offer_amount != null ? String(engagement.offer_amount) : '');
+  useEffect(() => {
+    setStatus(engagement.status);
+    setOffer(engagement.offer_amount != null ? String(engagement.offer_amount) : '');
+  }, [engagement.status, engagement.offer_amount]);
+
+  return (
+    <Card className="bg-base-100">
+      <CardBody class="gap-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">{engagement.buyer_name || 'Buyer'}</CardTitle>
+            <p class="text-xs text-base-content/60">
+              {engagement.buyer_email || engagement.buyer_phone || 'No contact info'}
+              {' · '}{engagement.channel} · updated {formatDateTimeShort(engagement.updated_at)}
+            </p>
+          </div>
+          <Badge variant={engagement.status === 'selected' ? 'success' : engagement.status === 'offer_withdrawn' || engagement.status === 'offer_rejected' || engagement.status === 'not_selected' ? 'error' : 'outline'} size="sm">
+            {engagement.status_label}
+          </Badge>
+        </div>
+        {engagement.notes && <p class="text-sm text-base-content/70">{engagement.notes}</p>}
+        {engagement.offer_amount !== null && (
+          <p class="text-sm font-semibold">Offer: {formatCurrency(engagement.offer_amount)}</p>
+        )}
+        {engagement.next_follow_up_at && (
+          <p class="text-xs text-base-content/50">Next follow-up: {formatDateTimeShort(engagement.next_follow_up_at)}</p>
+        )}
+        {locked && (
+          <p class="text-xs text-warning">Authoritative assignment buyer engagement is locked after assignment execution; reopen/correct the deal to change it.</p>
+        )}
+        <div class="flex flex-wrap items-end gap-2">
+          <FormField label="Status" className="min-w-40">
+            <SelectInput disabled={locked || saving} value={status} onChange={(e) => setStatus((e.currentTarget as HTMLSelectElement).value)}>
+              {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </SelectInput>
+          </FormField>
+          <FormField label="Offer amount ($)" className="min-w-36">
+            <TextInput type="number" min="0" step="100" disabled={locked || saving} value={offer} onInput={(e) => setOffer((e.currentTarget as HTMLInputElement).value)} />
+          </FormField>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={saving || locked}
+            onClick={() => onUpdate(engagement.id, { status, offer_amount: parseMoney(offer) })}
+          >
+            Update
+          </Button>
+        </div>
+      </CardBody>
+    </Card>
+  );
+}
+
+function ReceiptRow(props: {
+  receipt: DealReceipt;
+  canManage: boolean;
+  canCorrect: boolean;
+  saving: boolean;
+  onUpdate: (id: string, payload: { amount?: number; received_at?: string | null; evidence_note?: string | null; correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
+  onVoid: (id: string, payload: { correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
+}) {
+  const { receipt, canManage, canCorrect, saving } = props;
+  const [amount, setAmount] = useState(receipt.amount != null ? String(receipt.amount) : '');
+  const [receivedAt, setReceivedAt] = useState(receipt.received_at ? receipt.received_at.slice(0, 10) : '');
+  const [reason, setReason] = useState('');
+  const correctKeyRef = useRef<string>('');
+  const voidKeyRef = useRef<string>('');
+  useEffect(() => {
+    setAmount(receipt.amount != null ? String(receipt.amount) : '');
+    setReceivedAt(receipt.received_at ? receipt.received_at.slice(0, 10) : '');
+    setReason('');
+    correctKeyRef.current = '';
+    voidKeyRef.current = '';
+  }, [receipt.id, receipt.amount, receipt.received_at, receipt.status]);
+  const active = receipt.status === 'active';
+  return (
+    <tr>
+      <td class="text-xs whitespace-nowrap">{formatDateTimeShort(receipt.received_at)}</td>
+      <td class="text-right font-semibold">{receipt.amount === null ? 'Unknown' : formatCurrency(receipt.amount)}</td>
+      <td class="text-xs">{receipt.recorded_by_name || '—'}</td>
+      <td class="text-xs">{receipt.evidence_note || receipt.evidence_reference || '—'}</td>
+      <td><Badge variant={active ? 'success' : 'outline'} size="sm">{receipt.status}{receipt.void_reason ? ` · ${receipt.void_reason}` : ''}</Badge></td>
+      {canManage && (
+        <td>
+          {active ? (
+            <div class="flex flex-wrap items-end gap-1">
+              <TextInput type="number" min="0" step="100" class="input-xs w-24" value={amount} onInput={(e: any) => setAmount(e.currentTarget.value)} aria-label="Receipt amount" />
+              <TextInput type="date" class="input-xs w-36" value={receivedAt} onInput={(e: any) => setReceivedAt(e.currentTarget.value)} aria-label="Receipt date" />
+              <TextInput class="input-xs w-44" value={reason} onInput={(e: any) => setReason(e.currentTarget.value)} placeholder="Correction reason (required)" aria-label="Correction reason" />
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={saving || reason.trim().length < 3}
+                onClick={async () => {
+                  if (!correctKeyRef.current) correctKeyRef.current = newIdempotencyKey();
+                  const ok = await props.onUpdate(receipt.id, {
+                    amount: parseMoney(amount) ?? undefined,
+                    received_at: nullableText(receivedAt),
+                    correction_reason: reason.trim(),
+                    idempotency_key: correctKeyRef.current,
+                  });
+                  if (ok) {
+                    correctKeyRef.current = '';
+                    setReason('');
+                  }
+                }}
+              >
+                Correct
+              </Button>
+              {canCorrect && (
+                <Button
+                  size="xs"
+                  variant="warning"
+                  disabled={saving || reason.trim().length < 3}
+                  onClick={async () => {
+                    if (!voidKeyRef.current) voidKeyRef.current = newIdempotencyKey();
+                    const ok = await props.onVoid(receipt.id, {
+                      correction_reason: reason.trim(),
+                      idempotency_key: voidKeyRef.current,
+                    });
+                    if (ok) {
+                      voidKeyRef.current = '';
+                      setReason('');
+                    }
+                  }}
+                >
+                  Void
+                </Button>
+              )}
+            </div>
+          ) : <span class="text-xs text-base-content/50">Voided {receipt.voided_at ? formatDateTimeShort(receipt.voided_at) : ''}</span>}
+        </td>
+      )}
+    </tr>
+  );
+}
+
+export interface DealsPresenterProps {
+  list: DealsListResponse | null;
+  page: number;
+  setPage: (p: number) => void;
+  stageFilter: string;
+  setStageFilter: (s: string) => void;
+  selectedLeadId: string | null;
+  detail: DealDetailResponse | null;
+  buyers: DealBuyerOption[];
+  operators: { id: string; display_name: string }[];
+  isLoading: boolean;
+  detailLoading: boolean;
+  saving: boolean;
+  error: string | null;
+  success: string | null;
+  loadList: () => Promise<void>;
+  loadDetail: (leadId: string) => Promise<void>;
+  clearDetail: () => void;
+  saveDeal: (payload: DealUpdatePayload) => Promise<void>;
+  addEngagement: (payload: {
+    buyer_id: string;
+    status?: string;
+    channel?: string;
+    offer_amount?: number | null;
+    notes?: string | null;
+  }) => Promise<void>;
+  updateEngagement: (id: string, payload: { status?: string; offer_amount?: number | null }) => Promise<void>;
+  recordEmailReply: (payload: {
+    engagement_id?: string | null;
+    buyer_id?: string | null;
+    from_email?: string | null;
+    subject?: string | null;
+    evidence_note: string;
+  }) => Promise<void>;
+  createReceipt: (payload: {
+    amount: number;
+    received_at?: string | null;
+    evidence_note?: string | null;
+    evidence_reference?: string | null;
+    idempotency_key?: string | null;
+  }) => Promise<boolean>;
+  updateReceipt: (receiptId: string, payload: {
+    amount?: number;
+    received_at?: string | null;
+    evidence_note?: string | null;
+    evidence_reference?: string | null;
+    correction_reason: string;
+    idempotency_key?: string | null;
+  }) => Promise<boolean>;
+  voidReceipt: (receiptId: string, payload: { correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
+}
+
+export function DealsPresenter(props: DealsPresenterProps) {
+  const { detail, list, buyers, operators, saving } = props;
+  const [form, setForm] = useState<DealFormState | null>(null);
+  const [selectedBuyerId, setSelectedBuyerId] = useState('');
+  const [newStatus, setNewStatus] = useState('interested');
+  const [newChannel, setNewChannel] = useState('call');
+  const [newOffer, setNewOffer] = useState('');
+  const [newNotes, setNewNotes] = useState('');
+  const [replyEngagementId, setReplyEngagementId] = useState('');
+  const [replyFrom, setReplyFrom] = useState('');
+  const [replySubject, setReplySubject] = useState('');
+  const [replyNote, setReplyNote] = useState('');
+  const [receiptAmount, setReceiptAmount] = useState('');
+  const [receiptDate, setReceiptDate] = useState('');
+  const [receiptNote, setReceiptNote] = useState('');
+  const [editTerminal, setEditTerminal] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const receiptKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    setForm(detail ? emptyForm(detail) : null);
+    setSelectedBuyerId('');
+    setNewStatus('interested');
+    setNewChannel('call');
+    setNewOffer('');
+    setNewNotes('');
+    setReplyEngagementId('');
+    setReplyFrom('');
+    setReplySubject('');
+    setReplyNote('');
+    setReceiptAmount('');
+    setReceiptDate('');
+    setReceiptNote('');
+    setEditTerminal(false);
+    receiptKeyRef.current = '';
+    setLocalError(null);
+  }, [detail?.lead.id, detail?.deal.stage, detail?.deal.transaction_type]);
+
+  const filteredItems = useMemo(() => {
+    const items = list?.items ?? [];
+    if (!props.stageFilter) return items;
+    if (props.stageFilter === 'not_started') return items.filter((d) => d.stage === 'not_started');
+    return items.filter((d) => d.stage === props.stageFilter);
+  }, [list, props.stageFilter]);
+
+  const handleSaveDeal = async () => {
+    if (!form || !detail) return;
+    setLocalError(null);
+    const terminal = ['closed', 'fell_through'].includes(detail.deal.stage);
+    if (terminal && !form.correction_reason.trim()) {
+      setLocalError('An audited correction/reopen reason is required when editing a terminal deal.');
+      return;
+    }
+    if (
+      form.transaction_type === 'assignment'
+      && ['assignment_signed', 'pending_closing', 'closed'].includes(form.stage)
+      && !form.assignment_buyer_id
+    ) {
+      setLocalError('Select the assignment buyer before signing the assignment or closing.');
+      return;
+    }
+    const payload: DealUpdatePayload = {
+      stage: form.stage as Exclude<DealStage, 'not_started'>,
+      transaction_type: form.transaction_type as 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other',
+      performed_by_operator_id: form.performed_by_operator_id || null,
+      correction_reason: nullableText(form.correction_reason),
+      assignment_buyer_id: form.assignment_buyer_id || null,
+      acquisition_purchase_price: parseMoney(form.acquisition_purchase_price),
+      buyer_assignment_price: parseMoney(form.buyer_assignment_price),
+      expected_assignment_fee: parseMoney(form.expected_assignment_fee),
+      actual_assignment_fee: parseMoney(form.actual_assignment_fee),
+      actual_assignment_costs: parseMoney(form.actual_assignment_costs),
+      assignment_signed_at: nullableText(form.assignment_signed_at),
+      closed_at: nullableText(form.closed_at),
+      fell_through_at: nullableText(form.fell_through_at),
+      fell_through_reason: nullableText(form.fell_through_reason),
+      closing_coordinator_operator_id: form.closing_coordinator_operator_id || null,
+      closing_target_date: nullableText(form.closing_target_date),
+      financing_structure: nullableText(form.financing_structure),
+      notes: nullableText(form.notes),
+    };
+    await props.saveDeal(payload);
+    setEditTerminal(false);
+  };
+
+  const handleAddEngagement = async () => {
+    if (!selectedBuyerId) {
+      setLocalError('Select a buyer for the engagement.');
+      return;
+    }
+    const executed = Boolean(detail?.deal.assignment_signed_at || detail?.deal.closed_at);
+    if (executed && newStatus === 'selected') {
+      setLocalError('The assignment buyer is locked after assignment execution; use an audited deal correction/reopening to change it.');
+      return;
+    }
+    setLocalError(null);
+    await props.addEngagement({
+      buyer_id: selectedBuyerId,
+      status: newStatus,
+      channel: newChannel,
+      offer_amount: parseMoney(newOffer),
+      notes: nullableText(newNotes),
+    });
+    setSelectedBuyerId('');
+    setNewOffer('');
+    setNewNotes('');
+  };
+
+  const handleReply = async () => {
+    if (replyNote.trim().length < 3) {
+      setLocalError('Add a brief evidence note describing the verified email reply.');
+      return;
+    }
+    setLocalError(null);
+    const engagement = detail?.engagements.find((e) => e.id === replyEngagementId);
+    await props.recordEmailReply({
+      engagement_id: replyEngagementId || null,
+      buyer_id: engagement?.buyer_id ?? null,
+      from_email: nullableText(replyFrom),
+      subject: nullableText(replySubject),
+      evidence_note: replyNote.trim(),
+    });
+    setReplyFrom('');
+    setReplySubject('');
+    setReplyNote('');
+    setReplyEngagementId('');
+  };
+
+  const buyerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const b of buyers) {
+      map.set(b.id, `${b.full_name || 'Buyer'}${b.qualification_status ? ` · ${b.qualification_status}` : ''}`);
+    }
+    for (const e of detail?.engagements ?? []) {
+      if (!map.has(e.buyer_id)) map.set(e.buyer_id, e.buyer_name || 'Buyer');
+    }
+    if (detail?.deal.assignment_buyer_id) {
+      map.set(detail.deal.assignment_buyer_id, detail.deal.assignment_buyer_name || 'Buyer');
+    }
+    return Array.from(map.entries());
+  }, [buyers, detail]);
+
+  const terminalLocked = Boolean(detail && ['closed', 'fell_through'].includes(detail.deal.stage));
+  const executedAssignment = Boolean(detail?.deal.assignment_signed_at || detail?.deal.closed_at);
+
+  return (
+    <div class="space-y-6">
+      <PageHeader
+        title="Deals"
+        actions={
+          <div class="flex flex-wrap items-end gap-2">
+            <FormField label="Stage filter" className="min-w-44">
+              <SelectInput value={props.stageFilter} onChange={(e) => { props.setStageFilter((e.currentTarget as HTMLSelectElement).value); props.setPage(1); }}>
+                <option value="">All stages</option>
+                {Object.entries(STAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </SelectInput>
+            </FormField>
+            <Button size="sm" variant="ghost" onClick={() => props.loadList()}>Refresh</Button>
+          </div>
+        }
+      />
+
+      {props.error && <Alert variant="error">{props.error}</Alert>}
+      {props.success && <Alert variant="success">{props.success}</Alert>}
+      {localError && <Alert variant="warning">{localError}</Alert>}
+
+      {detail ? (
+        <div class="space-y-6">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <Button size="sm" variant="ghost" onClick={props.clearDetail}>← All deals</Button>
+              <h2 class="text-xl font-bold mt-1">{detail.lead.address || detail.lead.owner_name || 'Deal'}</h2>
+              <p class="text-sm text-base-content/60">
+                {[detail.lead.city, detail.lead.state].filter(Boolean).join(', ')}
+                {detail.lead.contract_signed_at && ` · Acquisition contract executed ${formatDateTimeShort(detail.lead.contract_signed_at)}`}
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <Badge variant={stageVariant(detail.deal.stage)}>{detail.deal.stage_label}</Badge>
+              {detail.deal.assignment_buyer_name && <Badge variant="outline">Buyer: {detail.deal.assignment_buyer_name}</Badge>}
+            </div>
+          </div>
+
+          {props.detailLoading ? <LoadingBlock /> : form && (
+            <>
+              {(detail.deal.acquisition_price_restricted || detail.deal.disposition_financials_restricted || detail.deal.buyer_details_restricted) && (
+                <Alert variant="info">
+                  Some acquisition, disposition financial, or buyer fields are restricted for your access scope.
+                </Alert>
+              )}
+              <Card>
+                <CardBody class="gap-4">
+                  <CardTitle className="text-base">Lifecycle & financials</CardTitle>
+                  <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <MoneySummary label="Acquisition contract price" value={detail.deal.acquisition_purchase_price} />
+                    <MoneySummary label="Buyer assignment price" value={detail.deal.buyer_assignment_price} />
+                    <MoneySummary label="Expected assignment fee" value={detail.deal.expected_assignment_fee} />
+                    <MoneySummary label="Actual assignment fee" value={detail.deal.actual_assignment_fee} />
+                    <MoneySummary label="Funds received" value={detail.deal.funds_received} />
+                    <MoneySummary label="Outstanding" value={detail.deal.outstanding_receivables} tone={detail.deal.outstanding_receivables ? 'text-warning' : ''} />
+                    <MoneySummary label="Gross profit" value={detail.deal.deal_gross_profit} />
+                    <div class="stat bg-base-100 border border-base-300 rounded-box p-3">
+                      <div class="stat-title text-xs">Closing coordinator</div>
+                      <div class="stat-value text-sm font-semibold">{detail.deal.closing_coordinator_name || 'Unassigned'}</div>
+                    </div>
+                  </div>
+                  {terminalLocked && !editTerminal ? (
+                    <div class="space-y-3">
+                      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+                        <div><span class="text-base-content/50">Structure:</span> {TRANSACTION_TYPES.find((t) => t.value === (detail.deal.transaction_type || 'assignment'))?.label || detail.deal.transaction_type}</div>
+                        <div><span class="text-base-content/50">Buyer:</span> {detail.deal.assignment_buyer_name || '—'}</div>
+                        <div><span class="text-base-content/50">Assignment signed:</span> {detail.deal.assignment_signed_at ? formatDateTimeShort(detail.deal.assignment_signed_at) : 'Not applicable'}</div>
+                        <div><span class="text-base-content/50">Closed:</span> {detail.deal.closed_at ? formatDateTimeShort(detail.deal.closed_at) : '—'}</div>
+                        <div><span class="text-base-content/50">Closing target:</span> {detail.deal.closing_target_date || 'Unknown'}</div>
+                        <div><span class="text-base-content/50">Fell through:</span> {detail.deal.fell_through_at ? formatDateTimeShort(detail.deal.fell_through_at) : '—'}</div>
+                        <div class="lg:col-span-2"><span class="text-base-content/50">Notes:</span> {detail.deal.notes || '—'}</div>
+                      </div>
+                      <Alert variant="info">
+                        This is a terminal deal. Historical lifecycle and financial edits are locked behind an authorized, audited correction/reopening action.
+                      </Alert>
+                      {detail.permissions?.can_correct ? (
+                        <Button variant="warning" size="sm" onClick={() => setEditTerminal(true)} data-testid="deal-open-correction">
+                          Correct / reopen deal
+                        </Button>
+                      ) : (
+                        <p class="text-xs text-base-content/50">Only a manager or administrator with correction permission can reopen or correct this deal.</p>
+                      )}
+                    </div>
+                  ) : (
+                  <>
+                  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <FormField label="Transaction structure" hint="Creative/non-assignment structures do not require a fictional assignment agreement.">
+                      <SelectInput
+                        value={form.transaction_type}
+                        disabled={!detail.permissions?.can_write}
+                        onChange={(e) => {
+                          const nextType = (e.currentTarget as HTMLSelectElement).value;
+                          const allowed = stageOptionsFor(nextType);
+                          setForm({
+                            ...form,
+                            transaction_type: nextType,
+                            stage: allowed.includes(form.stage) ? form.stage : (nextType === 'assignment' ? form.stage : 'pending_closing'),
+                          });
+                        }}
+                      >
+                        {TRANSACTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                      </SelectInput>
+                    </FormField>
+                    <FormField label="Deal stage">
+                      <SelectInput value={form.stage} disabled={!detail.permissions?.can_write} onChange={(e) => setForm({ ...form, stage: (e.currentTarget as HTMLSelectElement).value })}>
+                        {stageOptionsFor(form.transaction_type).map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
+                      </SelectInput>
+                    </FormField>
+                    <FormField label="Performed by (contribution credit)" hint="Separate from the employee recording this update; managers/TC recording a milestone should select the actual contributor.">
+                      <SelectInput value={form.performed_by_operator_id} disabled={!detail.permissions?.can_write} onChange={(e) => setForm({ ...form, performed_by_operator_id: (e.currentTarget as HTMLSelectElement).value })}>
+                        <option value="">Recorded by me / no extra contributor</option>
+                        {operators.map((op) => <option key={op.id} value={op.id}>{op.display_name}</option>)}
+                      </SelectInput>
+                    </FormField>
+                    <FormField label="Correction / reopen reason" hint="Required for reopening a closed/fell-through deal or correcting milestone dates.">
+                      <TextInput data-testid="deal-correction-reason" value={form.correction_reason} disabled={!detail.permissions?.can_correct} onInput={(e) => setForm({ ...form, correction_reason: (e.currentTarget as HTMLInputElement).value })} placeholder="Audited reason when correcting or reopening" />
+                    </FormField>
+                    <FormField label="Assignment buyer">
+                      <SelectInput value={form.assignment_buyer_id} disabled={!detail.permissions?.can_write || !!detail.deal.buyer_details_restricted} onChange={(e) => setForm({ ...form, assignment_buyer_id: (e.currentTarget as HTMLSelectElement).value })}>
+                        <option value="">Select buyer…</option>
+                        {buyerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                      </SelectInput>
+                    </FormField>
+                    <FormField label="Closing coordinator">
+                      <SelectInput value={form.closing_coordinator_operator_id} disabled={!detail.permissions?.can_write} onChange={(e) => setForm({ ...form, closing_coordinator_operator_id: (e.currentTarget as HTMLSelectElement).value })}>
+                        <option value="">Unassigned</option>
+                        {operators.map((op) => <option key={op.id} value={op.id}>{op.display_name}</option>)}
+                      </SelectInput>
+                    </FormField>
+                    <FormField label="Acquisition contract price ($)">
+                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_write || !detail.permissions?.can_view_acquisition_price} value={form.acquisition_purchase_price} onInput={(e) => setForm({ ...form, acquisition_purchase_price: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Buyer assignment price ($)">
+                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.buyer_assignment_price} onInput={(e) => setForm({ ...form, buyer_assignment_price: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Expected assignment fee ($)">
+                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.expected_assignment_fee} onInput={(e) => setForm({ ...form, expected_assignment_fee: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Actual assignment fee ($)">
+                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.actual_assignment_fee} onInput={(e) => setForm({ ...form, actual_assignment_fee: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Actual assignment costs ($)">
+                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.actual_assignment_costs} onInput={(e) => setForm({ ...form, actual_assignment_costs: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Assignment signed date">
+                      <TextInput type="date" disabled={!detail.permissions?.can_write || form.transaction_type !== 'assignment'} value={form.assignment_signed_at} onInput={(e) => setForm({ ...form, assignment_signed_at: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Closing completed date">
+                      <TextInput type="date" disabled={!detail.permissions?.can_write} value={form.closed_at} onInput={(e) => setForm({ ...form, closed_at: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Closing target date">
+                      <TextInput type="date" disabled={!detail.permissions?.can_write} value={form.closing_target_date} onInput={(e) => setForm({ ...form, closing_target_date: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Fell through date">
+                      <TextInput type="date" disabled={!detail.permissions?.can_write} value={form.fell_through_at} onInput={(e) => setForm({ ...form, fell_through_at: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                    <FormField label="Fell through reason">
+                      <TextInput disabled={!detail.permissions?.can_write} value={form.fell_through_reason} onInput={(e) => setForm({ ...form, fell_through_reason: (e.currentTarget as HTMLInputElement).value })} />
+                    </FormField>
+                  </div>
+                  <FormField label="Financing / transaction structure notes">
+                    <TextArea rows={2} disabled={!detail.permissions?.can_write} value={form.financing_structure} onInput={(e) => setForm({ ...form, financing_structure: (e.currentTarget as HTMLTextAreaElement).value })} />
+                  </FormField>
+                  <FormField label="Deal notes">
+                    <TextArea rows={2} disabled={!detail.permissions?.can_write} value={form.notes} onInput={(e) => setForm({ ...form, notes: (e.currentTarget as HTMLTextAreaElement).value })} />
+                  </FormField>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      onClick={handleSaveDeal}
+                      disabled={saving || !detail.permissions?.can_write || (terminalLocked && !form.correction_reason.trim())}
+                    >
+                      {saving ? 'Saving…' : detail.deal.deal_exists ? (terminalLocked ? 'Save audited correction' : 'Save deal') : 'Start deal tracking'}
+                    </Button>
+                    {terminalLocked && (
+                      <Button variant="ghost" size="sm" onClick={() => { setEditTerminal(false); setForm(emptyForm(detail)); }}>
+                        Cancel correction
+                      </Button>
+                    )}
+                    <p class="text-xs text-base-content/50">
+                      Leave unknown financial fields blank — blank is stored as unknown, not zero. Purchase price is contract value, not revenue. Actual receipts are recorded separately below by receipt date.
+                    </p>
+                  </div>
+                  </>
+                  )}
+                </CardBody>
+              </Card>
+
+              <section class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-lg font-semibold">Receipts ledger ({detail.receipts.length})</h3>
+                  <span class="text-xs text-base-content/50">Multiple partial receipts are reported by receipt date, separately from closing and assignment execution; corrections and voids are audited.</span>
+                </div>
+                <Card>
+                  <CardBody class="gap-2">
+                    <CardTitle className="text-sm">Record a receipt</CardTitle>
+                    {detail.permissions?.can_manage_financials ? (
+                      <div class="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
+                        <FormField label="Amount ($)">
+                          <TextInput data-testid="receipt-amount" type="number" min="0" step="100" value={receiptAmount} onInput={(e: any) => setReceiptAmount(e.currentTarget.value)} />
+                        </FormField>
+                        <FormField label="Receipt date">
+                          <TextInput data-testid="receipt-date" type="date" value={receiptDate} onInput={(e: any) => setReceiptDate(e.currentTarget.value)} />
+                        </FormField>
+                        <FormField label="Evidence / reference">
+                          <TextInput data-testid="receipt-evidence" value={receiptNote} onInput={(e: any) => setReceiptNote(e.currentTarget.value)} placeholder="Wire confirmation, check #, closing statement…" />
+                        </FormField>
+                        <Button
+                          data-testid="receipt-add-button"
+                          size="sm"
+                          variant="primary"
+                          disabled={saving || parseMoney(receiptAmount) === null || (parseMoney(receiptAmount) ?? 0) <= 0}
+                          onClick={async () => {
+                            setLocalError(null);
+                            const amount = parseMoney(receiptAmount);
+                            if (amount === null || amount <= 0) {
+                              setLocalError('Enter a positive receipt amount.');
+                              return;
+                            }
+                            if (!receiptKeyRef.current) receiptKeyRef.current = newIdempotencyKey();
+                            const ok = await props.createReceipt({
+                              amount,
+                              received_at: nullableText(receiptDate),
+                              evidence_note: nullableText(receiptNote),
+                              idempotency_key: receiptKeyRef.current,
+                            });
+                            if (ok) {
+                              receiptKeyRef.current = '';
+                              setReceiptAmount('');
+                              setReceiptDate('');
+                              setReceiptNote('');
+                            }
+                          }}
+                        >
+                          Add receipt
+                        </Button>
+                      </div>
+                    ) : (
+                      <p class="text-xs text-base-content/60">Financial permission is required to record or correct receipts.</p>
+                    )}
+                    {detail.receipts.length > 0 && (
+                      <div class="overflow-x-auto mt-2">
+                        <table class="table table-sm">
+                          <thead><tr><th>Received</th><th class="text-right">Amount</th><th>Recorded by</th><th>Evidence</th><th>Status</th>{detail.permissions?.can_manage_financials && <th>Audited action</th>}</tr></thead>
+                          <tbody>
+                            {detail.receipts.map((r) => (
+                              <ReceiptRow
+                                key={r.id}
+                                receipt={r}
+                                canManage={Boolean(detail.permissions?.can_manage_financials)}
+                                canCorrect={Boolean(detail.permissions?.can_correct)}
+                                saving={saving}
+                                onUpdate={props.updateReceipt}
+                                onVoid={props.voidReceipt}
+                              />
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardBody>
+                </Card>
+              </section>
+
+              <section class="space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-lg font-semibold">Buyer engagement ({detail.engagements.length})</h3>
+                  <span class="text-xs text-base-content/50">Multiple buyers may pursue the same deal; rejected or withdrawn negotiations are not completed dispositions.</span>
+                </div>
+                <Card>
+                  <CardBody class="gap-2">
+                    <CardTitle className="text-sm">Add buyer engagement</CardTitle>
+                    {executedAssignment && (
+                      <p class="text-xs text-warning">Assignment execution is complete. The authoritative selected buyer is locked; additional pursuits may be recorded as non-selected only. Reopen/correct the deal to change assignment buyer.</p>
+                    )}
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
+                      <FormField label="Buyer">
+                        <SelectInput value={selectedBuyerId} onChange={(e) => setSelectedBuyerId((e.currentTarget as HTMLSelectElement).value)}>
+                          <option value="">Select buyer…</option>
+                          {buyerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                        </SelectInput>
+                      </FormField>
+                      <FormField label="Status">
+                        <SelectInput value={newStatus} onChange={(e) => setNewStatus((e.currentTarget as HTMLSelectElement).value)}>
+                          {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value} disabled={executedAssignment && s.value === 'selected'}>{s.label}</option>)}
+                        </SelectInput>
+                      </FormField>
+                      <FormField label="Channel">
+                        <SelectInput value={newChannel} onChange={(e) => setNewChannel((e.currentTarget as HTMLSelectElement).value)}>
+                          {ENGAGEMENT_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
+                        </SelectInput>
+                      </FormField>
+                      <FormField label="Offer ($)">
+                        <TextInput type="number" min="0" step="100" value={newOffer} onInput={(e) => setNewOffer((e.currentTarget as HTMLInputElement).value)} />
+                      </FormField>
+                      <Button size="sm" variant="primary" onClick={handleAddEngagement} disabled={saving}>Add engagement</Button>
+                    </div>
+                    <FormField label="Engagement notes">
+                      <TextInput value={newNotes} onInput={(e) => setNewNotes((e.currentTarget as HTMLInputElement).value)} placeholder="Buyer interest, terms discussed, next step…" />
+                    </FormField>
+                  </CardBody>
+                </Card>
+                {detail.engagements.length === 0 ? (
+                  <EmptyState>No buyers recorded on this deal yet.</EmptyState>
+                ) : (
+                  <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    {detail.engagements.map((eng) => {
+                      const engagementLocked = executedAssignment && (
+                        eng.buyer_id === detail.deal.assignment_buyer_id || eng.status === 'selected'
+                      );
+                      return (
+                        <EngagementRow
+                          key={eng.id}
+                          engagement={eng}
+                          saving={saving}
+                          locked={Boolean(engagementLocked)}
+                          onUpdate={props.updateEngagement}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section class="space-y-3">
+                <h3 class="text-lg font-semibold">Verified email replies</h3>
+                <Card>
+                  <CardBody class="gap-2">
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
+                      <FormField label="Buyer engagement">
+                        <SelectInput value={replyEngagementId} onChange={(e) => setReplyEngagementId((e.currentTarget as HTMLSelectElement).value)}>
+                          <option value="">Select engagement…</option>
+                          {detail.engagements.map((eng) => <option key={eng.id} value={eng.id}>{eng.buyer_name || 'Buyer'} · {eng.status_label}</option>)}
+                        </SelectInput>
+                      </FormField>
+                      <FormField label="From email">
+                        <TextInput value={replyFrom} onInput={(e) => setReplyFrom((e.currentTarget as HTMLInputElement).value)} placeholder="buyer@example.com" />
+                      </FormField>
+                      <FormField label="Subject">
+                        <TextInput value={replySubject} onInput={(e) => setReplySubject((e.currentTarget as HTMLInputElement).value)} />
+                      </FormField>
+                      <Button size="sm" variant="primary" onClick={handleReply} disabled={saving || !detail.engagements.length}>Record reply</Button>
+                    </div>
+                    <FormField label="Evidence note (required)">
+                      <TextInput value={replyNote} onInput={(e) => setReplyNote((e.currentTarget as HTMLInputElement).value)} placeholder="Describe the verified reply and where it was confirmed" />
+                    </FormField>
+                    {detail.email_replies.length > 0 && (
+                      <div class="overflow-x-auto mt-2">
+                        <table class="table table-sm">
+                          <thead><tr><th>Received</th><th>Buyer</th><th>From</th><th>Subject</th><th>Evidence</th></tr></thead>
+                          <tbody>
+                            {detail.email_replies.map((r) => (
+                              <tr key={r.id}>
+                                <td class="text-xs whitespace-nowrap">{formatDateTimeShort(r.received_at)}</td>
+                                <td>{detail.engagements.find((e) => e.id === r.engagement_id)?.buyer_name || 'Buyer'}</td>
+                                <td class="text-xs">{r.from_email || '—'}</td>
+                                <td class="text-sm">{r.subject || '—'}</td>
+                                <td class="text-xs text-base-content/70">{r.evidence_note}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardBody>
+                </Card>
+              </section>
+
+              <section class="space-y-3">
+                <h3 class="text-lg font-semibold">Contributions & history</h3>
+                <DataTable framed head={<><th>When</th><th>Employee</th><th>Contribution</th><th>Basis</th></>}>
+                  {detail.contributions.length === 0 ? (
+                    <tr><td colspan={4}><EmptyState>No contribution evidence recorded yet.</EmptyState></td></tr>
+                  ) : detail.contributions.map((c) => (
+                    <tr key={c.id}>
+                      <td class="text-xs whitespace-nowrap">{formatDateTimeShort(c.occurred_at)}</td>
+                      <td class="text-sm">{c.operator_name || 'Unknown employee'}</td>
+                      <td class="text-sm">{CONTRIBUTION_LABELS[c.contribution_type] || c.contribution_type.replace(/_/g, ' ')}</td>
+                      <td class="text-xs">{BASIS_LABELS[c.attribution_basis] || c.attribution_basis}</td>
+                    </tr>
+                  ))}
+                </DataTable>
+                {detail.events.length > 0 && (
+                  <div class="overflow-x-auto">
+                    <table class="table table-xs">
+                      <thead><tr><th>Deal history</th><th>Actor</th><th>Stage</th><th>When</th></tr></thead>
+                      <tbody>
+                        {detail.events.map((ev) => (
+                          <tr key={ev.id}>
+                            <td class="capitalize">{ev.event_type.replace(/_/g, ' ')}</td>
+                            <td>{ev.actor_name || 'System / unrecorded'}</td>
+                            <td>{ev.from_stage ? `${STAGE_LABELS[ev.from_stage] || ev.from_stage} → ` : ''}{STAGE_LABELS[ev.to_stage || ''] || ev.to_stage || '—'}</td>
+                            <td class="whitespace-nowrap text-xs">{formatDateTimeShort(ev.occurred_at)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          {props.isLoading ? <LoadingBlock /> : (
+            <>
+              {props.detailLoading && <LoadingBlock />}
+              {filteredItems.length === 0 ? (
+                <EmptyState>No contracted or buyer-stage deals found for this filter.</EmptyState>
+              ) : (
+                <DataTable
+                  framed
+                  testId="deals-table"
+                  head={<><th>Property / seller</th><th>Lifecycle</th><th>Acquisition contract</th><th>Buyer</th><th class="text-right">Acquisition price</th><th class="text-right">Actual fee</th><th>Updated</th><th /></>}
+                >
+                  {filteredItems.map((deal) => (
+                    <tr key={deal.lead_id}>
+                      <td>
+                        <div class="font-semibold">{deal.lead_address || deal.lead_owner_name || 'Lead'}</div>
+                        <div class="text-xs text-base-content/50">{[deal.lead_city, deal.lead_state].filter(Boolean).join(', ')}</div>
+                      </td>
+                      <td><Badge variant={stageVariant(deal.stage)}>{deal.stage_label}</Badge></td>
+                      <td class="text-xs">{deal.contract_signed_at ? formatDateTimeShort(deal.contract_signed_at) : 'Not recorded'}</td>
+                      <td class="text-sm">{deal.assignment_buyer_name || '—'}</td>
+                      <td class="text-right">{deal.acquisition_purchase_price === null ? 'Unknown' : formatCurrency(deal.acquisition_purchase_price)}</td>
+                      <td class="text-right">{deal.actual_assignment_fee === null ? 'Unknown' : formatCurrency(deal.actual_assignment_fee)}</td>
+                      <td class="text-xs whitespace-nowrap">{deal.updated_at ? formatDateTimeShort(deal.updated_at) : '—'}</td>
+                      <td class="text-right">
+                        <Button size="xs" variant="primary" onClick={() => props.loadDetail(deal.lead_id)}>Open</Button>
+                      </td>
+                    </tr>
+                  ))}
+                </DataTable>
+              )}
+              {list && list.pages > 1 && (
+                <div class="flex justify-center mt-4">
+                  <Pagination page={list.page} totalPages={list.pages} onPageChange={props.setPage} />
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

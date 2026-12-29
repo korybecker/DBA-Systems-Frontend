@@ -51,6 +51,7 @@ import type {
 import { getToken, logout } from '../lib/auth';
 import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
+import { clearAnalyticsQueryCache } from '../lib/analyticsQueryCache';
 import type {
   CallDetail,
   CallFilterOptions,
@@ -234,9 +235,10 @@ async function handleVoidResponse(res: Response): Promise<void> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** GET that parses a JSON response. */
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     headers: authHeaders(),
+    signal: options?.signal,
   });
   return handleResponse<T>(response);
 }
@@ -457,9 +459,12 @@ export async function apiCreateLeadAdCreativeUrl(leadId: string): Promise<string
  * Fetch recent leads (limited for dashboard activity).
  * Returns the LeadListResponse with items, total, page, per_page, pages.
  */
-export async function apiGetLeads(perPage?: number): Promise<LeadListResponse> {
+export async function apiGetLeads(
+  perPage?: number,
+  options?: { signal?: AbortSignal },
+): Promise<LeadListResponse> {
   const url = perPage ? `/api/leads?per_page=${perPage}` : '/api/leads';
-  return get<LeadListResponse>(url);
+  return get<LeadListResponse>(url, options);
 }
 
 /**
@@ -940,6 +945,7 @@ export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise
   if (!response.ok) {
     await handleProblemDetail(response, 'Failed to create employee');
   }
+  clearAnalyticsQueryCache();
   return response.json() as Promise<TeamEmployee>;
 }
 
@@ -957,6 +963,7 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
   if (!response.ok) {
     await handleProblemDetail(response, 'Failed to update employee');
   }
+  clearAnalyticsQueryCache();
   return response.json() as Promise<TeamEmployee>;
 }
 
@@ -1466,6 +1473,13 @@ export interface EventRecord {
   // Follow-up attribution (migration 089).
   assigned_by_operator_id?: string | null;
   assigned_by_operator_name?: string | null;
+  booked_by_operator_id?: string | null;
+  booked_by_operator_name?: string | null;
+  conducted_by_operator_id?: string | null;
+  no_show_by_operator_id?: string | null;
+  completion_evidence_type?: string | null;
+  completion_evidence_id?: string | null;
+  event_purpose?: 'follow_up' | 'appointment' | 'callback' | string;
   assigned_at?: string | null;
   completed_by_operator_id?: string | null;
   completed_by_operator_name?: string | null;
@@ -1511,6 +1525,8 @@ export async function apiCreateEvent(params: {
   recurrence_weekdays?: number[];
   recurrence_times?: Record<string, string>;
   recurrence_until?: string | null;
+  /** Phase 4C: explicit calendar taxonomy (appointment/follow_up/callback). */
+  event_purpose?: 'follow_up' | 'appointment' | 'callback';
 }): Promise<EventRecord | RecurringEventCreateResponse> {
   return post('/api/events', params);
 }
@@ -1599,6 +1615,11 @@ export async function apiUpdateEvent(eventId: string, updates: {
   event_time?: string;
   status?: EventStatus;
   assigned_operator_id?: string | null;
+  /** Phase 4C appointment integrity fields. */
+  conducted_by_operator_id?: string | null;
+  completion_evidence_type?: string | null;
+  completion_evidence_id?: string | null;
+  reschedule_reason?: string | null;
 }): Promise<EventRecord> {
   // Calendar/contact follow-up forms work in local wall-clock time. For
   // callback-linked events the backend requires an explicit timezone to derive
@@ -3049,6 +3070,7 @@ export async function apiGetCalendar(
   options?: {
     assigneeId?: string | null;
     scope?: 'all' | null;
+    signal?: AbortSignal;
   },
 ): Promise<CalendarResponse> {
   return get<CalendarResponse>(
@@ -3058,6 +3080,7 @@ export async function apiGetCalendar(
       assignee_id: options?.assigneeId,
       scope: options?.scope,
     })}`,
+    { signal: options?.signal },
   );
 }
 
@@ -6123,4 +6146,685 @@ export async function apiUnparkWorkContact(domain: InventoryDomain, entityId: st
     undefined,
     'Could not unpark contact.',
   );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PHASE 4 — PERFORMANCE ANALYTICS, DEALS, CAMPAIGNS, COHORTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type PerformancePeriod =
+  | 'today'
+  | 'this_week'
+  | 'this_month'
+  | 'last_month'
+  | 'quarter'
+  | 'year'
+  | 'custom';
+
+export interface MetricValue {
+  key: string;
+  label: string;
+  category?: string | null;
+  unit: 'count' | 'rate' | 'currency' | 'seconds' | 'days' | 'business_days' | string;
+  value: number | null;
+  numerator?: number | null;
+  denominator?: number | null;
+  sample_size?: number | null;
+  threshold?: number | null;
+  threshold_key?: string | null;
+  sufficient_sample?: boolean | null;
+  rankable?: boolean;
+  basis: string;
+  available: boolean;
+  description?: string;
+  note?: string;
+  average_basis?: string;
+  known_count?: number | null;
+  unknown_count?: number | null;
+  completeness?: 'complete' | 'partial' | 'unknown' | 'not_applicable' | string | null;
+}
+
+export type MetricGroup = Record<string, MetricValue>;
+export type MetricGroups = {
+  activity: MetricGroup;
+  productivity: MetricGroup;
+  conversion: MetricGroup;
+  results: MetricGroup;
+  dispositions: MetricGroup;
+  workload: MetricGroup;
+  relationships: MetricGroup;
+  data_quality: MetricGroup;
+};
+
+export interface RoleScorecard {
+  role: string;
+  label: string;
+  is_current: boolean;
+  metric_groups: Record<string, MetricGroup>;
+  all_metrics?: MetricGroups;
+  thresholds?: Record<string, number>;
+}
+
+export interface PerformancePerson {
+  operator_id: string;
+  username?: string | null;
+  name: string;
+  role?: string | null;
+  is_active: boolean;
+  manager_id?: string | null;
+  current_roles: string[];
+  current_role_labels: string[];
+  role_history_coverage: boolean;
+  role_scorecards: Record<string, RoleScorecard>;
+  metrics: MetricGroups | null;
+  raw_counts: Record<string, number> | null;
+}
+
+export interface PerformancePeriodInfo {
+  key: string;
+  label: string;
+  timezone: string;
+  start: string;
+  end: string;
+  start_date: string;
+  end_date: string;
+  is_complete: boolean;
+}
+
+export interface PerformanceSettings {
+  timezone: string;
+  ranking_thresholds: Record<string, number>;
+  workload_thresholds: Record<string, number>;
+  cohort_windows: number[];
+  updated_by_operator_id?: string | null;
+  updated_at?: string | null;
+  source?: string;
+}
+
+export interface PerformanceResponse {
+  phase4: boolean;
+  generated_at: string;
+  period: PerformancePeriodInfo;
+  settings: {
+    timezone: string;
+    ranking_thresholds: Record<string, number>;
+    workload_thresholds: Record<string, number>;
+    cohort_windows: number[];
+  };
+  scope: {
+    is_admin: boolean;
+    is_manager: boolean;
+    selected_operator_id?: string | null;
+    visible_operator_ids: string[];
+    person_count: number;
+  };
+  people: PerformancePerson[];
+  my_scorecard: PerformancePerson | null;
+  single_person?: PerformancePerson | null;
+  aggregate: { metrics: MetricGroups; raw_counts: Record<string, number> };
+  team: { people_count: number; metrics: MetricGroups } | null;
+  company: { people_count: number; metrics: MetricGroups } | null;
+  unattributed: Record<string, number>;
+  data_quality: { notes: string[]; metrics: MetricGroup | null };
+  view?: string;
+  sections?: string[];
+}
+
+export interface PerformanceQuery {
+  period?: PerformancePeriod;
+  start_date?: string;
+  end_date?: string;
+  operator_id?: string;
+  domain?: string;
+  view?: 'full' | 'detail' | 'team' | 'company';
+  sections?: string;
+}
+
+function phase4Query(params: Record<string, string | number | undefined | null>): string {
+  return toQuery(params);
+}
+
+export async function apiGetPhase4Config(): Promise<{
+  enabled: boolean;
+  features: { performance: boolean; deals: boolean };
+}> {
+  return get('/api/analytics/phase4-config');
+}
+
+export async function apiGetAnalyticsRegistry(): Promise<{
+  categories: { key: string; label: string }[];
+  metrics: MetricValue[];
+  metrics_by_key: Record<string, MetricValue>;
+  role_families: { key: string; label: string; metric_groups: Record<string, string[]> }[];
+  threshold_labels: Record<string, string>;
+  basis_labels: Record<string, string>;
+}> {
+  return get('/api/analytics/registry');
+}
+
+export async function apiGetAnalyticsSettings(): Promise<PerformanceSettings> {
+  return get('/api/analytics/settings');
+}
+
+export async function apiUpdateAnalyticsSettings(payload: {
+  timezone?: string;
+  ranking_thresholds?: Record<string, number>;
+  workload_thresholds?: Record<string, number>;
+  cohort_windows?: number[];
+}): Promise<PerformanceSettings> {
+  return patch('/api/analytics/settings', payload);
+}
+
+export async function apiGetPerformance(
+  params: PerformanceQuery = {},
+  options?: { signal?: AbortSignal },
+): Promise<PerformanceResponse> {
+  return get(`/api/analytics/performance${phase4Query({
+    period: params.period ?? 'this_month',
+    start_date: params.start_date,
+    end_date: params.end_date,
+    operator_id: params.operator_id,
+    view: params.view,
+    sections: params.sections,
+  })}`, options);
+}
+
+export interface DrilldownItem {
+  operator_id?: string | null;
+  employee_name?: string;
+  occurred_at?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  label?: string;
+  source_type?: string | null;
+  source_id?: string | null;
+  basis?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface DrilldownResponse {
+  metric: string;
+  label: string;
+  description: string;
+  basis: string;
+  period: PerformancePeriodInfo;
+  items: DrilldownItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  people: { operator_id: string; name: string }[];
+}
+
+export async function apiGetPerformanceDrilldown(
+  metric: string,
+  params: PerformanceQuery & { limit?: number; offset?: number } = {},
+  options?: { signal?: AbortSignal },
+): Promise<DrilldownResponse> {
+  return get(`/api/analytics/performance/drilldown${phase4Query({
+    metric,
+    period: params.period ?? 'this_month',
+    start_date: params.start_date,
+    end_date: params.end_date,
+    operator_id: params.operator_id,
+    limit: params.limit ?? 100,
+    offset: params.offset ?? 0,
+  })}`, options);
+}
+
+// ── Campaigns / markets / cohorts ───────────────────────────────────────────
+
+export interface CampaignFinancialCompletenessField {
+  known_count: number;
+  unknown_count: number;
+  completeness: 'complete' | 'partial' | 'unknown' | 'not_applicable' | string;
+}
+
+export interface CampaignFinancialCompleteness {
+  expected_assignment_fee: CampaignFinancialCompletenessField;
+  actual_assignment_fee: CampaignFinancialCompletenessField;
+  funds_received: CampaignFinancialCompletenessField;
+}
+
+export interface CampaignAggregate {
+  contacts: number;
+  leads: number;
+  agents: number;
+  buyers: number;
+  allocated: number;
+  worked: number;
+  relationships: number;
+  restricted: number;
+  archived_or_trashed: number;
+  human_contacted: number;
+  meaningful: number;
+  appointments_booked: number;
+  offers: number;
+  contracts_signed: number;
+  buyers_qualified: number;
+  assignments_secured: number;
+  deals_closed: number;
+  acquisition_contract_value: number | null;
+  expected_assignment_fee: number | null;
+  actual_assignment_fee: number | null;
+  funds_received: number | null;
+  avg_days_contract_to_assignment: number | null;
+  avg_days_contract_to_close: number | null;
+  worked_rate: number | null;
+  contract_rate: number | null;
+  source_normalized_count: number;
+  source_unknown_count: number;
+  raw_sources: Record<string, number>;
+  financial_completeness?: CampaignFinancialCompleteness;
+  financial_basis?: string;
+}
+
+export interface CampaignSummary extends CampaignAggregate {
+  imported_rows_received: number;
+  imported_created: number;
+  matched_existing: number;
+  duplicates: number;
+  invalid: number;
+  sourcing_exposures: number;
+}
+
+export interface CampaignSourceRow extends CampaignSummary {
+  source: string;
+  normalized: boolean;
+  raw_labels: string[];
+}
+
+export interface CampaignRow extends CampaignSummary {
+  campaign_id: string | null;
+  campaign_name: string;
+  campaign_role?: string | null;
+  source_channel?: string | null;
+  campaign_market: string;
+  original_attribution: boolean;
+  imported_rows_received: number;
+  imported_created: number;
+  matched_existing: number;
+  duplicates: number;
+  invalid: number;
+  sourcing_exposures: number;
+}
+
+export interface MarketRow extends CampaignAggregate {
+  dimension: string;
+  market: string;
+  non_additive: boolean;
+}
+
+export interface CampaignsResponse {
+  phase4: boolean;
+  period: PerformancePeriodInfo;
+  domain: string;
+  summary: CampaignSummary;
+  sources: CampaignSourceRow[];
+  campaigns: CampaignRow[];
+  markets: MarketRow[];
+  org_totals: { contacts: number; leads: number; agents: number; buyers: number };
+  non_additive_markets: boolean;
+  financial_basis?: string;
+  financial_period_note?: string;
+  notes: string[];
+}
+
+export async function apiGetCampaigns(
+  params: PerformanceQuery = {},
+  options?: { signal?: AbortSignal },
+): Promise<CampaignsResponse> {
+  return get(`/api/analytics/campaigns${phase4Query({
+    period: params.period ?? 'this_month',
+    start_date: params.start_date,
+    end_date: params.end_date,
+    domain: params.domain,
+  })}`, options);
+}
+
+export interface CohortDomainBlock {
+  domain: string;
+  acquired: number;
+  matured_contacts: number;
+  immature_contacts: number;
+  fully_matured: boolean;
+  milestones: Record<string, number>;
+  rates: Record<string, number | null>;
+  pending: Record<string, number>;
+}
+
+export interface CohortsResponse {
+  phase4: boolean;
+  period: PerformancePeriodInfo;
+  window_days: number;
+  allowed_windows: number[];
+  cohort_start_date: string;
+  cohort_end_date: string;
+  observe_until: string;
+  matured: boolean;
+  immature: boolean;
+  partially_matured: boolean;
+  elapsed_days: number;
+  cohort_immature: boolean;
+  pending_outcomes: string;
+  domains: Record<string, CohortDomainBlock>;
+  totals: {
+    acquired: number;
+    matured_contacts: number;
+    immature_contacts: number;
+    by_domain: Record<string, { acquired: number; matured_contacts: number; immature_contacts: number }>;
+  };
+  notes: string[];
+}
+
+export async function apiGetCohorts(
+  params: PerformanceQuery & { window_days?: number } = {},
+  options?: { signal?: AbortSignal },
+): Promise<CohortsResponse> {
+  return get(`/api/analytics/cohorts${phase4Query({
+    period: params.period ?? 'this_month',
+    start_date: params.start_date,
+    end_date: params.end_date,
+    window_days: params.window_days,
+    domain: params.domain,
+  })}`, options);
+}
+
+export interface WorkloadHealthResponse {
+  phase4: boolean;
+  period: PerformancePeriodInfo;
+  people: { operator_id: string; name: string; is_active: boolean; metrics: MetricGroup }[];
+  aggregate: { metrics: MetricGroup };
+  notes: string[];
+}
+
+export async function apiGetWorkloadHealth(period: PerformancePeriod = 'this_month'): Promise<WorkloadHealthResponse> {
+  return get(`/api/analytics/workload/health${phase4Query({ period })}`);
+}
+
+// ── Deal lifecycle ──────────────────────────────────────────────────────────
+
+export type DealStage =
+  | 'not_started'
+  | 'buyer_interest'
+  | 'negotiating'
+  | 'assignment_pending'
+  | 'assignment_signed'
+  | 'pending_closing'
+  | 'closed'
+  | 'fell_through';
+
+export interface DealFinancialCompleteness {
+  acquisition_price_known: boolean;
+  expected_fee_known: boolean;
+  actual_fee_known: boolean;
+  actual_costs_known: boolean;
+  funds_received_known: boolean;
+  outstanding_known: boolean;
+  gross_profit_known: boolean;
+}
+
+export interface DealRecord {
+  deal_id: string | null;
+  lead_id: string;
+  organization_id: string;
+  deal_exists: boolean;
+  stage: DealStage;
+  stage_label: string;
+  transaction_type?: 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other';
+  permissions?: Record<string, boolean>;
+  financial_completeness?: DealFinancialCompleteness;
+  funds_received_known?: boolean;
+  receipts_count?: number;
+  disposition_financials_restricted?: boolean;
+  acquisition_price_restricted?: boolean;
+  buyer_details_restricted?: boolean;
+  assignment_buyer_id: string | null;
+  assignment_buyer_name: string | null;
+  acquisition_purchase_price: number | null;
+  buyer_assignment_price: number | null;
+  expected_assignment_fee: number | null;
+  actual_assignment_fee: number | null;
+  actual_assignment_costs: number | null;
+  funds_received: number | null;
+  funds_received_at: string | null;
+  outstanding_receivables: number | null;
+  deal_gross_profit: number | null;
+  assignment_signed_at: string | null;
+  closed_at: string | null;
+  fell_through_at: string | null;
+  fell_through_reason: string | null;
+  closing_coordinator_operator_id: string | null;
+  closing_coordinator_name: string | null;
+  closing_target_date: string | null;
+  financing_structure: string | null;
+  notes: string | null;
+  lead_address: string | null;
+  lead_owner_name: string | null;
+  lead_city: string | null;
+  lead_state: string | null;
+  lead_kanban_stage: string | null;
+  contract_signed_at: string | null;
+  engagement_count?: number;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface DealEngagement {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  buyer_id: string;
+  buyer_name: string | null;
+  buyer_email?: string | null;
+  buyer_phone?: string | null;
+  status: string;
+  status_label: string;
+  channel: string;
+  offer_amount: number | null;
+  notes: string | null;
+  next_follow_up_at: string | null;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+}
+
+export interface DealEvent {
+  id: string;
+  event_type: string;
+  from_stage: string | null;
+  to_stage: string | null;
+  actor_operator_id: string | null;
+  actor_name?: string | null;
+  buyer_id: string | null;
+  occurred_at: string;
+  notes: string | null;
+  metadata_json: string;
+}
+
+export interface DealContribution {
+  id: string;
+  operator_id: string;
+  operator_name?: string | null;
+  contribution_type: string;
+  source_type: string;
+  source_id: string;
+  occurred_at: string;
+  attribution_basis: string;
+  metadata_json: string;
+}
+
+export interface DealEmailReply {
+  id: string;
+  buyer_id: string | null;
+  engagement_id: string | null;
+  from_email: string | null;
+  subject: string | null;
+  received_at: string;
+  evidence_note: string | null;
+}
+
+export interface DealReceipt {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  amount_cents: number;
+  amount: number | null;
+  received_at: string;
+  evidence_note: string | null;
+  evidence_reference: string | null;
+  recorded_by_operator_id: string | null;
+  recorded_by_name: string | null;
+  status: 'active' | 'voided';
+  voided_at: string | null;
+  voided_by_operator_id: string | null;
+  void_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DealDetailResponse {
+  lead: {
+    id: string;
+    address?: string | null;
+    owner_name?: string | null;
+    city?: string | null;
+    state?: string | null;
+    kanban_stage?: string | null;
+    offer_price?: number | null;
+    contract_signed_at?: string | null;
+  };
+  deal: DealRecord;
+  permissions: Record<string, boolean>;
+  receipts: DealReceipt[];
+  engagements: DealEngagement[];
+  email_replies: DealEmailReply[];
+  events: DealEvent[];
+  contributions: DealContribution[];
+  engagement?: DealEngagement;
+  email_reply?: DealEmailReply;
+}
+
+export interface DealsListResponse {
+  items: DealRecord[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface DealUpdatePayload {
+  stage?: Exclude<DealStage, 'not_started'>;
+  transaction_type?: 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other';
+  assignment_buyer_id?: string | null;
+  performed_by_operator_id?: string | null;
+  correction_reason?: string | null;
+  evidence_reference?: string | null;
+  acquisition_purchase_price?: number | null;
+  buyer_assignment_price?: number | null;
+  expected_assignment_fee?: number | null;
+  actual_assignment_fee?: number | null;
+  actual_assignment_costs?: number | null;
+  funds_received?: number | null;
+  funds_received_at?: string | null;
+  assignment_signed_at?: string | null;
+  closed_at?: string | null;
+  fell_through_at?: string | null;
+  fell_through_reason?: string | null;
+  closing_coordinator_operator_id?: string | null;
+  closing_target_date?: string | null;
+  financing_structure?: string | null;
+  notes?: string | null;
+}
+
+export async function apiListDeals(params: {
+  page?: number;
+  per_page?: number;
+  stage?: string;
+} = {}): Promise<DealsListResponse> {
+  return get(`/api/deals${phase4Query({
+    page: params.page, per_page: params.per_page ?? 50, stage: params.stage,
+  })}`);
+}
+
+export async function apiGetDealByLead(leadId: string): Promise<DealDetailResponse> {
+  return get(`/api/deals/by-lead/${encodeURIComponent(leadId)}`);
+}
+
+export async function apiUpdateDeal(leadId: string, payload: DealUpdatePayload): Promise<DealDetailResponse> {
+  return patch(`/api/deals/by-lead/${encodeURIComponent(leadId)}`, payload);
+}
+
+export async function apiSearchDealBuyers(search = ''): Promise<{
+  items: {
+    id: string;
+    full_name: string | null;
+    email: string | null;
+    phone: string | null;
+    qualification_status: string | null;
+    purchasing_availability: string | null;
+    relationship_status: string | null;
+  }[];
+}> {
+  return get(`/api/deals/buyers${phase4Query({ search })}`);
+}
+
+export async function apiCreateBuyerEngagement(leadId: string, payload: {
+  buyer_id: string;
+  status?: string;
+  channel?: string;
+  offer_amount?: number | null;
+  notes?: string | null;
+  next_follow_up_at?: string | null;
+}): Promise<DealDetailResponse> {
+  return post(`/api/deals/by-lead/${encodeURIComponent(leadId)}/engagements`, payload);
+}
+
+export async function apiUpdateBuyerEngagement(engagementId: string, payload: {
+  status?: string;
+  channel?: string;
+  offer_amount?: number | null;
+  notes?: string | null;
+  next_follow_up_at?: string | null;
+}): Promise<DealDetailResponse> {
+  return patch(`/api/deals/engagements/${encodeURIComponent(engagementId)}`, payload);
+}
+
+export async function apiRecordDealEmailReply(leadId: string, payload: {
+  engagement_id?: string | null;
+  buyer_id?: string | null;
+  from_email?: string | null;
+  subject?: string | null;
+  received_at?: string | null;
+  evidence_note: string;
+}): Promise<DealDetailResponse> {
+  return post(`/api/deals/by-lead/${encodeURIComponent(leadId)}/email-replies`, payload);
+}
+
+export async function apiCreateDealReceipt(leadId: string, payload: {
+  amount: number;
+  received_at?: string | null;
+  evidence_note?: string | null;
+  evidence_reference?: string | null;
+  performed_by_operator_id?: string | null;
+  idempotency_key?: string | null;
+}): Promise<DealDetailResponse> {
+  return post(`/api/deals/by-lead/${encodeURIComponent(leadId)}/receipts`, payload);
+}
+
+export async function apiUpdateDealReceipt(receiptId: string, payload: {
+  amount?: number;
+  received_at?: string | null;
+  evidence_note?: string | null;
+  evidence_reference?: string | null;
+  correction_reason: string;
+  idempotency_key?: string | null;
+}): Promise<DealDetailResponse> {
+  return patch(`/api/deals/receipts/${encodeURIComponent(receiptId)}`, payload);
+}
+
+export async function apiVoidDealReceipt(receiptId: string, payload: {
+  correction_reason: string;
+  idempotency_key?: string | null;
+}): Promise<DealDetailResponse> {
+  return post(`/api/deals/receipts/${encodeURIComponent(receiptId)}/void`, payload);
 }

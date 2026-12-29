@@ -154,4 +154,27 @@ describe('useDashboard', () => {
     await waitFor(() => expect(apiGetAnalyticsActivity).toHaveBeenCalledTimes(3));
     expect(apiGetCalendar).toHaveBeenCalledTimes(1);
   });
+
+  it('loads calendar reminders and recent leads even when analytics metrics fail', async () => {
+    vi.mocked(apiGetDashboardMetrics).mockRejectedValue(new Error('analytics unavailable'));
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const reminder = {
+      id: 'evt-reminder', event_time: now.toISOString(), status: 'Pending',
+      event_purpose: 'appointment', notes: 'Call seller',
+    } as unknown as import('../lib/types').CalendarDayItem;
+    vi.mocked(apiGetCalendar).mockResolvedValue({
+      year: now.getFullYear(), month: now.getMonth() + 1,
+      days: { [todayStr]: [reminder] }, total_count: 1, day_counts: { [todayStr]: 1 },
+    });
+    vi.mocked(apiGetLeads).mockResolvedValue({
+      items: [{ id: 'lead-1', address: '123 Main St' } as unknown as import('../lib/types').Lead],
+      total: 1, page: 1, per_page: 5, pages: 1,
+    });
+    const hook = renderDashboardHook();
+    await waitFor(() => expect(hook.current?.recentActivity?.length).toBe(1));
+    expect(hook.current?.todaysFollowUps?.length).toBe(1);
+    expect(hook.current?.data).toBeNull();
+    expect(hook.current?.error).toContain('analytics unavailable');
+  });
 });

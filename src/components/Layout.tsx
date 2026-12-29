@@ -17,6 +17,7 @@ import { useCallsNavBadge } from '../hooks/useCallsNavBadge';
 import { PostCallHost } from './common/PostCallHost';
 import { ActiveCallBar } from './ActiveCallBar';
 import { useDropdownMenu } from '../hooks/useDropdownMenu';
+import { usePhase4Config, phase4Config } from '../hooks/usePhase4Config';
 
 type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
 type NavGroup = { id: string; label: string; items: NavItem[]; show?: () => boolean };
@@ -42,6 +43,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
       { href: '/calls', label: 'Calls', isActive: (loc) => loc.startsWith('/calls'), show: () => canAccessCalls.value },
       { href: '/messages', label: 'Messages', isActive: (loc) => loc.startsWith('/messages'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
+      { href: '/deals', label: 'Deals', isActive: (loc) => loc.startsWith('/deals'), show: () => canAccessProspects.value || canAccessBuyers.value },
       { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
       { href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing'), show: () => isAdmin.value },
     ],
@@ -51,7 +53,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Intelligence',
     items: [
       { href: '/dashboard', label: 'Dashboard', isActive: (loc) => loc === '/' || loc === '/dashboard' },
-      { href: '/analytics', label: 'Analytics', isActive: (loc) => loc.startsWith('/analytics') },
+      { href: '/analytics', label: 'Performance', isActive: (loc) => loc.startsWith('/analytics') || loc.startsWith('/performance') },
     ],
   },
   {
@@ -66,7 +68,14 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 function visibleItems(items: NavItem[]): NavItem[] {
-  return items.filter((item) => (item.show ? item.show() : true));
+  return items
+    .filter((item) => {
+      if (item.href === '/deals' && !phase4Config.value.enabled) return false;
+      return item.show ? item.show() : true;
+    })
+    .map((item) => item.href === '/analytics'
+      ? { ...item, label: phase4Config.value.enabled ? 'Performance' : 'Analytics' }
+      : item);
 }
 
 function visibleGroups(): NavGroup[] {
@@ -204,6 +213,7 @@ function TrainingShell({ children }: { children: preact.ComponentChildren }) {
 }
 
 function FullLayout({ children }: { children: preact.ComponentChildren }) {
+  usePhase4Config();
   const [location] = useLocation();
   // Unread SMS dot on the Messages nav item (20s poll + focus sync).
   const smsUnread = useSmsNavBadge();
@@ -409,7 +419,9 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
       {/* Main Content Area — Phase 3 work/inventory pages use available desktop width */}
       <main
         class={`flex-grow p-4 lg:p-8 mx-auto w-full ${
-          location.startsWith('/work') || location.startsWith('/inventory')
+          location.startsWith('/work') || location.startsWith('/inventory') ||
+          location.startsWith('/analytics') || location.startsWith('/performance') ||
+          location.startsWith('/deals')
             ? 'max-w-[1800px]'
             : 'max-w-7xl'
         }`}

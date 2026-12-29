@@ -46,6 +46,7 @@ export interface AddEventModalProps {
     notes: string,
     recurrence: RecurrenceConfig | null,
     assignedOperatorId: string | null,
+    purpose?: 'follow_up' | 'appointment' | 'callback',
   ) => Promise<boolean>;
 }
 
@@ -160,6 +161,7 @@ export function AddEventModal(props: AddEventModalProps) {
   const [isRecurring, setIsRecurring] = useState(false);
   const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
   const [assigneeId, setAssigneeId] = useState<string>(defaultAssigneeId ?? '');
+  const [purpose, setPurpose] = useState<'follow_up' | 'appointment' | 'callback'>('follow_up');
 
   const leadSearch = useSearchOptions<Lead>(
     (q) => searchLeads(q),
@@ -185,6 +187,7 @@ export function AddEventModal(props: AddEventModalProps) {
       setIsRecurring(false);
       setRecurrence({ weekdays: [], times: {}, until: null });
       setAssigneeId(defaultAssigneeId ?? '');
+      setPurpose('follow_up');
       leadSearch.reset();
       agentSearch.reset();
       buyerSearch.reset();
@@ -239,7 +242,10 @@ export function AddEventModal(props: AddEventModalProps) {
     }
 
     setIsSubmitting(true);
-    const ok = await onSubmit(
+    const ownerArgs: [
+      string | null, string | null, string | null, string, string,
+      RecurrenceConfig | null, string | null,
+    ] = [
       ownerType === 'lead' ? selectedLead!.id : null,
       ownerType === 'agent' ? selectedAgent!.id : null,
       ownerType === 'buyer' ? selectedBuyer!.id : null,
@@ -247,7 +253,12 @@ export function AddEventModal(props: AddEventModalProps) {
       notes,
       isRecurring ? recurrence : null,
       assigneeId || defaultAssigneeId || null,
-    );
+    ];
+    // Preserve the legacy seven-argument call shape for follow-ups (default)
+    // while explicitly passing appointment/callback categories.
+    const ok = purpose === 'follow_up'
+      ? await onSubmit(...ownerArgs)
+      : await onSubmit(...ownerArgs, purpose);
     setIsSubmitting(false);
     if (!ok) {
       setSubmitError('Failed to add the event. Please try again.');
@@ -294,6 +305,18 @@ export function AddEventModal(props: AddEventModalProps) {
             onChange={setOwnerType}
             className="w-full"
           />
+        </FormField>
+
+        <FormField label="Category" hint="Appointments are counted in performance attendance metrics. Follow-ups and callbacks stay separate.">
+          <SelectInput
+            data-testid="add-event-purpose-select"
+            value={purpose}
+            onChange={(e: any) => setPurpose(e.currentTarget.value)}
+          >
+            <option value="appointment">Appointment</option>
+            <option value="follow_up">Follow-up</option>
+            <option value="callback">Callback</option>
+          </SelectInput>
         </FormField>
 
         <Toggle

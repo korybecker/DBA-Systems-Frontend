@@ -15,6 +15,7 @@ import {
   apiListInventoryRepresentatives,
   apiReassignInventory,
   apiReturnUntouched,
+  apiGetWorkloadHealth,
   type InventoryAttribution,
   type InventoryContactRow,
   type InventoryDomain,
@@ -23,6 +24,7 @@ import {
   type WorkloadRow,
 } from '../../api/client';
 import { usePhase3Config } from '../../hooks/usePhase3Config';
+import { usePhase4Config } from '../../hooks/usePhase4Config';
 import { authState, canAccessAgents, canAccessBuyers, canAccessProspects, isAdmin } from '../../lib/auth';
 import { encodeWorkQueueKey, formatOutcomeLabel, formatSourceLabel } from '../../lib/workQueues';
 import {
@@ -66,6 +68,7 @@ function daysAgoLabel(date: string | null | undefined): string {
 export function WorkloadContainer() {
   const [, navigate] = useLocation();
   const { isLoading, error: configError, allocationEnabled } = usePhase3Config();
+  const phase4 = usePhase4Config();
   const canManage = isAdmin.value || authState.value.profile?.role === 'manager';
   const availableDomains = useMemo<InventoryDomain[]>(() => {
     const domains: InventoryDomain[] = [];
@@ -101,6 +104,7 @@ export function WorkloadContainer() {
   const [drillReason, setDrillReason] = useState('');
   const [drillSearch, setDrillSearch] = useState('');
   const [drillBusy, setDrillBusy] = useState<string | null>(null);
+  const [health, setHealth] = useState<Awaited<ReturnType<typeof apiGetWorkloadHealth>> | null>(null);
 
   useEffect(() => {
     if (availableDomains.length > 0 && !availableDomains.includes(domain)) setDomain(availableDomains[0]);
@@ -111,6 +115,19 @@ export function WorkloadContainer() {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain, allocationEnabled, canManage]);
+
+  // Phase 4 canonical workload health (only when Phase 4 is enabled).
+  useEffect(() => {
+    if (!canManage || !phase4.enabled) {
+      setHealth(null);
+      return;
+    }
+    let cancelled = false;
+    apiGetWorkloadHealth('this_month')
+      .then((res) => { if (!cancelled) setHealth(res); })
+      .catch(() => { if (!cancelled) setHealth(null); });
+    return () => { cancelled = true; };
+  }, [canManage, phase4.enabled]);
 
   useEffect(() => {
     if (!allocationEnabled || !canManage) return;
@@ -278,6 +295,54 @@ export function WorkloadContainer() {
       {notice ? <Alert variant="success" class="alert-soft">{notice}</Alert> : null}
       {error ? <Alert variant="error">{error}</Alert> : null}
       {actionError ? <Alert variant="error">{actionError}</Alert> : null}
+
+      {health && health.people.length > 0 && (
+        <Card>
+          <CardBody class="p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-semibold text-lg">Workload health</h2>
+                <p class="text-xs text-base-content/60">Canonical indicators shared with Performance & Analytics · {health.period.start_date} – {health.period.end_date}</p>
+              </div>
+              <Button size="xs" variant="ghost" onClick={() => navigate('/analytics')}>Open Performance</Button>
+            </div>
+            <div class="overflow-x-auto mt-3 rounded-box border border-base-300">
+              <table class="table table-sm">
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th class="text-right">Unworked past threshold</th>
+                    <th class="text-right">Worked · needs decision</th>
+                    <th class="text-right">Overdue commitments</th>
+                    <th class="text-right">Overdue check-ins</th>
+                    <th class="text-right">Parked follow-ups due</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {health.people.map((person) => {
+                    const m = (key: string) => {
+                      const metric = person.metrics[key];
+                      if (!metric || !metric.available || metric.value === null || metric.value === undefined) return '—';
+                      return Number(metric.value).toLocaleString('en-US');
+                    };
+                    return (
+                      <tr key={person.operator_id}>
+                        <td class="font-medium">{person.name}{!person.is_active && <span class="text-xs text-base-content/50"> (inactive)</span>}</td>
+                        <td class="text-right">{m('unworked_overdue_count')}</td>
+                        <td class="text-right">{m('worked_needs_decision_count')}</td>
+                        <td class="text-right">{m('overdue_commitments_total')}</td>
+                        <td class="text-right">{m('overdue_relationship_maintenance')}</td>
+                        <td class="text-right">{m('parked_due_count')}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <p class="text-xs text-base-content/60 mt-2">{health.notes.join(' ')}</p>
+          </CardBody>
+        </Card>
+      )}
 
       <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2">
         {[

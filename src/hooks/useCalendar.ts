@@ -216,6 +216,7 @@ export function useCalendar() {
       notes: string,
       recurrence: RecurrenceConfig | null = null,
       assignedOperatorId: string | null = null,
+      purpose: 'follow_up' | 'appointment' | 'callback' = 'follow_up',
     ): Promise<boolean> => {
       try {
         await apiCreateEvent({
@@ -225,6 +226,7 @@ export function useCalendar() {
           event_time: eventTime,
           notes,
           assigned_operator_id: assignedOperatorId,
+          event_purpose: purpose,
           ...(recurrence
             ? {
                 recurrence_weekdays: recurrence.weekdays,
@@ -352,6 +354,37 @@ export function useCalendar() {
     [reloadCalendar],
   );
 
+  // Phase 4C: appointment completion/no-show requires a brief outcome note or
+  // linked evidence and records the conducting employee separately from the
+  // completion-recording employee. Returns null on success or an error string.
+  const handleCompleteEvent = useCallback(
+    async (
+      eventId: string,
+      status: 'Completed' | 'No Show',
+      payload: {
+        notes: string;
+        conducted_by_operator_id?: string | null;
+        completion_evidence_type?: string | null;
+        completion_evidence_id?: string | null;
+      },
+    ): Promise<string | null> => {
+      try {
+        await apiUpdateEvent(eventId, {
+          status,
+          notes: payload.notes,
+          conducted_by_operator_id: payload.conducted_by_operator_id ?? null,
+          completion_evidence_type: payload.completion_evidence_type ?? null,
+          completion_evidence_id: payload.completion_evidence_id ?? null,
+        });
+        reloadCalendar();
+        return null;
+      } catch (err) {
+        return err instanceof Error ? err.message : 'Failed to update the appointment.';
+      }
+    },
+    [reloadCalendar],
+  );
+
   const handleOfferSuccess = useCallback((message?: string) => {
     setOfferTarget(null);
     setOfferSuccessMessage(message || 'Offer sent!');
@@ -403,6 +436,7 @@ export function useCalendar() {
     handleFollowUpClose,
     handleDeleteEvent,
     handleSetEventStatus,
+    handleCompleteEvent,
     handleOfferSuccess,
     refresh,
   };
