@@ -334,6 +334,8 @@ export interface BuyersPresenterProps extends UseBuyersResult {
   orgOperators?: OrgOperator[];
   /** Viewing operator id — default assignee for new follow-ups. */
   currentOperatorId?: string | null;
+  /** Phase 5A unified contact timeline render slot (wired by container). */
+  renderTimeline?: (buyerId: string) => import('preact').ComponentChildren;
 }
 
 export function BuyersPresenter({
@@ -341,6 +343,7 @@ export function BuyersPresenter({
   canEditProfile = isAdmin,
   orgOperators = [],
   currentOperatorId = null,
+  renderTimeline,
   activeTab,
   setActiveTab,
   list,
@@ -1586,6 +1589,7 @@ export function BuyersPresenter({
       <BuyerDetailsModal
         isOpen={isDetailsOpen}
         buyer={detailsBuyer}
+        timeline={detailsBuyer && renderTimeline ? renderTimeline(detailsBuyer.id) : null}
         onClose={closeDetailsModal}
         onSaveBuyer={saveBuyerDetails}
         canEdit={canEditProfile}

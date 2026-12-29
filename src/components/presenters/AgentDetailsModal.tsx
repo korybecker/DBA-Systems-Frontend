@@ -19,6 +19,7 @@
  */
 
 import type { AgentEmailStatus, AgentStatusAction, Lead } from '../../lib/types';
+import type { ComponentChildren } from 'preact';
 import type { CampaignList } from '../../api/client';
 import { formatDateTimeShort, formatPrice } from '../../lib/format';
 import {
@@ -149,6 +150,8 @@ interface AgentDetailsModalProps {
   operators?: import('../../api/client').OrgOperator[];
   currentOperatorId?: string | null;
   onUpdateOwner?: (ownerOperatorId: string | null) => void | Promise<void>;
+  /** Phase 5A unified contact timeline slot (wired by the owning container). */
+  timeline?: ComponentChildren;
 }
 
 const STATUS_OPTIONS: AgentStatusAction[] = ['Cold', 'Nurture', 'Active', 'Dormant', 'Disqualified'];
@@ -207,7 +210,7 @@ function formatLocalDate(dateString: string): string {
 }
 
 export function AgentDetailsModal({
-  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl, operators = [], currentOperatorId = null, onUpdateOwner, durableCampaigns = [], onUpdateCheckIn, onRecordMeaningfulInteraction, onAddMembership, onRemoveMembership
+  isOpen, agent, properties, event, onClose, onDelete, onChangeStatus, onSendToCallAgain, campaignLists, onAssignCampaignList, onCreateCampaignList, onScheduleMeeting, onSubmitOffer, onSaveAgent, onAddPocketListing, loadCallLogs, createRecordingAudioUrl, operators = [], currentOperatorId = null, onUpdateOwner, durableCampaigns = [], onUpdateCheckIn, onRecordMeaningfulInteraction, onAddMembership, onRemoveMembership, timeline
 }: AgentDetailsModalProps) {
 
   const [isEditingNotes, setIsEditingNotes] = useState(false);
@@ -1172,6 +1175,13 @@ export function AgentDetailsModal({
           />
         )}
       </div>
+
+      {timeline && (
+        <div class="mb-6 border-t border-base-300 pt-4" data-testid="agent-details-timeline-section">
+          <h3 class="font-bold text-lg mb-2">Activity Timeline</h3>
+          {timeline}
+        </div>
+      )}
 
       {/* ============================================ */}
       {/* Bottom Section — Agent Listing Properties     */}

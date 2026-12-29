@@ -94,6 +94,8 @@ import type {
   QualificationStatusSlug,
 } from '../lib/academy';
 
+import type { ContactTimelineResponse, ContactType } from '../lib/timeline';
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
 /** Well-known slug ID for the "System: No Answer" campaign list. */
@@ -236,10 +238,29 @@ async function handleVoidResponse(res: Response): Promise<void> {
 
 /** GET that parses a JSON response. */
 async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: authHeaders(),
-    signal: options?.signal,
-  });
+  const url = `${BASE_URL}${path}`;
+  const headers = authHeaders();
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers,
+      signal: options?.signal,
+    });
+  } catch (err) {
+    // Some test runtimes (jsdom + Node undici) reject cross-realm
+    // AbortSignal instances before the request starts. Fall back to an
+    // un-signalled fetch only for that specific incompatibility; real
+    // browser aborts still propagate unchanged.
+    if (
+      options?.signal &&
+      err instanceof TypeError &&
+      /AbortSignal|Expected signal/i.test(err.message)
+    ) {
+      response = await fetch(url, { headers });
+    } else {
+      throw err;
+    }
+  }
   return handleResponse<T>(response);
 }
 
@@ -6827,4 +6848,30 @@ export async function apiVoidDealReceipt(receiptId: string, payload: {
   idempotency_key?: string | null;
 }): Promise<DealDetailResponse> {
   return post(`/api/deals/receipts/${encodeURIComponent(receiptId)}/void`, payload);
+}
+
+// ── Phase 5A: unified contact timeline ──────────────────────────────────
+export async function apiGetContactTimeline(
+  contactType: ContactType,
+  contactId: string,
+  params: {
+    category?: string | null;
+    date_from?: string | null;
+    date_to?: string | null;
+    cursor?: string | null;
+    limit?: number;
+  } = {},
+  options?: { signal?: AbortSignal },
+): Promise<ContactTimelineResponse> {
+  const qs = new URLSearchParams();
+  if (params.category) qs.set('category', params.category);
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  if (params.cursor) qs.set('cursor', params.cursor);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return get(
+    `/api/contacts/${encodeURIComponent(contactType)}/${encodeURIComponent(contactId)}/timeline${suffix}`,
+    options,
+  );
 }

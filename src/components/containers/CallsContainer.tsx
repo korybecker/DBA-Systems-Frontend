@@ -27,8 +27,12 @@ export function CallsContainer() {
     const params = new URLSearchParams(search);
     const requestedView = params.get('view');
     const obligationId = params.get('obligation');
+    const callId = params.get('call');
     const requestedTab = params.get('tab');
     const requestedContactType = params.get('contact_type');
+    if (callId) {
+      calls.selectCall(callId);
+    }
     if (requestedView === 'needs_callback' || requestedTab || obligationId) {
       calls.setView('needs_callback');
     }
