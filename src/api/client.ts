@@ -234,9 +234,10 @@ async function handleVoidResponse(res: Response): Promise<void> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** GET that parses a JSON response. */
-async function get<T>(path: string): Promise<T> {
+async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
     headers: authHeaders(),
+    signal: options?.signal,
   });
   return handleResponse<T>(response);
 }
@@ -6192,7 +6193,7 @@ export interface RoleScorecard {
   label: string;
   is_current: boolean;
   metric_groups: Record<string, MetricGroup>;
-  all_metrics: MetricGroups;
+  all_metrics?: MetricGroups;
   thresholds?: Record<string, number>;
 }
 
@@ -6207,8 +6208,8 @@ export interface PerformancePerson {
   current_role_labels: string[];
   role_history_coverage: boolean;
   role_scorecards: Record<string, RoleScorecard>;
-  metrics: MetricGroups;
-  raw_counts: Record<string, number>;
+  metrics: MetricGroups | null;
+  raw_counts: Record<string, number> | null;
 }
 
 export interface PerformancePeriodInfo {
@@ -6251,11 +6252,12 @@ export interface PerformanceResponse {
   };
   people: PerformancePerson[];
   my_scorecard: PerformancePerson | null;
+  single_person?: PerformancePerson | null;
   aggregate: { metrics: MetricGroups; raw_counts: Record<string, number> };
   team: { people_count: number; metrics: MetricGroups } | null;
   company: { people_count: number; metrics: MetricGroups } | null;
   unattributed: Record<string, number>;
-  data_quality: { notes: string[]; metrics: MetricGroup };
+  data_quality: { notes: string[]; metrics: MetricGroup | null };
   view?: string;
   sections?: string[];
 }
@@ -6305,7 +6307,10 @@ export async function apiUpdateAnalyticsSettings(payload: {
   return patch('/api/analytics/settings', payload);
 }
 
-export async function apiGetPerformance(params: PerformanceQuery = {}): Promise<PerformanceResponse> {
+export async function apiGetPerformance(
+  params: PerformanceQuery = {},
+  options?: { signal?: AbortSignal },
+): Promise<PerformanceResponse> {
   return get(`/api/analytics/performance${phase4Query({
     period: params.period ?? 'this_month',
     start_date: params.start_date,
@@ -6313,7 +6318,7 @@ export async function apiGetPerformance(params: PerformanceQuery = {}): Promise<
     operator_id: params.operator_id,
     view: params.view,
     sections: params.sections,
-  })}`);
+  })}`, options);
 }
 
 export interface DrilldownItem {
@@ -6345,6 +6350,7 @@ export interface DrilldownResponse {
 export async function apiGetPerformanceDrilldown(
   metric: string,
   params: PerformanceQuery & { limit?: number; offset?: number } = {},
+  options?: { signal?: AbortSignal },
 ): Promise<DrilldownResponse> {
   return get(`/api/analytics/performance/drilldown${phase4Query({
     metric,
@@ -6354,7 +6360,7 @@ export async function apiGetPerformanceDrilldown(
     operator_id: params.operator_id,
     limit: params.limit ?? 100,
     offset: params.offset ?? 0,
-  })}`);
+  })}`, options);
 }
 
 // ── Campaigns / markets / cohorts ───────────────────────────────────────────
@@ -6457,13 +6463,14 @@ export interface CampaignsResponse {
 
 export async function apiGetCampaigns(
   params: PerformanceQuery = {},
+  options?: { signal?: AbortSignal },
 ): Promise<CampaignsResponse> {
   return get(`/api/analytics/campaigns${phase4Query({
     period: params.period ?? 'this_month',
     start_date: params.start_date,
     end_date: params.end_date,
     domain: params.domain,
-  })}`);
+  })}`, options);
 }
 
 export interface CohortDomainBlock {
@@ -6503,6 +6510,7 @@ export interface CohortsResponse {
 
 export async function apiGetCohorts(
   params: PerformanceQuery & { window_days?: number } = {},
+  options?: { signal?: AbortSignal },
 ): Promise<CohortsResponse> {
   return get(`/api/analytics/cohorts${phase4Query({
     period: params.period ?? 'this_month',
@@ -6510,7 +6518,7 @@ export async function apiGetCohorts(
     end_date: params.end_date,
     window_days: params.window_days,
     domain: params.domain,
-  })}`);
+  })}`, options);
 }
 
 export interface WorkloadHealthResponse {

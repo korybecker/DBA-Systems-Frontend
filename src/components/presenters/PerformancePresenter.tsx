@@ -841,7 +841,7 @@ function DataQualityView(props: {
 
   return (
     <div class="space-y-6">
-      <MetricSection title="Data completeness & basis" group={data.data_quality.metrics} onDrilldown={props.onDrilldown} />
+      <MetricSection title="Data completeness & basis" group={data.data_quality.metrics ?? undefined} onDrilldown={props.onDrilldown} />
       <Card>
         <CardBody class="gap-2">
           <CardTitle className="text-base">Historical & basis notes</CardTitle>
@@ -1170,6 +1170,8 @@ export interface PerformancePresenterProps {
   error: string | null;
   isLoading: boolean;
   loadingSecondary: boolean;
+  isUpdating?: boolean;
+  lastUpdatedAt?: number | null;
   refresh: () => void;
 }
 
@@ -1212,6 +1214,8 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
     : null;
 
   const handleDrilldown = (metric: MetricValue, operatorId?: string) => props.openDrilldown(metric, operatorId);
+  const freshnessIso = data?.generated_at
+    ?? (props.lastUpdatedAt ? new Date(props.lastUpdatedAt).toISOString() : null);
 
   return (
     <div class="space-y-6">
@@ -1228,9 +1232,10 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
               setEndDate={props.setEndDate}
               periodInfo={data?.period}
             />
-            {data?.generated_at && (
+            {freshnessIso && (
               <span class="text-xs text-base-content/50 pb-2" data-testid="performance-freshness">
-                Updated {formatDateTimeShort(data.generated_at)}
+                {props.isUpdating && <span class="mr-1" data-testid="performance-updating">Updating… ·</span>}
+                Updated {formatDateTimeShort(freshnessIso)}
               </span>
             )}
             <Button size="sm" variant="ghost" onClick={props.refresh}>Refresh</Button>
@@ -1268,6 +1273,7 @@ export function PerformancePresenter(props: PerformancePresenterProps) {
 
       {data && props.tab === 'team' && (isManager || isAdmin) && (
         <TeamView
+          key={`${data.period.start}-${data.period.end}`}
           people={data.people}
           onDrilldown={handleDrilldown}
           operatorDetail={props.operatorDetail}

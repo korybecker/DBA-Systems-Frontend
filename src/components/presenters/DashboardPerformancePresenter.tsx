@@ -117,7 +117,7 @@ export function DashboardPerformancePresenter(props: DashboardPerformancePresent
           </div>
           <Button size="sm" variant="primary" onClick={() => navigate('/analytics')}>Open Performance & Analytics</Button>
         </div>
-        {personal ? (
+        {personal && personal.metrics ? (
           <>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
               <SnapshotStat label="Valid attempts" metric={personal.metrics.activity.valid_attempts} />
