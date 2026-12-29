@@ -309,7 +309,9 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
     } else if (isError) {
       heading = `Could not load this ${entityTerms.singular} queue`;
       lead = queueError || 'The queue request failed. Your current filters and queue selection were preserved.';
-      guidance = 'Retry the request, switch to another queue, or return to the originating page.';
+      guidance = hideSharedQueue
+        ? 'Return to My Work and restart the selection, or retry the request.'
+        : 'Retry the request, switch to another queue, or return to the originating page.';
     } else if (noEligible) {
       heading = `No eligible ${entityTerms.plural} in ${queueScopeLabel}`;
       lead = `This ${adHoc ? 'filtered queue' : 'campaign'} contains ${scopeTotal} ${scopeTotal === 1 ? entityTerms.singular : entityTerms.plural}, but none are currently eligible for ${queueScopeLabel}.`;
@@ -336,7 +338,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-2">
             <Button variant="neutral" outline size="sm" onClick={onBack} data-testid="dialer-empty-back">
-              ← Back to {entityTerms.origin}
+              ← Back to {hideSharedQueue ? 'My Work' : entityTerms.origin}
             </Button>
             <h1 class="text-lg font-bold m-0" data-testid="dialer-empty-title">{entityTerms.origin} Power Dialer</h1>
             <Badge variant="outline" size="sm">{queueScopeLabel}</Badge>
@@ -485,7 +487,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                     </Button>
                   )}
                   <Button variant="ghost" onClick={onBack} data-testid="dialer-empty-back-primary">
-                    Back to {entityTerms.origin}
+                    Back to {hideSharedQueue ? 'My Work' : entityTerms.origin}
                   </Button>
                 </div>
               </>

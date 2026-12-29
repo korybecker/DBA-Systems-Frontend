@@ -184,6 +184,13 @@ export function AgentsPresenter({
       onSelectList(legacyListId);
     }
   };
+  const selectOrInventory = (listId: string) => {
+    if (phase3Allocation) {
+      window.location.href = `/inventory?domain=agent&campaign=${encodeURIComponent(listId)}`;
+    } else {
+      onSelectList(listId);
+    }
+  };
   // List claims remain informational/exclusive for administrative assignment;
   // concurrent dialing uses backend contact-level reservations, so a claim by
   // another representative no longer blocks launching the dialer.
@@ -212,7 +219,9 @@ export function AgentsPresenter({
         ? `&mode=owner&owner=${encodeURIComponent(ownerFilter)}`
         : '';
   const inactiveOwnerView = ownerFilter === 'inactive';
-  const dialerHref = inactiveOwnerView
+  const dialerHref = (phase3Allocation || phase3Work)
+    ? null
+    : inactiveOwnerView
     ? null
     : activeListId
       ? `/dialer/${activeListId}?type=agent${ownerQueueQuery}`
@@ -280,6 +289,12 @@ export function AgentsPresenter({
               <Link href={dialerHref} class="btn btn-success btn-sm">
                 📞 Start Dialing
               </Link>
+            )}
+            {(phase3Allocation || phase3Work) && (
+              <>
+                <Link href="/work?domain=agent&queue=work_queue" class="btn btn-primary btn-sm">My Work</Link>
+                <Link href="/inventory?domain=agent" class="btn btn-ghost btn-sm">Shared Inventory</Link>
+              </>
             )}
             {!phase3Allocation && activeListId && activeListClaimedByOther && (
               <span class="text-xs text-warning px-2">
@@ -680,7 +695,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-facebook-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-facebook-list')}
+                  onClick={() => selectOrInventory('agent-facebook-list')}
                 >
                   📘 Facebook
                 </button>
@@ -689,7 +704,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-referral-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-referral-list')}
+                  onClick={() => selectOrInventory('agent-referral-list')}
                 >
                   🤝 Referral
                 </button>
@@ -698,7 +713,7 @@ export function AgentsPresenter({
                 <button
                   type="button"
                   class={activeListId === 'agent-website-list' ? 'active font-bold' : ''}
-                  onClick={() => onSelectList('agent-website-list')}
+                  onClick={() => selectOrInventory('agent-website-list')}
                 >
                   🌐 Website
                 </button>
@@ -715,7 +730,7 @@ export function AgentsPresenter({
                       <button
                         type="button"
                         class={activeListId === list.id ? 'active font-bold' : ''}
-                        onClick={() => onSelectList(list.id)}
+                        onClick={() => selectOrInventory(list.id)}
                       >
                         <span class="flex-1 min-w-0 truncate text-left">{list.name}</span>
                         {list.last_texted_at && (
@@ -768,7 +783,7 @@ export function AgentsPresenter({
                     <button
                       type="button"
                       class={activeListId === list.id ? 'active font-bold' : ''}
-                      onClick={() => onSelectList(list.id)}
+                      onClick={() => selectOrInventory(list.id)}
                     >
                       <span class="flex-1 min-w-0 truncate text-left">{list.name}</span>
                       {list.last_texted_at && (

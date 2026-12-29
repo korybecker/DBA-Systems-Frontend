@@ -81,6 +81,7 @@ import { useOrgOperators } from '../../hooks/useOrgOperators';
 import { authState, canUseOfferTools, isAdmin, isDemo } from '../../lib/auth';
 import { KANBAN_STAGES, LEAD_SOURCES } from '../../hooks/useLeads';
 import { isBuyerInActiveDeals, isDirectoryAgent } from '../../lib/campaignLists';
+import { continuousPreferenceKeys } from '../../lib/workQueues';
 import { centsToDollars, formatPrice } from '../../lib/format';
 import { agentEmailDisplay, usableAgentEmail } from '../../lib/email';
 import { Alert, LoadingBlock } from '../ui';
@@ -344,6 +345,8 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const currentOperatorRole = authState.value.profile?.role;
   const { allocationEnabled, workQueuesEnabled: phase3Work, phase3: phase3Config } = usePhase3Config();
   const phase3Domain: 'agent' | 'buyer' | 'lead' = isAgentList ? 'agent' : (isBuyerEntity || isBuyerList) ? 'buyer' : 'lead';
+  const phase3Ref = useRef({ work: phase3Work, domain: phase3Domain, config: phase3Config });
+  phase3Ref.current = { work: phase3Work, domain: phase3Domain, config: phase3Config };
   const canCoverOtherQueues = isAdmin.value || currentOperatorRole === 'manager';
   const [queueMode, setQueueMode] = useState<DialerQueueMode>(
     initialQueueModeProp === 'shared' && allocationEnabled ? 'mine' : initialQueueModeProp,
@@ -980,21 +983,33 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         // Queue is empty and explicitly enabled/bounded for this domain,
         // pull the configured batch from the selected shared campaign.
         if (
-          !response.contact && i === 0 && phase3Work &&
+          !response.contact && i === 0 && phase3Ref.current.work &&
           decodeURIComponent(listId || '') === 'work:work_queue' &&
-          phase3Config.config.continuous_allocation_enabled &&
+          phase3Ref.current.config.config.continuous_allocation_enabled &&
           typeof window !== 'undefined' &&
-          window.localStorage.getItem(`phase3_continuous_enabled_${phase3Domain}`) === '1'
+          window.localStorage.getItem(
+            continuousPreferenceKeys(
+              phase3Ref.current.domain,
+              authState.value.profile?.organization?.id,
+              authState.value.profile?.id,
+            ).enabled,
+          ) === '1'
         ) {
-          const contCampaign = window.localStorage.getItem(`phase3_continuous_campaign_${phase3Domain}`);
+          const contCampaign = window.localStorage.getItem(
+            continuousPreferenceKeys(
+              phase3Ref.current.domain,
+              authState.value.profile?.organization?.id,
+              authState.value.profile?.id,
+            ).campaign,
+          );
           if (contCampaign) {
             try {
               const alloc = await apiAllocateInventory({
-                domain: phase3Domain,
+                domain: phase3Ref.current.domain,
                 campaign_id: contCampaign,
-                count: phase3Config.config.continuous_allocation_batch_size,
+                count: phase3Ref.current.config.config.continuous_allocation_batch_size,
                 continuous: true,
-                idempotency_key: `continuous-${phase3Domain}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                idempotency_key: `continuous-${phase3Ref.current.domain}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
               });
               if (!('batches' in alloc) && alloc.allocated_count > 0) {
                 response = await apiAcquireNextDialerContact({
@@ -1048,9 +1063,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
       queueMode,
       ownerQueueOperatorId,
       currentOperatorId,
-      phase3Work,
-      phase3Domain,
-      phase3Config,
     ],
   );
 
@@ -1985,14 +1997,22 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // â”€â”€ Back navigation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const handleBack = useCallback(() => {
-    if (isAgentList) {
+    let decodedList = listId || '';
+    try {
+      decodedList = decodeURIComponent(listId || '');
+    } catch {
+      decodedList = listId || '';
+    }
+    if (decodedList.startsWith('work:')) {
+      window.location.href = `/work?domain=${phase3Domain}`;
+    } else if (isAgentList) {
       window.location.href = '/agents';
     } else if (isBuyerEntity) {
       window.location.href = '/buyers';
     } else {
       window.location.href = '/prospects';
     }
-  }, [isAgentList, isBuyerEntity]);
+  }, [isAgentList, isBuyerEntity, listId, phase3Domain]);
 
   // â”€â”€ Compute derived values and Map Entity to Lead interface â”€â”€
   const rawEntity = queueIndex < queue.length ? queue[queueIndex] : null;

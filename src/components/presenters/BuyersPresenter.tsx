@@ -463,6 +463,13 @@ export function BuyersPresenter({
       onSelectList(legacyListId);
     }
   };
+  const selectOrInventory = (listId: string) => {
+    if (phase3Allocation) {
+      window.location.href = `/inventory?domain=buyer&campaign=${encodeURIComponent(listId)}`;
+    } else {
+      onSelectList(listId);
+    }
+  };
   const {
     campaignLists,
     openTabs,
@@ -580,7 +587,9 @@ export function BuyersPresenter({
   const inactiveBuyerOwnerView = representativeFilter === '__inactive';
 
   const dialerHref =
-    inactiveBuyerOwnerView
+    (phase3Allocation || phase3Work)
+      ? null
+      : inactiveBuyerOwnerView
       ? null
       : activeListId && buyers.length > 0
         ? `/dialer/${activeListId}?type=buyer&${ownerQueueQuery}${
@@ -804,7 +813,7 @@ export function BuyersPresenter({
                       role="tab"
                       type="button"
                       class={`tab ${activeListId === tab.id ? 'tab-active font-bold' : ''}`}
-                      onClick={() => onSelectList(tab.id)}
+                      onClick={() => selectOrInventory(tab.id)}
                     >
                       {tab.name}
                       <span
@@ -826,6 +835,12 @@ export function BuyersPresenter({
                   <Link href={dialerHref} class="btn btn-success btn-sm">
                     📞 Start Dialing
                   </Link>
+                )}
+                {(phase3Allocation || phase3Work) && (
+                  <>
+                    <Link href="/work?domain=buyer&queue=work_queue" class="btn btn-primary btn-sm">My Work</Link>
+                    <Link href="/inventory?domain=buyer" class="btn btn-ghost btn-sm">Shared Inventory</Link>
+                  </>
                 )}
                 {!phase3Allocation && activeListId && activeListClaimedByOther && (
                   <span class="text-xs text-warning px-2">
@@ -1420,7 +1435,7 @@ export function BuyersPresenter({
                   <CampaignListPicker
                     lists={customBuyerLists(campaignLists)}
                     value={activeListId}
-                    onSelect={(listId) => onSelectList(listId)}
+                    onSelect={(listId) => (listId ? selectOrInventory(listId) : onSelectList(listId))}
                     onCreate={onCreateList}
                     placeholder="Jump to a custom buyer list…"
                     testId="buyers-custom-list-picker"
@@ -1505,7 +1520,7 @@ export function BuyersPresenter({
                       <button
                         type="button"
                         class={activeListId === listItem.id ? 'active font-bold' : ''}
-                        onClick={() => onSelectList(listItem.id)}
+                        onClick={() => selectOrInventory(listItem.id)}
                       >
                         <span class="flex-1 min-w-0 truncate text-left">{listItem.name}</span>
                         {listItem.last_texted_at && (
