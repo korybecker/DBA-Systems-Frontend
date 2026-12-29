@@ -19,13 +19,16 @@
  * also makes a manual retry idempotent on the backend.
  */
 
-import { useState, useCallback, useMemo } from 'preact/hooks';
+import { useState, useCallback, useMemo, useEffect } from 'preact/hooks';
 import {
   APIError,
   apiGetImportStatus,
   apiImportLeads,
+  apiListInventoryCampaigns,
   type BulkImportResponse,
+  type InventoryCampaign,
 } from '../api/client';
+import { usePhase3Config } from './usePhase3Config';
 import { parseCsv } from '../lib/csv';
 import { LEAD_SOURCES } from './useLeads';
 
@@ -125,8 +128,28 @@ function toImportResult(result: BulkImportResponse): ImportResult {
 
 export function useLeadImport(options: UseLeadImportOptions = {}) {
   const buyerMode = options.buyerMode ?? false;
+  const { allocationEnabled } = usePhase3Config();
   const [listName, setListName] = useState('');
   const [isBuyerList, setIsBuyerList] = useState(buyerMode);
+  const [targetCampaignId, setTargetCampaignId] = useState('');
+  const [campaignOptions, setCampaignOptions] = useState<InventoryCampaign[]>([]);
+
+  useEffect(() => {
+    if (!allocationEnabled) {
+      setCampaignOptions([]);
+      return;
+    }
+    let cancelled = false;
+    const domain = buyerMode ? 'buyer' : 'lead';
+    void apiListInventoryCampaigns(domain, false)
+      .then((res) => {
+        if (!cancelled) setCampaignOptions(Array.isArray(res?.items) ? res.items : []);
+      })
+      .catch(() => {
+        if (!cancelled) setCampaignOptions([]);
+      });
+    return () => { cancelled = true; };
+  }, [allocationEnabled, buyerMode]);
   // Buyer imports default to the Propwire cash-buyers source so a buyer CSV
   // never lands unattributed (and the backend buyer adapter keeps it).
   const [defaultSource, setDefaultSource] = useState(
@@ -242,6 +265,7 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
         isBuyerList,
         requestId,
         investmentMarkets: investmentMarketPayload,
+        campaignListId: targetCampaignId || undefined,
       });
       setImportResult(toImportResult(result));
     } catch (err) {
@@ -262,12 +286,15 @@ export function useLeadImport(options: UseLeadImportOptions = {}) {
     } finally {
       setIsImporting(false);
     }
-  }, [listName, parsedRows, isBuyerList, defaultSource, investmentMarkets]);
+  }, [listName, parsedRows, isBuyerList, defaultSource, investmentMarkets, targetCampaignId]);
 
   return {
     listName,
     isBuyerList,
     isBuyerMode: buyerMode,
+    targetCampaignId,
+    campaignOptions,
+    onTargetCampaignChange: setTargetCampaignId,
     sourceOptions,
     defaultSource,
     fileName,

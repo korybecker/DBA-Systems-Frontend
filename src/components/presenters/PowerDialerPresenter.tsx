@@ -89,6 +89,8 @@ export interface PowerDialerPresenterProps {
   queueOperators?: Array<{ id: string; display_name?: string; username?: string }>;
   canCoverOtherQueues?: boolean;
   showQueueModeControls?: boolean;
+  /** Phase 3: shared dialing is replaced by Shared Inventory pull. */
+  hideSharedQueue?: boolean;
   /** Relationship owner of the current contact (display-only indicator). */
   ownerName?: string | null;
 
@@ -251,7 +253,7 @@ export interface PowerDialerPresenterProps {
 
 export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
   const { currentLead, queueLength, currentIndex, progressPercent, loading, isLoadingMore = false, hasMorePages = false, adHoc = false, queueMode = 'shared', onQueueModeChange,
-    ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal,
+    ownerQueueOperatorId = null, onOwnerQueueChange, queueOperators = [], canCoverOtherQueues = false, showQueueModeControls = false, hideSharedQueue = false, ownerName = null, notesDraft, onNotesChange, onDisposition, isBuyerList, onQualifyBuyer, onQualifyToLead, onBack, onOpenFollowUpModal,
     onCallAgain, onVerifyContact, onOpenOfferModal,
     onRecordVerbalOffer, isRecordingVerbalOffer, callStatus, isMuted, isMock = false, onCall, onHangup, onSimulateNoAnswer, onToggleMute, actionSuccessMessage, onNextLead, canGoBack, onGoBack, canGoForward, onGoForward,
     autoDialEnabled, onToggleAutoDial, countdown, onPauseCountdown, agentProperties,
@@ -396,7 +398,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                 value={queueMode}
                 onChange={(e: any) => onQueueModeChange(e.currentTarget.value as 'shared' | 'mine' | 'owner')}
               >
-                <option value="shared">Shared Queue</option>
+                {!hideSharedQueue && <option value="shared">Shared Queue</option>}
                 <option value="mine">My Queue</option>
                 {canCoverOtherQueues && <option value="owner">Cover Representative…</option>}
               </select>
@@ -642,7 +644,7 @@ export function PowerDialerPresenter(props: PowerDialerPresenterProps) {
                   onQueueModeChange(e.currentTarget.value as 'shared' | 'mine' | 'owner')
                 }
               >
-                <option value="shared">Shared Queue</option>
+                {!hideSharedQueue && <option value="shared">Shared Queue</option>}
                 <option value="mine">My Queue</option>
                 {canCoverOtherQueues && <option value="owner">Cover Representative…</option>}
               </select>

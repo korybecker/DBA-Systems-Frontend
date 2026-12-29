@@ -33,6 +33,9 @@ interface LeadImportPresenterProps {
   isBuyerList: boolean;
   /** Buyer import launched from the Buyers page; buyer flag is locked on. */
   isBuyerMode: boolean;
+  targetCampaignId?: string;
+  campaignOptions?: { id: string; name: string }[];
+  onTargetCampaignChange?: (value: string) => void;
   sourceOptions: readonly string[];
   defaultSource: string;
   fileName: string | null;
@@ -60,6 +63,9 @@ export function LeadImportPresenter({
   listName,
   isBuyerList,
   isBuyerMode,
+  targetCampaignId = '',
+  campaignOptions = [],
+  onTargetCampaignChange,
   sourceOptions,
   defaultSource,
   fileName,
@@ -129,13 +135,35 @@ export function LeadImportPresenter({
           placeholder={
             isBuyerMode
               ? 'e.g., Propwire Nashville Buyers Feb 2026'
-              : 'e.g., Propwire Denver Jan 2026'
+              : 'e.g., Nashville Probate Leads June 2026'
           }
           value={listName}
           onInput={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
           onChange={(e: Event) => onListNameChange((e.target as HTMLInputElement).value)}
         />
       </FormField>
+
+      {campaignOptions.length > 0 && onTargetCampaignChange ? (
+        <FormField label="Add to existing campaign (optional)">
+          <SelectInput
+            name="target_campaign_id"
+            value={targetCampaignId}
+            onChange={(e: Event) => onTargetCampaignChange((e.target as HTMLSelectElement).value)}
+          >
+            <option value="">Create a new campaign</option>
+            {campaignOptions.map((campaign) => (
+              <option key={campaign.id} value={campaign.id}>
+                {campaign.name}
+              </option>
+            ))}
+          </SelectInput>
+          {targetCampaignId ? (
+            <div class="text-xs text-base-content/60 mt-1">
+              Imports append to the selected campaign after confirmation. Duplicate contacts are matched to their history and never re-enter shared inventory.
+            </div>
+          ) : null}
+        </FormField>
+      ) : null}
 
       {/* Buyer list flag — locked when the Buyers page launched this flow. */}
       <Toggle

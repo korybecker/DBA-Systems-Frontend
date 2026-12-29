@@ -36,6 +36,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Leads } from './pages/Leads';
 import { LeadDetail } from './pages/LeadDetail';
 import { Agents } from './pages/Agents';
+import { SharedInventory } from './pages/SharedInventory';
 import { Prospects } from './pages/Prospects';
 import { LeadImport } from './pages/LeadImport';
 import { PowerDialer } from './pages/PowerDialer';
@@ -172,6 +173,11 @@ export function App() {
           {/* Agent domain */}
           <Route path="/agents">
             {canAccessAgents.value ? <Agents /> : <Redirect to="/dashboard" />}
+          </Route>
+          <Route path="/inventory">
+            {canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value
+              ? <SharedInventory />
+              : <Redirect to="/dashboard" />}
           </Route>
           {/* The dialer serves all three domains; the ?type= param picks the
               scope to check (defaults to prospect, matching the page). */}

@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState, useCallback, useRef } from 'preact/hooks';
+import { usePhase3Config } from '../../hooks/usePhase3Config';
 import { PowerDialerPresenter } from '../presenters/PowerDialerPresenter';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
@@ -338,8 +339,16 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   const { operators: orgOperators } = useOrgOperators();
   const currentOperatorId = authState.value.profile?.id ?? null;
   const currentOperatorRole = authState.value.profile?.role;
+  const { allocationEnabled } = usePhase3Config();
   const canCoverOtherQueues = isAdmin.value || currentOperatorRole === 'manager';
-  const [queueMode, setQueueMode] = useState<DialerQueueMode>(initialQueueModeProp);
+  const [queueMode, setQueueMode] = useState<DialerQueueMode>(
+    initialQueueModeProp === 'shared' && allocationEnabled ? 'mine' : initialQueueModeProp,
+  );
+  useEffect(() => {
+    if (allocationEnabled && queueMode === 'shared') {
+      setQueueMode('mine');
+    }
+  }, [allocationEnabled, queueMode]);
   const [ownerQueueOperatorId, setOwnerQueueOperatorId] = useState<string | null>(
     initialOwnerQueueOperatorId,
   );
@@ -2109,6 +2118,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         queueOperators={orgOperators}
         canCoverOtherQueues={canCoverOtherQueues}
         showQueueModeControls={showQueueModeControls}
+        hideSharedQueue={allocationEnabled}
         ownerName={currentRelationshipOwnerName}
         queueError={error}
         queueEligibility={queueEligibility}
