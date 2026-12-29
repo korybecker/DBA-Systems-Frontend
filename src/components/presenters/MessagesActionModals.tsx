@@ -6,8 +6,9 @@
  * settings. Mutations are supplied by useMessagesWorkspace.
  */
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { UseMessagesWorkspaceResult } from '../../hooks/useMessagesWorkspace';
+import type { SmsContactSearchItem } from '../../api/client';
 import {
   Alert,
   Button,
@@ -25,8 +26,14 @@ import {
   timeInputToMinutes,
 } from '../../lib/messages';
 
+export interface ResolveEvidence {
+  source_type: string;
+  source_id: string;
+  label: string;
+}
+
 export type MessagesModal =
-  | { type: 'resolve' }
+  | { type: 'resolve'; evidence?: ResolveEvidence; defaultReason?: string; defaultChannel?: string }
   | { type: 'dismiss' }
   | { type: 'schedule' }
   | { type: 'associate' }
@@ -63,7 +70,15 @@ export function MessagesActionModals({
   if (!modal) return null;
   return (
     <>
-      {modal.type === 'resolve' && <ResolveModal workspace={workspace} onClose={onClose} />}
+      {modal.type === 'resolve' && (
+        <ResolveModal
+          workspace={workspace}
+          onClose={onClose}
+          evidence={modal.evidence}
+          defaultReason={modal.defaultReason}
+          defaultChannel={modal.defaultChannel}
+        />
+      )}
       {modal.type === 'dismiss' && <DismissModal workspace={workspace} onClose={onClose} />}
       {modal.type === 'schedule' && <ScheduleModal workspace={workspace} onClose={onClose} />}
       {modal.type === 'associate' && <AssociateModal workspace={workspace} onClose={onClose} />}
@@ -74,8 +89,20 @@ export function MessagesActionModals({
   );
 }
 
-function ResolveModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceResult; onClose: () => void }) {
-  const [reason, setReason] = useState('mark_addressed');
+function ResolveModal({
+  workspace,
+  onClose,
+  evidence,
+  defaultReason,
+  defaultChannel,
+}: {
+  workspace: UseMessagesWorkspaceResult;
+  onClose: () => void;
+  evidence?: ResolveEvidence;
+  defaultReason?: string;
+  defaultChannel?: string;
+}) {
+  const [reason, setReason] = useState(defaultReason || 'mark_addressed');
   const [notes, setNotes] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -84,15 +111,17 @@ function ResolveModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceR
       setLocalError('Notes are required when the reason is Other.');
       return;
     }
-    const channel = reason === 'phone_call' ? 'call'
+    const inferredChannel = reason === 'phone_call' ? 'call'
       : reason === 'appointment_booked' || reason === 'meeting' ? 'in_person'
       : reason === 'callback_resolved' ? 'call'
       : 'manual';
+    const channel = evidence && defaultChannel ? defaultChannel : inferredChannel;
     try {
       await workspace.resolveObligation({
         reason,
         channel,
-        source_type: 'manual',
+        source_type: evidence ? evidence.source_type : 'manual',
+        source_id: evidence?.source_id,
         notes: notes.trim() || undefined,
       });
       onClose();
@@ -119,6 +148,11 @@ function ResolveModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceR
       <p class="text-sm text-base-content/70 mb-3">
         This closes the current response cycle as resolved. Reading a conversation alone never addresses it.
       </p>
+      {evidence && (
+        <Alert variant="info" className="mb-3 text-sm" testId="messages-resolve-evidence">
+          Resolving with linked evidence: {evidence.label}
+        </Alert>
+      )}
       {localError && <Alert variant="error" className="mb-3 text-sm">{localError}</Alert>}
       <div class="flex flex-col gap-3">
         <FormField label="Resolution reason">
@@ -288,34 +322,67 @@ function ScheduleModal({ workspace, onClose }: { workspace: UseMessagesWorkspace
 }
 
 function AssociateModal({ workspace, onClose }: { workspace: UseMessagesWorkspaceResult; onClose: () => void }) {
-  const initialKind = workspace.selectedConversation?.entity_kind === 'unknown'
-    ? 'prospect'
-    : workspace.selectedConversation?.entity_kind === 'agent' || workspace.selectedConversation?.entity_kind === 'buyer'
-      ? workspace.selectedConversation.entity_kind
-      : 'prospect';
-  const [action, setAction] = useState<'create' | 'associate'>('create');
+  const currentConv = workspace.selectedConversation;
+  const initialKind = currentConv?.entity_kind === 'agent' || currentConv?.entity_kind === 'buyer'
+    ? currentConv.entity_kind
+    : 'prospect';
+  const [action, setAction] = useState<'create' | 'associate'>('associate');
   const [kind, setKind] = useState<'prospect' | 'agent' | 'buyer'>(initialKind as any);
+  const [searchKind, setSearchKind] = useState<'all' | 'prospect' | 'agent' | 'buyer'>('all');
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<SmsContactSearchItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [selectedContact, setSelectedContact] = useState<SmsContactSearchItem | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
-  const [entityId, setEntityId] = useState('');
   const [confirmMerge, setConfirmMerge] = useState(false);
   const [reason, setReason] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (action !== 'associate') return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setSearchLoading(true);
+      setSearchError(null);
+      workspace.searchAssociationContacts(
+        query.trim(),
+        searchKind === 'all' ? undefined : searchKind,
+      )
+        .then((items) => {
+          if (!cancelled) setResults(items);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setResults([]);
+            setSearchError(err instanceof Error ? err.message : 'Contact search failed.');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setSearchLoading(false);
+        });
+    }, query.trim() ? 220 : 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [action, query, searchKind, workspace]);
 
   const submit = async () => {
     if (action === 'create' && !name.trim()) {
       setLocalError('A contact name is required.');
       return;
     }
-    if (action === 'associate' && !entityId.trim()) {
-      setLocalError('Enter the existing contact ID.');
+    if (action === 'associate' && !selectedContact) {
+      setLocalError('Search and select an existing contact.');
       return;
     }
     try {
       await workspace.associateContact({
         action,
-        entity_kind: kind,
-        entity_id: action === 'associate' ? entityId.trim() : undefined,
+        entity_kind: action === 'associate' ? selectedContact!.entity_kind : kind,
+        entity_id: action === 'associate' ? selectedContact!.entity_id : undefined,
         name: action === 'create' ? name.trim() : undefined,
         address: action === 'create' ? address.trim() || undefined : undefined,
         confirm_merge: confirmMerge,
@@ -327,6 +394,8 @@ function AssociateModal({ workspace, onClose }: { workspace: UseMessagesWorkspac
     }
   };
 
+  const kindLabel = (k: string) => k === 'agent' ? 'Agent' : k === 'buyer' ? 'Buyer' : 'Seller prospect';
+
   return (
     <Modal
       open
@@ -337,13 +406,13 @@ function AssociateModal({ workspace, onClose }: { workspace: UseMessagesWorkspac
         <>
           <Button variant="ghost" onClick={onClose} disabled={workspace.actionBusy}>Cancel</Button>
           <Button variant="primary" onClick={() => void submit()} loading={workspace.actionBusy} testId="messages-associate-submit">
-            {action === 'create' ? 'Create & link contact' : 'Associate contact'}
+            {action === 'create' ? 'Create & link contact' : 'Associate selected contact'}
           </Button>
         </>
       }
     >
       <p class="text-sm text-base-content/70 mb-3">
-        Messages are never merged by phone alone. Creating a contact is explicit and audited.
+        Messages are never merged by phone alone. Search authorized contacts by name, brokerage/company, property address, or phone; creation/association is explicit and audited.
       </p>
       {localError && <Alert variant="error" className="mb-3 text-sm">{localError}</Alert>}
       <div class="flex flex-col gap-3">
@@ -355,15 +424,15 @@ function AssociateModal({ workspace, onClose }: { workspace: UseMessagesWorkspac
             Associate existing
           </button>
         </div>
-        <FormField label="Contact type">
-          <SelectInput value={kind} onChange={(e: any) => setKind(e.currentTarget.value)} data-testid="messages-associate-kind">
-            <option value="prospect">Seller prospect</option>
-            <option value="agent">Agent</option>
-            <option value="buyer">Buyer</option>
-          </SelectInput>
-        </FormField>
         {action === 'create' ? (
           <>
+            <FormField label="Contact type">
+              <SelectInput value={kind} onChange={(e: any) => setKind(e.currentTarget.value)} data-testid="messages-associate-kind">
+                <option value="prospect">Seller prospect</option>
+                <option value="agent">Agent</option>
+                <option value="buyer">Buyer</option>
+              </SelectInput>
+            </FormField>
             <FormField label="Full name">
               <TextInput value={name} onInput={(e: any) => setName(e.currentTarget.value)} data-testid="messages-associate-name" />
             </FormField>
@@ -373,9 +442,85 @@ function AssociateModal({ workspace, onClose }: { workspace: UseMessagesWorkspac
           </>
         ) : (
           <>
-            <FormField label="Existing contact ID">
-              <TextInput value={entityId} onInput={(e: any) => setEntityId(e.currentTarget.value)} placeholder="Paste contact ID" data-testid="messages-associate-id" />
-            </FormField>
+            <div class="grid grid-cols-1 sm:grid-cols-[1fr_10rem] gap-2">
+              <FormField label="Search contacts">
+                <TextInput
+                  value={query}
+                  onInput={(e: any) => setQuery(e.currentTarget.value)}
+                  placeholder="Name, brokerage/company, address, or phone…"
+                  data-testid="messages-associate-search"
+                />
+              </FormField>
+              <FormField label="Type">
+                <SelectInput
+                  value={searchKind}
+                  onChange={(e: any) => setSearchKind(e.currentTarget.value)}
+                  data-testid="messages-associate-search-kind"
+                >
+                  <option value="all">All types</option>
+                  <option value="prospect">Seller prospects</option>
+                  <option value="agent">Agents</option>
+                  <option value="buyer">Buyers</option>
+                </SelectInput>
+              </FormField>
+            </div>
+            <div class="rounded-box border border-base-300 bg-base-200/40 max-h-64 overflow-y-auto" data-testid="messages-associate-results">
+              {searchLoading ? (
+                <div class="p-3 text-sm text-base-content/60 flex items-center gap-2">
+                  <span class="loading loading-spinner loading-xs" /> Searching contacts…
+                </div>
+              ) : searchError ? (
+                <div class="p-3 text-sm text-error">{searchError}</div>
+              ) : results.length === 0 ? (
+                <div class="p-3 text-sm text-base-content/55 italic">
+                  No matching authorized contacts. Try another search or create a new contact.
+                </div>
+              ) : (
+                <ul class="menu menu-sm p-1 w-full">
+                  {results.map((item) => {
+                    const selected = selectedContact?.entity_kind === item.entity_kind
+                      && selectedContact?.entity_id === item.entity_id;
+                    return (
+                      <li key={`${item.entity_kind}:${item.entity_id}`}>
+                        <button
+                          type="button"
+                          class={selected ? 'active' : ''}
+                          onClick={() => {
+                            setSelectedContact(item);
+                            setKind(item.entity_kind);
+                            setLocalError(null);
+                          }}
+                          data-testid={`messages-associate-result-${item.entity_kind}-${item.entity_id}`}
+                        >
+                          <div class="flex flex-col items-start gap-0.5 min-w-0 w-full">
+                            <span class="flex items-center gap-1.5 flex-wrap">
+                              <span class="font-semibold">{item.name}</span>
+                              <span class="badge badge-xs badge-outline">{kindLabel(item.entity_kind)}</span>
+                              {item.suggested && <span class="badge badge-xs badge-primary">Suggested · phone match</span>}
+                              {selected && <span class="badge badge-xs badge-success">Selected</span>}
+                            </span>
+                            <span class="text-xs text-base-content/65 truncate max-w-full">
+                              {item.subtitle}{item.phone ? ` · ${item.phone}` : ''}
+                            </span>
+                            {item.existing_conversation_id && (
+                              <span class="text-[11px] text-warning">
+                                Existing conversation — manager/admin merge confirmation required
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            {selectedContact && (
+              <div class="text-xs text-base-content/70" data-testid="messages-associate-selected">
+                Selected: <strong>{selectedContact.name}</strong> ({kindLabel(selectedContact.entity_kind)})
+                {selectedContact.phone ? ` · ${selectedContact.phone}` : ''}
+              </div>
+            )}
             <label class="label cursor-pointer justify-start gap-2">
               <input
                 type="checkbox"

@@ -11,6 +11,8 @@ import { useState } from 'preact/hooks';
 import type { CallCandidate } from '../../lib/calls';
 import { DISMISSAL_REASON_LABELS } from '../../lib/calls';
 import type { UseCallbackWorkspaceResult } from '../../hooks/useCallbackWorkspace';
+import { useCallbackSmsEvidence } from '../../hooks/useCallbackSmsEvidence';
+import { formatDateTimeShort } from '../../lib/format';
 import {
   Alert,
   Button,
@@ -354,6 +356,16 @@ function ResolveModal({ callbacks, item }: { callbacks: UseCallbackWorkspaceResu
   const [sourceId, setSourceId] = useState('');
   const [successfulContact, setSuccessfulContact] = useState(false);
   const [confirmedFuture, setConfirmedFuture] = useState(false);
+  const smsEvidence = useCallbackSmsEvidence(sourceType === 'sms_message', {
+    contact_type: item.contact_type || null,
+    contact_id: item.contact_id || null,
+    phone_key: item.phone_key || null,
+  });
+  const selectedSmsEvidence = smsEvidence.items.find((m) => m.id === sourceId) || null;
+  const evidenceContactLine = [
+    item.contact_name || item.contact_phone || item.phone_key || 'this contact',
+    item.phone_key ? `phone key ${item.phone_key}` : null,
+  ].filter(Boolean).join(' · ');
   const futureScheduled = item.state === 'scheduled' && item.scheduled_for && new Date(item.scheduled_for).getTime() > Date.now();
   const submit = () =>
     callbacks.resolve(item, {
@@ -430,21 +442,111 @@ function ResolveModal({ callbacks, item }: { callbacks: UseCallbackWorkspaceResu
         </FormField>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <FormField label="Supporting communication type (optional)">
-            <SelectInput value={sourceType} onChange={(e: any) => setSourceType(e.currentTarget.value)}>
+            <SelectInput
+              value={sourceType}
+              onChange={(e: any) => {
+                setSourceType(e.currentTarget.value);
+                setSourceId('');
+              }}
+              data-testid="callback-resolve-source-type"
+            >
               <option value="">None</option>
               <option value="call_log">Call log (ID or CallSid)</option>
-              <option value="sms_message">SMS message</option>
+              <option value="sms_message">SMS message (choose from contact)</option>
             </SelectInput>
           </FormField>
-          <FormField label="Supporting communication ID">
-            <TextInput
-              value={sourceId}
-              disabled={!sourceType}
-              placeholder={sourceType === 'call_log' ? 'Call ID or CallSid' : 'Message ID'}
-              onInput={(e: any) => setSourceId(e.currentTarget.value)}
-            />
-          </FormField>
+          {sourceType === 'sms_message' ? (
+            <div class="text-xs text-base-content/65 flex items-center sm:justify-end">
+              Contact: <strong class="ml-1">{evidenceContactLine}</strong>
+            </div>
+          ) : (
+            <FormField label="Supporting communication ID">
+              <TextInput
+                value={sourceId}
+                disabled={!sourceType}
+                placeholder={sourceType === 'call_log' ? 'Call ID or CallSid' : 'Select a type first'}
+                onInput={(e: any) => setSourceId(e.currentTarget.value)}
+                data-testid="callback-resolve-source-id"
+              />
+            </FormField>
+          )}
         </div>
+        {sourceType === 'sms_message' && (
+          <div data-testid="callback-resolve-sms-picker">
+            <div class="text-xs font-semibold uppercase tracking-wide text-base-content/50 mb-1">
+              Contact-scoped SMS evidence
+            </div>
+            <div class="rounded-box border border-base-300 bg-base-200/40 max-h-56 overflow-y-auto">
+              {smsEvidence.loading ? (
+                <div class="p-3 text-sm text-base-content/60 flex items-center gap-2">
+                  <span class="loading loading-spinner loading-xs" /> Loading messages for this contact…
+                </div>
+              ) : smsEvidence.error ? (
+                <div class="p-3 text-sm text-error flex flex-wrap items-center gap-2">
+                  {smsEvidence.error}
+                  <button type="button" class="btn btn-ghost btn-xs" onClick={smsEvidence.reload}>Retry</button>
+                </div>
+              ) : smsEvidence.items.length === 0 ? (
+                <div class="p-3 text-sm text-base-content/55 italic">
+                  No SMS messages match this callback's contact/phone. Use another evidence type or leave evidence empty.
+                </div>
+              ) : (
+                <ul class="menu menu-sm p-1 w-full">
+                  {smsEvidence.items.map((msg) => {
+                    const selected = sourceId === msg.id;
+                    return (
+                      <li key={msg.id}>
+                        <button
+                          type="button"
+                          class={selected ? 'active' : ''}
+                          onClick={() => setSourceId(msg.id)}
+                          data-testid={`callback-sms-evidence-${msg.id}`}
+                        >
+                          <div class="flex flex-col items-start gap-0.5 min-w-0 w-full">
+                            <span class="flex items-center gap-1.5 flex-wrap text-[11px]">
+                              <span class={`badge badge-xs ${msg.direction === 'inbound' ? 'badge-info' : 'badge-primary'}`}>
+                                {msg.direction === 'inbound' ? 'Inbound' : 'Outbound'}
+                              </span>
+                              <span class="text-base-content/55">{msg.created_at ? formatDateTimeShort(msg.created_at) : ''}</span>
+                              {msg.direction === 'outbound' && (
+                                <span class="text-base-content/70">
+                                  Sent by {msg.operator_name || msg.operator_id || 'employee'}
+                                </span>
+                              )}
+                              {selected && <span class="badge badge-xs badge-success">Selected</span>}
+                            </span>
+                            <span class="text-sm whitespace-pre-wrap break-words">
+                              {(msg.body || '(no text)').slice(0, 220)}
+                            </span>
+                            {(msg.contact_name || msg.contact_phone || msg.to_phone || msg.from_phone) && (
+                              <span class="text-[11px] text-base-content/50">
+                                {msg.contact_name || msg.contact_phone || ''}
+                                {msg.direction === 'inbound'
+                                  ? (msg.to_phone ? ` · to ${msg.to_phone}` : '')
+                                  : (msg.to_phone ? ` · to ${msg.to_phone}` : '')}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+            {selectedSmsEvidence && (
+              <div class="text-xs text-base-content/70 mt-1" data-testid="callback-resolve-sms-selected">
+                Selected message: {selectedSmsEvidence.direction === 'inbound' ? 'Inbound' : 'Outbound'}
+                {' · '}{selectedSmsEvidence.created_at ? formatDateTimeShort(selectedSmsEvidence.created_at) : ''}
+                {selectedSmsEvidence.direction === 'outbound' && selectedSmsEvidence.operator_name
+                  ? ` · ${selectedSmsEvidence.operator_name}` : ''}
+              </div>
+            )}
+          </div>
+        )}
+        {sourceType === 'sms_message' && sourceId && !selectedSmsEvidence && (
+          <div class="text-xs text-error">Selected message is not in the current list. Choose a message above.</div>
+        )}
         <div class="text-xs text-base-content/60">
           Linking a supporting communication preserves the channel evidence without creating a Phase
           2D business-outcome record.

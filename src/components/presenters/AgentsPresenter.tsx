@@ -187,17 +187,29 @@ export function AgentsPresenter({
   // Decision: the All view is dialable only when a filter is active. A real
   // list keeps its existing queue URL; the All view uses the synthetic ad-hoc
   // marker plus the selected market so the queue is built from filters.
+  // 'inactive' is a view-only filter for unassigned ineligible owners; it is
+  // NEVER a representative id. Only explicit operator ids from the org list
+  // may become mode=owner.
+  const ownerFilterIsRepresentative =
+    !!ownerFilter &&
+    ownerFilter !== 'mine' &&
+    ownerFilter !== 'unassigned' &&
+    ownerFilter !== 'inactive' &&
+    operators.some((op) => op.id === ownerFilter);
   const ownerQueueQuery =
     ownerFilter === 'mine'
       ? '&mode=mine'
-      : ownerFilter && ownerFilter !== 'unassigned'
+      : ownerFilterIsRepresentative
         ? `&mode=owner&owner=${encodeURIComponent(ownerFilter)}`
         : '';
-  const dialerHref = activeListId
-    ? `/dialer/${activeListId}?type=agent${ownerQueueQuery}`
-    : selectedMarket && agents.length > 0
-      ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=agent&market=${encodeURIComponent(selectedMarket)}${ownerQueueQuery}`
-      : null;
+  const inactiveOwnerView = ownerFilter === 'inactive';
+  const dialerHref = inactiveOwnerView
+    ? null
+    : activeListId
+      ? `/dialer/${activeListId}?type=agent${ownerQueueQuery}`
+      : selectedMarket && agents.length > 0
+        ? `/dialer/${AD_HOC_DIALER_LIST_ID}?type=agent&market=${encodeURIComponent(selectedMarket)}${ownerQueueQuery}`
+        : null;
 
   // Callbacks view adds a "Last Callback" column (most recent missed inbound
   // call) so callers don't have to open each agent to see when they called.

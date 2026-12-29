@@ -17,6 +17,10 @@ export interface CallOptions {
   role?: 'agent' | 'whisper' | 'barge'; // Conference role
   /** Ad-hoc filtered queue or direct call context for Phase 2D auto-outcomes. */
   dialMode?: 'queue' | 'adhoc' | 'direct';
+  /** Phase 2E: queue context revalidated server-side immediately before dispatch. */
+  queueMode?: 'shared' | 'mine' | 'owner';
+  queueOwnerOperatorId?: string | null;
+  queueListId?: string | null;
   /** Phase 2C: callback return context; provider-initiated attempt linkage. */
   callbackObligationId?: string;
   /** Phase 2D: 'power_dialer' keeps post-call inline; global opens the host. */

@@ -12,6 +12,8 @@ import { OfferModal } from '../presenters/OfferModal';
 import { QualifyLeadsModal } from '../presenters/QualifyLeadsModal';
 import {
   apiAcquireNextDialerContact,
+  apiCheckCampaignDispatch,
+  apiGetDialerQueueEligibility,
   apiAssignToNoAnswerList,
   apiCreateCampaignList,
   apiCreateEvent,
@@ -25,6 +27,7 @@ import {
   apiReleaseDialerReservation,
   apiRenewDialerReservation,
   type DialerQueueEntityType,
+  type DialerQueueEligibilityResponse,
   type DialerQueueMode,
   type DialerQueueReservation,
   apiUpdateLead,
@@ -354,6 +357,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   ownerQueueRef.current = ownerQueueOperatorId;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Phase 2E corrections: empty-state eligibility counts, retry tick, skip notice.
+  const [queueReloadTick, setQueueReloadTick] = useState(0);
+  const [queueEligibility, setQueueEligibility] = useState<DialerQueueEligibilityResponse | null>(null);
+  const [queueEligibilityLoading, setQueueEligibilityLoading] = useState(false);
+  const [skipNotice, setSkipNotice] = useState<string | null>(null);
+  const lastQueueParamsRef = useRef<any>(null);
   // Paged queue loading: the endpoints clamp per_page to 100, so All-view
   // ad-hoc queues (and large lists) fetch the next page as the operator
   // approaches the end instead of silently stopping at the first 100.
@@ -586,26 +595,75 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
     if (!targetPhone) return;
 
+    const dialMode: 'queue' | 'adhoc' = adHoc ? 'adhoc' : 'queue';
+    const queueContext = {
+      queueMode: queueModeRef.current,
+      queueOwnerOperatorId:
+        queueModeRef.current === 'owner'
+          ? ownerQueueRef.current || currentOperatorId
+          : null,
+      queueListId: adHoc ? null : listId,
+    };
+    // Preflight revalidation informs the employee and skips to the next
+    // eligible contact before the provider is invoked. The backend performs
+    // the authoritative revalidation again immediately before dispatch.
+    try {
+      const eligible = await apiCheckCampaignDispatch({
+        entity_type: isBuyerEntity ? 'buyer' : isAgentList ? 'agent' : 'lead',
+        entity_id: String(currentEntity.id),
+        dial_mode: dialMode,
+        queue_mode: queueModeRef.current,
+        queue_owner_operator_id: queueContext.queueOwnerOperatorId,
+        queue_list_id: queueContext.queueListId,
+        to_number: targetPhone,
+      });
+      if (!eligible.allowed) {
+        const label = isAgentList ? 'Agent' : isBuyerEntity ? 'Buyer' : 'Prospect';
+        setSkipNotice(
+          `${label} ${currentEntity.full_name || currentEntity.owner_name || currentEntity.name || 'contact'} was skipped: ${eligible.detail || 'no longer eligible for this queue.'}`,
+        );
+        // Release only this contact's unused prefetch reservation and move on
+        // without recording an outreach attempt or disposition counters.
+        if (activeReservation) {
+          reservationsRef.current.delete(currentEntity.id);
+          void apiReleaseDialerReservation(activeReservation.id).catch(() => {});
+        }
+        setQueueIndex((prev) => prev + 1);
+        return;
+      }
+    } catch {
+      // Advisory preflight: fail open to the server-side dispatch guard.
+    }
+
     if (isAgentList) {
       makeCall(targetPhone, {
         agentId: currentEntity.id,
-        dialMode: adHoc ? 'adhoc' : 'queue',
+        dialMode,
         postCallSurface: 'power_dialer',
+        queueMode: queueContext.queueMode,
+        queueOwnerOperatorId: queueContext.queueOwnerOperatorId,
+        queueListId: queueContext.queueListId,
       });
     } else if (isBuyerEntity) {
       makeCall(targetPhone, {
         buyerId: currentEntity.id,
-        dialMode: adHoc ? 'adhoc' : 'queue',
+        dialMode,
         postCallSurface: 'power_dialer',
+        queueMode: queueContext.queueMode,
+        queueOwnerOperatorId: queueContext.queueOwnerOperatorId,
+        queueListId: queueContext.queueListId,
       });
     } else {
       makeCall(targetPhone, {
         leadId: currentEntity.id,
-        dialMode: adHoc ? 'adhoc' : 'queue',
+        dialMode,
         postCallSurface: 'power_dialer',
+        queueMode: queueContext.queueMode,
+        queueOwnerOperatorId: queueContext.queueOwnerOperatorId,
+        queueListId: queueContext.queueListId,
       });
     }
-  }, [queue, queueIndex, isAgentList, isBuyerEntity, adHoc, makeCall]);
+  }, [queue, queueIndex, isAgentList, isBuyerEntity, adHoc, makeCall, listId, currentOperatorId]);
 
   // ðŸ‘ˆ FIX: Auto-Dial Effect with Synchronous Guard & Duplicate Protection
   useEffect(() => {
@@ -880,20 +938,25 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
           }
         : undefined;
 
+      const eligibilityBase = {
+        entity_type: entityType,
+        list_id: adHoc ? null : listId,
+        market: market || null,
+        mode: queueModeRef.current,
+        owner_operator_id:
+          queueModeRef.current === 'owner'
+            ? ownerQueueRef.current || currentOperatorId
+            : null,
+        ad_hoc: adHoc,
+        filters: adHoc ? adHocFilters : undefined,
+      };
+      lastQueueParamsRef.current = eligibilityBase;
+
       const items: any[] = [];
       for (let i = 0; i < ACQUIRE_BATCH_SIZE; i += 1) {
         const response = await apiAcquireNextDialerContact({
-          entity_type: entityType,
-          list_id: adHoc ? null : listId,
-          market: market || null,
-          mode: queueModeRef.current,
-          owner_operator_id:
-            queueModeRef.current === 'owner'
-              ? ownerQueueRef.current || currentOperatorId
-              : null,
+          ...eligibilityBase,
           exclude_ids: [...allocatedIdsRef.current],
-          ad_hoc: adHoc,
-          filters: adHoc ? adHocFilters : undefined,
         });
         const contact = response.contact;
         if (!contact) break;
@@ -1002,7 +1065,75 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
     return () => {
       cancelled = true;
     };
-  }, [fetchQueuePage, releaseAllReservations]);
+  }, [fetchQueuePage, releaseAllReservations, queueReloadTick]);
+
+  // Backend-derived eligibility explanations when the loaded session queue is
+  // empty (empty campaign vs campaign with no currently eligible contacts).
+  useEffect(() => {
+    if (loading || error || queue.length > 0) {
+      setQueueEligibilityLoading(false);
+      if (queue.length > 0 || loading) setQueueEligibility(null);
+      return;
+    }
+    let cancelled = false;
+    const base = lastQueueParamsRef.current || {
+      entity_type: isBuyerEntity ? 'buyer' : isAgentList ? 'agent' : 'lead',
+      list_id: adHoc ? null : listId,
+      market: market || null,
+      mode: queueModeRef.current,
+      owner_operator_id:
+        queueModeRef.current === 'owner'
+          ? ownerQueueRef.current || currentOperatorId
+          : null,
+      ad_hoc: adHoc,
+      filters: undefined,
+    };
+    setQueueEligibilityLoading(true);
+    apiGetDialerQueueEligibility({
+      ...base,
+      exclude_ids: [...allocatedIdsRef.current],
+    })
+      .then((result) => {
+        if (!cancelled) setQueueEligibility(result);
+      })
+      .catch(() => {
+        if (!cancelled) setQueueEligibility(null);
+      })
+      .finally(() => {
+        if (!cancelled) setQueueEligibilityLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    loading, error, queue.length, queueReloadTick, queueMode, ownerQueueOperatorId,
+    adHoc, listId, market, isAgentList, isBuyerEntity, currentOperatorId,
+  ]);
+
+  const handleRetryQueue = useCallback(async () => {
+    setSkipNotice(null);
+    if (queue.length > 0) {
+      // Exhausted session: fetch more unworked eligible contacts without
+      // clearing the session's allocated-id exclusion set.
+      setLoadingMore(true);
+      try {
+        const { items } = await fetchQueuePage(2);
+        if (items.length > 0) {
+          const previousLength = queue.length;
+          setQueue((prev) => [...prev, ...items]);
+          setQueueIndex(previousLength);
+        }
+      } catch {
+        // keep the current exhausted state
+      } finally {
+        setLoadingMore(false);
+      }
+      return;
+    }
+    setError(null);
+    setQueueEligibility(null);
+    setQueueReloadTick((tick) => tick + 1);
+  }, [queue.length, fetchQueuePage]);
 
   const loadMoreQueue = useCallback(async () => {
     if (!hasMorePagesRef.current || loadingMoreRef.current) return;
@@ -1046,23 +1177,21 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
 
   // â”€â”€ Fetch custom campaign lists (agent mode picker) â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
-    if (!isAgentList) {
-      setCampaignLists([]);
-      return;
-    }
     let cancelled = false;
-    apiGetCampaignLists('AGENT')
+    const listType = isAgentList ? 'AGENT' : isBuyerEntity ? 'BUYER' : 'PROSPECT';
+    apiGetCampaignLists(listType as 'AGENT' | 'BUYER' | 'PROSPECT')
       .then((lists) => {
         if (!cancelled) setCampaignLists(lists);
       })
       .catch((err) => {
-        // The picker is supplementary: a failed load must not block dialing.
+        // The selector/picker is supplementary: a failed load must not block dialing.
         console.error('Failed to load campaign lists:', err);
+        if (!cancelled) setCampaignLists([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [isAgentList]);
+  }, [isAgentList, isBuyerEntity]);
 
   // â”€â”€ Fetch Agent Properties â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   useEffect(() => {
@@ -1941,14 +2070,6 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
   })();
   const showQueueModeControls = !adHoc && (isAgentList || isBuyerEntity);
 
-  if (error) {
-    return (
-      <div data-testid="power-dialer-container">
-        <Alert variant="error">{error}</Alert>
-      </div>
-    );
-  }
-
   return (
     <div data-testid="power-dialer-container">
       <PowerDialerPresenter
@@ -1989,6 +2110,12 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         canCoverOtherQueues={canCoverOtherQueues}
         showQueueModeControls={showQueueModeControls}
         ownerName={currentRelationshipOwnerName}
+        queueError={error}
+        queueEligibility={queueEligibility}
+        queueEligibilityLoading={queueEligibilityLoading}
+        onRetry={handleRetryQueue}
+        skipNotice={skipNotice}
+        onDismissSkipNotice={() => setSkipNotice(null)}
         notesDraft={notesDraft}
         onNotesChange={setNotesDraft}
         onDisposition={handleDisposition}
@@ -2065,6 +2192,7 @@ export function PowerDialerContainer(props: PowerDialerContainerProps) {
         isAgentList={isAgentList}
         campaignLists={campaignLists}
         currentAgentListId={isAgentList ? (queue[queueIndex]?.list_id ?? null) : null}
+        currentListId={listId}
         onAssignCampaignList={handleAssignCampaignList}
         onCreateCampaignList={handleCreateCampaignList}
         agentEmail={emailDraft}

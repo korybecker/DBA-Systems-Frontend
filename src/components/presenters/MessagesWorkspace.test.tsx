@@ -127,7 +127,13 @@ function makeContext(id: string) {
     notes: id === 'conv-1'
       ? [{ id: 'note-1', body: 'Existing internal note', author_name: 'Rita Rep', created_at: NOW }]
       : [],
-    recent_calls: [],
+    recent_calls: id === 'conv-1'
+      ? [{
+          id: 'call-1', direction: 'outbound', disposition: 'Interested',
+          duration: 180, answered_at: NOW, meaningful_interaction: 1,
+          created_at: NOW,
+        }]
+      : [],
     permissions: { can_view: true, can_reply: true, can_assign: true, can_resolve: true, can_manage_identity: true },
   };
 }
@@ -162,12 +168,27 @@ const server = setupServer(
   http.get('/api/sms/workspace/conversations/:id/context', ({ params }) =>
     HttpResponse.json(makeContext(params.id as string)),
   ),
+  http.get('/api/sms/contacts/search', ({ request }) => {
+    const url = new URL(request.url);
+    const q = (url.searchParams.get('q') || '').toLowerCase();
+    const items = [
+      {
+        entity_kind: 'agent', entity_id: 'agent-77', name: 'QA Broker Picker',
+        subtitle: 'Evergreen Brokerage', phone: '+16155550077',
+        phones: [{ label: 'Primary', phone: '+16155550077' }],
+        suggested: true, existing_conversation_id: null,
+      },
+    ].filter((i) => !q || i.name.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q));
+    return HttpResponse.json({ items, total: items.length });
+  }),
   http.post('/api/sms/conversations/:id/read', () => new HttpResponse(null, { status: 204 })),
 );
 
 let sendCalls: any[] = [];
 let resolveCalls: any[] = [];
 let noteCalls: any[] = [];
+let meaningfulCalls: any[] = [];
+let associateCalls: any[] = [];
 
 beforeAll(() => {
   server.listen();
@@ -194,6 +215,23 @@ beforeAll(() => {
         author_name: 'Rita Rep', created_at: NOW,
       });
     }),
+    http.post('/api/sms/conversations/:id/associate', async ({ request, params }) => {
+      const body = (await request.json()) as any;
+      associateCalls.push({ id: params.id, body });
+      return HttpResponse.json({
+        merged: false, conversation_id: params.id,
+        entity_kind: body.entity_kind, entity_id: body.entity_id,
+        contact_name: 'QA Broker Picker',
+      });
+    }),
+    http.post('/api/sms/conversations/:id/meaningful', async ({ request, params }) => {
+      const body = (await request.json()) as any;
+      meaningfulCalls.push({ id: params.id, body });
+      return HttpResponse.json({
+        inserted: true, id: 'mi-1', source_type: 'sms_episode',
+        cycle_key: 'ob-1:2026-12-28T13:00:00Z', conversation_id: params.id,
+      });
+    }),
   );
 });
 afterAll(() => server.close());
@@ -201,6 +239,8 @@ beforeEach(() => {
   sendCalls = [];
   resolveCalls = [];
   noteCalls = [];
+  meaningfulCalls = [];
+  associateCalls = [];
   window.history.replaceState({}, '', '/messages');
 });
 afterEach(() => {
@@ -292,5 +332,51 @@ describe('Messages workspace', () => {
     render(<Harness />);
     await waitFor(() => expect(screen.getByTestId('conversation-conv-1')).toBeInTheDocument());
     expect(screen.getByTestId('messages-view-needs_response')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('associates a contact through the searchable picker instead of a manual id', async () => {
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('conversation-conv-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('conversation-conv-1'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change association' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Change association' }));
+    expect(screen.getByTestId('messages-associate-modal')).toBeInTheDocument();
+    // No manual Contact ID input remains; suggestions load immediately.
+    expect(document.querySelector('[data-testid="messages-associate-id"]')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('messages-associate-result-agent-agent-77')).toBeInTheDocument());
+    expect(screen.getByTestId('messages-associate-result-agent-agent-77')).toHaveTextContent('Suggested');
+    fireEvent.input(screen.getByTestId('messages-associate-search'), { target: { value: 'Evergreen' } });
+    await waitFor(() => expect(screen.getByTestId('messages-associate-result-agent-agent-77')).toHaveTextContent('Agent'));
+    fireEvent.click(screen.getByTestId('messages-associate-result-agent-agent-77'));
+    expect(screen.getByTestId('messages-associate-selected')).toHaveTextContent('QA Broker Picker');
+    fireEvent.click(screen.getByTestId('messages-associate-submit'));
+    await waitFor(() => expect(associateCalls).toHaveLength(1));
+    expect(associateCalls[0].body).toMatchObject({
+      action: 'associate',
+      entity_kind: 'agent',
+      entity_id: 'agent-77',
+    });
+  });
+
+  it('logs a meaningful exchange explicitly and resolves an SMS with linked call evidence', async () => {
+    render(<Harness />);
+    await waitFor(() => expect(screen.getByTestId('conversation-conv-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('conversation-conv-1'));
+    await waitFor(() => expect(screen.getByTestId('messages-log-meaningful')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('messages-log-meaningful'));
+    await waitFor(() => expect(meaningfulCalls).toHaveLength(1));
+    expect(meaningfulCalls[0].id).toBe('conv-1');
+
+    await waitFor(() => expect(screen.getByTestId('resolve-with-call-call-1')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('resolve-with-call-call-1'));
+    expect(screen.getByTestId('messages-resolve-evidence')).toHaveTextContent('Outbound call');
+    fireEvent.click(screen.getByTestId('messages-resolve-submit'));
+
+    await waitFor(() => expect(resolveCalls).toHaveLength(1));
+    expect(resolveCalls[0].body.reason).toBe('phone_call');
+    expect(resolveCalls[0].body.channel).toBe('call');
+    expect(resolveCalls[0].body.source_type).toBe('call_log');
+    expect(resolveCalls[0].body.source_id).toBe('call-1');
   });
 });

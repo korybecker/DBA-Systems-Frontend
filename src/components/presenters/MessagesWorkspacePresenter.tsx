@@ -692,7 +692,10 @@ function ThreadPanel({
             <MessageBubble
               key={message.id}
               message={message}
-              canRetry={canRetry}
+              canRetry={
+                canRetry &&
+                !workspace.messages.some((other) => other.retry_of_message_id === message.id)
+              }
               retrying={workspace.sending}
               onRetry={() => void workspace.retryMessage(message.id)}
             />
@@ -865,6 +868,17 @@ function ContextPanel({
                       </>
                     )}
                     <Button variant="ghost" size="xs" onClick={() => onModal({ type: 'schedule' })}>Schedule</Button>
+                    {conversation.entity_kind !== 'unknown' && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => void workspace.logMeaningful()}
+                        loading={workspace.actionBusy}
+                        data-testid="messages-log-meaningful"
+                      >
+                        Log meaningful conversation
+                      </Button>
+                    )}
                     {['resolved', 'dismissed'].includes(conversation.response_state) && (
                       <Button variant="ghost" size="xs" onClick={() => void workspace.reopenObligation()}>Reopen</Button>
                     )}
@@ -902,12 +916,37 @@ function ContextPanel({
               <section>
                 <SectionTitle>Recent calls</SectionTitle>
                 <div class="space-y-1.5">
-                  {context!.recent_calls.slice(0, 5).map((call: any) => (
-                    <div key={call.id} class="rounded-box bg-base-200/50 p-2 text-xs flex items-center justify-between gap-2">
-                      <span>{call.direction === 'inbound' ? 'Inbound' : 'Outbound'} · {call.disposition || call.provider_status || 'Call'}</span>
-                      <span class="text-base-content/50">{call.created_at ? formatDateTimeShort(call.created_at) : ''}</span>
-                    </div>
-                  ))}
+                  {context!.recent_calls.slice(0, 5).map((call: any) => {
+                    const callConnected = Boolean(call.answered_at) || Number(call.duration || 0) > 0 || Boolean(call.meaningful_interaction);
+                    const canResolveWithCall = callConnected && conversation.response_state === 'needs_response' && !restricted && !isDemo;
+                    return (
+                      <div key={call.id} class="rounded-box bg-base-200/50 p-2 text-xs space-y-1">
+                        <div class="flex items-center justify-between gap-2">
+                          <span>{call.direction === 'inbound' ? 'Inbound' : 'Outbound'} · {call.disposition || call.provider_status || 'Call'}</span>
+                          <span class="text-base-content/50">{call.created_at ? formatDateTimeShort(call.created_at) : ''}</span>
+                        </div>
+                        {canResolveWithCall && (
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => onModal({
+                              type: 'resolve',
+                              evidence: {
+                                source_type: 'call_log',
+                                source_id: call.id,
+                                label: `${call.direction === 'inbound' ? 'Inbound' : 'Outbound'} call · ${formatDateTimeShort(call.created_at)}`,
+                              },
+                              defaultReason: 'phone_call',
+                              defaultChannel: 'call',
+                            })}
+                            data-testid={`resolve-with-call-${call.id}`}
+                          >
+                            Resolve text with this call
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -974,7 +1013,10 @@ export interface MessagesWorkspacePresenterProps {
 }
 
 export function MessagesWorkspacePresenter({ workspace, isDemo = false }: MessagesWorkspacePresenterProps) {
-  const [contextOpen, setContextOpen] = useState(true);
+  const [contextOpen, setContextOpen] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 1280px)').matches;
+  });
   const [modal, setModal] = useState<MessagesModal>(null);
   const [batchOpen, setBatchOpen] = useState(false);
   const selected = workspace.selectedConversation;
