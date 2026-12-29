@@ -23,6 +23,8 @@ import {
 } from '../ui';
 import { useLocation } from 'wouter-preact';
 import type { CalendarDayItem, Lead } from '../../lib/types';
+import type { CommitmentSummary } from '../../lib/timeline';
+import { CommitmentDueSummary } from './CommitmentDueSummary';
 import type { MetricGroups, MetricValue, PerformancePeriod, PerformanceResponse } from '../../api/client';
 
 const PERIODS: { value: PerformancePeriod; label: string }[] = [
@@ -69,12 +71,15 @@ export interface DashboardPerformancePresenterProps {
   refresh: () => void;
   onViewDetails: (event: CalendarDayItem) => void;
   rightColumnChildren?: ComponentChildren;
+  commitmentSummary?: CommitmentSummary | null;
+  commitmentSummaryLoading?: boolean;
+  commitmentSummaryError?: string | null;
 }
 
 function DashboardAuxiliary(
   props: Pick<
     DashboardPerformancePresenterProps,
-    'todaysFollowUps' | 'recentActivity' | 'onViewDetails' | 'rightColumnChildren'
+    'todaysFollowUps' | 'recentActivity' | 'onViewDetails' | 'rightColumnChildren' | 'commitmentSummary' | 'commitmentSummaryLoading' | 'commitmentSummaryError'
   >,
 ) {
   const [, navigate] = useLocation();
@@ -102,6 +107,11 @@ function DashboardAuxiliary(
                 ))}
               </ul>
             )}
+            <CommitmentDueSummary
+              summary={props.commitmentSummary ?? null}
+              isLoading={Boolean(props.commitmentSummaryLoading)}
+              error={props.commitmentSummaryError ?? null}
+            />
           </CardBody>
         </Card>
 

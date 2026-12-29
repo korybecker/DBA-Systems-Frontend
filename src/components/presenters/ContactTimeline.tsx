@@ -226,6 +226,11 @@ function UpcomingSection({ timeline }: { timeline: UseContactTimelineResult }) {
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-1.5">
                   <Badge variant="warning" size="sm">{commitmentTypeLabel(c.commitment_type)}</Badge>
+                  {c.status && (
+                    <Badge variant={badgeVariantForStatus(c.status)} size="sm">
+                      {String(c.status).replace(/_/g, ' ')}
+                    </Badge>
+                  )}
                   <span class="text-sm font-medium">{c.summary}</span>
                 </div>
                 <div class="text-xs text-base-content/60 mt-0.5">

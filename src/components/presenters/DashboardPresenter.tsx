@@ -10,6 +10,8 @@ import type { ComponentChildren } from 'preact';
 import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, Lead } from '../../lib/types';
 import type { AnalyticsActivityResponse } from '../../api/client';
+import type { CommitmentSummary } from '../../lib/timeline';
+import { CommitmentDueSummary } from './CommitmentDueSummary';
 import { CallButton } from '../common/CallButton';
 import { KANBAN_STAGES } from '../../hooks/useLeads';
 import {
@@ -63,10 +65,13 @@ interface DashboardPresenterProps {
   rightColumnChildren?: ComponentChildren;
   /** Open the linked lead/agent/buyer profile from a reminder. */
   onViewDetails?: (event: CalendarDayItem) => void;
+  commitmentSummary?: CommitmentSummary | null;
+  commitmentSummaryLoading?: boolean;
+  commitmentSummaryError?: string | null;
 }
 
 export function DashboardPresenter(props: DashboardPresenterProps) {
-  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, activity, rightColumnChildren, onViewDetails } = props;
+  const { data, error, isLoading, timeframe, setTimeframe, todaysFollowUps, recentActivity, activity, rightColumnChildren, onViewDetails, commitmentSummary, commitmentSummaryLoading, commitmentSummaryError } = props;
 
   if (isLoading) {
     return <LoadingBlock />;
@@ -274,6 +279,11 @@ export function DashboardPresenter(props: DashboardPresenterProps) {
                   })}
                 </div>
               )}
+              <CommitmentDueSummary
+                summary={commitmentSummary ?? null}
+                isLoading={Boolean(commitmentSummaryLoading)}
+                error={commitmentSummaryError ?? null}
+              />
             </CardBody>
           </Card>
         )}

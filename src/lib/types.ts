@@ -268,6 +268,9 @@ export interface CalendarDayItem {
   recurrence_canceled_at?: string | null;
   // Phase 2D appointment/outcome attribution (migration 102).
   event_purpose?: EventPurpose | string | null;
+  callback_obligation_id?: string | null;
+  callback_obligation_state?: string | null;
+  callback_scheduled_for?: string | null;
   source_call_log_id?: string | null;
   booked_by_operator_id?: string | null;
   booked_by_operator_name?: string | null;

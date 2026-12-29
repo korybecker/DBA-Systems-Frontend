@@ -6,6 +6,7 @@
  * Built on the unified ui/ design-system primitives.
  */
 
+import { Link } from 'wouter-preact';
 import { Badge, Button, EmptyState, SelectInput } from '../ui';
 
 export interface CalendarViewOption {
@@ -81,6 +82,11 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
 
   return (
     <div class="p-4">
+      <div class="flex justify-end mb-2">
+        <Link href="/work" class="btn btn-ghost btn-sm" data-testid="calendar-my-work-link">
+          Open My Work
+        </Link>
+      </div>
       {/* Month/Year Navigation Header */}
       <div class="flex items-center justify-between mb-4">
         <Button

@@ -186,3 +186,58 @@ export function timelineActorLabel(actor?: TimelineActor | null): string {
   if (!actor) return 'Unknown';
   return actor.legacy ? `${actor.name} (legacy)` : actor.name;
 }
+
+export interface CommitmentSummaryDomainCounts {
+  due_today: number;
+  overdue: number;
+}
+
+export interface CommitmentSummary {
+  operator_id: string;
+  generated_at: string;
+  timezone: string;
+  definitions: Record<string, string>;
+  due_today: number;
+  overdue: number;
+  total_open: number;
+  by_domain: Record<string, CommitmentSummaryDomainCounts>;
+  domains: string[];
+}
+
+export interface CommitmentItem {
+  commitment_id: string;
+  type: string;
+  commitment_type: string;
+  label: string;
+  status: string;
+  immediate?: boolean;
+  contact_type: ContactType;
+  contact_id: string;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  assigned_operator_id?: string | null;
+  assigning_operator_id?: string | null;
+  relationship_owner_id?: string | null;
+  created_at?: string | null;
+  scheduled_for?: string | null;
+  due_at?: string | null;
+  deadline?: string | null;
+  overdue?: boolean;
+  due_today?: boolean;
+  source_entity: string;
+  source_record_id: string;
+  detail_href?: string | null;
+  action_url?: string | null;
+  contact_href?: string | null;
+  business_hours?: boolean;
+  evidence?: Record<string, any>;
+  [key: string]: any;
+}
+
+export interface CommitmentListResponse {
+  items: CommitmentItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
