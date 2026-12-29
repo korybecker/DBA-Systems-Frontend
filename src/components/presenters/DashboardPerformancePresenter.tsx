@@ -71,12 +71,103 @@ export interface DashboardPerformancePresenterProps {
   rightColumnChildren?: ComponentChildren;
 }
 
+function DashboardAuxiliary(
+  props: Pick<
+    DashboardPerformancePresenterProps,
+    'todaysFollowUps' | 'recentActivity' | 'onViewDetails' | 'rightColumnChildren'
+  >,
+) {
+  const [, navigate] = useLocation();
+  return (
+    <div class="grid gap-6 lg:grid-cols-2">
+      <div class="min-w-0 space-y-6">
+        <Card>
+          <CardBody class="gap-3">
+            <div class="flex items-center justify-between">
+              <CardTitle className="text-base">Today's appointments & follow-ups</CardTitle>
+              <Button size="xs" variant="ghost" onClick={() => navigate('/calendar')}>Open Calendar</Button>
+            </div>
+            {props.todaysFollowUps.length === 0 ? (
+              <EmptyState>No events scheduled for today.</EmptyState>
+            ) : (
+              <ul class="space-y-2">
+                {props.todaysFollowUps.map((item) => (
+                  <li key={item.id} class="flex items-center justify-between gap-2 p-2 rounded-box bg-base-200/40">
+                    <div class="min-w-0">
+                      <div class="font-medium truncate">{item.address || item.buyer_name || item.agent_name || 'Event'}</div>
+                      <div class="text-xs text-base-content/60">{formatTime(item.event_time)} · {item.event_purpose === 'appointment' ? 'Appointment' : item.event_purpose === 'callback' ? 'Callback' : 'Follow-up'}</div>
+                    </div>
+                    <Button size="xs" variant="ghost" onClick={() => props.onViewDetails(item)}>View</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardBody class="gap-3">
+            <div class="flex items-center justify-between">
+              <CardTitle className="text-base">Recent leads</CardTitle>
+              <Button size="xs" variant="ghost" onClick={() => navigate('/leads')}>Open Leads</Button>
+            </div>
+            {props.recentActivity.length === 0 ? (
+              <EmptyState>No recent leads.</EmptyState>
+            ) : (
+              <ul class="space-y-2">
+                {props.recentActivity.map((lead) => (
+                  <li key={lead.id} class="flex items-center justify-between gap-2 p-2 rounded-box bg-base-200/40">
+                    <div class="min-w-0">
+                      <div class="font-medium truncate">{lead.address || lead.owner_name || 'Lead'}</div>
+                      <div class="text-xs text-base-content/60">{lead.kanban_stage || 'New'} · {lead.owner_name || 'Unknown owner'}</div>
+                    </div>
+                    <Button size="xs" variant="ghost" onClick={() => navigate(`/leads/${lead.id}`)}>Open</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      </div>
+      <div class="min-w-0">{props.rightColumnChildren}</div>
+    </div>
+  );
+}
+
 export function DashboardPerformancePresenter(props: DashboardPerformancePresenterProps) {
   const [, navigate] = useLocation();
   const { performance, isLoading, error } = props;
-  if (isLoading && !performance) return <LoadingBlock />;
-  if (error && !performance) return <Alert variant="error">{error}</Alert>;
-  if (!performance) return <EmptyState>No dashboard data available.</EmptyState>;
+
+  if (!performance) {
+    return (
+      <div class="space-y-6">
+        <PageHeader
+          title="Dashboard"
+          actions={
+            <div class="flex flex-wrap items-end gap-2">
+              <SelectInput
+                aria-label="Dashboard period"
+                class="select-sm w-40"
+                value={props.period}
+                onChange={(e: any) => props.setPeriod(e.currentTarget.value as PerformancePeriod)}
+              >
+                {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+              </SelectInput>
+              <Button size="sm" variant="ghost" onClick={props.refresh}>Refresh</Button>
+            </div>
+          }
+        />
+        {isLoading ? (
+          <LoadingBlock />
+        ) : error ? (
+          <Alert variant="error">{error}</Alert>
+        ) : (
+          <EmptyState>No dashboard data available.</EmptyState>
+        )}
+        <DashboardAuxiliary {...props} />
+      </div>
+    );
+  }
 
   const selfId = authState.value.profile?.id ?? '';
   const personal = performance.people.find((p) => p.operator_id === selfId) ?? performance.my_scorecard ?? null;
@@ -161,58 +252,7 @@ export function DashboardPerformancePresenter(props: DashboardPerformancePresent
         </section>
       )}
 
-      <div class="grid gap-6 lg:grid-cols-2">
-        <div class="min-w-0 space-y-6">
-          <Card>
-            <CardBody class="gap-3">
-              <div class="flex items-center justify-between">
-                <CardTitle className="text-base">Today's appointments & follow-ups</CardTitle>
-                <Button size="xs" variant="ghost" onClick={() => navigate('/calendar')}>Open Calendar</Button>
-              </div>
-              {props.todaysFollowUps.length === 0 ? (
-                <EmptyState>No events scheduled for today.</EmptyState>
-              ) : (
-                <ul class="space-y-2">
-                  {props.todaysFollowUps.map((item) => (
-                    <li key={item.id} class="flex items-center justify-between gap-2 p-2 rounded-box bg-base-200/40">
-                      <div class="min-w-0">
-                        <div class="font-medium truncate">{item.address || item.buyer_name || item.agent_name || 'Event'}</div>
-                        <div class="text-xs text-base-content/60">{formatTime(item.event_time)} · {item.event_purpose === 'appointment' ? 'Appointment' : item.event_purpose === 'callback' ? 'Callback' : 'Follow-up'}</div>
-                      </div>
-                      <Button size="xs" variant="ghost" onClick={() => props.onViewDetails(item)}>View</Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardBody class="gap-3">
-              <div class="flex items-center justify-between">
-                <CardTitle className="text-base">Recent leads</CardTitle>
-                <Button size="xs" variant="ghost" onClick={() => navigate('/leads')}>Open Leads</Button>
-              </div>
-              {props.recentActivity.length === 0 ? (
-                <EmptyState>No recent leads.</EmptyState>
-              ) : (
-                <ul class="space-y-2">
-                  {props.recentActivity.map((lead) => (
-                    <li key={lead.id} class="flex items-center justify-between gap-2 p-2 rounded-box bg-base-200/40">
-                      <div class="min-w-0">
-                        <div class="font-medium truncate">{lead.address || lead.owner_name || 'Lead'}</div>
-                        <div class="text-xs text-base-content/60">{lead.kanban_stage || 'New'} · {lead.owner_name || 'Unknown owner'}</div>
-                      </div>
-                      <Button size="xs" variant="ghost" onClick={() => navigate(`/leads/${lead.id}`)}>Open</Button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
-        </div>
-        <div class="min-w-0">{props.rightColumnChildren}</div>
-      </div>
+      <DashboardAuxiliary {...props} />
     </div>
   );
 }

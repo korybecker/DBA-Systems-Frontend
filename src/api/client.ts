@@ -459,9 +459,12 @@ export async function apiCreateLeadAdCreativeUrl(leadId: string): Promise<string
  * Fetch recent leads (limited for dashboard activity).
  * Returns the LeadListResponse with items, total, page, per_page, pages.
  */
-export async function apiGetLeads(perPage?: number): Promise<LeadListResponse> {
+export async function apiGetLeads(
+  perPage?: number,
+  options?: { signal?: AbortSignal },
+): Promise<LeadListResponse> {
   const url = perPage ? `/api/leads?per_page=${perPage}` : '/api/leads';
-  return get<LeadListResponse>(url);
+  return get<LeadListResponse>(url, options);
 }
 
 /**
@@ -3067,6 +3070,7 @@ export async function apiGetCalendar(
   options?: {
     assigneeId?: string | null;
     scope?: 'all' | null;
+    signal?: AbortSignal;
   },
 ): Promise<CalendarResponse> {
   return get<CalendarResponse>(
@@ -3076,6 +3080,7 @@ export async function apiGetCalendar(
       assignee_id: options?.assigneeId,
       scope: options?.scope,
     })}`,
+    { signal: options?.signal },
   );
 }
 

@@ -7,7 +7,7 @@
  * depend on analytics success.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
   apiGetPerformance,
   apiGetCalendar,
@@ -39,6 +39,7 @@ export function useDashboardSnapshot() {
   const [recentActivity, setRecentActivity] = useState<Lead[]>([]);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const lastCalendarScopeRef = useRef<string | null>(null);
 
   // Dashboard only needs scorecards + workload (never cohorts/campaigns or
   // full role-card payloads for every employee). The same cache key/response
@@ -56,32 +57,56 @@ export function useDashboardSnapshot() {
   }, [key]);
 
   // Calendar reminders and recent leads are independent of analytics success.
+  // Re-run and cancel/ignore obsolete responses for the full authorization
+  // scope (identity, organization, permissions, training context), not just
+  // the boolean authentication flag.
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
     const now = new Date();
+    const scopeChanged = lastCalendarScopeRef.current !== scopeKey;
+    lastCalendarScopeRef.current = scopeKey;
     setCalendarError(null);
     if (!authenticated) {
       setTodaysFollowUps([]);
       setRecentActivity([]);
-      return;
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
     }
-    apiGetCalendar(now.getFullYear(), now.getMonth() + 1)
+    if (scopeChanged) {
+      // Never show previous-scope reminders/activity while the new scope loads.
+      setTodaysFollowUps([]);
+      setRecentActivity([]);
+    }
+    const isAbort = (err: unknown) =>
+      typeof err === 'object' && err !== null && 'name' in err && (err as { name?: string }).name === 'AbortError';
+    apiGetCalendar(now.getFullYear(), now.getMonth() + 1, { signal: controller.signal })
       .then((calendarRes) => {
-        if (cancelled) return;
+        if (cancelled || controller.signal.aborted) return;
         const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
         setTodaysFollowUps(calendarRes.days[todayStr] ?? []);
       })
       .catch((err) => {
-        if (!cancelled) {
-          setTodaysFollowUps([]);
-          setCalendarError(err instanceof Error ? err.message : null);
-        }
+        if (cancelled || controller.signal.aborted || isAbort(err)) return;
+        setTodaysFollowUps([]);
+        setCalendarError(err instanceof Error ? err.message : null);
       });
-    apiGetLeads(5)
-      .then((leadsRes) => { if (!cancelled) setRecentActivity(leadsRes.items); })
-      .catch(() => { if (!cancelled) setRecentActivity([]); });
-    return () => { cancelled = true; };
-  }, [reloadToken, authenticated]);
+    apiGetLeads(5, { signal: controller.signal })
+      .then((leadsRes) => {
+        if (cancelled || controller.signal.aborted) return;
+        setRecentActivity(leadsRes.items);
+      })
+      .catch((err) => {
+        if (cancelled || controller.signal.aborted || isAbort(err)) return;
+        setRecentActivity([]);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [reloadToken, authenticated, scopeKey]);
 
   const perf = useCachedQuery<PerformanceResponse>(
     key,

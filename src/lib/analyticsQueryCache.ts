@@ -36,6 +36,58 @@ export const DEFAULT_QUERY_TTL_MS = 60_000;
 const MAX_CACHE_ENTRIES = 80;
 
 const entries = new Map<string, CacheEntry<unknown>>();
+let cacheEpoch = 0;
+const invalidationListeners = new Set<() => void>();
+
+export function getCacheInvalidationEpoch(): number {
+  return cacheEpoch;
+}
+
+export function subscribeCacheInvalidation(listener: () => void): () => void {
+  invalidationListeners.add(listener);
+  return () => {
+    invalidationListeners.delete(listener);
+  };
+}
+
+function notifyGlobalInvalidation(): void {
+  for (const listener of Array.from(invalidationListeners)) {
+    try {
+      listener();
+    } catch {
+      /* invalidation listeners must not break cache clearing */
+    }
+  }
+}
+
+function scopePrefixFromKey(key: string): string {
+  const first = key.indexOf('|');
+  if (first === -1) return key;
+  const second = key.indexOf('|', first + 1);
+  if (second === -1) return key.slice(0, first + 1);
+  return key.slice(0, second + 1);
+}
+
+function clearScopeDataFromKey(key: string): void {
+  const prefix = scopePrefixFromKey(key);
+  for (const [entryKey, entry] of Array.from(entries)) {
+    if (!entryKey.startsWith(prefix)) continue;
+    if (entry.controller) {
+      const controller = entry.controller;
+      entry.controller = null;
+      entry.isFetching = false;
+      controller.abort();
+    }
+    entry.data = null;
+    entry.updatedAt = null;
+    entry.error = null;
+    entry.isFetching = false;
+    notify(entry);
+    if (entry.refs === 0 && entry.listeners.size === 0) {
+      entries.delete(entryKey);
+    }
+  }
+}
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -110,6 +162,18 @@ function runFetch<T>(entry: CacheEntry<T>): void {
     })
     .catch((err) => {
       if (entry.controller !== controller) return;
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: unknown }).status)
+          : undefined;
+      if (status === 401 || status === 403) {
+        // A detected authorization change invalidates all cached data in this
+        // authorization scope immediately; never keep stale content visible.
+        clearScopeDataFromKey(entry.key);
+        entry.error = errorMessage(err);
+        notify(entry);
+        return;
+      }
       entry.controller = null;
       entry.isFetching = false;
       if (!isAbortError(err)) {
@@ -117,6 +181,17 @@ function runFetch<T>(entry: CacheEntry<T>): void {
       }
       notify(entry);
     });
+}
+
+/**
+ * Revalidate an already-mounted query in place (stale-while-revalidate).
+ * Inactive entries (no active subscribers) are untouched to avoid fetching
+ * tabs that are not currently visible.
+ */
+export function revalidateQuery(key: string): void {
+  const entry = entries.get(key);
+  if (!entry || entry.refs <= 0 || entry.isFetching) return;
+  runFetch(entry);
 }
 
 /**
@@ -250,17 +325,30 @@ export function markQueryStale(key: string): void {
 }
 
 export function clearAnalyticsQueryCache(): void {
-  for (const entry of entries.values()) {
+  for (const [key, entry] of Array.from(entries)) {
     if (entry.controller) {
       const controller = entry.controller;
       entry.controller = null;
       entry.isFetching = false;
       controller.abort();
     }
-    entry.listeners.clear();
-    entry.refs = 0;
+    const active = entry.refs > 0 || entry.listeners.size > 0;
+    entry.data = null;
+    entry.updatedAt = null;
+    entry.error = null;
+    entry.isFetching = false;
+    entry.controller = null;
+    if (active) {
+      // Keep active entries/listeners/ref-counts intact so mounted consumers
+      // observe the cleared state and reconnect through the epoch invalidation
+      // instead of becoming orphaned or permanently stale.
+      notify(entry);
+    } else {
+      entries.delete(key);
+    }
   }
-  entries.clear();
+  cacheEpoch += 1;
+  notifyGlobalInvalidation();
 }
 
 export function analyticsCacheSize(): number {

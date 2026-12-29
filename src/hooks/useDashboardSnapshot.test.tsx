@@ -104,6 +104,78 @@ describe('useDashboardSnapshot cache behavior', () => {
     expect(result.current.isUpdating).toBe(false);
   });
 
+  it('isolates Calendar and Recent Activity across authorization scope changes and ignores obsolete responses', async () => {
+    const calPending: Array<ReturnType<typeof deferred<{ days: Record<string, unknown[]> }>>> = [];
+    const leadsPending: Array<ReturnType<typeof deferred<{ items: unknown[] }>>> = [];
+    const calSignals: Array<AbortSignal | undefined> = [];
+    const leadSignals: Array<AbortSignal | undefined> = [];
+    apiGetCalendar.mockImplementation((_year: number, _month: number, options?: { signal?: AbortSignal }) => {
+      const d = deferred<{ days: Record<string, unknown[]> }>();
+      calPending.push(d);
+      calSignals.push(options?.signal);
+      return d.promise;
+    });
+    apiGetLeads.mockImplementation((_perPage?: number, options?: { signal?: AbortSignal }) => {
+      const d = deferred<{ items: unknown[] }>();
+      leadsPending.push(d);
+      leadSignals.push(options?.signal);
+      return d.promise;
+    });
+    apiGetPerformance.mockResolvedValue(response('perf'));
+
+    const { result } = renderHook(() => useDashboardSnapshot());
+    await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(1));
+    expect(apiGetLeads).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      authState.value = {
+        ...authState.value,
+        profile: {
+          ...(authState.value.profile as never as Record<string, unknown>),
+          organization: { id: 'org-2', name: 'Org Two', is_approved: true },
+        } as never,
+      };
+    });
+    await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(2));
+    expect(apiGetLeads).toHaveBeenCalledTimes(2);
+    expect(calSignals[0]?.aborted).toBe(true);
+    expect(leadSignals[0]?.aborted).toBe(true);
+    expect(result.current.todaysFollowUps).toEqual([]);
+    expect(result.current.recentActivity).toEqual([]);
+
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    // Resolve the obsolete first-scope responses late: they must be ignored.
+    await act(async () => {
+      calPending[0].resolve({ days: { [todayStr]: [{ id: 'old-event' }] } });
+      leadsPending[0].resolve({ items: [{ id: 'old-lead' }] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.todaysFollowUps).toEqual([]);
+    expect(result.current.recentActivity).toEqual([]);
+
+    await act(async () => {
+      calPending[1].resolve({ days: { [todayStr]: [{ id: 'new-event' }] } });
+      leadsPending[1].resolve({ items: [{ id: 'new-lead' }] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await waitFor(() => expect(result.current.todaysFollowUps).toEqual([{ id: 'new-event' }]));
+    await waitFor(() => expect(result.current.recentActivity).toEqual([{ id: 'new-lead' }]));
+  });
+
+  it('keeps Calendar and Recent Activity loading when Performance analytics fails', async () => {
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    apiGetPerformance.mockRejectedValue(new Error('analytics unavailable'));
+    apiGetCalendar.mockResolvedValue({ days: { [todayStr]: [{ id: 'calendar-event' }] } });
+    apiGetLeads.mockResolvedValue({ items: [{ id: 'recent-lead' }] });
+
+    const { result } = renderHook(() => useDashboardSnapshot());
+    await waitFor(() => expect(result.current.error).toContain('analytics unavailable'));
+    await waitFor(() => expect(result.current.todaysFollowUps).toEqual([{ id: 'calendar-event' }]));
+    await waitFor(() => expect(result.current.recentActivity).toEqual([{ id: 'recent-lead' }]));
+  });
+
   it('isolates cache scope by organization, user, role and effective permissions', () => {
     const base = authState.value.profile as never;
     const baseKey = performanceScopeKey(base);

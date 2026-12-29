@@ -10,10 +10,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   DEFAULT_QUERY_TTL_MS,
+  getCacheInvalidationEpoch,
   getQuerySnapshot,
+  revalidateQuery,
+  subscribeCacheInvalidation,
   subscribeQuery,
   type QuerySnapshot,
 } from '../lib/analyticsQueryCache';
+
+const RETRY_DELAY_MS = 15_000;
 
 interface UseCachedQueryOptions {
   ttlMs?: number;
@@ -43,6 +48,13 @@ export function useCachedQuery<T>(
   const prepareRef = useRef(options.prepare);
   prepareRef.current = options.prepare;
   const [snapshot, setSnapshot] = useState<QuerySnapshot<T>>(() => emptySnapshot(key));
+  const [cacheEpoch, setCacheEpoch] = useState(() => getCacheInvalidationEpoch());
+
+  useEffect(() => {
+    return subscribeCacheInvalidation(() => {
+      setCacheEpoch(getCacheInvalidationEpoch());
+    });
+  }, []);
 
   useEffect(() => {
     if (!key) {
@@ -66,7 +78,41 @@ export function useCachedQuery<T>(
       active = false;
       unsubscribe();
     };
-  }, [key, refreshToken, ttlMs]);
+  }, [key, refreshToken, ttlMs, cacheEpoch]);
+
+  // Active mounted queries expire on their TTL (stale-while-revalidate) without
+  // fetching inactive tabs. Failed background refreshes back off instead of
+  // spinning; the cached value stays visible until fresh data or an auth error.
+  useEffect(() => {
+    if (!key || snapshot.key !== key || !snapshot.data || snapshot.isFetching) return;
+    const now = Date.now();
+    const due = snapshot.error
+      ? now + Math.min(ttlMs, RETRY_DELAY_MS)
+      : (snapshot.updatedAt ?? now) + ttlMs;
+    const delay = Math.max(50, due - now);
+    const timer = setTimeout(() => {
+      revalidateQuery(key);
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [key, ttlMs, snapshot.key, snapshot.data, snapshot.updatedAt, snapshot.isFetching, snapshot.error]);
+
+  // Authorization-sensitive revalidation on focus/visibility change; this is
+  // event-driven (not polling) and only affects the currently mounted query.
+  useEffect(() => {
+    if (!key) return;
+    const onFocus = () => {
+      if (document.visibilityState !== 'hidden') revalidateQuery(key);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') revalidateQuery(key);
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [key]);
 
   if (!key) return emptySnapshot(null);
   if (snapshot.key !== key) {
