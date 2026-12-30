@@ -116,11 +116,14 @@ export function LeadHandoffCard({ lead, onLeadChanged }: LeadHandoffCardProps) {
   const pending = handoffs.find((h) => h.status === 'pending') || null;
   const active = handoffs;
   const history = historyHandoffs.filter((h) => h.status !== 'pending' && h.status !== 'accepted');
+  const needsManagementReassignment = Boolean(lead.opportunity_reassignment_required);
   const ownerName =
     lead.opportunity_owner_name ||
     (lead.opportunity_owner_operator_id && lead.opportunity_owner_operator_id === myId
       ? 'You'
-      : 'Unassigned');
+      : needsManagementReassignment
+        ? 'Needs management reassignment'
+        : 'Unassigned');
   const relationshipOwnerName = lead.agent_id
     ? lead.agent_owner_name || 'Agent relationship owner'
     : lead.assigned_representative_name || 'Unassigned';
@@ -307,6 +310,9 @@ export function LeadHandoffCard({ lead, onLeadChanged }: LeadHandoffCardProps) {
             <span class="text-base-content/60">Responsible Acquisitions Rep:</span>
             <span class="font-semibold flex items-center gap-2" data-testid="lead-opportunity-responsible">
               {ownerName}
+              {needsManagementReassignment && (
+                <Badge variant="error" size="xs" testId="lead-needs-management-reassignment">Needs Management Reassignment</Badge>
+              )}
               {lead.opportunity_owner_operator_id && lead.opportunity_owner_operator_id === myId && (
                 <Badge variant="primary" size="xs">You</Badge>
               )}
@@ -323,7 +329,7 @@ export function LeadHandoffCard({ lead, onLeadChanged }: LeadHandoffCardProps) {
         </div>
 
         <div class="flex flex-wrap gap-2 mt-3">
-          {!lead.opportunity_owner_operator_id && (
+          {!lead.opportunity_owner_operator_id && !needsManagementReassignment && (
             <Button
               variant="primary"
               size="sm"
@@ -339,10 +345,16 @@ export function LeadHandoffCard({ lead, onLeadChanged }: LeadHandoffCardProps) {
             variant="secondary"
             size="sm"
             outline
-            disabled={pending !== null || actionBusy}
+            disabled={pending !== null || actionBusy || needsManagementReassignment}
             data-testid="lead-open-handoff-modal"
             onClick={openCreate}
-            title={pending ? 'Resolve the pending handoff first' : 'Hand off this property opportunity'}
+            title={
+              needsManagementReassignment
+                ? 'Resolve management reassignment before requesting a handoff'
+                : pending
+                  ? 'Resolve the pending handoff first'
+                  : 'Hand off this property opportunity'
+            }
           >
             Request Handoff
           </Button>

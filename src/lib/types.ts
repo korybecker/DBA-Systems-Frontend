@@ -143,6 +143,7 @@ export interface Lead extends SharedRelationshipFields {
   // property opportunity, distinct from relationship/outreach ownership.
   opportunity_owner_operator_id?: string | null;
   opportunity_owner_name?: string | null;
+  opportunity_reassignment_required?: number | boolean | null;
   // Related agent relationship owner (display convenience when available).
   agent_owner_operator_id?: string | null;
   agent_owner_name?: string | null;

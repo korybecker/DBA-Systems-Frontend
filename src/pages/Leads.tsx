@@ -11,6 +11,7 @@ import { Link } from 'wouter-preact';
 import { apiCreateLead } from '../api/client';
 import type { BoardLead } from '../lib/types';
 import { formatPrice } from '../lib/format';
+import { authState } from '../lib/auth';
 import { leadDisplayTitle } from '../lib/leads';
 import { agentEmailDisplay } from '../lib/email';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
@@ -559,6 +560,9 @@ export function Leads() {
                 <option value="">All Opportunities</option>
                 <option value="mine">My Opportunities</option>
                 <option value="unassigned">Unassigned Opportunities</option>
+                {authState.value.profile && ['admin', 'manager'].includes(authState.value.profile.role || '') && (
+                  <option value="needs_reassignment">Needs Management Reassignment</option>
+                )}
               </SelectInput>
             </div>
           </div>
