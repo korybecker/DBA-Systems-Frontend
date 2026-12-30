@@ -3,12 +3,15 @@
  *
  * State/API hook for the Phase 5A unified contact timeline. Owns filters,
  * cursor pagination, loading/error state, request cancellation and stale-
- * response isolation so switching contacts or authorization scope never bleeds
- * the previous contact's history into the new view.
+ * response isolation so switching contacts, filters, authentication or
+ * authorization scope never bleeds previous contact history into the new view.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { apiGetContactTimeline } from '../api/client';
+import { authState } from '../lib/auth';
+import { trainingContextActive } from '../lib/academy';
+import { performanceScopeKey } from '../lib/performanceQueries';
 import {
   TIMELINE_CATEGORIES,
   type ContactTimelineResponse,
@@ -55,6 +58,14 @@ export function useContactTimeline(
   options: { pageSize?: number } = {},
 ): UseContactTimelineResult {
   const pageSize = options.pageSize ?? 20;
+  const profile = authState.value.profile;
+  const token = authState.value.token || '';
+  const authenticated = Boolean(authState.value.isAuthenticated && profile && token);
+  const scopeKey = profile
+    ? performanceScopeKey(profile as never, { trainingContext: trainingContextActive.value })
+    : '';
+  const authKey = `${authenticated ? '1' : '0'}:${token}:${scopeKey}`;
+
   const [contact, setContact] = useState<TimelineContact | null>(null);
   const [items, setItems] = useState<TimelineEvent[]>([]);
   const [upcomingCommitments, setUpcomingCommitments] = useState<UpcomingCommitment[]>([]);
@@ -72,10 +83,11 @@ export function useContactTimeline(
     () => [...selectedCategories].sort().join(','),
     [selectedCategories],
   );
-  const filterKey = `${contactType}:${contactId || ''}:${categoriesKey}:${dateFrom}:${dateTo}:${reloadTick}`;
+  const filterKey = `${contactType}:${contactId || ''}:${categoriesKey}:${dateFrom}:${dateTo}:${reloadTick}:${authKey}`;
   const filterKeyRef = useRef(filterKey);
   filterKeyRef.current = filterKey;
   const abortRef = useRef<AbortController | null>(null);
+  const moreAbortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
 
   const buildParams = useCallback(
@@ -90,16 +102,22 @@ export function useContactTimeline(
   );
 
   useEffect(() => {
-    // Reset all contact-scoped state immediately when contact/scope/filters
-    // change, and abort the previous in-flight request.
+    // Reset all contact/scope-scoped state immediately when contact, filters,
+    // auth or authorization context change; abort both initial and pagination
+    // requests so obsolete responses cannot alter current state.
     abortRef.current?.abort();
+    moreAbortRef.current?.abort();
+    abortRef.current = null;
+    moreAbortRef.current = null;
+    requestSeqRef.current += 1;
     setContact(null);
     setItems([]);
     setUpcomingCommitments([]);
     setHasMore(false);
     setNextCursor(null);
     setError(null);
-    if (!contactId) {
+    setIsLoadingMore(false);
+    if (!contactId || !authenticated) {
       setIsLoading(false);
       return;
     }
@@ -110,6 +128,7 @@ export function useContactTimeline(
     setIsLoading(true);
     apiGetContactTimeline(contactType, contactId, buildParams(null), { signal: controller.signal })
       .then((res) => {
+        if (controller.signal.aborted) return;
         if (seq !== requestSeqRef.current || filterKeyRef.current !== keyAtStart) return;
         setContact(res.contact);
         setItems(res.items);
@@ -130,14 +149,18 @@ export function useContactTimeline(
       });
     return () => {
       controller.abort();
+      moreAbortRef.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contactType, contactId, categoriesKey, dateFrom, dateTo, reloadTick]);
+  }, [contactType, contactId, categoriesKey, dateFrom, dateTo, reloadTick, authKey]);
 
   const loadMore = useCallback(async () => {
-    if (!contactId || !nextCursor || isLoadingMore) return;
+    if (!authenticated || !contactId || !nextCursor || isLoadingMore) return;
     const keyAtStart = filterKeyRef.current;
     const seq = requestSeqRef.current;
+    moreAbortRef.current?.abort();
+    const controller = new AbortController();
+    moreAbortRef.current = controller;
     setIsLoadingMore(true);
     setError(null);
     try {
@@ -145,7 +168,9 @@ export function useContactTimeline(
         contactType,
         contactId,
         buildParams(nextCursor),
+        { signal: controller.signal },
       );
+      if (controller.signal.aborted) return;
       if (seq !== requestSeqRef.current || filterKeyRef.current !== keyAtStart) return;
       setItems((prev) => {
         const seen = new Set(prev.map((it) => it.event_id));
@@ -162,14 +187,20 @@ export function useContactTimeline(
       setHasMore(!!res.has_more);
       setNextCursor(res.next_cursor || null);
     } catch (err) {
+      if (controller.signal.aborted) return;
       if (seq !== requestSeqRef.current || filterKeyRef.current !== keyAtStart) return;
       setError(errorMessage(err, 'Failed to load more timeline events.'));
     } finally {
-      if (seq === requestSeqRef.current && filterKeyRef.current === keyAtStart) {
+      if (moreAbortRef.current === controller) {
+        moreAbortRef.current = null;
+      }
+      if (!controller.signal.aborted
+        && seq === requestSeqRef.current
+        && filterKeyRef.current === keyAtStart) {
         setIsLoadingMore(false);
       }
     }
-  }, [buildParams, contactId, contactType, isLoadingMore, nextCursor]);
+  }, [authenticated, buildParams, contactId, contactType, isLoadingMore, nextCursor]);
 
   const toggleCategory = useCallback((category: string) => {
     setSelectedCategories((prev) => {
