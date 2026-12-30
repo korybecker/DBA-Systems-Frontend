@@ -37,6 +37,11 @@ const apiMocks = vi.hoisted(() => {
     apiAssignDealResponsibility: vi.fn(),
     apiAddDealCollaborator: vi.fn(),
     apiRemoveDealCollaborator: vi.fn(),
+    apiGetDealMarketingOverview: vi.fn(),
+    apiUpdateBuyerDistribution: vi.fn(),
+    apiTriggerBlast: vi.fn(),
+    apiApproveBlast: vi.fn(),
+    apiCancelBlast: vi.fn(),
   };
 });
 
@@ -151,6 +156,13 @@ describe('DealWorkflowPanel (Phase 5D.2)', () => {
     apiMocks.apiGetDealWorkflowEligibleOperators.mockResolvedValue({ items: [] });
     apiMocks.apiGetInactiveDealResponsibilities.mockResolvedValue({ items: [] });
     apiMocks.apiGetDealWorkflow.mockResolvedValue(WORKFLOW);
+    apiMocks.apiGetDealMarketingOverview.mockResolvedValue({
+      lead_id: 'lead-1',
+      distribution: null,
+      blast: null,
+      preview: null,
+      permissions: { can_prepare: false, can_approve: false, can_view: false },
+    });
   });
 
   it('shows release blockers and lacks release action until evidence is verified', async () => {

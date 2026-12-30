@@ -12,6 +12,7 @@ import { authState } from '../../lib/auth';
 import { formatDateTime } from '../../lib/format';
 import { useDealWorkflow } from '../../hooks/useDealWorkflow';
 import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
+import { DealMarketingPanel } from './DealMarketingPanel';
 import {
   Alert,
   Badge,
@@ -528,6 +529,8 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
         <div class="text-xs text-base-content/60" data-testid="deal-workflow-ownership">
           Acquisition opportunity owner: {workflow.acquisition_owner_operator_id || 'Unassigned'} · Relationship ownership: {workflow.relationship_owner_operator_id || 'Unassigned'} (preserved through release and departmental assignment)
         </div>
+
+        <DealMarketingPanel leadId={workflow.lead_id} onChanged={onChanged} />
       </CardBody>
     </Card>
   );

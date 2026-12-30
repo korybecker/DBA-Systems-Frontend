@@ -53,6 +53,17 @@ export interface OperatorProfile {
   can_send_draft_offers?: boolean;
   /** Explicit employee capability to dispatch official offer envelopes. */
   can_send_official_offers?: boolean;
+  /** Phase 5D independently grantable departmental capabilities. */
+  can_manage_dispositions?: boolean;
+  can_prepare_buyer_marketing?: boolean;
+  can_approve_buyer_marketing?: boolean;
+  can_dispatch_assignment_agreements?: boolean;
+  can_execute_assignment?: boolean;
+  can_coordinate_transactions?: boolean;
+  can_close_transactions?: boolean;
+  can_view_deal_financials?: boolean;
+  can_manage_deal_financials?: boolean;
+  can_manage_deal_corrections?: boolean;
   /** Tenant-isolated read-only demo organization: sample data only,
    *  calling/texting/emailing disabled (mirrors core.deps.require_not_demo). */
   is_demo?: boolean;

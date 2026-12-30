@@ -1039,6 +1039,14 @@ export interface BlastApprovalPreview {
   preview_hash: string | null;
   distribution: BuyerDistribution | null;
   available_documents: BuyerAvailableDocument[];
+  marketing_readiness?: {
+    ready: boolean;
+    blockers?: Array<{ code: string; message?: string }>;
+    [key: string]: unknown;
+  } | null;
+  marketing_blockers?: Array<{ code: string; message?: string }>;
+  approval_invalidated?: boolean;
+  approval_invalidated_reason?: string | null;
 }
 
 export interface TrashEvent {

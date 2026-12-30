@@ -13,6 +13,7 @@ import type {
   BlastApprovalPreview,
   BlastHistoryResponse,
   BlastResponse,
+  BlastStatus,
   Buyer,
   BuyerBuyBox,
   BuyerBuyBoxHistoryEntry,
@@ -3899,6 +3900,51 @@ export async function apiQualifyBuyerFromLead(leadId: string): Promise<Buyer> {
     `/api/buyers/from-lead/${encodeURIComponent(leadId)}`,
     {},
     'Failed to qualify buyer.',
+  );
+}
+
+export interface DealMarketingPermissions {
+  can_prepare: boolean;
+  can_approve: boolean;
+  can_view: boolean;
+  is_disposition_owner?: boolean;
+  is_disposition_collaborator?: boolean;
+  is_manager_in_scope?: boolean;
+}
+
+export interface DealMarketingOverview {
+  lead_id: string;
+  distribution: BuyerDistribution | null;
+  blast: {
+    id: string;
+    lead_id: string | null;
+    status: BlastStatus;
+    recipient_count: number;
+    sent_count: number;
+    failed_count?: number;
+    suppressed_count?: number;
+    error: string | null;
+    created_at: string;
+    started_at: string | null;
+    completed_at: string | null;
+    approved_by?: string | null;
+    approved_at?: string | null;
+    distribution_id?: string | null;
+  } | null;
+  preview: BlastApprovalPreview | null;
+  permissions: DealMarketingPermissions;
+}
+
+/**
+ * Phase 5D.3 deal-scoped buyer-marketing overview: distribution, latest blast,
+ * preview/readiness blockers, and the caller's marketing permissions.
+ * GET /api/buyers/marketing/{leadId}/overview
+ */
+export async function apiGetDealMarketingOverview(
+  leadId: string,
+): Promise<DealMarketingOverview> {
+  return get<DealMarketingOverview>(
+    `/api/buyers/marketing/${encodeURIComponent(leadId)}/overview`,
   );
 }
 
