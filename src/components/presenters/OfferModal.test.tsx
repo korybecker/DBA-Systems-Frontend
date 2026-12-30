@@ -21,6 +21,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 
 import { OfferModal } from './OfferModal';
+import { authState } from '../../lib/auth';
 
 // ── msw: intercept the preview endpoint, resolve on demand ─────────────────
 
@@ -53,6 +54,13 @@ beforeEach(() => {
   capturedBody = null;
   capturedSend = null;
   resolvePreview = null;
+  // OfferModal tests exercise offer dispatch as an authorized admin session.
+  authState.value = {
+    isAuthenticated: true,
+    token: 'test',
+    username: 'admin',
+    profile: { id: 'admin-1', role: 'admin', username: 'admin' } as any,
+  };
   // jsdom does not implement object URLs; hand them to the viewer WITHOUT
   // replacing the URL constructor (msw's interceptor resolves relative
   // request URLs with `new URL(...)`).
