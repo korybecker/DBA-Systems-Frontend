@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import type { Lead, Agent, Buyer } from '../../lib/types';
+import type { Lead, Agent, Buyer, EligibleHandoffRecipient } from '../../lib/types';
 import type { OrgOperator } from '../../api/client';
 import { useSearchOptions, type UseSearchOptionsResult } from '../../hooks/useSearchOptions';
 import { nextOccurrence, type RecurrenceConfig } from '../../lib/recurrence';
@@ -37,6 +37,20 @@ export interface AddEventModalProps {
   assignees?: OrgOperator[];
   /** Default assignee for new events (the current operator). */
   defaultAssigneeId?: string | null;
+  /** Phase 5C: eligible recipients for a contextual opportunity handoff. */
+  handoffRecipients?: EligibleHandoffRecipient[];
+  /**
+   * Phase 5C: create an appointment + handoff atomically (the handoff
+   * creation path books the new appointment assigned to the sender while
+   * pending). When provided, a lead appointment may request a handoff.
+   */
+  onHandoffSubmit?: (
+    leadId: string,
+    eventTime: string,
+    appointmentNotes: string,
+    toOperatorId: string,
+    requestNote: string,
+  ) => Promise<boolean>;
   onClose: () => void;
   onSubmit: (
     leadId: string | null,
@@ -162,6 +176,9 @@ export function AddEventModal(props: AddEventModalProps) {
   const [recurrence, setRecurrence] = useState<RecurrenceConfig>({ weekdays: [], times: {}, until: null });
   const [assigneeId, setAssigneeId] = useState<string>(defaultAssigneeId ?? '');
   const [purpose, setPurpose] = useState<'follow_up' | 'appointment' | 'callback'>('follow_up');
+  const [requestHandoff, setRequestHandoff] = useState(false);
+  const [handoffTargetId, setHandoffTargetId] = useState('');
+  const [handoffNote, setHandoffNote] = useState('');
 
   const leadSearch = useSearchOptions<Lead>(
     (q) => searchLeads(q),
@@ -188,6 +205,9 @@ export function AddEventModal(props: AddEventModalProps) {
       setRecurrence({ weekdays: [], times: {}, until: null });
       setAssigneeId(defaultAssigneeId ?? '');
       setPurpose('follow_up');
+      setRequestHandoff(false);
+      setHandoffTargetId('');
+      setHandoffNote('');
       leadSearch.reset();
       agentSearch.reset();
       buyerSearch.reset();
@@ -241,6 +261,25 @@ export function AddEventModal(props: AddEventModalProps) {
       return;
     }
 
+    const canRequestHandoff = Boolean(
+      props.onHandoffSubmit
+      && ownerType === 'lead'
+      && purpose === 'appointment'
+      && !isRecurring
+      && selectedLead
+      && (props.handoffRecipients?.length || 0) > 0,
+    );
+    if (canRequestHandoff && requestHandoff) {
+      if (!handoffTargetId) {
+        setSubmitError('Select an eligible recipient for the handoff.');
+        return;
+      }
+      if (!notes.trim()) {
+        setSubmitError('Add notes to describe the appointment and handoff context.');
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     const ownerArgs: [
       string | null, string | null, string | null, string, string,
@@ -256,9 +295,17 @@ export function AddEventModal(props: AddEventModalProps) {
     ];
     // Preserve the legacy seven-argument call shape for follow-ups (default)
     // while explicitly passing appointment/callback categories.
-    const ok = purpose === 'follow_up'
-      ? await onSubmit(...ownerArgs)
-      : await onSubmit(...ownerArgs, purpose);
+    const ok = canRequestHandoff && requestHandoff && props.onHandoffSubmit
+      ? await props.onHandoffSubmit(
+          selectedLead!.id,
+          eventTimeValue,
+          notes.trim(),
+          handoffTargetId,
+          handoffNote.trim(),
+        )
+      : purpose === 'follow_up'
+        ? await onSubmit(...ownerArgs)
+        : await onSubmit(...ownerArgs, purpose);
     setIsSubmitting(false);
     if (!ok) {
       setSubmitError('Failed to add the event. Please try again.');
@@ -318,6 +365,57 @@ export function AddEventModal(props: AddEventModalProps) {
             <option value="callback">Callback</option>
           </SelectInput>
         </FormField>
+
+        {/* Phase 5C: contextual acquisition handoff initiated while booking a
+            property appointment. Pending handoff does not transfer
+            responsibility; it is created atomically with the appointment. */}
+        {props.onHandoffSubmit && ownerType === 'lead' && purpose === 'appointment' && !isRecurring && (
+          <div class="rounded-box border border-base-300 p-3 space-y-2">
+            <label class="label cursor-pointer justify-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                class="checkbox checkbox-sm"
+                checked={requestHandoff}
+                disabled={!selectedLead}
+                data-testid="add-event-request-handoff"
+                onChange={(e: any) => {
+                  setRequestHandoff(e.currentTarget.checked);
+                  if (!e.currentTarget.checked) {
+                    setHandoffTargetId('');
+                    setHandoffNote('');
+                  }
+                }}
+              />
+              <span>Request opportunity handoff with this appointment</span>
+            </label>
+            {requestHandoff && selectedLead && (
+              <>
+                <SelectInput
+                  value={handoffTargetId}
+                  data-testid="add-event-handoff-recipient"
+                  onChange={(e: any) => setHandoffTargetId(e.currentTarget.value)}
+                >
+                  <option value="">Select recipient…</option>
+                  {(props.handoffRecipients || []).map((r) => (
+                    <option key={r.operator_id} value={r.operator_id}>
+                      {r.name}{r.recommended ? ' (Full-Cycle)' : ''}
+                    </option>
+                  ))}
+                </SelectInput>
+                <TextInput
+                  type="text"
+                  value={handoffNote}
+                  placeholder="Handoff note (optional)"
+                  data-testid="add-event-handoff-note"
+                  onInput={(e: any) => setHandoffNote(e.currentTarget.value)}
+                />
+                <p class="text-xs text-base-content/60">
+                  You remain accountable until the recipient accepts. The appointment is booked under your responsibility while the handoff is pending.
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
         <Toggle
           label="Recurring event"

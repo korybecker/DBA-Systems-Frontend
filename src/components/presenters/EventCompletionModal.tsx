@@ -19,12 +19,15 @@ export interface EventCompletionModalProps {
   defaultConductorId?: string | null;
   saving: boolean;
   error: string | null;
+  /** Phase 5C: offer contextual handoff initiation after a completed lead appointment. */
+  allowHandoffAfterComplete?: boolean;
   onClose: () => void;
   onConfirm: (payload: {
     notes: string;
     conducted_by_operator_id: string | null;
     completion_evidence_type: string | null;
     completion_evidence_id: string | null;
+    open_handoff_after?: boolean;
   }) => void;
 }
 
@@ -34,6 +37,7 @@ export function EventCompletionModal(props: EventCompletionModalProps) {
   const [conductorId, setConductorId] = useState('');
   const [evidenceType, setEvidenceType] = useState('');
   const [evidenceId, setEvidenceId] = useState('');
+  const [openHandoffAfter, setOpenHandoffAfter] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -42,6 +46,7 @@ export function EventCompletionModal(props: EventCompletionModalProps) {
     setConductorId(item.conducted_by_operator_id || item.assigned_operator_id || props.defaultConductorId || '');
     setEvidenceType(item.completion_evidence_type || '');
     setEvidenceId(item.completion_evidence_id || '');
+    setOpenHandoffAfter(false);
     setLocalError(null);
   }, [item?.id, status, props.defaultConductorId]);
 
@@ -64,6 +69,7 @@ export function EventCompletionModal(props: EventCompletionModalProps) {
       conducted_by_operator_id: conductorId || null,
       completion_evidence_type: evidenceType.trim() || null,
       completion_evidence_id: evidenceId.trim() || null,
+      open_handoff_after: openHandoffAfter,
     });
   };
 
@@ -121,6 +127,18 @@ export function EventCompletionModal(props: EventCompletionModalProps) {
             <TextInput value={evidenceId} onInput={(e: any) => setEvidenceId(e.currentTarget.value)} placeholder="ID or reference" />
           </FormField>
         </div>
+        {status === 'Completed' && props.allowHandoffAfterComplete && item.lead_id && (
+          <label class="label cursor-pointer justify-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              class="checkbox checkbox-sm"
+              checked={openHandoffAfter}
+              data-testid="event-completion-open-handoff"
+              onChange={(e: any) => setOpenHandoffAfter(e.currentTarget.checked)}
+            />
+            <span>After saving, open this property's opportunity handoff form</span>
+          </label>
+        )}
         {(localError || props.error) && <Alert variant="error">{localError || props.error}</Alert>}
       </div>
     </Modal>
