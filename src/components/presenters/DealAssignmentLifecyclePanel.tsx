@@ -74,6 +74,8 @@ export function DealAssignmentLifecyclePanel({ dealId, onChanged }: DealAssignme
   const [releaseBuyer, setReleaseBuyer] = useState(true);
   const [acknowledgeExecuted, setAcknowledgeExecuted] = useState(false);
   const [templateName, setTemplateName] = useState('Company Assignment Agreement');
+  const [templateSignatoryName, setTemplateSignatoryName] = useState('');
+  const [templateSignatoryEmail, setTemplateSignatoryEmail] = useState('');
   const [templateHtml, setTemplateHtml] = useState('');
 
   if (!dealId || ad.disabled) return null;
@@ -307,6 +309,12 @@ export function DealAssignmentLifecyclePanel({ dealId, onChanged }: DealAssignme
                 <div class="text-xs text-base-content/60">
                   Version {overview.template.version} · approved {overview.template.approved_at ? formatDateTime(overview.template.approved_at) : '—'}
                 </div>
+                {overview.template.signatory_name && (
+                  <div class="text-xs text-base-content/60">
+                    Authorized signatory: {overview.template.signatory_name}
+                    {overview.template.signatory_email ? ` (${overview.template.signatory_email})` : ''}
+                  </div>
+                )}
               </div>
             ) : (
               <div data-testid="assignment-missing-template">
@@ -321,15 +329,33 @@ export function DealAssignmentLifecyclePanel({ dealId, onChanged }: DealAssignme
                   <TextInput class="input-sm" value={templateName}
                     onInput={(e) => setTemplateName((e.currentTarget as HTMLInputElement).value)} />
                 </FormField>
-                <FormField label="Template HTML (use placeholders like {{property_address}}, {{buyer_name}}, {{acquisition_price}}, {{buyer_assignment_price}})">
+                <FormField label="Authorized company signatory name">
+                  <TextInput class="input-sm" value={templateSignatoryName}
+                    data-testid="assignment-template-signatory-name"
+                    onInput={(e) => setTemplateSignatoryName((e.currentTarget as HTMLInputElement).value)} />
+                </FormField>
+                <FormField label="Authorized company signatory email">
+                  <TextInput type="email" class="input-sm" value={templateSignatoryEmail}
+                    data-testid="assignment-template-signatory-email"
+                    onInput={(e) => setTemplateSignatoryEmail((e.currentTarget as HTMLInputElement).value)} />
+                </FormField>
+                <FormField label="Template HTML (include {{signature, r1}} for the buyer/assignee and {{signature, r2}} for the company assignor; placeholders include {{property_address}}, {{buyer_name}}, {{assignor_name}}, {{acquisition_price}}, {{buyer_assignment_price}})">
                   <textarea class="textarea textarea-bordered textarea-sm min-h-20" value={templateHtml}
                     onInput={(e) => setTemplateHtml((e.currentTarget as HTMLTextAreaElement).value)} />
                 </FormField>
                 <Button
                   size="sm" outline
-                  disabled={Boolean(ad.busyAction) || templateName.trim().length < 2 || templateHtml.trim().length < 4}
+                  disabled={Boolean(ad.busyAction) || templateName.trim().length < 2
+                    || templateSignatoryName.trim().length < 2
+                    || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(templateSignatoryEmail.trim())
+                    || templateHtml.trim().length < 4}
                   data-testid="assignment-template-register"
-                  onClick={() => void ad.registerTemplate({ name: templateName.trim(), html_content: templateHtml })}
+                  onClick={() => void ad.registerTemplate({
+                    name: templateName.trim(),
+                    html_content: templateHtml,
+                    signatory_name: templateSignatoryName.trim(),
+                    signatory_email: templateSignatoryEmail.trim(),
+                  })}
                 >
                   Register approved template
                 </Button>

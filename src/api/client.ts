@@ -7423,6 +7423,8 @@ export interface DealAssignmentTemplate {
   name: string;
   version: number;
   is_active: boolean;
+  signatory_name?: string | null;
+  signatory_email?: string | null;
   approved_by_operator_id: string | null;
   approved_at: string | null;
   notes: string | null;
@@ -7763,6 +7765,8 @@ export async function apiGetDealAssignmentTemplates(): Promise<{
 export async function apiRegisterDealAssignmentTemplate(payload: {
   name: string;
   html_content: string;
+  signatory_name: string;
+  signatory_email: string;
 }): Promise<{ template: DealAssignmentTemplate; active_template: DealAssignmentTemplate; missing_template: boolean }> {
   return postWithProblemDetail(
     '/api/deal-workflow/assignment-templates',

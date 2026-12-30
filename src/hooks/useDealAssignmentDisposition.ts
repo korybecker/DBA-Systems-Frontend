@@ -202,7 +202,7 @@ export function useDealAssignmentDisposition(dealId: string | null, onChanged?: 
   );
 
   const registerTemplate = useCallback(
-    (payload: { name: string; html_content: string }) =>
+    (payload: { name: string; html_content: string; signatory_name: string; signatory_email: string }) =>
       runAction(
         'template',
         () => apiRegisterDealAssignmentTemplate(payload),
