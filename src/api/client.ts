@@ -1,11 +1,11 @@
-﻿/**
+/**
  * frontend/src/api/client.ts
  *
  * Typed API client functions for the DBA System backend.
  * Every function injects the JWT auth token from localStorage.
  *
  * This module is the SINGLE source of truth for all backend communication.
- * Components and hooks must never call fetch() directly â€” add a function here.
+ * Components and hooks must never call fetch() directly — add a function here.
  */
 
 import type {
@@ -111,7 +111,7 @@ export const NO_ANSWER_LIST_ID = 'prospect-no-answer-list';
 /** Facebook inbound-lead queue (speed-to-lead default drop point). */
 export const FACEBOOK_LIST_ID = 'prospect-facebook-list';
 
-/** Buyer dialer queues (migration 073) â€” mirror backend db/system_lists.py. */
+/** Buyer dialer queues (migration 073) — mirror backend db/system_lists.py. */
 export const BUYER_ACTIVE_DEALS_LIST_ID = 'buyer-active-deals-list';
 export const BUYER_NURTURE_LIST_ID = 'buyer-nurture-list';
 export const BUYER_NO_ANSWER_LIST_ID = 'buyer-no-answer-list';
@@ -160,7 +160,7 @@ export const PROSPECT_TEXTED_BACK_LIST_ID = 'prospect-texted-back-list';
 
 /**
  * Monotonic No-Answer attempt cap. The agent dialer hides the No Answer action
- * once no_answer_count reaches this â€” forcing a follow-up (Nurture), Call
+ * once no_answer_count reaches this — forcing a follow-up (Nurture), Call
  * Again, or a trash so the redial queue always terminates. Mirrors backend
  * agents/service.py AGENT_NO_ANSWER_COUNT_CAP.
  */
@@ -239,9 +239,9 @@ async function handleVoidResponse(res: Response): Promise<void> {
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// REQUEST HELPERS â€” standardized auth + error handling for every endpoint
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// REQUEST HELPERS — standardized auth + error handling for every endpoint
+// ─────────────────────────────────────────────────────────────────────────────
 
 /** GET that parses a JSON response. */
 async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise<T> {
@@ -322,7 +322,7 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
  * PATCH that preserves the backend's RFC 7807 detail message on failure.
  * Consolidation target for the problem-detail-preserving copies in
  * apiImportLeads / apiCreateEmployee / apiUpdateEmployee / apiCreateAgent /
- * postOffer (known drift) â€” new endpoints use this instead of a new copy.
+ * postOffer (known drift) — new endpoints use this instead of a new copy.
  */
 async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
   const response = await fetch(`${BASE_URL}${path}`, {
@@ -386,7 +386,7 @@ function toQuery(params: Record<string, string | number | boolean | null | undef
 
 /**
  * Normalize a list response that may be a bare array OR an `{ items }`
- * envelope (Â§10 trap). The backend is migrating the five deviating list
+ * envelope (§10 trap). The backend is migrating the five deviating list
  * endpoints to the pagination envelope; shipping this tolerance FIRST means
  * the views keep working with the current bare arrays AND the future
  * envelope, so this half can land before the backend change. Callers keep
@@ -398,9 +398,9 @@ export function unwrapItems<T>(d: unknown): T[] {
   return Array.isArray(items) ? (items as T[]) : [];
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// AUTH â€” login + profile hydration (delegated from lib/auth.ts)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// AUTH — login + profile hydration (delegated from lib/auth.ts)
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Exchange credentials for a JWT. POST /api/auth/login.
@@ -451,9 +451,9 @@ export async function apiGetOrgOperators(): Promise<OrgOperator[]> {
   return get<OrgOperator[]>('/api/auth/operators');
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // LEADS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Fetch a single lead by ID.
@@ -584,7 +584,7 @@ export async function apiRecordVerbalOffer(leadId: string): Promise<Lead> {
 /**
  * Reassign a lead to the "No Answer" list.
  * PATCH /api/leads/{leadId} with { list_id: string }
- * The kanban_stage is NOT changed â€” remains as Prospect.
+ * The kanban_stage is NOT changed — remains as Prospect.
  */
 export async function apiAssignToNoAnswerList(leadId: string, listId: string): Promise<Lead> {
   return patch<Lead>(`/api/leads/${leadId}`, { list_id: listId });
@@ -615,7 +615,7 @@ export interface BulkImportResponse {
   invalid_count?: number;
 }
 
-/** GET /api/leads/import/status â€” reconciles a timed-out import. */
+/** GET /api/leads/import/status — reconciles a timed-out import. */
 export interface BulkImportStatusResponse {
   status: 'completed' | 'pending';
   request_id: string;
@@ -664,9 +664,9 @@ export async function apiGetImportStatus(requestId: string): Promise<BulkImportS
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // CAMPAIGN LISTS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface CampaignList {
   id: string;
@@ -732,9 +732,9 @@ export async function apiDeleteCampaignList(listId: string): Promise<DeleteListR
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // LIST CLAIMING
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface ClaimState {
   list_id: string;
@@ -783,9 +783,9 @@ export async function apiUnclaimList(listId: string): Promise<ClaimState> {
   return postWithProblemDetail<ClaimState>(`/api/lists/${listId}/unclaim`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // ORGANIZATION ONBOARDING (PUBLIC)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface OrgSignupRequest {
   organization_name: string;
@@ -803,7 +803,7 @@ export interface OrgSignupResponse {
 }
 
 /**
- * Register a new organization (public â€” no auth token required).
+ * Register a new organization (public — no auth token required).
  * POST /api/organizations/signup
  */
 export async function apiSignupOrganization(body: OrgSignupRequest): Promise<OrgSignupResponse> {
@@ -818,9 +818,9 @@ export async function apiSignupOrganization(body: OrgSignupRequest): Promise<Org
   return response.json() as Promise<OrgSignupResponse>;
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // ADMIN TEAM MANAGEMENT
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 // Mirrors the backend operators_role_check CHECK constraint (migration 013)
 // and the OperatorRole union in lib/auth.ts.
@@ -1022,7 +1022,7 @@ export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpd
   return response.json() as Promise<TeamEmployee>;
 }
 
-/** Organization telephony settings (ADMIN only) â€” mirrors OrgSettingsResponse. */
+/** Organization telephony settings (ADMIN only) — mirrors OrgSettingsResponse. */
 export interface OrgSettings {
   /** Twilio call recording is a recording-only switch; calling is unaffected. */
   call_recordings_enabled: boolean;
@@ -1044,7 +1044,7 @@ export interface OrgSettings {
   offline_forward_number: string;
 }
 
-/** Partial PATCH body â€” omitted fields are left unchanged server-side. */
+/** Partial PATCH body — omitted fields are left unchanged server-side. */
 export type OrgSettingsUpdate = Partial<OrgSettings>;
 
 /**
@@ -1068,13 +1068,13 @@ export async function apiUpdateOrgSettings(payload: OrgSettingsUpdate): Promise<
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// API KEYS (per-operator, Settings â†’ API Keys)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// API KEYS (per-operator, Settings → API Keys)
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * List view of an operator API key. The raw secret and its hash are never
- * returned by the API â€” only the display prefix and lifecycle timestamps.
+ * returned by the API — only the display prefix and lifecycle timestamps.
  */
 export interface ApiKeySummary {
   id: string;
@@ -1086,7 +1086,7 @@ export interface ApiKeySummary {
 }
 
 /**
- * Response of POST /api/api-keys â€” the ONLY payload that ever carries the
+ * Response of POST /api/api-keys — the ONLY payload that ever carries the
  * raw key. The UI must show it once and discard it.
  */
 export interface ApiKeyCreateResponse extends ApiKeySummary {
@@ -1098,13 +1098,13 @@ export interface ApiKeyCreateResponse extends ApiKeySummary {
  * GET /api/api-keys
  */
 export async function apiListApiKeys(): Promise<ApiKeySummary[]> {
-  // Bare array or {items} wrapper are both tolerated (Â§10 envelope tolerance).
+  // Bare array or {items} wrapper are both tolerated (§10 envelope tolerance).
   return unwrapItems<ApiKeySummary>(await get('/api/api-keys'));
 }
 
 /**
  * Create a new ingest-scoped API key. The response carries the raw key
- * exactly once â€” callers must not persist it beyond the show-once modal.
+ * exactly once — callers must not persist it beyond the show-once modal.
  * POST /api/api-keys
  */
 export async function apiCreateApiKey(name: string): Promise<ApiKeyCreateResponse> {
@@ -1119,9 +1119,9 @@ export async function apiRevokeApiKey(keyId: string): Promise<void> {
   return del(`/api/api-keys/${keyId}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // AGENTS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface AgentListResponse {
   items: Agent[];
@@ -1210,7 +1210,7 @@ export async function apiBulkUpdateAgentOwner(
   );
 }
 
-// â”€â”€ Phase 1 relationship lifecycle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 1 relationship lifecycle ─────────────────────────────────────────
 
 export interface RelationshipConfigResponse {
   relationships: {
@@ -1301,7 +1301,7 @@ export async function apiRecordBuyerMeaningfulInteraction(
   );
 }
 
-// â”€â”€ Phase 1 durable campaign memberships â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 1 durable campaign memberships ──────────────────────────────────
 
 export async function apiGetDurableCampaigns(
   entityType: 'agent' | 'buyer' | 'lead',
@@ -1341,7 +1341,7 @@ export async function apiRemoveCampaignMembership(
   );
 }
 
-// â”€â”€ Phase 1 seller-prospect assignment â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 1 seller-prospect assignment ────────────────────────────────────
 
 export async function apiUpdateLeadAssignment(
   leadId: string,
@@ -1505,9 +1505,9 @@ export async function apiDeleteAgent(agentId: string): Promise<void> {
   return del(`/api/agents/${agentId}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // EVENTS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface EventRecord {
   id: string;
@@ -1517,7 +1517,7 @@ export interface EventRecord {
   buyer_id?: string | null;
   event_time: string;
   notes: string;
-  // Optional at the boundary: older payloads may omit it â€” treat missing as 'Pending'.
+  // Optional at the boundary: older payloads may omit it — treat missing as 'Pending'.
   status?: EventStatus;
   created_at?: string;
   // Attribution + assignee (migration 086). `operator_id` is the creator's
@@ -1608,7 +1608,7 @@ export async function apiGetEventsByDate(date: string): Promise<{ items: EventRe
 
 /**
  * Fetch events for an agent. The backend may return a bare array or an
- * { items } wrapper; both shapes are normalized to an array here (Â§10).
+ * { items } wrapper; both shapes are normalized to an array here (§10).
  * GET /api/events?agent_id=...
  */
 export async function apiGetAgentEvents(agentId: string): Promise<{ items?: EventRecord[] } | EventRecord[]> {
@@ -1695,9 +1695,9 @@ export async function apiDeleteEvent(eventId: string): Promise<void> {
   return del(`/api/events/${eventId}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // MARKETS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Fetch all markets for the Market Search Engine.
@@ -1740,9 +1740,9 @@ export async function apiDeleteMarket(marketId: string): Promise<void> {
   return del(`/api/markets/${marketId}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // COMMUNICATIONS / DRIP / LOI
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface EmailLink {
   template_key: string;
@@ -1778,9 +1778,9 @@ export async function apiGenerateLoi(body: Record<string, unknown>): Promise<{ p
   return post<{ pdf_url: string }>('/api/loi/generate', body);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // DASHBOARD
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface TimeBucket {
   count: number;
@@ -1810,9 +1810,9 @@ export async function apiGetDashboardMetrics(): Promise<MetricsResponse> {
   return get<MetricsResponse>('/api/dashboard/metrics');
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // TWILIO VOICE
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface CallLog {
   id: string;
@@ -1850,7 +1850,7 @@ export async function apiGetTwilioToken(): Promise<{ token: string; expires_in?:
 }
 
 
-/** POST /api/twilio/mock-call â€” simulated call bootstrap for dev */
+/** POST /api/twilio/mock-call — simulated call bootstrap for dev */
 export async function apiPostMockCall(
   leadId: string | null,
   agentId: string | null,
@@ -1908,7 +1908,7 @@ export async function apiGetCallbackWorkflowConfig(): Promise<{
 }
 
 /**
- * POST /api/twilio/calls/attribute â€” attribute an answered inbound call to
+ * POST /api/twilio/calls/attribute — attribute an answered inbound call to
  * the operator who accepted it. Inbound call_logs rows are created without
  * an operator (the webhook cannot know who will answer), so the accepting
  * operator's browser tags the call right after accept. Idempotent: the first
@@ -1967,13 +1967,13 @@ export async function apiGetCallLogs(params: {
 
 /**
  * Phase 2B centralized Calls workspace.
- * GET /api/calls â€” server-side paginated organization-scoped call history.
+ * GET /api/calls — server-side paginated organization-scoped call history.
  */
 export async function apiListCalls(params: CallsQuery = {}): Promise<CallListResponse> {
   return get<CallListResponse>(`/api/calls${toQuery(params as Record<string, any>)}`);
 }
 
-/** GET /api/calls/needs-callback â€” grouped outstanding callback obligations. */
+/** GET /api/calls/needs-callback — grouped outstanding callback obligations. */
 export async function apiListNeedsCallback(
   params: NeedsCallbackQuery = {},
 ): Promise<NeedsCallbackResponse> {
@@ -1982,11 +1982,11 @@ export async function apiListNeedsCallback(
   );
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 // POST-CALL OUTCOMES (Phase 2D)
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
-/** GET /api/post-call/context â€” contact, relationship, callback, outcome permissions. */
+/** GET /api/post-call/context — contact, relationship, callback, outcome permissions. */
 export async function apiGetPostCallContext(params: {
   callId?: string | null;
   callSid?: string | null;
@@ -1996,14 +1996,14 @@ export async function apiGetPostCallContext(params: {
   );
 }
 
-/** GET /api/post-call/outstanding â€” required outcomes still awaiting classification. */
+/** GET /api/post-call/outstanding — required outcomes still awaiting classification. */
 export async function apiGetOutstandingOutcomes(limit = 25): Promise<OutstandingOutcomesResponse> {
   return get<OutstandingOutcomesResponse>(
     `/api/post-call/outstanding${toQuery({ limit })}`,
   );
 }
 
-/** POST /api/post-call/outcomes â€” coordinated transactional post-call submission. */
+/** POST /api/post-call/outcomes — coordinated transactional post-call submission. */
 export async function apiSubmitPostCallOutcome(
   payload: PostCallOutcomeSubmitPayload,
   submissionId: string,
@@ -2015,7 +2015,7 @@ export async function apiSubmitPostCallOutcome(
   );
 }
 
-/** POST /api/post-call/calls/{call_id}/correction â€” audited outcome correction. */
+/** POST /api/post-call/calls/{call_id}/correction — audited outcome correction. */
 export async function apiCorrectPostCallOutcome(
   callId: string,
   payload: {
@@ -2037,34 +2037,34 @@ export async function apiCorrectPostCallOutcome(
   );
 }
 
-/** GET /api/calls/{call_id} â€” call details, contact context, notes, history. */
+/** GET /api/calls/{call_id} — call details, contact context, notes, history. */
 export async function apiGetCallDetail(callId: string): Promise<CallDetail> {
   return get<CallDetail>(`/api/calls/${encodeURIComponent(callId)}`);
 }
 
-/** GET /api/calls/obligations/{id} â€” grouped callback details (read-only). */
+/** GET /api/calls/obligations/{id} — grouped callback details (read-only). */
 export async function apiGetCallObligation(obligationId: string): Promise<ObligationDetail> {
   return get<ObligationDetail>(
     `/api/calls/obligations/${encodeURIComponent(obligationId)}`,
   );
 }
 
-/** GET /api/callbacks â€” Phase 2C actionable callback workspace list. */
+/** GET /api/callbacks — Phase 2C actionable callback workspace list. */
 export async function apiListCallbacks(params: CallbackQuery = {}): Promise<CallbackListResponse> {
   return getNoStore<CallbackListResponse>(`/api/callbacks${toQuery(params as Record<string, any>)}`);
 }
 
-/** GET /api/callbacks/summary â€” Calls navigation badge and work-pipeline counts. */
+/** GET /api/callbacks/summary — Calls navigation badge and work-pipeline counts. */
 export async function apiGetCallbackSummary(): Promise<CallbackSummary> {
   return getNoStore<CallbackSummary>('/api/callbacks/summary');
 }
 
-/** GET /api/callbacks/{id} â€” actionable callback detail incl. timeline candidates. */
+/** GET /api/callbacks/{id} — actionable callback detail incl. timeline candidates. */
 export async function apiGetCallbackDetail(obligationId: string): Promise<CallbackDetailResponse> {
   return getNoStore<CallbackDetailResponse>(`/api/callbacks/${encodeURIComponent(obligationId)}`);
 }
 
-/** GET /api/callbacks/{id}/timeline â€” sources, audit events, notes, merges. */
+/** GET /api/callbacks/{id}/timeline — sources, audit events, notes, merges. */
 export async function apiGetCallbackTimeline(obligationId: string): Promise<CallbackTimelineResponse> {
   return getNoStore<CallbackTimelineResponse>(
     `/api/callbacks/${encodeURIComponent(obligationId)}/timeline`,
@@ -2320,7 +2320,7 @@ export async function apiFindOpenCallbackMatch(params: {
   return getNoStore(`/api/callbacks/open-match${toQuery(params as Record<string, any>)}`);
 }
 
-/** GET /api/calls/filter-options â€” authorized controls for the Calls page. */
+/** GET /api/calls/filter-options — authorized controls for the Calls page. */
 export async function apiGetCallFilterOptions(): Promise<CallFilterOptions> {
   return get<CallFilterOptions>('/api/calls/filter-options');
 }
@@ -2336,7 +2336,7 @@ export async function apiLookupCaller(phone: string): Promise<CallerDetails> {
 /**
  * Fetch a call recording's audio as an object URL for <audio> playback.
  * GET /api/twilio/recordings/{recordingSid}/audio with the Bearer token in the
- * Authorization header â€” never in the URL query string (P1-6: query-string
+ * Authorization header — never in the URL query string (P1-6: query-string
  * tokens leak into proxy/server access logs and browser history).
  *
  * Returns a blob: object URL. The caller MUST revoke it with
@@ -2398,11 +2398,11 @@ export function apiSetPresenceOnUnload(online: boolean): void {
   }
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// DIALER â€” LIVE COACHING (manager/admin)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// DIALER — LIVE COACHING (manager/admin)
+// ─────────────────────────────────────────────────────────────────────────────
 
-// â”€â”€ Shared power dialer queue (migration 089) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Shared power dialer queue (migration 089) ──────────────────────────────
 
 export type DialerQueueEntityType = 'lead' | 'agent' | 'buyer';
 export type DialerQueueMode = 'shared' | 'mine' | 'owner';
@@ -2563,9 +2563,9 @@ export async function apiJoinCoaching(callId: string, mode: CoachingMode): Promi
   return post<CoachingJoinResponse>('/api/dialer/coaching/join', { call_id: callId, mode });
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // DOCUMENSO OFFERS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface OfferRequest {
   /**
@@ -2576,7 +2576,7 @@ export interface OfferRequest {
   prospect_or_lead_id?: string;
   dialer_source: 'prospects' | 'agents';
   /**
-   * Subject property address â€” required context in manual-entry mode
+   * Subject property address — required context in manual-entry mode
    * (overrides the lead record when both are present).
    */
   property_address?: string;
@@ -2598,17 +2598,17 @@ export interface OfferRequest {
   buyer_pays_agent_fees?: boolean;
   include_included_items?: boolean;
   seller_belongings_days?: number | null;
-  // Creative (seller-financing) terms â€” rendered by the agent creative agreement
+  // Creative (seller-financing) terms — rendered by the agent creative agreement
   creative_deal?: boolean;
   down_payment?: number;
   amortization_period?: number;
   interest_rate?: number;
   balloon?: number;
-  // Novation (flip) terms â€” rendered by the direct-to-seller novation agreement
+  // Novation (flip) terms — rendered by the direct-to-seller novation agreement
   novation_deal?: boolean;
   seller_net?: number;
   flip_days?: number;
-  // Subject-To (existing-financing) terms â€” rendered by the subject-to agreement
+  // Subject-To (existing-financing) terms — rendered by the subject-to agreement
   subto_deal?: boolean;
   cash_to_seller?: number;
   loan_balance?: number;
@@ -2643,7 +2643,7 @@ async function extractOfferError(res: Response, fallback: string): Promise<strin
       return data.errors.map((e: any) => e.message || e).join(', ');
     }
   } catch {
-    // Non-JSON error body â€” fall through to the generic message.
+    // Non-JSON error body — fall through to the generic message.
   }
   return `${fallback} (HTTP ${res.status})`;
 }
@@ -2689,7 +2689,7 @@ export interface PreviewOfferRequest extends OfferRequest {
 }
 
 /**
- * Render a contract PDF in RAM on the server and return it as a blob â€” no
+ * Render a contract PDF in RAM on the server and return it as a blob — no
  * email, no envelope, no DB writes, no lead mutations (zero side effects).
  * POST /api/documenso/preview-offer
  *
@@ -2720,7 +2720,7 @@ export interface OfferTemplateSourceRequest {
 
 export interface OfferTemplateSourceResponse {
   template_key: string;
-  /** Untouched base template source (HTML/Jinja) â€” never a saved override. */
+  /** Untouched base template source (HTML/Jinja) — never a saved override. */
   html_content: string;
 }
 
@@ -2746,9 +2746,9 @@ export async function apiGetOfferTemplateSource(
   return response.json() as Promise<OfferTemplateSourceResponse>;
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // TRASH
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Fetch all trashed leads.
@@ -2820,9 +2820,9 @@ export async function apiPermanentDeleteEvent(eventId: string): Promise<void> {
   return del(`/api/events/${eventId}/permanent`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // BULK TRASH ACTIONS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Shared response for the bulk trash actions (bulk restore / permanent-delete
@@ -2854,13 +2854,13 @@ export const apiBulkRestoreEvents = (ids: string[]) => _bulkAction('/api/events/
 export const apiBulkPermanentDeleteEvents = (ids: string[]) => _bulkAction('/api/events/trash/bulk-permanent-delete', { ids });
 export const apiEmptyEventsTrash = () => _bulkAction('/api/events/trash/empty', {});
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // ANALYTICS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all';
 
-/** GET /api/analytics/activity â€” call/offer/sourcing/scheduling counters. */
+/** GET /api/analytics/activity — call/offer/sourcing/scheduling counters. */
 export interface AnalyticsActivityResponse {
   period: AnalyticsPeriod;
   period_start: string;
@@ -2940,7 +2940,7 @@ export interface AnalyticsAgentFunnelStage {
   transitions_in: number;
 }
 
-/** GET /api/analytics/funnel â€” lead + agent pipeline stage flow and speed. */
+/** GET /api/analytics/funnel — lead + agent pipeline stage flow and speed. */
 export interface AnalyticsFunnelResponse {
   period: AnalyticsPeriod;
   period_start: string;
@@ -2958,7 +2958,7 @@ export interface AnalyticsFunnelResponse {
   };
 }
 
-/** Off-market / inbound seller sources â€” the only population sent offers
+/** Off-market / inbound seller sources — the only population sent offers
  *  without a listing agent. */
 export interface AnalyticsSellerSourceRow {
   lead_source: string;
@@ -3026,7 +3026,7 @@ export interface AnalyticsAgentSourceRow {
   conversion_rate: number;
 }
 
-/** GET /api/analytics/sources â€” source performance split by population. */
+/** GET /api/analytics/sources — source performance split by population. */
 export interface AnalyticsSourcesResponse {
   period: AnalyticsPeriod;
   period_start: string;
@@ -3058,7 +3058,7 @@ export interface AnalyticsOperatorRow {
   contracts_signed: number;
 }
 
-/** GET /api/analytics/operators â€” per-operator leaderboard rows. */
+/** GET /api/analytics/operators — per-operator leaderboard rows. */
 export interface AnalyticsOperatorsResponse {
   operators: AnalyticsOperatorRow[];
 }
@@ -3105,9 +3105,9 @@ export async function apiGetTeamMetrics(days: number = 30): Promise<TeamMetricsR
   return get<TeamMetricsResponse>(`/api/analytics/team?days=${days}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // CALENDAR
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Fetch calendar data for a given year/month.
@@ -3139,12 +3139,12 @@ export async function apiGetCalendar(
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// BILLING (ADMIN only) â€” infrastructure expenses + Twilio usage costs
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// BILLING (ADMIN only) — infrastructure expenses + Twilio usage costs
+// ─────────────────────────────────────────────────────────────────────────────
 
 /** Mirrors VALID_EXPENSE_CADENCES in backend billing/schemas.py and the
- *  expense_items CHECK constraint (migration 009) â€” change all three together. */
+ *  expense_items CHECK constraint (migration 009) — change all three together. */
 export type ExpenseCadence = 'monthly' | 'yearly' | 'one_time';
 
 /** Mirrors VALID_TAX_CATEGORIES (backend billing/schemas.py) and the
@@ -3369,7 +3369,7 @@ function _attachmentFilename(header: string | null, fallback: string): string {
  * GET /api/billing/report?format=csv
  *
  * Fetches with the Bearer token (never in the URL), then triggers a browser
- * download from a blob object URL â€” the same authenticated-blob pattern as
+ * download from a blob object URL — the same authenticated-blob pattern as
  * apiCreateLeadAdCreativeUrl. Returns when the download has been initiated.
  */
 export async function apiDownloadExpenseReport(): Promise<void> {
@@ -3399,9 +3399,9 @@ export async function apiDownloadExpenseReport(): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// DOCUMENTS â€” library registry (Phase 1: read-only registry + timelines)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// DOCUMENTS — library registry (Phase 1: read-only registry + timelines)
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface DocumentRecord {
   id: string;
@@ -3508,7 +3508,7 @@ export async function apiGetDocument(documentId: string): Promise<DocumentTimeli
 /**
  * Fetch a signed contract PDF as a blob: object URL (Gatekeeper download).
  * GET /api/documents/{documentId}/pdf with the Bearer JWT in the Authorization
- * header â€” never in the URL query string (P1-6: query-string tokens leak into
+ * header — never in the URL query string (P1-6: query-string tokens leak into
  * proxy/server access logs and browser history).
  *
  * The backend streams the permanent archived PDF binary directly from R2.
@@ -3558,9 +3558,9 @@ export async function apiPatchContractTemplate(templateKey: string, body: Contra
   return patch<ContractTemplate>(`/api/contract-templates/${encodeURIComponent(templateKey)}`, body);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// REPORTS (email report subscriptions â€” ADMIN only)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// REPORTS (email report subscriptions — ADMIN only)
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * One resolved report subscription (org row shadowed by global default).
@@ -3605,13 +3605,13 @@ export async function apiUpdateReportSetting(
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // BUYERS & BLASTS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Public buyer self-registration from the main website form.
- * POST /api/buyers/signup â€” no auth token (mirrors apiSignupOrganization).
+ * POST /api/buyers/signup — no auth token (mirrors apiSignupOrganization).
  * Throws APIError with the server's RFC 7807 detail on failure (409 dup email).
  */
 export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
@@ -3687,7 +3687,7 @@ export async function apiGetBuyerQualificationHistory(
 
 /**
  * Explicit authorized verification action (proof of funds + qualification).
- * POST /api/buyers/{buyerId}/verify â€” never inferred from vendor data.
+ * POST /api/buyers/{buyerId}/verify — never inferred from vendor data.
  */
 export async function apiVerifyBuyer(
   buyerId: string,
@@ -3700,9 +3700,9 @@ export async function apiVerifyBuyer(
   );
 }
 
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 // STRUCTURED INVESTMENT BUY BOXES (Task 1.2, migration 085)
-// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+// ═════════════════════════════════════════════════════════════════════════════
 
 /** List a buyer's buy boxes. Archived boxes require include_archived=true. */
 export async function apiGetBuyerBuyBoxes(
@@ -3717,7 +3717,7 @@ export async function apiGetBuyerBuyBoxes(
   );
 }
 
-/** Create a buy box (only `name` is required â€” progressive disclosure). */
+/** Create a buy box (only `name` is required — progressive disclosure). */
 export async function apiCreateBuyerBuyBox(
   buyerId: string,
   body: BuyerBuyBoxPayload,
@@ -3822,7 +3822,7 @@ export async function apiGetBuyerMarketAttribution(
 }
 
 /**
- * Fetch one buyer (prospect scope) â€” used by the dialer drawer/refresh paths.
+ * Fetch one buyer (prospect scope) — used by the dialer drawer/refresh paths.
  * GET /api/buyers/{buyerId}
  */
 export async function apiGetBuyer(buyerId: string): Promise<Buyer> {
@@ -3954,7 +3954,7 @@ export async function apiGetDealMarketingOverview(
 }
 
 /**
- * Queue a buyer blast for a lead (ADMIN only). 202 Accepted â€” the blast waits
+ * Queue a buyer blast for a lead (ADMIN only). 202 Accepted — the blast waits
  * in `awaiting_approval`; nothing is emailed until apiApproveBlast.
  * force=true cancels any active blast and queues a fresh one.
  * POST /api/buyers/blasts/{leadId}
@@ -3972,7 +3972,7 @@ export async function apiTriggerBlast(leadId: string, force = false): Promise<Bl
 }
 
 /**
- * Approve a queued buyer blast (ADMIN only). 202 Accepted â€” this is the human
+ * Approve a queued buyer blast (ADMIN only). 202 Accepted — this is the human
  * gate that lets the background task email the recipients. 409 when the blast
  * is no longer awaiting approval, matched zero buyers, buyer-facing pricing is
  * missing, or the supplied preview_hash is stale.
@@ -4042,9 +4042,9 @@ export async function apiCancelBlast(blastId: string): Promise<BlastResponse> {
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // SOURCING (Prospects page "Source Prospects" modal)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Destination vocabulary for a sourcing job. Mirrors the backend
@@ -4163,7 +4163,7 @@ export interface SourcingJobPayload {
 
 /**
  * Registry-filtered adapter preview for the modal. An empty array is a valid
- * answer â€” the modal disables Start Sourcing.
+ * answer — the modal disables Start Sourcing.
  * GET /api/sourcing/adapters
  */
 export async function apiGetSourcingAdapters(params: {
@@ -4252,9 +4252,9 @@ export async function apiDiscardSourcingJob(jobId: string): Promise<void> {
   return del(`/api/sourcing/jobs/${encodeURIComponent(jobId)}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // COMMUNICATIONS / SMS (Messages page + batch texting)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type SmsEntityKind = 'agent' | 'prospect' | 'buyer' | 'unknown';
 
@@ -4314,7 +4314,7 @@ export interface SmsMessage {
   status_updated_at?: string | null;
 }
 
-/** Result of POST /api/sms/media â€” a staged outbound image upload. */
+/** Result of POST /api/sms/media — a staged outbound image upload. */
 export interface SmsMediaUpload {
   id: string;
   content_type: string;
@@ -4347,7 +4347,7 @@ export interface SmsBatchRequest {
   template_key?: string;
   body?: string;
   recipients: SmsBatchRecipient[];
-  /** Campaign lists this batch originates from â€” the backend stamps them as Texted. */
+  /** Campaign lists this batch originates from — the backend stamps them as Texted. */
   list_ids?: string[];
 }
 
@@ -4371,7 +4371,7 @@ export interface SmsUnreadCounts {
 }
 
 /**
- * Campaign template key â€” a stable slug stored on message_logs. Templates are
+ * Campaign template key — a stable slug stored on message_logs. Templates are
  * managed at runtime via /api/sms/templates (see SmsTemplate below), so this is
  * a plain string rather than a closed union. The seven canonical keys live in
  * lib/smsTemplates.ts as the pre-fetch fallback.
@@ -4430,7 +4430,7 @@ export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
 /**
  * Fetch a stored message attachment as a blob: object URL for <img> rendering.
  * GET /api/sms/media/{mediaId} with the Bearer token in the Authorization
- * header â€” never in the URL query string (P1-6: query-string tokens leak into
+ * header — never in the URL query string (P1-6: query-string tokens leak into
  * proxy/server logs and browser history).
  *
  * The caller MUST revoke the returned URL with URL.revokeObjectURL() when the
@@ -4451,7 +4451,7 @@ export async function apiGetSmsMediaBlobUrl(mediaId: string): Promise<string> {
 }
 
 /**
- * Queue a batch text (202 Accepted â€” sends run in the background).
+ * Queue a batch text (202 Accepted — sends run in the background).
  * POST /api/sms/batch  {template_key | body, recipients, list_ids?}
  *
  * `listIds` are the campaign lists the recipients came from; the backend
@@ -4479,9 +4479,9 @@ export async function apiSendSmsBatch(
   return response.json() as Promise<SmsBatchResult>;
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // COMMUNICATION ELIGIBILITY (central suppression / consent / DNC)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 export interface CommunicationEligibilityInput {
   channel: 'email' | 'sms' | 'call';
@@ -4549,7 +4549,7 @@ export interface SmsTemplatePatch {
 
 /**
  * List campaign text templates resolved for the caller's org.
- * GET /api/sms/templates â€” readable by any authenticated operator.
+ * GET /api/sms/templates — readable by any authenticated operator.
  */
 export async function apiGetSmsTemplates(): Promise<SmsTemplate[]> {
   return unwrapItems<SmsTemplate>(await get('/api/sms/templates'));
@@ -4636,7 +4636,7 @@ export async function apiGetSmsMessages(
 }
 
 /**
- * Mark one conversation read for the caller (explicit POST â€” navigation
+ * Mark one conversation read for the caller (explicit POST — navigation
  * alone never marks read).
  * POST /api/sms/conversations/{conversationId}/read
  */
@@ -4646,13 +4646,13 @@ export async function apiMarkSmsConversationRead(conversationId: string): Promis
 
 /**
  * Aggregate unread SMS counts for the nav dot and the rail.
- * GET /api/sms/unread-counts â€” no-store so the badge is never browser-cached.
+ * GET /api/sms/unread-counts — no-store so the badge is never browser-cached.
  */
 export async function apiGetSmsUnreadCounts(): Promise<SmsUnreadCounts> {
   return getNoStore<SmsUnreadCounts>('/api/sms/unread-counts');
 }
 
-// â”€â”€ Phase 2E Messages workspace / response workflows â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 2E Messages workspace / response workflows ─────────────────────────
 
 export type SmsWorkspaceView =
   | 'needs_response'
@@ -5069,12 +5069,12 @@ export async function apiGetBlastHistory(params?: { page?: number; per_page?: nu
   return get<BlastHistoryResponse>(`/api/buyers/blasts${toQuery(params ?? {})}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// NOTIFICATIONS â€” bell feed + two-tier preferences (Settings â†’ Notifications)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// NOTIFICATIONS — bell feed + two-tier preferences (Settings → Notifications)
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Tier vocabulary â€” mirrors the backend NOTIFICATION_CATALOG (two-tier model):
+ * Tier vocabulary — mirrors the backend NOTIFICATION_CATALOG (two-tier model):
  * mandatory events are controlled organization-wide by admins only; optional
  * events are controlled per-operator.
  */
@@ -5105,7 +5105,7 @@ export interface NotificationUnreadCount {
   unread_count: number;
 }
 
-/** One toggle row for the Settings â†’ Notifications panel. */
+/** One toggle row for the Settings → Notifications panel. */
 export interface NotificationPreferenceItem {
   event_type: string;
   tier: NotificationTier;
@@ -5185,9 +5185,9 @@ export async function apiUpdateOrgNotificationPreference(eventType: string, enab
   return patch<NotificationPreferenceItem>('/api/notifications/preferences/org', { event_type: eventType, enabled });
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 // MARKETING (admin-only; broadcast fliers to buyers, offers to agents)
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * List marketing entries (admin-only, org-scoped).
@@ -5231,7 +5231,7 @@ export async function apiDeleteMarketingEntry(entryId: string): Promise<void> {
 }
 
 /**
- * Upload the entry's PDF (flier or offer). Multipart POST â€” the browser sets
+ * Upload the entry's PDF (flier or offer). Multipart POST — the browser sets
  * the Content-Type boundary, so no manual Content-Type header is sent.
  * POST /api/marketing/entries/{id}/document
  */
@@ -5284,7 +5284,7 @@ export async function apiGetMarketingEntryDocuments(
 
 /**
  * Generate (and version) one draft contract PDF per selected listing.
- * POST /api/marketing/entries/{id}/documents/generate â€” 201.
+ * POST /api/marketing/entries/{id}/documents/generate — 201.
  */
 export async function apiGenerateMarketingEntryDocuments(
   entryId: string,
@@ -5379,7 +5379,7 @@ export async function apiGetMarketingRecipients(entryId: string): Promise<Market
 }
 
 /**
- * Active broadcast markets with buyer coverage â€” the "markets to farm" view.
+ * Active broadcast markets with buyer coverage — the "markets to farm" view.
  * GET /api/marketing/markets
  */
 export async function apiGetMarketsToSource(): Promise<MarketsToSourceResponse> {
@@ -5438,10 +5438,10 @@ export async function apiGetMarketingSends(params: {
   return get<MarketingSendLogResponse>(`/api/marketing/sends${toQuery(params)}`);
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// MARKETING SUBSCRIPTION (PUBLIC â€” token-gated, no session; /unsubscribe page)
+// ─────────────────────────────────────────────────────────────────────────────
+// MARKETING SUBSCRIPTION (PUBLIC — token-gated, no session; /unsubscribe page)
 // The email's unsubscribe link lands on the CRM page, which calls these.
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
 
 function _subscriptionQuery(email: string, token: string): string {
   return `?e=${encodeURIComponent(email)}&t=${encodeURIComponent(token)}`;
@@ -5471,9 +5471,9 @@ export async function apiResubscribeMarketing(email: string, token: string): Pro
   return post<SubscriptionStatus>(`/api/marketing/resubscribe${_subscriptionQuery(email, token)}`, {});
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// DBA ACADEMY (/api/training) â€” employee + administration
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// DBA ACADEMY (/api/training) — employee + administration
+// ─────────────────────────────────────────────────────────────────────────────
 
 export async function apiGetAcademyHome(): Promise<AcademyHome> {
   return get<AcademyHome>('/api/training/me');
@@ -5781,7 +5781,7 @@ export async function apiGetAcademyPreviewWorkspace(
   );
 }
 
-// â”€â”€ Phase 3 inventory / work queue configuration â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 3 inventory / work queue configuration ──────────────────────────
 
 export interface Phase3Config {
   inventory_allocation_enabled: boolean;
@@ -5803,7 +5803,7 @@ export async function apiGetInventoryConfig(): Promise<Phase3ConfigEnvelope> {
   return get<Phase3ConfigEnvelope>('/api/inventory/config');
 }
 
-// â”€â”€ Phase 3 shared inventory / allocation / Needs Review â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 3 shared inventory / allocation / Needs Review ──────────────────
 
 export type InventoryDomain = 'agent' | 'buyer' | 'lead';
 
@@ -6116,7 +6116,7 @@ export async function apiResolveInventoryReview(data: {
   return postWithProblemDetail('/api/inventory/review/resolve', data, 'Could not resolve review items.');
 }
 
-// â”€â”€ Phase 3 personal work queues â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 3 personal work queues ──────────────────────────────────────────
 
 export interface WorkSummary {
   domain: InventoryDomain;
@@ -6248,9 +6248,9 @@ export async function apiUnparkWorkContact(domain: InventoryDomain, entityId: st
   );
 }
 
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// PHASE 4 â€” PERFORMANCE ANALYTICS, DEALS, CAMPAIGNS, COHORTS
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─────────────────────────────────────────────────────────────────────────────
+// PHASE 4 — PERFORMANCE ANALYTICS, DEALS, CAMPAIGNS, COHORTS
+// ─────────────────────────────────────────────────────────────────────────────
 
 export type PerformancePeriod =
   | 'today'
@@ -6471,7 +6471,7 @@ export async function apiGetPerformanceDrilldown(
   })}`, options);
 }
 
-// â”€â”€ Campaigns / markets / cohorts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Campaigns / markets / cohorts ───────────────────────────────────────────
 
 export interface CampaignFinancialCompletenessField {
   known_count: number;
@@ -6641,7 +6641,7 @@ export async function apiGetWorkloadHealth(period: PerformancePeriod = 'this_mon
   return get(`/api/analytics/workload/health${phase4Query({ period })}`);
 }
 
-// â”€â”€ Deal lifecycle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Deal lifecycle ──────────────────────────────────────────────────────────
 
 export type DealStage =
   | 'not_started'
@@ -6929,7 +6929,7 @@ export async function apiVoidDealReceipt(receiptId: string, payload: {
   return post(`/api/deals/receipts/${encodeURIComponent(receiptId)}/void`, payload);
 }
 
-// â”€â”€ Phase 5A: unified contact timeline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 5A: unified contact timeline ──────────────────────────────────
 export async function apiGetContactTimeline(
   contactType: ContactType,
   contactId: string,
@@ -6956,7 +6956,7 @@ export async function apiGetContactTimeline(
 }
 
 
-// â”€â”€ Phase 5B: canonical commitment projection â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 5B: canonical commitment projection ─────────────────────────────
 export async function apiGetCommitmentSummary(options?: { signal?: AbortSignal }): Promise<CommitmentSummary> {
   return get('/api/commitments/summary', options);
 }
@@ -6988,7 +6988,7 @@ export async function apiGetCommitments(
 }
 
 
-// â”€â”€ Phase 5C: acquisition opportunity handoffs â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Phase 5C: acquisition opportunity handoffs ────────────────────────────
 export async function apiGetHandoffs(
   params: {
     box?: 'incoming' | 'outgoing' | 'managed' | 'all';
@@ -7412,9 +7412,10 @@ export async function apiGetInactiveDealResponsibilities(): Promise<{ items: Dea
   return get('/api/deal-workflow/responsibilities/inactive');
 }
 
-
-// ═══════════════════════════════════════════════════════════════════════════
+// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═// ═
 // PHASE 5D.4 — ASSIGNMENT AGREEMENTS & DISPOSITION LIFECYCLE
+// ════════════════════════════════════════════════════════════════════════════
+
 // ═══════════════════════════════════════════════════════════════════════════
 
 export interface DealAssignmentTemplate {
