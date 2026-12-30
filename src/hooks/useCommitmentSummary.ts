@@ -15,9 +15,10 @@ import type { CommitmentSummary } from '../lib/timeline';
 
 export function useCommitmentSummary() {
   const profile = authState.value.profile;
-  const authenticated = authState.value.isAuthenticated && Boolean(profile);
+  const token = authState.value.token || '';
+  const authenticated = Boolean(authState.value.isAuthenticated && profile && token);
   const scopeKey = profile
-    ? performanceScopeKey(profile as never, { trainingContext: trainingContextActive.value })
+    ? `${token}:${performanceScopeKey(profile as never, { trainingContext: trainingContextActive.value })}`
     : '';
   const [summary, setSummary] = useState<CommitmentSummary | null>(null);
   const [isLoading, setIsLoading] = useState(false);

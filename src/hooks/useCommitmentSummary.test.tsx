@@ -74,6 +74,26 @@ describe('useCommitmentSummary', () => {
     expect(result.current.summary).toBeNull();
   });
 
+  it('invalidates data on token change or logout even with the same profile', async () => {
+    apiGetCommitmentSummary
+      .mockResolvedValueOnce(summary('op-1'))
+      .mockResolvedValueOnce(summary('op-1'));
+    const { result, rerender } = renderHook(() => useCommitmentSummary());
+    await waitFor(() => expect(result.current.summary?.operator_id).toBe('op-1'));
+    const current = authState.value;
+    authState.value = { ...(current as any), token: 'token-rotated' } as never;
+    rerender();
+    expect(result.current.summary).toBeNull();
+    await waitFor(() => expect(result.current.summary?.operator_id).toBe('op-1'));
+    expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(2);
+
+    authState.value = { isAuthenticated: false, token: '', username: null, profile: null } as never;
+    rerender();
+    expect(result.current.summary).toBeNull();
+    expect(result.current.isLoading).toBe(false);
+    expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(2);
+  });
+
   it('clears previous-scope data and ignores a stale response after a scope change', async () => {
     let resolveA: (v: any) => void = () => {};
     let resolveB: (v: any) => void = () => {};
