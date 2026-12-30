@@ -183,4 +183,52 @@ describe('Phase 4 deal correction UI regressions', () => {
     await waitFor(() => expect(createReceipt).toHaveBeenCalledTimes(4));
     expect(createReceipt.mock.calls[3][0].idempotency_key).not.toBe(firstKey);
   });
+
+  it('locks Phase 5D lifecycle/financial/engagement controls for general deal-write users while allowing note edits', async () => {
+    const deal = baseDeal({
+      stage: 'buyer_interest',
+      stage_label: 'Buyer Interest',
+      assignment_buyer_id: null,
+      assignment_buyer_name: null,
+      assignment_signed_at: null,
+      closed_at: null,
+      closing_coordinator_operator_id: null,
+      closing_coordinator_name: null,
+      notes: 'Original note',
+      permissions: {
+        can_read: true,
+        can_write: true,
+        phase5d: true,
+        can_manage_engagements: false,
+        can_sign_assignment: false,
+        can_close: false,
+        can_manage_financials: false,
+        can_view_acquisition_price: true,
+        can_view_disposition_financials: true,
+        can_view_buyer_details: true,
+        can_correct: false,
+      },
+    });
+    const props = makeProps(detailFor(deal));
+    render(<DealsPresenter {...props} />);
+    expect((screen.getByTestId('deal-stage') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByTestId('deal-transaction-type') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByTestId('deal-assignment-buyer') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByTestId('deal-closing-coordinator') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByTestId('deal-buyer-assignment-price') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByTestId('deal-add-engagement') as HTMLButtonElement).disabled).toBe(true);
+    const notes = screen.getByTestId('deal-notes') as HTMLTextAreaElement;
+    expect(notes.disabled).toBe(false);
+    fireEvent.input(notes, { target: { value: 'Updated general note' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalled());
+    const payload = vi.mocked(props.saveDeal).mock.calls[0][0];
+    expect(payload.notes).toBe('Updated general note');
+    expect(payload.stage).toBeUndefined();
+    expect(payload.transaction_type).toBeUndefined();
+    expect(payload.assignment_buyer_id).toBeUndefined();
+    expect(payload.closing_coordinator_operator_id).toBeUndefined();
+    expect(payload.assignment_signed_at).toBeUndefined();
+    expect(payload.buyer_assignment_price).toBeUndefined();
+  });
 });
