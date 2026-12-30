@@ -14,6 +14,7 @@ import { setupServer } from 'msw/node';
 import { Router } from 'wouter-preact';
 
 import { ContactTimelineContainer } from '../containers/ContactTimelineContainer';
+import { authState } from '../../lib/auth';
 
 const now = '2026-12-29T12:00:00+00:00';
 
@@ -111,9 +112,33 @@ function makeResponse(overrides: Record<string, any> = {}) {
 
 const server = setupServer();
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+function setTimelineUser() {
+  authState.value = {
+    isAuthenticated: true,
+    token: 'timeline-test-token',
+    username: 'timeline-tester',
+    profile: {
+      id: 'op-timeline',
+      username: 'timeline-tester',
+      role: 'employee',
+      organization_id: 'org-timeline',
+      organization: { id: 'org-timeline', name: 'Timeline Org', is_approved: true },
+      agent_dialer_access: true,
+      buyer_dialer_access: true,
+      prospect_dialer_access: true,
+      receives_inbound_calls: false,
+      manager_id: null,
+    } as never,
+  } as never;
+}
+
+beforeAll(() => {
+  setTimelineUser();
+  server.listen({ onUnhandledRequest: 'error' });
+});
 afterAll(() => server.close());
 afterEach(() => {
+  setTimelineUser();
   server.resetHandlers();
   vi.clearAllMocks();
 });

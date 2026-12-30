@@ -326,7 +326,20 @@ export function ContactTimeline({ timeline, testId }: ContactTimelineProps) {
         <Alert variant="error" testId="contact-timeline-error">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span>{error}</span>
-            <Button variant="ghost" size="xs" onClick={refetch}>Retry</Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              data-testid="contact-timeline-retry"
+              onClick={() => {
+                if (items.length > 0 && hasMore) {
+                  void loadMore();
+                } else {
+                  refetch();
+                }
+              }}
+            >
+              Retry
+            </Button>
           </div>
         </Alert>
       )}
