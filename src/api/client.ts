@@ -7774,3 +7774,182 @@ export async function apiRegisterDealAssignmentTemplate(payload: {
     'Failed to register assignment agreement template.',
   );
 }
+
+// ---------------------------------------------------------------------------
+// PHASE 5D.5 - TRANSACTION COORDINATOR STRUCTURED TASKS & CLOSING READINESS
+// ---------------------------------------------------------------------------
+
+export interface DealTransactionTask {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  task_type: string;
+  title: string;
+  description: string | null;
+  responsible_department: 'acquisitions' | 'dispositions' | 'transaction_coordination' | null;
+  responsible_operator_id: string | null;
+  responsible_operator_name: string | null;
+  due_at: string | null;
+  status: 'pending' | 'completed' | 'waived' | 'failed' | 'canceled';
+  completion_evidence: string | null;
+  completion_notes: string | null;
+  completed_at: string | null;
+  completed_by_operator_id: string | null;
+  completed_by_operator_name: string | null;
+  created_by_operator_id: string | null;
+  created_by_operator_name: string | null;
+  updated_by_operator_id: string | null;
+  updated_by_operator_name: string | null;
+  created_at: string;
+  updated_at: string;
+  is_overdue: boolean;
+  organization_timezone?: string | null;
+  permissions?: {
+    can_update: boolean;
+    can_complete: boolean;
+    can_reassign: boolean;
+    can_correct: boolean;
+  } | null;
+}
+
+export interface DealTaskEvent {
+  id: string;
+  task_id: string;
+  deal_id: string;
+  event_type: string;
+  actor_operator_id: string | null;
+  actor_operator_name: string | null;
+  from_status: string | null;
+  to_status: string | null;
+  reason: string | null;
+  metadata: Record<string, any>;
+  created_at: string;
+}
+
+export interface DealTaskPermissions {
+  can_manage_tasks: boolean;
+  can_correct_tasks: boolean;
+  can_create_task: boolean;
+  department_authority: string[];
+  is_tc_owner: boolean;
+  is_dispositions_owner: boolean;
+  is_acquisitions_owner: boolean;
+}
+
+export interface DealTaskEligibleOperator {
+  id: string;
+  display_name: string;
+  role: string;
+}
+
+export interface DealTaskListResponse {
+  deal_id: string;
+  lead_id: string;
+  organization_timezone: string;
+  server_time: string;
+  tasks: DealTransactionTask[];
+  items: DealTransactionTask[];
+  counts: Record<string, number>;
+  closing_responsibility: Record<string, any>;
+  permissions: DealTaskPermissions;
+  eligible_operators: DealTaskEligibleOperator[];
+  task_types: string[];
+  responsible_departments: string[];
+}
+
+export interface DealTaskDetailResponse {
+  task: DealTransactionTask;
+  events: DealTaskEvent[];
+  permissions: DealTaskPermissions;
+  organization_timezone: string;
+}
+
+export interface DealTaskCreatePayload {
+  task_type: string;
+  title: string;
+  description?: string | null;
+  responsible_department?: 'acquisitions' | 'dispositions' | 'transaction_coordination' | null;
+  responsible_operator_id?: string | null;
+  due_at?: string | null;
+}
+
+export interface DealTaskUpdatePayload {
+  title?: string;
+  description?: string | null;
+  responsible_department?: 'acquisitions' | 'dispositions' | 'transaction_coordination' | null;
+  responsible_operator_id?: string | null;
+  due_at?: string | null;
+  status?: 'pending' | 'completed' | 'waived' | 'failed' | 'canceled';
+  completion_evidence?: string | null;
+  completion_notes?: string | null;
+  reason?: string | null;
+  performed_by_operator_id?: string | null;
+}
+
+export interface DealClosingReadinessResponse {
+  deal_id: string;
+  lead_id: string;
+  stage: string | null;
+  transaction_type: string | null;
+  already_closed: boolean;
+  ready_to_close: boolean;
+  blockers: Array<Record<string, any>>;
+  warnings: Array<Record<string, any>>;
+  closing_responsibility: Record<string, any>;
+  tasks: DealTransactionTask[];
+  task_counts: Record<string, number>;
+  organization_timezone: string;
+  server_time: string;
+  permissions: {
+    can_close: boolean;
+    can_manage_tasks: boolean;
+    can_correct_tasks: boolean;
+    can_record_exception: boolean;
+  };
+}
+
+export async function apiGetDealTasks(dealId: string): Promise<DealTaskListResponse> {
+  return get(`/api/deal-workflow/deals/${encodeURIComponent(dealId)}/tasks`);
+}
+
+export async function apiCreateDealTask(
+  dealId: string,
+  payload: DealTaskCreatePayload,
+): Promise<DealTaskDetailResponse> {
+  return postWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/tasks`,
+    payload,
+    'Failed to create transaction task.',
+  );
+}
+
+export async function apiGetDealTask(dealId: string, taskId: string): Promise<DealTaskDetailResponse> {
+  return get(`/api/deal-workflow/deals/${encodeURIComponent(dealId)}/tasks/${encodeURIComponent(taskId)}`);
+}
+
+export async function apiUpdateDealTask(
+  dealId: string,
+  taskId: string,
+  payload: DealTaskUpdatePayload,
+): Promise<DealTaskDetailResponse> {
+  return patchWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/tasks/${encodeURIComponent(taskId)}`,
+    payload,
+    'Failed to update transaction task.',
+  );
+}
+
+export async function apiGetDealClosingReadiness(dealId: string): Promise<DealClosingReadinessResponse> {
+  return get(`/api/deal-workflow/deals/${encodeURIComponent(dealId)}/closing-readiness`);
+}
+
+export async function apiRecordDealClosingException(
+  dealId: string,
+  payload: { reason: string },
+): Promise<DealClosingReadinessResponse> {
+  return postWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/closing-responsibility-exception`,
+    payload,
+    'Failed to record closing responsibility exception.',
+  );
+}

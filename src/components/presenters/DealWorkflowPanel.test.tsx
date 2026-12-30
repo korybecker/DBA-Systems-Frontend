@@ -53,6 +53,12 @@ const apiMocks = vi.hoisted(() => {
     apiRecordDealClosingOutcome: vi.fn(),
     apiRenewDealMarketing: vi.fn(),
     apiRegisterDealAssignmentTemplate: vi.fn(),
+    apiGetDealTasks: vi.fn(),
+    apiCreateDealTask: vi.fn(),
+    apiGetDealTask: vi.fn(),
+    apiUpdateDealTask: vi.fn(),
+    apiGetDealClosingReadiness: vi.fn(),
+    apiRecordDealClosingException: vi.fn(),
   };
 });
 
@@ -175,6 +181,8 @@ describe('DealWorkflowPanel (Phase 5D.2)', () => {
       permissions: { can_prepare: false, can_approve: false, can_view: false },
     });
     apiMocks.apiGetDealAssignmentOverview.mockRejectedValue(new apiMocks.APIError('Phase 5D not enabled', 404));
+    apiMocks.apiGetDealTasks.mockRejectedValue(new apiMocks.APIError('Phase 5D not enabled', 404));
+    apiMocks.apiGetDealClosingReadiness.mockRejectedValue(new apiMocks.APIError('Phase 5D not enabled', 404));
   });
 
   it('shows release blockers and lacks release action until evidence is verified', async () => {

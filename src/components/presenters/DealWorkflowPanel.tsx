@@ -14,6 +14,7 @@ import { useDealWorkflow } from '../../hooks/useDealWorkflow';
 import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
 import { DealMarketingPanel } from './DealMarketingPanel';
 import { DealAssignmentLifecyclePanel } from './DealAssignmentLifecyclePanel';
+import { DealTransactionTasksPanel } from './DealTransactionTasksPanel';
 import {
   Alert,
   Badge,
@@ -533,6 +534,7 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
 
         <DealMarketingPanel leadId={workflow.lead_id} onChanged={onChanged} />
         <DealAssignmentLifecyclePanel dealId={dealId} onChanged={onChanged} />
+        <DealTransactionTasksPanel dealId={dealId} onChanged={onChanged} />
       </CardBody>
     </Card>
   );
