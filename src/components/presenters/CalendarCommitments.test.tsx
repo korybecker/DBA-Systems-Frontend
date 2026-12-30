@@ -39,4 +39,44 @@ describe('CalendarPresenter Phase 5D.6 commitments', () => {
     expect(section.textContent).toContain('Task: Confirm earnest money');
     expect(section.textContent).toContain('transaction_task');
   });
+
+  it('distinguishes shared queue opportunities and surfaces retrieval errors explicitly', () => {
+    const view = render(
+      <CalendarPresenter
+        year={2026}
+        month={12}
+        totalCount={0}
+        dayCounts={{}}
+        onPrevMonth={vi.fn()}
+        onNextMonth={vi.fn()}
+        onDayClick={vi.fn()}
+        commitments={[
+          {
+            canonical_id: 'deal_handoff:h1',
+            canonical_type: 'deal_handoff',
+            label: 'Available Dispositions handoff in shared queue',
+            due_at: '2026-12-30T15:00:00+00:00',
+            is_shared_opportunity: true,
+            action_url: '/leads/lead-1?dealHandoff=h1',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId('calendar-commitments').textContent).toContain('shared opportunity');
+    view.unmount();
+    render(
+      <CalendarPresenter
+        year={2026}
+        month={12}
+        totalCount={0}
+        dayCounts={{}}
+        onPrevMonth={vi.fn()}
+        onNextMonth={vi.fn()}
+        onDayClick={vi.fn()}
+        commitments={[]}
+        commitmentsError="commitment projection unavailable"
+      />,
+    );
+    expect(screen.getByTestId('calendar-commitments-error').textContent).toContain('commitment projection unavailable');
+  });
 });

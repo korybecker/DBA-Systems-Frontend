@@ -306,6 +306,7 @@ export interface CalendarCommitment {
   action_url?: string | null;
   detail_href?: string | null;
   source_id?: string | null;
+  is_shared_opportunity?: boolean;
 }
 
 export interface CalendarResponse {
@@ -316,6 +317,7 @@ export interface CalendarResponse {
   day_counts: Record<string, number>;
   commitments?: CalendarCommitment[];
   commitments_count?: number;
+  commitments_error?: string | null;
 }
 
 export type AgentEmailStatus = 'unknown' | 'unverified' | 'verified' | 'bounced';
