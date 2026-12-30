@@ -29,6 +29,7 @@ import {
 import { formatCurrency, formatDateTimeShort } from '../../lib/format';
 import type { DealDetailResponse, DealEngagement, DealReceipt, DealStage, DealUpdatePayload, DealsListResponse } from '../../api/client';
 import type { DealBuyerOption } from '../../hooks/useDeals';
+import { DealWorkflowPanel } from './DealWorkflowPanel';
 
 const STAGE_LABELS: Record<string, string> = {
   not_started: 'Not Started',
@@ -556,6 +557,14 @@ export function DealsPresenter(props: DealsPresenterProps) {
 
           {props.detailLoading ? <LoadingBlock /> : form && (
             <>
+              {detail.deal.deal_exists && detail.deal.deal_id && (
+                <DealWorkflowPanel
+                  dealId={detail.deal.deal_id}
+                  onChanged={() => {
+                    if (props.selectedLeadId) return props.loadDetail(props.selectedLeadId);
+                  }}
+                />
+              )}
               {(detail.deal.acquisition_price_restricted || detail.deal.disposition_financials_restricted || detail.deal.buyer_details_restricted) && (
                 <Alert variant="info">
                   Some acquisition, disposition financial, or buyer fields are restricted for your access scope.

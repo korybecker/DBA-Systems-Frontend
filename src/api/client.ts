@@ -840,6 +840,10 @@ export interface TeamEmployee {
   receives_inbound_calls: boolean;
   can_send_draft_offers?: boolean;
   can_send_official_offers?: boolean;
+  can_manage_dispositions?: boolean;
+  can_prepare_buyer_marketing?: boolean;
+  can_approve_buyer_marketing?: boolean;
+  can_coordinate_transactions?: boolean;
   manager_id: string | null;
   manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
@@ -884,6 +888,10 @@ export interface EmployeeCreatePayload {
   /** Explicit employee offer-dispatch capabilities (default false). */
   can_send_draft_offers?: boolean;
   can_send_official_offers?: boolean;
+  can_manage_dispositions?: boolean;
+  can_prepare_buyer_marketing?: boolean;
+  can_approve_buyer_marketing?: boolean;
+  can_coordinate_transactions?: boolean;
   manager_id: string | null;
   /** DBA Academy programs to assign (new employees are always training-required). */
   program_ids?: string[];
@@ -904,6 +912,10 @@ export interface EmployeeUpdatePayload {
   /** Explicit employee offer-dispatch capabilities. */
   can_send_draft_offers?: boolean;
   can_send_official_offers?: boolean;
+  can_manage_dispositions?: boolean;
+  can_prepare_buyer_marketing?: boolean;
+  can_approve_buyer_marketing?: boolean;
+  can_coordinate_transactions?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */
   manager_id?: string | null;
   /** DBA Academy program assignment / requalification controls. */
@@ -7036,4 +7048,315 @@ export async function apiManagerAssignOpportunity(
     payload,
     'Failed to assign opportunity responsibility.',
   );
+}
+
+// -- Phase 5D: departmental responsibilities, handoffs, release/readiness --
+export type DealDepartment = 'dispositions' | 'transaction_coordination';
+
+export interface DealContractEvidence {
+  recorded: boolean;
+  evidence_type: 'documenso' | 'external' | null;
+  document_id: string | null;
+  reference: string | null;
+  executed_at: string | null;
+  recorded_by_operator_id: string | null;
+  recorded_at: string | null;
+}
+
+export interface DealReadinessItem {
+  item_key: string;
+  label: string | null;
+  status: 'incomplete' | 'complete' | 'not_applicable';
+  notes: string | null;
+  updated_by_operator_id: string | null;
+  updated_at: string | null;
+  is_default?: boolean;
+  actionable?: boolean;
+}
+
+export interface DealReadinessBlocker {
+  code: string;
+  message: string;
+  item_key?: string;
+}
+
+export interface DealReadinessResponse {
+  deal_id: string;
+  lead_id: string;
+  organization_id: string;
+  address: string | null;
+  stage: string | null;
+  transaction_type: string | null;
+  acquisition_price_cents: number | null;
+  contract_executed: boolean;
+  contract_signed_at: string | null;
+  evidence: DealContractEvidence;
+  ready_for_dispositions: boolean;
+  ready_for_dispositions_at: string | null;
+  ready_for_dispositions_by_operator_id: string | null;
+  ready_for_dispositions_note: string | null;
+  ready_for_marketing: boolean;
+  ready_for_marketing_at: string | null;
+  tc_available: boolean;
+  blockers: DealReadinessBlocker[];
+  warnings: DealReadinessBlocker[];
+  checklist: DealReadinessItem[];
+  permissions: {
+    can_record_evidence: boolean;
+    can_release: boolean;
+    can_update_readiness: boolean;
+  };
+  already_released?: boolean;
+}
+
+export interface DealWorkflowHandoff {
+  id: string;
+  organization_id: string;
+  deal_id: string;
+  lead_id: string;
+  department: DealDepartment;
+  status: string;
+  from_operator_id: string | null;
+  to_operator_id: string | null;
+  initiated_by_operator_id: string | null;
+  claimed_by_operator_id: string | null;
+  queue_offer: boolean;
+  expected_operator_id: string | null;
+  request_note: string | null;
+  response_reason: string | null;
+  management_assignment: boolean;
+  previous_handoff_id: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  lead_address?: string | null;
+  from_operator?: { operator_id: string | null; name: string } | null;
+  to_operator?: { operator_id: string | null; name: string } | null;
+  initiated_by?: { operator_id: string | null; name: string } | null;
+  claimed_by?: { operator_id: string | null; name: string } | null;
+}
+
+export interface DealResponsibilityRow {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  department: DealDepartment;
+  operator_id: string | null;
+  operator_name: string | null;
+  operator_active: boolean;
+  assignment_source: string;
+  assigned_by_operator_id: string | null;
+  assigned_at: string;
+  accepted_at: string | null;
+  updated_at: string;
+}
+
+export interface DealResponsibilityHistoryRow {
+  id: string;
+  department: DealDepartment;
+  action: string;
+  previous_operator_id: string | null;
+  new_operator_id: string | null;
+  previous_operator_name: string | null;
+  new_operator_name: string | null;
+  changed_by_operator_id: string | null;
+  changed_by_name: string | null;
+  assignment_source: string;
+  handoff_id: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface DealWorkflowCollaborator {
+  id: string;
+  operator_id: string;
+  operator_name: string | null;
+  role: string;
+  added_by_operator_id: string | null;
+  created_at: string;
+  removed_at: string | null;
+}
+
+export interface DealWorkflowResponse {
+  deal_id: string;
+  lead_id: string;
+  organization_id: string;
+  stage: string | null;
+  transaction_type: string | null;
+  ready_for_dispositions_at: string | null;
+  ready_for_marketing_at: string | null;
+  closing_coordinator_operator_id: string | null;
+  acquisition_owner_operator_id: string | null;
+  relationship_owner_operator_id: string | null;
+  responsibilities: DealResponsibilityRow[];
+  handoffs: DealWorkflowHandoff[];
+  pending_handoff: DealWorkflowHandoff | null;
+  history: DealResponsibilityHistoryRow[];
+  collaborators: DealWorkflowCollaborator[];
+  permissions: Record<string, boolean>;
+}
+
+export interface DealWorkflowHandoffListResponse {
+  items: DealWorkflowHandoff[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface DealWorkflowEligibleOperator {
+  operator_id: string;
+  name: string;
+  username: string;
+  role: string;
+  department: DealDepartment;
+}
+
+export interface DealInactiveResponsibilityRow extends DealResponsibilityRow {
+  lead_address: string | null;
+  operator_is_active: number;
+  operator_deleted_at: string | null;
+}
+
+export async function apiGetDealReadiness(dealId: string, options?: { signal?: AbortSignal }): Promise<DealReadinessResponse> {
+  return get(`/api/deal-workflow/deals/${encodeURIComponent(dealId)}/readiness`, options);
+}
+
+export async function apiRecordDealContractEvidence(dealId: string, payload: {
+  executed_at: string;
+  reference?: string | null;
+  document_id?: string | null;
+  evidence_type?: 'documenso' | 'external';
+  transaction_type?: string | null;
+  notes?: string | null;
+}): Promise<DealReadinessResponse> {
+  return postWithProblemDetail<DealReadinessResponse>(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/contract-evidence`,
+    payload,
+    'Failed to record contract evidence.',
+  );
+}
+
+export async function apiUpdateDealReadiness(dealId: string, items: Array<{
+  item_key: string;
+  label?: string | null;
+  status: 'incomplete' | 'complete' | 'not_applicable';
+  notes?: string | null;
+}>): Promise<DealReadinessResponse> {
+  return putWithProblemDetail<DealReadinessResponse>(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/readiness`,
+    { items },
+    'Failed to update readiness checklist.',
+  );
+}
+
+export async function apiReleaseDealToDispositions(dealId: string, payload: {
+  note?: string | null;
+  release_to_queue?: boolean;
+}): Promise<DealReadinessResponse> {
+  return postWithProblemDetail<DealReadinessResponse>(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/release`,
+    payload,
+    'Failed to release deal to Dispositions.',
+  );
+}
+
+export async function apiGetDealWorkflow(dealId: string, options?: { signal?: AbortSignal }): Promise<DealWorkflowResponse> {
+  return get(`/api/deal-workflow/deals/${encodeURIComponent(dealId)}/workflow`, options);
+}
+
+export async function apiCreateDealHandoff(dealId: string, payload: {
+  department: DealDepartment;
+  to_operator_id?: string | null;
+  request_note?: string | null;
+  idempotency_key?: string | null;
+}): Promise<{ handoff: DealWorkflowHandoff; idempotent_replay?: boolean }> {
+  return postWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/handoffs`,
+    payload,
+    'Failed to create departmental handoff.',
+  );
+}
+
+export async function apiGetDealHandoffs(params: {
+  box?: 'incoming' | 'outgoing' | 'queue' | 'all';
+  department?: DealDepartment | null;
+  deal_id?: string | null;
+  lead_id?: string | null;
+  status?: string | null;
+  page?: number;
+  per_page?: number;
+} = {}, options?: { signal?: AbortSignal }): Promise<DealWorkflowHandoffListResponse> {
+  const qs = new URLSearchParams();
+  if (params.box) qs.set('box', params.box);
+  if (params.department) qs.set('department', params.department);
+  if (params.deal_id) qs.set('deal_id', params.deal_id);
+  if (params.lead_id) qs.set('lead_id', params.lead_id);
+  if (params.status) qs.set('status', params.status);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.per_page) qs.set('per_page', String(params.per_page));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return get(`/api/deal-workflow/handoffs${suffix}`, options);
+}
+
+export async function apiGetDealHandoff(handoffId: string): Promise<{ handoff: DealWorkflowHandoff; history: any[] }> {
+  return get(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}`);
+}
+
+export async function apiClaimDealHandoff(handoffId: string): Promise<{ handoff: DealWorkflowHandoff }> {
+  return postWithProblemDetail(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}/claim`, undefined, 'Failed to claim departmental handoff.');
+}
+
+export async function apiAcceptDealHandoff(handoffId: string): Promise<{ handoff: DealWorkflowHandoff }> {
+  return postWithProblemDetail(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}/accept`, undefined, 'Failed to accept departmental handoff.');
+}
+
+export async function apiDeclineDealHandoff(handoffId: string, reason: string): Promise<{ handoff: DealWorkflowHandoff }> {
+  return postWithProblemDetail(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}/decline`, { reason }, 'Failed to decline departmental handoff.');
+}
+
+export async function apiWithdrawDealHandoff(handoffId: string, reason: string): Promise<{ handoff: DealWorkflowHandoff }> {
+  return postWithProblemDetail(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}/withdraw`, { reason }, 'Failed to withdraw departmental handoff.');
+}
+
+export async function apiReturnDealHandoff(handoffId: string, reason: string): Promise<{ handoff: DealWorkflowHandoff; queue_handoff?: DealWorkflowHandoff }> {
+  return postWithProblemDetail(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}/return`, { reason }, 'Failed to return departmental handoff.');
+}
+
+export async function apiReassignDealHandoff(handoffId: string, toOperatorId: string, reason: string): Promise<{ handoff: DealWorkflowHandoff }> {
+  return postWithProblemDetail(`/api/deal-workflow/handoffs/${encodeURIComponent(handoffId)}/reassign`, { to_operator_id: toOperatorId, reason }, 'Failed to reassign departmental handoff.');
+}
+
+export async function apiAssignDealResponsibility(dealId: string, department: DealDepartment, operatorId: string | null, reason: string): Promise<{ handoff: DealWorkflowHandoff; responsibility: DealResponsibilityRow | null }> {
+  return postWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/responsibilities/${department}/assign`,
+    { operator_id: operatorId, reason },
+    'Failed to assign departmental responsibility.',
+  );
+}
+
+export async function apiAddDealCollaborator(dealId: string, operatorId: string, reason?: string | null): Promise<{ collaborator: DealWorkflowCollaborator; idempotent_replay?: boolean }> {
+  return postWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/collaborators`,
+    { operator_id: operatorId, reason: reason ?? null },
+    'Failed to add collaborator.',
+  );
+}
+
+export async function apiRemoveDealCollaborator(dealId: string, operatorId: string, reason?: string | null): Promise<{ collaborator: DealWorkflowCollaborator | null }> {
+  const qs = reason ? `?reason=${encodeURIComponent(reason)}` : '';
+  return deleteWithProblemDetail(
+    `/api/deal-workflow/deals/${encodeURIComponent(dealId)}/collaborators/${encodeURIComponent(operatorId)}${qs}`,
+    'Failed to remove collaborator.',
+  );
+}
+
+export async function apiGetDealWorkflowEligibleOperators(department: DealDepartment, q?: string): Promise<{ items: DealWorkflowEligibleOperator[] }> {
+  const qs = new URLSearchParams({ department });
+  if (q) qs.set('q', q);
+  return get(`/api/deal-workflow/eligible-operators?${qs.toString()}`);
+}
+
+export async function apiGetInactiveDealResponsibilities(): Promise<{ items: DealInactiveResponsibilityRow[] }> {
+  return get('/api/deal-workflow/responsibilities/inactive');
 }

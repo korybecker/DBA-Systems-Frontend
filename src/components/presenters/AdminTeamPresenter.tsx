@@ -282,6 +282,10 @@ export function AdminTeamPresenter({
   const [buyerAccess, setBuyerAccess] = useState(false);
   const [createDraftOfferAccess, setCreateDraftOfferAccess] = useState(false);
   const [createOfficialOfferAccess, setCreateOfficialOfferAccess] = useState(false);
+  const [createManageDispositions, setCreateManageDispositions] = useState(false);
+  const [createPrepareMarketing, setCreatePrepareMarketing] = useState(false);
+  const [createApproveMarketing, setCreateApproveMarketing] = useState(false);
+  const [createCoordinateTransactions, setCreateCoordinateTransactions] = useState(false);
   const [managerId, setManagerId] = useState('');
   const [createProgramIds, setCreateProgramIds] = useState<string[]>([]);
   // Phase 1 departmental affiliation + operational responsibilities
@@ -328,6 +332,10 @@ export function AdminTeamPresenter({
     setBuyerAccess(false);
     setCreateDraftOfferAccess(false);
     setCreateOfficialOfferAccess(false);
+    setCreateManageDispositions(false);
+    setCreatePrepareMarketing(false);
+    setCreateApproveMarketing(false);
+    setCreateCoordinateTransactions(false);
     setManagerId('');
     setCreateProgramIds([]);
   };
@@ -357,6 +365,10 @@ export function AdminTeamPresenter({
       buyer_dialer_access: buyerAccess,
       can_send_draft_offers: role === 'employee' ? createDraftOfferAccess : false,
       can_send_official_offers: role === 'employee' ? createOfficialOfferAccess : false,
+      can_manage_dispositions: role !== 'admin' ? createManageDispositions : false,
+      can_prepare_buyer_marketing: role !== 'admin' ? createPrepareMarketing : false,
+      can_approve_buyer_marketing: role !== 'admin' ? createApproveMarketing : false,
+      can_coordinate_transactions: role !== 'admin' ? createCoordinateTransactions : false,
       manager_id: role === 'employee' ? (managerId || null) : null,
       program_ids: createProgramIds,
       primary_department: primaryDepartment || null,
@@ -374,6 +386,10 @@ export function AdminTeamPresenter({
   const [editBuyerAccess, setEditBuyerAccess] = useState(false);
   const [editDraftOfferAccess, setEditDraftOfferAccess] = useState(false);
   const [editOfficialOfferAccess, setEditOfficialOfferAccess] = useState(false);
+  const [editManageDispositions, setEditManageDispositions] = useState(false);
+  const [editPrepareMarketing, setEditPrepareMarketing] = useState(false);
+  const [editApproveMarketing, setEditApproveMarketing] = useState(false);
+  const [editCoordinateTransactions, setEditCoordinateTransactions] = useState(false);
   const [editManagerId, setEditManagerId] = useState('');
   const [editProgramIds, setEditProgramIds] = useState<string[]>([]);
   const [editTrainingRequired, setEditTrainingRequired] = useState(false);
@@ -408,6 +424,10 @@ export function AdminTeamPresenter({
       setEditBuyerAccess(editingEmployee.buyer_dialer_access ?? false);
       setEditDraftOfferAccess(editingEmployee.can_send_draft_offers ?? false);
       setEditOfficialOfferAccess(editingEmployee.can_send_official_offers ?? false);
+      setEditManageDispositions(editingEmployee.can_manage_dispositions ?? false);
+      setEditPrepareMarketing(editingEmployee.can_prepare_buyer_marketing ?? false);
+      setEditApproveMarketing(editingEmployee.can_approve_buyer_marketing ?? false);
+      setEditCoordinateTransactions(editingEmployee.can_coordinate_transactions ?? false);
       setEditManagerId(editingEmployee.manager_id ?? '');
       setEditProgramIds(editingEmployee.assigned_program_ids ?? []);
       setEditTrainingRequired(Boolean(editingEmployee.training_required));
@@ -436,6 +456,10 @@ export function AdminTeamPresenter({
       buyer_dialer_access: editBuyerAccess,
       can_send_draft_offers: editRole === 'employee' ? editDraftOfferAccess : false,
       can_send_official_offers: editRole === 'employee' ? editOfficialOfferAccess : false,
+      can_manage_dispositions: editRole !== 'admin' ? editManageDispositions : false,
+      can_prepare_buyer_marketing: editRole !== 'admin' ? editPrepareMarketing : false,
+      can_approve_buyer_marketing: editRole !== 'admin' ? editApproveMarketing : false,
+      can_coordinate_transactions: editRole !== 'admin' ? editCoordinateTransactions : false,
       program_ids: editProgramIds,
       training_required: editTrainingRequired,
     };
@@ -873,6 +897,51 @@ export function AdminTeamPresenter({
                   </p>
                 </div>
               )}
+              {(
+                <div class="mt-3 pt-2 border-t border-base-300" data-testid="create-department-permissions">
+                  <div class="text-xs font-semibold text-base-content/70 mb-1">
+                    Departmental Deal Permissions (explicit grants)
+                  </div>
+                  <Toggle
+                    label="Manage Dispositions"
+                    checked={createManageDispositions}
+                    onChange={setCreateManageDispositions}
+                    disabled={isCreating}
+                    size="sm"
+                    testId="create-can-manage-dispositions"
+                  />
+                  <Toggle
+                    label="Coordinate Transactions (TC)"
+                    checked={createCoordinateTransactions}
+                    onChange={setCreateCoordinateTransactions}
+                    disabled={isCreating}
+                    size="sm"
+                    className="mt-1"
+                    testId="create-can-coordinate-transactions"
+                  />
+                  <Toggle
+                    label="Prepare Buyer Marketing"
+                    checked={createPrepareMarketing}
+                    onChange={setCreatePrepareMarketing}
+                    disabled={isCreating}
+                    size="sm"
+                    className="mt-1"
+                    testId="create-can-prepare-buyer-marketing"
+                  />
+                  <Toggle
+                    label="Approve Buyer Marketing"
+                    checked={createApproveMarketing}
+                    onChange={setCreateApproveMarketing}
+                    disabled={isCreating}
+                    size="sm"
+                    className="mt-1"
+                    testId="create-can-approve-buyer-marketing"
+                  />
+                  <p class="text-xs text-base-content/60 mt-1">
+                    Departmental responsibilities are independently grantable and never follow role or responsibility presets.
+                  </p>
+                </div>
+              )}
               <p class="text-xs text-base-content/60 mt-2">
                 Independent scopes: acquisition staff can have prospect access
                 without buyer access, and disposition staff can have buyer access
@@ -1121,6 +1190,51 @@ export function AdminTeamPresenter({
                   />
                   <p class="text-xs text-base-content/60 mt-1">
                     Administrators can grant either or both capabilities. They do not grant admin, team or unrelated opportunity access.
+                  </p>
+                </div>
+              )}
+              {(
+                <div class="mt-3 pt-2 border-t border-base-300" data-testid="edit-department-permissions">
+                  <div class="text-xs font-semibold text-base-content/70 mb-1">
+                    Departmental Deal Permissions (explicit grants)
+                  </div>
+                  <Toggle
+                    label="Manage Dispositions"
+                    checked={editManageDispositions}
+                    onChange={setEditManageDispositions}
+                    disabled={isUpdating}
+                    size="sm"
+                    testId="edit-can-manage-dispositions"
+                  />
+                  <Toggle
+                    label="Coordinate Transactions (TC)"
+                    checked={editCoordinateTransactions}
+                    onChange={setEditCoordinateTransactions}
+                    disabled={isUpdating}
+                    size="sm"
+                    className="mt-1"
+                    testId="edit-can-coordinate-transactions"
+                  />
+                  <Toggle
+                    label="Prepare Buyer Marketing"
+                    checked={editPrepareMarketing}
+                    onChange={setEditPrepareMarketing}
+                    disabled={isUpdating}
+                    size="sm"
+                    className="mt-1"
+                    testId="edit-can-prepare-buyer-marketing"
+                  />
+                  <Toggle
+                    label="Approve Buyer Marketing"
+                    checked={editApproveMarketing}
+                    onChange={setEditApproveMarketing}
+                    disabled={isUpdating}
+                    size="sm"
+                    className="mt-1"
+                    testId="edit-can-approve-buyer-marketing"
+                  />
+                  <p class="text-xs text-base-content/60 mt-1">
+                    Employees and managers may hold either or both departmental responsibilities. Grants never change role or unrelated scope.
                   </p>
                 </div>
               )}
