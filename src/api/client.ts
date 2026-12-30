@@ -24,6 +24,12 @@ import type {
   BuyerMarketAttribution,
   BuyerMarketOption,
   BuyerPayload,
+  OpportunityAssignmentResponse,
+  HandoffDetailResponse,
+  HandoffListResponse,
+  HandoffMutationResponse,
+  HandoffCreatePayload,
+  EligibleHandoffRecipient,
   BuyerQualificationHistoryEntry,
   BuyerRepresentative,
   CalendarResponse,
@@ -512,6 +518,8 @@ export async function apiGetLeadsFiltered(params: {
   per_page?: number;
   /** Phase 1 seller-prospect ownership filter: all | mine | unassigned | inactive | operator id. */
   assigned_representative?: string;
+  /** Phase 5C opportunity responsibility filter: mine | unassigned | operator id. */
+  opportunity_owner?: string;
   acquisition_method?: string;
 }): Promise<LeadListResponse> {
   return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
@@ -830,6 +838,8 @@ export interface TeamEmployee {
    * never blocks a forward to the configured cell.
    */
   receives_inbound_calls: boolean;
+  can_send_draft_offers?: boolean;
+  can_send_official_offers?: boolean;
   manager_id: string | null;
   manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
@@ -871,6 +881,9 @@ export interface EmployeeCreatePayload {
   agent_dialer_access: boolean;
   /** Independent buyer/disposition scope; new accounts default false. */
   buyer_dialer_access: boolean;
+  /** Explicit employee offer-dispatch capabilities (default false). */
+  can_send_draft_offers?: boolean;
+  can_send_official_offers?: boolean;
   manager_id: string | null;
   /** DBA Academy programs to assign (new employees are always training-required). */
   program_ids?: string[];
@@ -888,6 +901,9 @@ export interface EmployeeUpdatePayload {
   buyer_dialer_access?: boolean;
   /** Whether this operator receives/answers inbound calls. */
   receives_inbound_calls?: boolean;
+  /** Explicit employee offer-dispatch capabilities. */
+  can_send_draft_offers?: boolean;
+  can_send_official_offers?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */
   manager_id?: string | null;
   /** DBA Academy program assignment / requalification controls. */
@@ -6906,4 +6922,118 @@ export async function apiGetCommitments(
   if (params.per_page) qs.set('per_page', String(params.per_page));
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
   return get(`/api/commitments${suffix}`, options);
+}
+
+
+// ── Phase 5C: acquisition opportunity handoffs ────────────────────────────
+export async function apiGetHandoffs(
+  params: {
+    box?: 'incoming' | 'outgoing' | 'managed' | 'all';
+    status?: string | null;
+    lead_id?: string | null;
+    page?: number;
+    per_page?: number;
+  } = {},
+  options?: { signal?: AbortSignal },
+): Promise<HandoffListResponse> {
+  const qs = new URLSearchParams();
+  if (params.box) qs.set('box', params.box);
+  if (params.status) qs.set('status', params.status);
+  if (params.lead_id) qs.set('lead_id', params.lead_id);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.per_page) qs.set('per_page', String(params.per_page));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return get(`/api/handoffs${suffix}`, options);
+}
+
+export async function apiGetHandoff(
+  handoffId: string,
+  options?: { signal?: AbortSignal },
+): Promise<HandoffDetailResponse> {
+  return get(`/api/handoffs/${encodeURIComponent(handoffId)}`, options);
+}
+
+export async function apiGetEligibleHandoffRecipients(
+  q?: string | null,
+  options?: { signal?: AbortSignal },
+): Promise<{ items: EligibleHandoffRecipient[] }> {
+  const suffix = q ? `?q=${encodeURIComponent(q)}` : '';
+  return get(`/api/handoffs/eligible-recipients${suffix}`, options);
+}
+
+export async function apiCreateHandoff(
+  payload: HandoffCreatePayload,
+  idempotencyKey?: string | null,
+): Promise<HandoffMutationResponse> {
+  return post<HandoffMutationResponse>(
+    '/api/handoffs',
+    payload,
+    idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+  );
+}
+
+export async function apiAcceptHandoff(handoffId: string): Promise<HandoffMutationResponse> {
+  return postWithProblemDetail<HandoffMutationResponse>(
+    `/api/handoffs/${encodeURIComponent(handoffId)}/accept`,
+    undefined,
+    'Failed to accept handoff.',
+  );
+}
+
+export async function apiDeclineHandoff(handoffId: string, reason: string): Promise<HandoffMutationResponse> {
+  return postWithProblemDetail<HandoffMutationResponse>(
+    `/api/handoffs/${encodeURIComponent(handoffId)}/decline`,
+    { reason },
+    'Failed to decline handoff.',
+  );
+}
+
+export async function apiWithdrawHandoff(handoffId: string, reason: string): Promise<HandoffMutationResponse> {
+  return postWithProblemDetail<HandoffMutationResponse>(
+    `/api/handoffs/${encodeURIComponent(handoffId)}/withdraw`,
+    { reason },
+    'Failed to withdraw handoff.',
+  );
+}
+
+export async function apiReturnHandoff(handoffId: string, reason: string): Promise<HandoffMutationResponse> {
+  return postWithProblemDetail<HandoffMutationResponse>(
+    `/api/handoffs/${encodeURIComponent(handoffId)}/return`,
+    { reason },
+    'Failed to return handoff.',
+  );
+}
+
+export async function apiReassignHandoff(
+  handoffId: string,
+  toOperatorId: string,
+  reason: string,
+): Promise<HandoffMutationResponse> {
+  return postWithProblemDetail<HandoffMutationResponse>(
+    `/api/handoffs/${encodeURIComponent(handoffId)}/reassign`,
+    { to_operator_id: toOperatorId, reason },
+    'Failed to reassign handoff.',
+  );
+}
+
+export async function apiSelfAssignOpportunity(
+  leadId: string,
+  note?: string | null,
+): Promise<OpportunityAssignmentResponse> {
+  return postWithProblemDetail<OpportunityAssignmentResponse>(
+    `/api/handoffs/opportunity/${encodeURIComponent(leadId)}/self-assign`,
+    note ? { note } : {},
+    'Failed to assign opportunity responsibility.',
+  );
+}
+
+export async function apiManagerAssignOpportunity(
+  leadId: string,
+  payload: { to_operator_id: string; reason: string; transfer_relationship?: boolean },
+): Promise<OpportunityAssignmentResponse> {
+  return postWithProblemDetail<OpportunityAssignmentResponse>(
+    `/api/handoffs/opportunity/${encodeURIComponent(leadId)}/manager-assign`,
+    payload,
+    'Failed to assign opportunity responsibility.',
+  );
 }

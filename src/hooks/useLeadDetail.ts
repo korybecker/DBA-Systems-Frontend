@@ -33,6 +33,21 @@ export function useLeadDetail(leadId: string) {
   const [offerMessage, setOfferMessage] = useState<string | null>(null);
   const [, setLocation] = useLocation();
 
+  const refreshLead = useCallback(async () => {
+    const leadData = await apiGetLead(leadId);
+    setLead(leadData);
+    if (leadData.agent_id) {
+      try {
+        const data = await apiGetAgent(leadData.agent_id);
+        setAgent(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load the referring agent');
+      }
+    } else {
+      setAgent(null);
+    }
+  }, [leadId]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -186,6 +201,8 @@ export function useLeadDetail(leadId: string) {
     handleRecordVerbalOffer,
     // Phase 1 seller-prospect assignment
     handleAssignLead,
+    // Phase 5C refresh after handoff/responsibility changes
+    refreshLead,
     // Submit Offer modal
     isOfferModalOpen: offerMode !== null,
     offerMode,

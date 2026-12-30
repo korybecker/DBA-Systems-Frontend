@@ -139,6 +139,11 @@ export interface Lead extends SharedRelationshipFields {
   // from the related agent's relationship owner (agent_owner_operator_id).
   assigned_representative_id?: string | null;
   assigned_representative_name?: string | null;
+  // Phase 5C: authoritative responsible acquisitions representative for the
+  // property opportunity, distinct from relationship/outreach ownership.
+  opportunity_owner_operator_id?: string | null;
+  opportunity_owner_name?: string | null;
+  opportunity_reassignment_required?: number | boolean | null;
   // Related agent relationship owner (display convenience when available).
   agent_owner_operator_id?: string | null;
   agent_owner_name?: string | null;
@@ -271,6 +276,11 @@ export interface CalendarDayItem {
   callback_obligation_id?: string | null;
   callback_obligation_state?: string | null;
   callback_scheduled_for?: string | null;
+  // Phase 5C: pending handoff context linked to this appointment.
+  pending_handoff_id?: string | null;
+  pending_handoff_to_operator_id?: string | null;
+  pending_handoff_from_operator_id?: string | null;
+  incoming_pending_handoff?: boolean;
   source_call_log_id?: string | null;
   booked_by_operator_id?: string | null;
   booked_by_operator_name?: string | null;
@@ -1344,4 +1354,143 @@ export interface MarketingContractGeneratePayload {
   arrears_amount?: number | null;
   loan_servicer?: string | null;
   loan_number?: string | null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Phase 5C — Acquisition opportunity handoffs
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type HandoffStatus =
+  | 'pending'
+  | 'accepted'
+  | 'declined'
+  | 'withdrawn'
+  | 'returned'
+  | 'reassigned';
+
+export interface HandoffOperatorRef {
+  operator_id: string | null;
+  name: string;
+}
+
+export interface OpportunityHandoff {
+  id: string;
+  organization_id: string;
+  lead_id: string;
+  status: HandoffStatus;
+  from_operator_id: string;
+  to_operator_id: string;
+  appointment_id: string | null;
+  transfer_relationship: boolean;
+  expected_opportunity_owner_operator_id: string | null;
+  expected_relationship_owner_operator_id: string | null;
+  expected_appointment_assignee_operator_id: string | null;
+  request_note: string | null;
+  response_reason: string | null;
+  manager_assignment: boolean;
+  previous_handoff_id: string | null;
+  created_by_operator_id: string | null;
+  created_at: string;
+  updated_at: string;
+  accepted_at: string | null;
+  closed_at: string | null;
+  lead_address: string | null;
+  lead_city: string | null;
+  lead_state: string | null;
+  lead_source: string | null;
+  kanban_stage: string | null;
+  lead_status: string | null;
+  lead_agent_id: string | null;
+  lead_owner_name: string | null;
+  lead_owner_phone: string | null;
+  opportunity_owner_operator_id: string | null;
+  opportunity_owner_name: string | null;
+  relationship_owner_operator_id: string | null;
+  relationship_owner_name: string | null;
+  contract_signed_at: string | null;
+  appointment_time: string | null;
+  appointment_status: string | null;
+  appointment_assigned_operator_id: string | null;
+  appointment_purpose: string | null;
+  appointment_notes: string | null;
+  appointment_assignee: HandoffOperatorRef | null;
+  appointment_pending: boolean;
+  appointment_overdue: boolean;
+  appointment_soon: boolean;
+  pending_age_seconds: number | null;
+  pending_age_hours: number | null;
+  time_sensitive: boolean;
+  from_operator?: HandoffOperatorRef | null;
+  to_operator?: HandoffOperatorRef | null;
+  opportunity_owner?: HandoffOperatorRef | null;
+  relationship_owner?: HandoffOperatorRef | null;
+  initiated_by?: HandoffOperatorRef | null;
+  previous_responsible?: HandoffOperatorRef | null;
+  needs_management_reassignment?: boolean;
+  is_agent_originated: boolean;
+}
+
+export interface HandoffHistoryEvent {
+  id: string;
+  handoff_id: string;
+  lead_id: string;
+  event_type: string;
+  from_status: string | null;
+  to_status: string | null;
+  actor_operator_id: string | null;
+  from_operator_id: string | null;
+  to_operator_id: string | null;
+  reason: string | null;
+  created_at: string;
+  actor?: HandoffOperatorRef | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface HandoffMutationResponse {
+  handoff: OpportunityHandoff;
+  history: HandoffHistoryEvent[];
+  idempotent_replay?: boolean;
+}
+
+export interface HandoffListResponse {
+  items: OpportunityHandoff[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+}
+
+export interface HandoffDetailResponse {
+  handoff: OpportunityHandoff;
+  history: HandoffHistoryEvent[];
+}
+
+export interface EligibleHandoffRecipient {
+  operator_id: string;
+  name: string;
+  username: string | null;
+  role: string;
+  responsibilities: string[];
+  recommended: boolean;
+}
+
+export interface HandoffCreatePayload {
+  lead_id: string;
+  to_operator_id: string;
+  appointment_id?: string | null;
+  appointment_event_time?: string | null;
+  appointment_notes?: string | null;
+  request_note?: string | null;
+  transfer_relationship?: boolean | null;
+}
+
+export interface OpportunityAssignmentResponse {
+  lead_id: string;
+  opportunity_owner_operator_id: string | null;
+  opportunity_owner_name: string | null;
+  relationship_owner_operator_id?: string | null;
+  relationship_transferred?: boolean;
+  moved_appointment_ids?: string[];
+  manager_assignment?: boolean;
+  changed?: boolean;
 }

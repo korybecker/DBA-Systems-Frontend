@@ -11,6 +11,7 @@ import { Link } from 'wouter-preact';
 import { apiCreateLead } from '../api/client';
 import type { BoardLead } from '../lib/types';
 import { formatPrice } from '../lib/format';
+import { authState } from '../lib/auth';
 import { leadDisplayTitle } from '../lib/leads';
 import { agentEmailDisplay } from '../lib/email';
 import { useLeads, KANBAN_STAGES, LEAD_SOURCES } from '../hooks/useLeads';
@@ -452,6 +453,8 @@ export function Leads() {
     setFilterStage,
     filterSource,
     setFilterSource,
+    filterOpportunityOwner,
+    setFilterOpportunityOwner,
     listPage,
     setListPage,
     handleSort,
@@ -545,6 +548,21 @@ export function Leads() {
                 {LEAD_SOURCES.map((src) => (
                   <option key={src} value={src}>{src}</option>
                 ))}
+              </SelectInput>
+            </div>
+            <div class="form-control">
+              <SelectInput
+                className="select-sm"
+                value={filterOpportunityOwner}
+                data-testid="leads-opportunity-owner-filter"
+                onChange={(e: any) => setFilterOpportunityOwner(e.currentTarget.value)}
+              >
+                <option value="">All Opportunities</option>
+                <option value="mine">My Opportunities</option>
+                <option value="unassigned">Unassigned Opportunities</option>
+                {authState.value.profile && ['admin', 'manager'].includes(authState.value.profile.role || '') && (
+                  <option value="needs_reassignment">Needs Management Reassignment</option>
+                )}
               </SelectInput>
             </div>
           </div>

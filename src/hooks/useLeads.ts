@@ -138,6 +138,7 @@ export function useLeads() {
   const [filterSearch, setFilterSearch] = useState('');
   const [filterStage, setFilterStage] = useState('');
   const [filterSource, setFilterSource] = useState('');
+  const [filterOpportunityOwner, setFilterOpportunityOwner] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('created_at');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [listPage, setListPage] = useState(1);
@@ -175,6 +176,7 @@ export function useLeads() {
         stage: filterStage || undefined,
         search: debouncedSearch || undefined,
         lead_source: filterSource || undefined,
+        opportunity_owner: filterOpportunityOwner || undefined,
         sort_by: sortKey,
         sort_dir: sortDir,
       });
@@ -188,7 +190,7 @@ export function useLeads() {
     } finally {
       if (seq === listSeq.current) setListLoaded(true);
     }
-  }, [listPage, filterStage, debouncedSearch, filterSource, sortKey, sortDir]);
+  }, [listPage, filterStage, debouncedSearch, filterSource, filterOpportunityOwner, sortKey, sortDir]);
 
   // Load whichever view is active. Re-runs when the active view's data inputs
   // change (fetchList's identity changes with page/filter/sort).
@@ -254,6 +256,10 @@ export function useLeads() {
     setFilterSource(v);
     setListPage(1);
   }, []);
+  const changeOpportunityOwner = useCallback((v: string) => {
+    setFilterOpportunityOwner(v);
+    setListPage(1);
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(listTotal / PER_PAGE));
 
@@ -291,6 +297,8 @@ export function useLeads() {
     setFilterStage: changeStage,
     filterSource,
     setFilterSource: changeSource,
+    filterOpportunityOwner,
+    setFilterOpportunityOwner: changeOpportunityOwner,
     sortKey,
     listPage,
     setListPage,

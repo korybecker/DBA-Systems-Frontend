@@ -14,11 +14,11 @@ import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
-import { apiSearchAgents, apiSearchBuyers, apiSearchLeads } from '../../api/client';
+import { apiCreateHandoff, apiGetEligibleHandoffRecipients, apiSearchAgents, apiSearchBuyers, apiSearchLeads } from '../../api/client';
 import { Alert } from '../ui';
 import { useLocation, useSearch } from 'wouter-preact';
 import { useCallback, useEffect, useState } from 'preact/hooks';
-import type { CalendarDayItem } from '../../lib/types';
+import type { CalendarDayItem, EligibleHandoffRecipient } from '../../lib/types';
 import type { EventStatus } from '../../lib/types';
 
 export function CalendarContainer() {
@@ -66,7 +66,50 @@ export function CalendarContainer() {
     handleSetEventStatus,
     handleCompleteEvent,
     handleOfferSuccess,
+    refresh,
   } = useCalendar();
+
+  const [handoffRecipients, setHandoffRecipients] = useState<EligibleHandoffRecipient[]>([]);
+  useEffect(() => {
+    if (addEventDate === null || !canAccessProspects.value) return;
+    let cancelled = false;
+    apiGetEligibleHandoffRecipients()
+      .then((res) => {
+        if (!cancelled) setHandoffRecipients(res.items || []);
+      })
+      .catch(() => {
+        if (!cancelled) setHandoffRecipients([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [addEventDate]);
+
+  const handleAddEventWithHandoff = useCallback(
+    async (
+      leadId: string,
+      eventTime: string,
+      appointmentNotes: string,
+      toOperatorId: string,
+      requestNote: string,
+    ): Promise<boolean> => {
+      try {
+        await apiCreateHandoff({
+          lead_id: leadId,
+          to_operator_id: toOperatorId,
+          appointment_event_time: eventTime,
+          appointment_notes: appointmentNotes,
+          request_note: requestNote || null,
+        });
+        handleCloseAddEvent();
+        await refresh();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [handleCloseAddEvent, refresh],
+  );
 
   const [completionTarget, setCompletionTarget] = useState<{ item: CalendarDayItem; status: 'Completed' | 'No Show' } | null>(null);
   const [completionError, setCompletionError] = useState<string | null>(null);
@@ -173,6 +216,7 @@ export function CalendarContainer() {
           defaultConductorId={currentOperatorId}
           saving={completionSaving}
           error={completionError}
+          allowHandoffAfterComplete={canAccessProspects.value}
           onClose={() => {
             if (!completionSaving) {
               setCompletionTarget(null);
@@ -183,12 +227,17 @@ export function CalendarContainer() {
             if (!completionTarget) return;
             setCompletionSaving(true);
             setCompletionError(null);
-            const err = await handleCompleteEvent(completionTarget.item.id, completionTarget.status, payload);
+            const { open_handoff_after, ...completionPayload } = payload;
+            const err = await handleCompleteEvent(completionTarget.item.id, completionTarget.status, completionPayload);
             setCompletionSaving(false);
             if (err) {
               setCompletionError(err);
             } else {
+              const leadId = completionTarget.item.lead_id;
               setCompletionTarget(null);
+              if (open_handoff_after && leadId) {
+                navigate(`/leads/${encodeURIComponent(leadId)}?handoff=new`);
+              }
             }
           }}
         />
@@ -207,6 +256,8 @@ export function CalendarContainer() {
         ]}
         assignees={orgOperators}
         defaultAssigneeId={currentOperatorId}
+        handoffRecipients={canAccessProspects.value ? handoffRecipients : []}
+        onHandoffSubmit={canAccessProspects.value ? handleAddEventWithHandoff : undefined}
         onClose={handleCloseAddEvent}
         onSubmit={handleAddEvent}
       />

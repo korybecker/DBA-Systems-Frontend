@@ -26,6 +26,7 @@ import {
   type WorkSummary,
 } from '../../api/client';
 import { usePhase3Config } from '../../hooks/usePhase3Config';
+import { HandoffInbox } from './HandoffInbox';
 import { authState, canAccessAgents, canAccessBuyers, canAccessProspects, isAdmin } from '../../lib/auth';
 import {
   continuousPreferenceKeys,
@@ -467,6 +468,8 @@ export function WorkContainer() {
           </div>
         }
       />
+
+      {canAccessProspects.value && <HandoffInbox />}
 
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" class="tabs tabs-boxed w-fit">

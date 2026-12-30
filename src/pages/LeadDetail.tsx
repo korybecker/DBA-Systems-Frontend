@@ -10,7 +10,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { formatPrice, formatDateTime } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
 import { usableAgentEmail } from '../lib/email';
-import { canCustomizeDocuments } from '../lib/auth';
+import { canCustomizeDocuments, canSendDraftOffers, canSendOfficialOffers } from '../lib/auth';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useOrgOperators } from '../hooks/useOrgOperators';
 import { acquisitionMethodLabel, formatDateTime as formatRelationshipDateTime } from '../lib/relationships';
@@ -22,6 +22,7 @@ import { AdCreativeCard } from '../components/presenters/AdCreativeCard';
 import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { OfferModal } from '../components/presenters/OfferModal';
+import { LeadHandoffCard } from '../components/presenters/LeadHandoffCard';
 import { CallHistory } from '../components/common/CallHistory';
 import { ContactTimelineContainer } from '../components/containers/ContactTimelineContainer';
 import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
@@ -261,6 +262,7 @@ export function LeadDetail({ params }: LeadDetailProps) {
     isRecordingVerbalOffer,
     handleRecordVerbalOffer,
     handleAssignLead,
+    refreshLead,
     isOfferModalOpen,
     offerMode,
     openOfferModal,
@@ -404,11 +406,13 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 outline
                 size="sm"
                 data-testid="submit-draft-offer-btn"
-                disabled={!hasOfferRecipient}
+                disabled={!hasOfferRecipient || !canSendDraftOffers.value}
                 title={
-                  hasOfferRecipient
-                    ? 'Email a draft purchase agreement for review'
-                    : 'Add an agent or seller email to send a draft'
+                  !canSendDraftOffers.value
+                    ? 'Draft offer dispatch requires explicit permission from an administrator'
+                    : hasOfferRecipient
+                      ? 'Email a draft purchase agreement for review'
+                      : 'Add an agent or seller email to send a draft'
                 }
                 onClick={() => openOfferModal('draft')}
               >
@@ -418,6 +422,12 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 variant="primary"
                 size="sm"
                 data-testid="submit-offer-btn"
+                disabled={!canSendOfficialOffers.value}
+                title={
+                  !canSendOfficialOffers.value
+                    ? 'Official offer dispatch requires explicit permission from an administrator'
+                    : 'Send official offer envelope'
+                }
                 onClick={() => openOfferModal('official')}
               >
                 ✍️ Send Official Offer
@@ -484,6 +494,10 @@ export function LeadDetail({ params }: LeadDetailProps) {
             </div>
           </CardBody>
         </Card>
+
+        {/* Phase 5C: responsible acquisitions representative and handoff
+            lifecycle are distinct from seller/agent relationship ownership. */}
+        <LeadHandoffCard lead={lead} onLeadChanged={refreshLead} />
 
         {/* Operator/AI notes — where acquisitions read the ingested Meta form
             answers (Condition:/Timeline:/Occupancy:) and any duplicate-ad

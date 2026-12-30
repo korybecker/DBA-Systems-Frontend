@@ -267,6 +267,27 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                     </Badge>
                   </div>
 
+                  {/* Phase 5C: linked pending handoff context. The appointment
+                      remains a real commitment of its current responsible
+                      employee; an incoming recipient sees it as proposed. */}
+                  {item.pending_handoff_id && (
+                    <div class="flex flex-wrap items-center gap-1" data-testid={`event-pending-handoff-${item.id}`}>
+                      <Badge variant="warning" size="sm">
+                        {item.incoming_pending_handoff
+                          ? 'Incoming handoff pending acceptance'
+                          : 'Handoff pending acceptance'}
+                      </Badge>
+                      {item.lead_id && (
+                        <Link
+                          href={`/leads/${encodeURIComponent(item.lead_id)}?handoff=${encodeURIComponent(item.pending_handoff_id)}`}
+                          class="btn btn-warning btn-outline btn-xs"
+                        >
+                          Review Handoff
+                        </Link>
+                      )}
+                    </div>
+                  )}
+
                   {/* Linked callback obligation context (authorized by API). */}
                   {purpose === 'callback' && item.callback_obligation_id && (
                     <div class="flex flex-wrap items-center gap-1">
