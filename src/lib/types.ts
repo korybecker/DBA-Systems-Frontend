@@ -1423,6 +1423,9 @@ export interface OpportunityHandoff {
   to_operator?: HandoffOperatorRef | null;
   opportunity_owner?: HandoffOperatorRef | null;
   relationship_owner?: HandoffOperatorRef | null;
+  initiated_by?: HandoffOperatorRef | null;
+  previous_responsible?: HandoffOperatorRef | null;
+  needs_management_reassignment?: boolean;
   is_agent_originated: boolean;
 }
 

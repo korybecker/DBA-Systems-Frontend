@@ -10,7 +10,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { formatPrice, formatDateTime } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
 import { usableAgentEmail } from '../lib/email';
-import { canCustomizeDocuments } from '../lib/auth';
+import { canCustomizeDocuments, canSendDraftOffers, canSendOfficialOffers } from '../lib/auth';
 import { useLeadDetail } from '../hooks/useLeadDetail';
 import { useOrgOperators } from '../hooks/useOrgOperators';
 import { acquisitionMethodLabel, formatDateTime as formatRelationshipDateTime } from '../lib/relationships';
@@ -406,11 +406,13 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 outline
                 size="sm"
                 data-testid="submit-draft-offer-btn"
-                disabled={!hasOfferRecipient}
+                disabled={!hasOfferRecipient || !canSendDraftOffers.value}
                 title={
-                  hasOfferRecipient
-                    ? 'Email a draft purchase agreement for review'
-                    : 'Add an agent or seller email to send a draft'
+                  !canSendDraftOffers.value
+                    ? 'Draft offer dispatch requires explicit permission from an administrator'
+                    : hasOfferRecipient
+                      ? 'Email a draft purchase agreement for review'
+                      : 'Add an agent or seller email to send a draft'
                 }
                 onClick={() => openOfferModal('draft')}
               >
@@ -420,6 +422,12 @@ export function LeadDetail({ params }: LeadDetailProps) {
                 variant="primary"
                 size="sm"
                 data-testid="submit-offer-btn"
+                disabled={!canSendOfficialOffers.value}
+                title={
+                  !canSendOfficialOffers.value
+                    ? 'Official offer dispatch requires explicit permission from an administrator'
+                    : 'Send official offer envelope'
+                }
                 onClick={() => openOfferModal('official')}
               >
                 ✍️ Send Official Offer

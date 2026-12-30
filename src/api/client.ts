@@ -518,6 +518,8 @@ export async function apiGetLeadsFiltered(params: {
   per_page?: number;
   /** Phase 1 seller-prospect ownership filter: all | mine | unassigned | inactive | operator id. */
   assigned_representative?: string;
+  /** Phase 5C opportunity responsibility filter: mine | unassigned | operator id. */
+  opportunity_owner?: string;
   acquisition_method?: string;
 }): Promise<LeadListResponse> {
   return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
@@ -836,6 +838,8 @@ export interface TeamEmployee {
    * never blocks a forward to the configured cell.
    */
   receives_inbound_calls: boolean;
+  can_send_draft_offers?: boolean;
+  can_send_official_offers?: boolean;
   manager_id: string | null;
   manager_name: string | null;
   claimed_lists: Array<{ id: string; name: string; list_type: string }>;
@@ -877,6 +881,9 @@ export interface EmployeeCreatePayload {
   agent_dialer_access: boolean;
   /** Independent buyer/disposition scope; new accounts default false. */
   buyer_dialer_access: boolean;
+  /** Explicit employee offer-dispatch capabilities (default false). */
+  can_send_draft_offers?: boolean;
+  can_send_official_offers?: boolean;
   manager_id: string | null;
   /** DBA Academy programs to assign (new employees are always training-required). */
   program_ids?: string[];
@@ -894,6 +901,9 @@ export interface EmployeeUpdatePayload {
   buyer_dialer_access?: boolean;
   /** Whether this operator receives/answers inbound calls. */
   receives_inbound_calls?: boolean;
+  /** Explicit employee offer-dispatch capabilities. */
+  can_send_draft_offers?: boolean;
+  can_send_official_offers?: boolean;
   /** Omitted = unchanged; explicit null = clear the assignment. */
   manager_id?: string | null;
   /** DBA Academy program assignment / requalification controls. */

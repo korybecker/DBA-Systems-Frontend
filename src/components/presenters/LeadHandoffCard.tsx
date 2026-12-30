@@ -392,6 +392,9 @@ export function LeadHandoffCard({ lead, onLeadChanged }: LeadHandoffCardProps) {
                       {h.time_sensitive && (
                         <Badge variant="warning" size="sm">Time-sensitive</Badge>
                       )}
+                      {h.needs_management_reassignment && (
+                        <Badge variant="error" size="sm">Needs management reassignment</Badge>
+                      )}
                       {statusBadge(h.status)}
                     </div>
                   </div>
@@ -402,6 +405,12 @@ export function LeadHandoffCard({ lead, onLeadChanged }: LeadHandoffCardProps) {
                         ? ` · pending ${h.pending_age_hours}h`
                         : ''}
                     </div>
+                    {h.initiated_by?.operator_id && h.initiated_by.operator_id !== h.from_operator_id && (
+                      <div data-testid="lead-handoff-initiator">
+                        Initiated administratively by {h.initiated_by.name}
+                        {h.previous_responsible?.name ? ` on behalf of ${h.previous_responsible.name}` : ''}
+                      </div>
+                    )}
                     <div>
                       {h.transfer_relationship
                         ? 'Seller relationship ownership transfers on acceptance.'

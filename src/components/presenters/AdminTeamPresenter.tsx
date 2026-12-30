@@ -280,6 +280,8 @@ export function AdminTeamPresenter({
   const [agentAccess, setAgentAccess] = useState(true);
   // Buyer/disposition scope is opt-in for newly created accounts.
   const [buyerAccess, setBuyerAccess] = useState(false);
+  const [createDraftOfferAccess, setCreateDraftOfferAccess] = useState(false);
+  const [createOfficialOfferAccess, setCreateOfficialOfferAccess] = useState(false);
   const [managerId, setManagerId] = useState('');
   const [createProgramIds, setCreateProgramIds] = useState<string[]>([]);
   // Phase 1 departmental affiliation + operational responsibilities
@@ -324,6 +326,8 @@ export function AdminTeamPresenter({
     setProspectAccess(true);
     setAgentAccess(true);
     setBuyerAccess(false);
+    setCreateDraftOfferAccess(false);
+    setCreateOfficialOfferAccess(false);
     setManagerId('');
     setCreateProgramIds([]);
   };
@@ -351,6 +355,8 @@ export function AdminTeamPresenter({
       prospect_dialer_access: prospectAccess,
       agent_dialer_access: agentAccess,
       buyer_dialer_access: buyerAccess,
+      can_send_draft_offers: role === 'employee' ? createDraftOfferAccess : false,
+      can_send_official_offers: role === 'employee' ? createOfficialOfferAccess : false,
       manager_id: role === 'employee' ? (managerId || null) : null,
       program_ids: createProgramIds,
       primary_department: primaryDepartment || null,
@@ -366,6 +372,8 @@ export function AdminTeamPresenter({
   const [editProspectAccess, setEditProspectAccess] = useState(true);
   const [editAgentAccess, setEditAgentAccess] = useState(true);
   const [editBuyerAccess, setEditBuyerAccess] = useState(false);
+  const [editDraftOfferAccess, setEditDraftOfferAccess] = useState(false);
+  const [editOfficialOfferAccess, setEditOfficialOfferAccess] = useState(false);
   const [editManagerId, setEditManagerId] = useState('');
   const [editProgramIds, setEditProgramIds] = useState<string[]>([]);
   const [editTrainingRequired, setEditTrainingRequired] = useState(false);
@@ -398,6 +406,8 @@ export function AdminTeamPresenter({
       setEditProspectAccess(editingEmployee.prospect_dialer_access);
       setEditAgentAccess(editingEmployee.agent_dialer_access);
       setEditBuyerAccess(editingEmployee.buyer_dialer_access ?? false);
+      setEditDraftOfferAccess(editingEmployee.can_send_draft_offers ?? false);
+      setEditOfficialOfferAccess(editingEmployee.can_send_official_offers ?? false);
       setEditManagerId(editingEmployee.manager_id ?? '');
       setEditProgramIds(editingEmployee.assigned_program_ids ?? []);
       setEditTrainingRequired(Boolean(editingEmployee.training_required));
@@ -424,6 +434,8 @@ export function AdminTeamPresenter({
       prospect_dialer_access: editProspectAccess,
       agent_dialer_access: editAgentAccess,
       buyer_dialer_access: editBuyerAccess,
+      can_send_draft_offers: editRole === 'employee' ? editDraftOfferAccess : false,
+      can_send_official_offers: editRole === 'employee' ? editOfficialOfferAccess : false,
       program_ids: editProgramIds,
       training_required: editTrainingRequired,
     };
@@ -834,6 +846,33 @@ export function AdminTeamPresenter({
                 size="sm"
                 className="mt-1"
               />
+              {role === 'employee' && (
+                <div class="mt-3 pt-2 border-t border-base-300" data-testid="create-offer-permissions">
+                  <div class="text-xs font-semibold text-base-content/70 mb-1">
+                    Offer Dispatch Permissions (explicit grants)
+                  </div>
+                  <Toggle
+                    label="Send Draft Offers"
+                    checked={createDraftOfferAccess}
+                    onChange={setCreateDraftOfferAccess}
+                    disabled={isCreating}
+                    size="sm"
+                    testId="create-can-send-draft-offers"
+                  />
+                  <Toggle
+                    label="Send Official Offers"
+                    checked={createOfficialOfferAccess}
+                    onChange={setCreateOfficialOfferAccess}
+                    disabled={isCreating}
+                    size="sm"
+                    className="mt-1"
+                    testId="create-can-send-official-offers"
+                  />
+                  <p class="text-xs text-base-content/60 mt-1">
+                    Independently grantable capabilities. Role presets never grant offer dispatch automatically.
+                  </p>
+                </div>
+              )}
               <p class="text-xs text-base-content/60 mt-2">
                 Independent scopes: acquisition staff can have prospect access
                 without buyer access, and disposition staff can have buyer access
@@ -1058,6 +1097,33 @@ export function AdminTeamPresenter({
                 size="sm"
                 className="mt-1"
               />
+              {editRole === 'employee' && (
+                <div class="mt-3 pt-2 border-t border-base-300" data-testid="edit-offer-permissions">
+                  <div class="text-xs font-semibold text-base-content/70 mb-1">
+                    Offer Dispatch Permissions (explicit grants)
+                  </div>
+                  <Toggle
+                    label="Send Draft Offers"
+                    checked={editDraftOfferAccess}
+                    onChange={setEditDraftOfferAccess}
+                    disabled={isUpdating}
+                    size="sm"
+                    testId="edit-can-send-draft-offers"
+                  />
+                  <Toggle
+                    label="Send Official Offers"
+                    checked={editOfficialOfferAccess}
+                    onChange={setEditOfficialOfferAccess}
+                    disabled={isUpdating}
+                    size="sm"
+                    className="mt-1"
+                    testId="edit-can-send-official-offers"
+                  />
+                  <p class="text-xs text-base-content/60 mt-1">
+                    Administrators can grant either or both capabilities. They do not grant admin, team or unrelated opportunity access.
+                  </p>
+                </div>
+              )}
               <p class="text-xs text-base-content/60 mt-2">
                 Prospect, agent and buyer access are independent. Administrators
                 always retain full access.

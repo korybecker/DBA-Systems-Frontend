@@ -10,7 +10,7 @@ import {
   type OfferDealTerms,
 } from '../../lib/offerTerms';
 import { Alert, Badge, Button, FormField, Modal, SelectInput, TextArea, TextInput, Toggle } from '../ui';
-import { canUseOfferTools } from '../../lib/auth';
+import { canSendDraftOffers, canSendOfficialOffers } from '../../lib/auth';
 
 export interface OfferModalProps {
   isOpen: boolean;
@@ -423,27 +423,37 @@ export function OfferModal({
           >
             👁 Preview
           </Button>
-          {canUseOfferTools.value && mode !== 'official' && (
+          {mode !== 'official' && (
             <Button
               variant="info"
               outline
               className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
               onClick={submit.handleEmailDraft}
               loading={submit.isDrafting}
-              disabled={isBusy || !hasResolvableEntity}
-              title="Email a flat, token-free draft PDF for review (Resend). Goes to the listing agent, or to the seller on an off-market lead."
+              data-testid="email-draft-offer-btn"
+              disabled={isBusy || !hasResolvableEntity || !canSendDraftOffers.value}
+              title={
+                !canSendDraftOffers.value
+                  ? 'Draft offer dispatch requires explicit permission from an administrator.'
+                  : 'Email a flat, token-free draft PDF for review (Resend). Goes to the listing agent, or to the seller on an off-market lead.'
+              }
             >
               📧 Email Draft Offer
             </Button>
           )}
-          {canUseOfferTools.value && mode !== 'draft' && (
+          {mode !== 'draft' && (
             <Button
               variant="success"
               className="whitespace-normal h-auto min-h-12 py-2 leading-tight"
               onClick={submit.handleSendEnvelope}
               loading={submit.isSending}
-              disabled={isBusy || !hasResolvableEntity}
-              title="Dispatch the official e-signature envelope via Documenso"
+              data-testid="send-official-offer-btn"
+              disabled={isBusy || !hasResolvableEntity || !canSendOfficialOffers.value}
+              title={
+                !canSendOfficialOffers.value
+                  ? 'Official offer dispatch requires explicit permission from an administrator.'
+                  : 'Dispatch the official e-signature envelope via Documenso'
+              }
             >
               ✍️ Send Official Envelope
             </Button>

@@ -224,6 +224,9 @@ export function HandoffInbox() {
                         </Link>
                         {badgeFor(h.status)}
                         {h.time_sensitive && <Badge variant="warning" size="sm">Time-sensitive</Badge>}
+                        {h.needs_management_reassignment && (
+                          <Badge variant="error" size="sm">Needs management reassignment</Badge>
+                        )}
                         {h.is_agent_originated && <Badge variant="outline" size="sm">Direct-to-Agent</Badge>}
                         {!h.is_agent_originated && <Badge variant="outline" size="sm">Direct-to-Seller</Badge>}
                       </div>

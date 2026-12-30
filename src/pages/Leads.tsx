@@ -452,6 +452,8 @@ export function Leads() {
     setFilterStage,
     filterSource,
     setFilterSource,
+    filterOpportunityOwner,
+    setFilterOpportunityOwner,
     listPage,
     setListPage,
     handleSort,
@@ -545,6 +547,18 @@ export function Leads() {
                 {LEAD_SOURCES.map((src) => (
                   <option key={src} value={src}>{src}</option>
                 ))}
+              </SelectInput>
+            </div>
+            <div class="form-control">
+              <SelectInput
+                className="select-sm"
+                value={filterOpportunityOwner}
+                data-testid="leads-opportunity-owner-filter"
+                onChange={(e: any) => setFilterOpportunityOwner(e.currentTarget.value)}
+              >
+                <option value="">All Opportunities</option>
+                <option value="mine">My Opportunities</option>
+                <option value="unassigned">Unassigned Opportunities</option>
               </SelectInput>
             </div>
           </div>

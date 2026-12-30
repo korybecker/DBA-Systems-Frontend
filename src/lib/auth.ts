@@ -49,6 +49,10 @@ export interface OperatorProfile {
   buyer_dialer_access?: boolean;
   /** Inbound-call eligibility (mirrors operators.receives_inbound_calls). */
   receives_inbound_calls?: boolean;
+  /** Explicit employee capability to dispatch draft offers (Phase 5C correction). */
+  can_send_draft_offers?: boolean;
+  /** Explicit employee capability to dispatch official offer envelopes. */
+  can_send_official_offers?: boolean;
   /** Tenant-isolated read-only demo organization: sample data only,
    *  calling/texting/emailing disabled (mirrors core.deps.require_not_demo). */
   is_demo?: boolean;
@@ -193,6 +197,21 @@ export const canCustomizeDocuments = computed(
 export const canUseOfferTools = computed(
   () => authState.value.profile?.role !== 'employee',
 );
+// Phase 5C correction: explicit, independently grantable offer dispatch
+// capabilities. Admins and managers preserve role-based capability (backend
+// enforces team/opportunity/training scope); employees need an explicit grant.
+export const canSendDraftOffers = computed(() => {
+  const profile = authState.value.profile;
+  if (!profile) return false;
+  if (profile.role === 'admin' || profile.role === 'manager') return true;
+  return profile.role === 'employee' && profile.can_send_draft_offers === true;
+});
+export const canSendOfficialOffers = computed(() => {
+  const profile = authState.value.profile;
+  if (!profile) return false;
+  if (profile.role === 'admin' || profile.role === 'manager') return true;
+  return profile.role === 'employee' && profile.can_send_official_offers === true;
+});
 export const operatorDisplayName = computed(() => {
   const profile = authState.value.profile;
   if (!profile) return authState.value.username ?? '';
