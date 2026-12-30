@@ -295,12 +295,27 @@ export interface CalendarDayItem {
   completion_evidence_id?: string | null;
 }
 
+export interface CalendarCommitment {
+  canonical_id: string;
+  canonical_type: string;
+  label: string;
+  due_at: string;
+  overdue?: boolean;
+  contact_id?: string;
+  assigned_operator_id?: string | null;
+  action_url?: string | null;
+  detail_href?: string | null;
+  source_id?: string | null;
+}
+
 export interface CalendarResponse {
   year: number;
   month: number;
   days: Record<string, CalendarDayItem[]>;
   total_count: number;
   day_counts: Record<string, number>;
+  commitments?: CalendarCommitment[];
+  commitments_count?: number;
 }
 
 export type AgentEmailStatus = 'unknown' | 'unverified' | 'verified' | 'bounced';

@@ -189,6 +189,7 @@ export function CalendarContainer() {
         viewValue={viewValue}
         viewOptions={calendarViewOptions}
         onViewChange={setViewValue}
+        commitments={data?.commitments ?? []}
       />
 
       {selectedDayLeads.length > 0 && (
