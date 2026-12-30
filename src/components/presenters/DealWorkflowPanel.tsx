@@ -13,6 +13,7 @@ import { formatDateTime } from '../../lib/format';
 import { useDealWorkflow } from '../../hooks/useDealWorkflow';
 import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
 import { DealMarketingPanel } from './DealMarketingPanel';
+import { DealAssignmentLifecyclePanel } from './DealAssignmentLifecyclePanel';
 import {
   Alert,
   Badge,
@@ -531,6 +532,7 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
         </div>
 
         <DealMarketingPanel leadId={workflow.lead_id} onChanged={onChanged} />
+        <DealAssignmentLifecyclePanel dealId={dealId} onChanged={onChanged} />
       </CardBody>
     </Card>
   );
