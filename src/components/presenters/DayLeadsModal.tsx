@@ -14,6 +14,7 @@
  * Built on the unified ui/ design-system primitives.
  */
 
+import { Link } from 'wouter-preact';
 import { formatTime } from '../../lib/format';
 import type { CalendarDayItem, EventStatus } from '../../lib/types';
 import { CallButton } from '../common/CallButton';
@@ -265,6 +266,22 @@ export function DayLeadsModal(props: DayLeadsModalProps) {
                       {purposeLabel}
                     </Badge>
                   </div>
+
+                  {/* Linked callback obligation context (authorized by API). */}
+                  {purpose === 'callback' && item.callback_obligation_id && (
+                    <div class="flex flex-wrap items-center gap-1">
+                      <Badge variant="warning" size="sm" testId={`event-callback-state-${item.id}`}>
+                        Callback {String(item.callback_obligation_state || 'needs_callback').replace(/_/g, ' ')}
+                      </Badge>
+                      <Link
+                        href={`/calls?obligation=${encodeURIComponent(item.callback_obligation_id)}`}
+                        class="btn btn-warning btn-outline btn-xs"
+                        data-testid={`event-resolve-callback-${item.id}`}
+                      >
+                        Resolve Callback
+                      </Link>
+                    </div>
+                  )}
 
                   {/* Buyer-specific info */}
                   {isBuyerEvent && (

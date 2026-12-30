@@ -13,6 +13,7 @@ import { useDashboard } from '../../hooks/useDashboard';
 import { useRecentDocuments } from '../../hooks/useRecentDocuments';
 import { useTeamLeaderboard } from '../../hooks/useTeamLeaderboard';
 import { useLiveCallMonitor } from '../../hooks/useLiveCallMonitor';
+import { useCommitmentSummary } from '../../hooks/useCommitmentSummary';
 import { canViewTeamMetrics } from '../../lib/auth';
 import { useCallback } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
@@ -21,6 +22,7 @@ import type { CalendarDayItem } from '../../lib/types';
 export function LegacyDashboardContainer() {
   const [, navigate] = useLocation();
   const dashboard = useDashboard();
+  const commitments = useCommitmentSummary();
   const documents = useRecentDocuments(5);
   const team = useTeamLeaderboard();
   const monitor = useLiveCallMonitor();
@@ -39,6 +41,9 @@ export function LegacyDashboardContainer() {
     <div class="space-y-6">
       <DashboardPresenter
         {...dashboard}
+        commitmentSummary={commitments.summary}
+        commitmentSummaryLoading={commitments.isLoading}
+        commitmentSummaryError={commitments.error}
         onViewDetails={handleViewDetails}
         rightColumnChildren={<RecentDocuments {...documents} />}
       />

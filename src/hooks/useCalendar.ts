@@ -190,6 +190,14 @@ export function useCalendar() {
     setSelectedDayDate(null);
   }, []);
 
+  const openDate = useCallback((dateStr: string) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
+    if (!match) return;
+    setYear(Number(match[1]));
+    setMonth(Number(match[2]));
+    setSelectedDayDate(`${match[1]}-${match[2]}-${match[3]}`);
+  }, []);
+
   const handleOpenAddEvent = useCallback((dateStr: string) => {
     setAddEventDate(dateStr);
   }, []);
@@ -427,6 +435,7 @@ export function useCalendar() {
     onNextMonth,
     onDayClick,
     onCloseDayModal,
+    openDate,
     handleOpenAddEvent,
     handleCloseAddEvent,
     handleAddEvent,

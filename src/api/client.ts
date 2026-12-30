@@ -94,7 +94,7 @@ import type {
   QualificationStatusSlug,
 } from '../lib/academy';
 
-import type { ContactTimelineResponse, ContactType } from '../lib/timeline';
+import type { CommitmentListResponse, CommitmentSummary, ContactTimelineResponse, ContactType } from '../lib/timeline';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -6874,4 +6874,36 @@ export async function apiGetContactTimeline(
     `/api/contacts/${encodeURIComponent(contactType)}/${encodeURIComponent(contactId)}/timeline${suffix}`,
     options,
   );
+}
+
+
+// ── Phase 5B: canonical commitment projection ─────────────────────────────
+export async function apiGetCommitmentSummary(options?: { signal?: AbortSignal }): Promise<CommitmentSummary> {
+  return get('/api/commitments/summary', options);
+}
+
+export async function apiGetCommitments(
+  params: {
+    domain?: string | null;
+    operator_id?: string | null;
+    contact_type?: string | null;
+    contact_id?: string | null;
+    status?: string | null;
+    type?: string | null;
+    page?: number;
+    per_page?: number;
+  } = {},
+  options?: { signal?: AbortSignal },
+): Promise<CommitmentListResponse> {
+  const qs = new URLSearchParams();
+  if (params.domain) qs.set('domain', params.domain);
+  if (params.operator_id) qs.set('operator_id', params.operator_id);
+  if (params.contact_type) qs.set('contact_type', params.contact_type);
+  if (params.contact_id) qs.set('contact_id', params.contact_id);
+  if (params.status) qs.set('status', params.status);
+  if (params.type) qs.set('type', params.type);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.per_page) qs.set('per_page', String(params.per_page));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return get(`/api/commitments${suffix}`, options);
 }

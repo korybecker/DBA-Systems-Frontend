@@ -16,13 +16,14 @@ import { useCalendar } from '../../hooks/useCalendar';
 import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
 import { apiSearchAgents, apiSearchBuyers, apiSearchLeads } from '../../api/client';
 import { Alert } from '../ui';
-import { useLocation } from 'wouter-preact';
-import { useCallback, useState } from 'preact/hooks';
+import { useLocation, useSearch } from 'wouter-preact';
+import { useCallback, useEffect, useState } from 'preact/hooks';
 import type { CalendarDayItem } from '../../lib/types';
 import type { EventStatus } from '../../lib/types';
 
 export function CalendarContainer() {
   const [, navigate] = useLocation();
+  const search = useSearch();
   const {
     year,
     month,
@@ -53,6 +54,7 @@ export function CalendarContainer() {
     onNextMonth,
     onDayClick,
     onCloseDayModal,
+    openDate,
     handleOpenAddEvent,
     handleCloseAddEvent,
     handleAddEvent,
@@ -69,6 +71,18 @@ export function CalendarContainer() {
   const [completionTarget, setCompletionTarget] = useState<{ item: CalendarDayItem; status: 'Completed' | 'No Show' } | null>(null);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionSaving, setCompletionSaving] = useState(false);
+
+  // Timeline event deep links: /calendar?event=<id>&date=YYYY-MM-DD.
+  // Managers/admins switch to their all-appointments view so a team event is
+  // visible; the server still enforces Calendar visibility and permission.
+  useEffect(() => {
+    const params = new URLSearchParams(search || '');
+    const eventId = params.get('event');
+    const dateStr = params.get('date');
+    if (!eventId || !dateStr) return;
+    if (canFilterCalendar) setViewValue('all');
+    openDate(dateStr);
+  }, [search, canFilterCalendar, setViewValue, openDate]);
 
   const handleRequestStatus = useCallback((eventId: string, status: EventStatus) => {
     if (status === 'Completed' || status === 'No Show') {

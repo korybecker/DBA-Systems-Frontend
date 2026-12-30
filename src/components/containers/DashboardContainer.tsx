@@ -16,6 +16,7 @@ import { useDashboardSnapshot } from '../../hooks/useDashboardSnapshot';
 import { useRecentDocuments } from '../../hooks/useRecentDocuments';
 import { useLiveCallMonitor } from '../../hooks/useLiveCallMonitor';
 import { usePhase4Config } from '../../hooks/usePhase4Config';
+import { useCommitmentSummary } from '../../hooks/useCommitmentSummary';
 import { canViewTeamMetrics } from '../../lib/auth';
 import { useCallback } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
@@ -24,6 +25,7 @@ import type { CalendarDayItem } from '../../lib/types';
 function Phase4DashboardContainer() {
   const [, navigate] = useLocation();
   const snapshot = useDashboardSnapshot();
+  const commitments = useCommitmentSummary();
   const documents = useRecentDocuments(5);
   const monitor = useLiveCallMonitor();
 
@@ -41,6 +43,9 @@ function Phase4DashboardContainer() {
     <div class="space-y-6">
       <DashboardPerformancePresenter
         {...snapshot}
+        commitmentSummary={commitments.summary}
+        commitmentSummaryLoading={commitments.isLoading}
+        commitmentSummaryError={commitments.error}
         onViewDetails={handleViewDetails}
         rightColumnChildren={<RecentDocuments {...documents} />}
       />
