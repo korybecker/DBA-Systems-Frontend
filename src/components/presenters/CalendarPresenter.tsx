@@ -7,7 +7,9 @@
  */
 
 import { Link } from 'wouter-preact';
-import { Badge, Button, EmptyState, SelectInput } from '../ui';
+import { Alert, Badge, Button, EmptyState, SelectInput } from '../ui';
+import type { CalendarCommitment } from '../../lib/types';
+import { formatDateTime } from '../../lib/format';
 
 export interface CalendarViewOption {
   value: string;
@@ -27,6 +29,8 @@ interface CalendarPresenterProps {
   viewValue?: string;
   viewOptions?: CalendarViewOption[];
   onViewChange?: (value: string) => void;
+  commitments?: CalendarCommitment[];
+  commitmentsError?: string | null;
 }
 
 const MONTH_NAMES = [
@@ -55,6 +59,7 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
   const {
     year, month, totalCount, dayCounts, onPrevMonth, onNextMonth, onDayClick,
     canFilter = false, viewValue = 'mine', viewOptions = [], onViewChange,
+    commitments = [], commitmentsError = null,
   } = props;
 
   const numDays = daysInMonth(year, month);
@@ -195,6 +200,38 @@ export function CalendarPresenter(props: CalendarPresenterProps) {
           <div key={`blank-end-${i}`} class="min-h-[80px]" />
         ))}
       </div>
+
+      {commitmentsError && (
+        <div data-testid="calendar-commitments-error" className="mt-4">
+          <Alert variant="error">
+            Transaction commitments could not be loaded: {commitmentsError}
+          </Alert>
+        </div>
+      )}
+
+      {commitments.length > 0 && (
+        <div class="mt-4 rounded-box border border-base-300 p-3" data-testid="calendar-commitments">
+          <div class="font-semibold text-sm mb-2">
+            Transaction commitments due this month ({commitments.length})
+          </div>
+          <ul class="space-y-1">
+            {commitments.map((commitment) => (
+              <li key={commitment.canonical_id} class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span class="flex flex-wrap items-center gap-2">
+                  <Badge variant={commitment.overdue ? 'error' : commitment.is_shared_opportunity ? 'info' : 'warning'} size="sm">
+                    {commitment.is_shared_opportunity ? 'shared opportunity' : commitment.canonical_type}
+                  </Badge>
+                  <span>{commitment.label}</span>
+                  <span class="text-xs text-base-content/60">{formatDateTime(commitment.due_at)}</span>
+                </span>
+                {commitment.action_url && (
+                  <Link href={commitment.action_url} class="btn btn-ghost btn-xs">Open</Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Empty State */}
       {showEmptyState && (

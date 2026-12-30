@@ -56,6 +56,8 @@ export interface BlastApprovalModalProps {
   onClose: () => void;
   onSaveDistribution: (leadId: string, payload: BuyerDistributionPayload) => Promise<void>;
   onConfirmApprove: () => Promise<void>;
+  /** Phase 5D.3 explicit approval capability (defaults true for legacy callers). */
+  canApproveMarketing?: boolean;
 }
 
 function moneyInput(value: number | null | undefined): string {
@@ -87,6 +89,7 @@ export function BlastApprovalModal({
   onClose,
   onSaveDistribution,
   onConfirmApprove,
+  canApproveMarketing = true,
 }: BlastApprovalModalProps) {
   const [askingPrice, setAskingPrice] = useState('');
   const [description, setDescription] = useState('');
@@ -148,7 +151,8 @@ export function BlastApprovalModal({
   );
   const isAwaitingApproval = preview?.status === 'awaiting_approval';
   const canApprove = Boolean(
-    preview
+    canApproveMarketing
+    && preview
     && isAwaitingApproval
     && preview.can_approve
     && !dirty
@@ -250,6 +254,24 @@ export function BlastApprovalModal({
               {preview.missing_required_fields
                 .map((field) => MISSING_FIELD_LABELS[field] ?? field)
                 .join(' ')}
+            </Alert>
+          )}
+          {(preview.marketing_blockers?.length ?? 0) > 0 && (
+            <Alert variant="warning" testId="blast-marketing-blockers">
+              Marketing readiness blockers:{' '}
+              {preview.marketing_blockers!
+                .map((b) => b.message || b.code)
+                .join('; ')}
+            </Alert>
+          )}
+          {preview.approval_invalidated && (
+            <Alert variant="warning" testId="blast-approval-invalidated">
+              Approval invalidated: {preview.approval_invalidated_reason || 'Material changes require re-approval.'}
+            </Alert>
+          )}
+          {!canApproveMarketing && isAwaitingApproval && (
+            <Alert variant="info" testId="blast-approval-permission-required">
+              Approval requires the independently granted buyer-marketing approval permission.
             </Alert>
           )}
           {!isAwaitingApproval && (

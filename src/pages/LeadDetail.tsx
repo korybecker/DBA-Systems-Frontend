@@ -23,6 +23,7 @@ import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { OfferModal } from '../components/presenters/OfferModal';
 import { LeadHandoffCard } from '../components/presenters/LeadHandoffCard';
+import { LeadDealWorkflowPanel } from '../components/containers/LeadDealWorkflowPanel';
 import { CallHistory } from '../components/common/CallHistory';
 import { ContactTimelineContainer } from '../components/containers/ContactTimelineContainer';
 import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
@@ -498,6 +499,9 @@ export function LeadDetail({ params }: LeadDetailProps) {
         {/* Phase 5C: responsible acquisitions representative and handoff
             lifecycle are distinct from seller/agent relationship ownership. */}
         <LeadHandoffCard lead={lead} onLeadChanged={refreshLead} />
+
+        {/* Phase 5D: acquisition release/readiness and independent departmental responsibilities. */}
+        <LeadDealWorkflowPanel leadId={lead.id} onChanged={refreshLead} />
 
         {/* Operator/AI notes — where acquisitions read the ingested Meta form
             answers (Condition:/Timeline:/Occupancy:) and any duplicate-ad

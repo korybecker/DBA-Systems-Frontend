@@ -40,9 +40,24 @@ vi.mock('../../hooks/usePhase3Config', () => ({
 }));
 
 vi.mock('../../api/client', () => ({
+  APIError: class APIError extends Error {
+    status: number;
+    constructor(message: string, status: number) {
+      super(message);
+      this.status = status;
+    }
+  },
   apiGetPhase4Config: vi.fn().mockResolvedValue({ enabled: false, flags: {} }),
   apiGetWorkSummary: vi.fn(),
   apiGetWorkItems: vi.fn(),
+  apiGetDealHandoffs: vi.fn(),
+  apiGetDealWorkflowEligibleOperators: vi.fn(),
+  apiAcceptDealHandoff: vi.fn(),
+  apiClaimDealHandoff: vi.fn(),
+  apiDeclineDealHandoff: vi.fn(),
+  apiReassignDealHandoff: vi.fn(),
+  apiReturnDealHandoff: vi.fn(),
+  apiWithdrawDealHandoff: vi.fn(),
   apiListInventoryCampaigns: vi.fn(),
   apiListInventoryRepresentatives: vi.fn(),
   apiMarkWorkCallAgain: vi.fn(),
@@ -66,8 +81,10 @@ vi.mock('../../api/client', () => ({
 }));
 
 import {
+  APIError,
   apiAllocateInventory,
   apiClearWorkCallAgain,
+  apiGetDealHandoffs,
   apiGetInventoryAttention,
   apiGetInventoryAttribution,
   apiGetInventoryCapacity,
@@ -158,6 +175,10 @@ beforeEach(() => {
   authState.value = { isAuthenticated: true, token: 't', username: 'rep', profile: profile('employee') };
   vi.mocked(apiListInventoryCampaigns).mockResolvedValue({ items: [campaign], total: 1 });
   vi.mocked(apiListInventoryRepresentatives).mockResolvedValue({ items: [], total: 0 });
+  // Feature-disabled default for the Phase 5D.2 DealHandoffInbox mounted in WorkContainer.
+  vi.mocked(apiGetDealHandoffs).mockRejectedValue(
+    new APIError('Phase 5D deal coordination is not enabled in this environment.', 404),
+  );
 });
 
 describe('My Work corrections', () => {
@@ -231,6 +252,36 @@ describe('My Work corrections', () => {
     await screen.findByText('Alice Agent');
     fireEvent.click(screen.getByRole('button', { name: 'Clear Call Again' }));
     await waitFor(() => expect(apiClearWorkCallAgain).toHaveBeenCalledWith('agent', 'agent-1'));
+  });
+
+  it('renders the Phase 5D handoff inbox when enabled and hides it when disabled', async () => {
+    vi.mocked(apiGetWorkSummary).mockResolvedValue({
+      domain: 'agent', operator_id: 'op-1', labels: {}, dialer_queues: { work_queue: 'work:work_queue' },
+      counts: {
+        work_queue: 0, blocked: 0, no_answer: 0, call_again: 0, needs_followup: 0,
+        parked: 0, not_interested: 0, followups_due: 0, overdue: 0, check_in_due: 0,
+        relationships: { nurture: 0, active: 0, dormant: 0 },
+        unworked_assigned: 0, work_queue_ready: 0, no_answer_ready: 0, call_again_ready: 0,
+      },
+      retry_interval_minutes: 240, attempt_cap: 2,
+    });
+    vi.mocked(apiGetWorkItems).mockResolvedValue({
+      domain: 'agent', operator_id: 'op-1', queue: 'work_queue', queue_label: 'My Work Queue',
+      dialer_queue_key: 'work:work_queue', items: [], total: 0, page: 1, per_page: 25, pages: 0,
+    });
+    // Default feature-disabled behavior (404): inbox hidden without unhandled errors.
+    const disabledView = render(<WorkContainer />);
+    await waitFor(() => expect(apiGetDealHandoffs).toHaveBeenCalled());
+    expect(screen.queryByTestId('deal-handoff-inbox')).toBeNull();
+    disabledView.unmount();
+
+    // Feature-enabled behavior: inbox renders with an empty-state message.
+    vi.mocked(apiGetDealHandoffs).mockResolvedValue({
+      items: [], total: 0, page: 1, per_page: 100, pages: 0,
+    } as never);
+    render(<WorkContainer />);
+    const inbox = await screen.findByTestId('deal-handoff-inbox');
+    expect(inbox.textContent).toContain('Departmental opportunities & handoffs');
   });
 });
 

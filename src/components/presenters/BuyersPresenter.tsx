@@ -325,6 +325,10 @@ const BLAST_STATUS_BADGE: Record<string, 'info' | 'success' | 'error' | 'warning
 export interface BuyersPresenterProps extends UseBuyersResult {
   /** Buyer CRUD, list deletion, markets editing, and batch text remain admin-only. */
   isAdmin: boolean;
+  /** Phase 5D.3 marketing preparation capability (defaults to admin). */
+  canPrepareMarketing?: boolean;
+  /** Phase 5D.3 explicit marketing approval capability (defaults to admin). */
+  canApproveMarketing?: boolean;
   /**
    * Buyer-scoped operators may edit approved buyer relationship fields via
    * the details modal (defaults to the admin flag for legacy callers).
@@ -340,6 +344,8 @@ export interface BuyersPresenterProps extends UseBuyersResult {
 
 export function BuyersPresenter({
   isAdmin,
+  canPrepareMarketing = isAdmin,
+  canApproveMarketing = isAdmin,
   canEditProfile = isAdmin,
   orgOperators = [],
   currentOperatorId = null,
@@ -623,7 +629,7 @@ export function BuyersPresenter({
               >
                 Buyers
               </button>
-              {isAdmin && (
+              {(isAdmin || canPrepareMarketing || canApproveMarketing) && (
                 <button
                   type="button"
                   role="tab"
@@ -655,7 +661,7 @@ export function BuyersPresenter({
         }
       />
 
-      {activeTab === 'blasts' && isAdmin ? (
+      {activeTab === 'blasts' && (isAdmin || canPrepareMarketing || canApproveMarketing) ? (
         <Card>
           <CardBody>
             <CardTitle>Buyer Blast History</CardTitle>
@@ -725,29 +731,33 @@ export function BuyersPresenter({
                       <div class="flex justify-end gap-2">
                         {blast.status === 'awaiting_approval' && (
                           <>
-                            <Button
-                              size="xs"
-                              variant="success"
-                              loading={approvingBlastId === blast.id}
-                              disabled={blast.recipient_count === 0}
-                              title={
-                                blast.recipient_count === 0
-                                  ? 'No buyers match this market — add buyer markets before sending.'
-                                  : 'Review buyer-facing terms and preview the email before approving.'
-                              }
-                              onClick={() => approveBlast(blast)}
-                            >
-                              Review &amp; Approve
-                            </Button>
-                            <Button
-                              size="xs"
-                              variant="ghost"
-                              outline
-                              loading={cancellingBlastId === blast.id}
-                              onClick={() => cancelBlast(blast)}
-                            >
-                              Cancel
-                            </Button>
+                            {canApproveMarketing && (
+                              <Button
+                                size="xs"
+                                variant="success"
+                                loading={approvingBlastId === blast.id}
+                                disabled={blast.recipient_count === 0}
+                                title={
+                                  blast.recipient_count === 0
+                                    ? 'No buyers match this market — add buyer markets before sending.'
+                                    : 'Review buyer-facing terms and preview the email before approving.'
+                                }
+                                onClick={() => approveBlast(blast)}
+                              >
+                                Review &amp; Approve
+                              </Button>
+                            )}
+                            {canPrepareMarketing && (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                outline
+                                loading={cancellingBlastId === blast.id}
+                                onClick={() => cancelBlast(blast)}
+                              >
+                                Cancel
+                              </Button>
+                            )}
                           </>
                         )}
                         {blast.lead_id
@@ -765,16 +775,18 @@ export function BuyersPresenter({
                             >
                               Preview
                             </Button>
-                            <Button
-                              size="xs"
-                              variant="secondary"
-                              outline
-                              loading={resendingBlastId === blast.id}
-                              title="Queue a fresh blast for this lead; it will wait for approval."
-                              onClick={() => resendBlast(blast)}
-                            >
-                              Requeue
-                            </Button>
+                            {canPrepareMarketing && (
+                              <Button
+                                size="xs"
+                                variant="secondary"
+                                outline
+                                loading={resendingBlastId === blast.id}
+                                title="Queue a fresh blast for this lead; it will wait for approval."
+                                onClick={() => resendBlast(blast)}
+                              >
+                                Requeue
+                              </Button>
+                            )}
                           </>
                         )}
                       </div>
@@ -1659,6 +1671,7 @@ export function BuyersPresenter({
           onClose={closeBlastPreview}
           onSaveDistribution={saveBlastDistribution}
           onConfirmApprove={confirmApproveBlast}
+          canApproveMarketing={canApproveMarketing}
         />
       )}
     </div>

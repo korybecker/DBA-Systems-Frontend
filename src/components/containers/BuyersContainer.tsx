@@ -16,12 +16,17 @@ import { authState, canAccessBuyers, isAdmin } from '../../lib/auth';
 
 export function BuyersContainer() {
   const admin = isAdmin.value;
-  const buyers = useBuyers(admin);
+  const profile = authState.value.profile;
+  const canPrepareMarketing = admin || Boolean(profile?.can_prepare_buyer_marketing);
+  const canApproveMarketing = admin || Boolean(profile?.can_approve_buyer_marketing);
+  const buyers = useBuyers(admin || canPrepareMarketing || canApproveMarketing);
   const { operators } = useOrgOperators();
   return (
     <BuyersPresenter
       {...buyers}
       isAdmin={admin}
+      canPrepareMarketing={canPrepareMarketing}
+      canApproveMarketing={canApproveMarketing}
       canEditProfile={canAccessBuyers.value}
       orgOperators={operators}
       currentOperatorId={authState.value.profile?.id ?? null}

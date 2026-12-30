@@ -29,6 +29,7 @@ import {
 import { formatCurrency, formatDateTimeShort } from '../../lib/format';
 import type { DealDetailResponse, DealEngagement, DealReceipt, DealStage, DealUpdatePayload, DealsListResponse } from '../../api/client';
 import type { DealBuyerOption } from '../../hooks/useDeals';
+import { DealWorkflowPanel } from './DealWorkflowPanel';
 
 const STAGE_LABELS: Record<string, string> = {
   not_started: 'Not Started',
@@ -66,6 +67,32 @@ function stageOptionsFor(transactionType: string): string[] {
     return ['buyer_interest', 'negotiating', 'assignment_pending', 'assignment_signed', 'pending_closing', 'closed', 'fell_through'];
   }
   return ['buyer_interest', 'negotiating', 'pending_closing', 'closed', 'fell_through'];
+}
+
+function phase5dStageOptionsFor(
+  transactionType: string,
+  currentStage: string,
+  perms: Record<string, boolean>,
+): string[] {
+  const allowed = new Set<string>([currentStage]);
+  const canManageEngagements = Boolean(perms.can_manage_engagements);
+  const canClose = Boolean(perms.can_close);
+  const canCorrect = Boolean(perms.can_correct);
+  if (canManageEngagements || canCorrect) {
+    ['buyer_interest', 'negotiating', 'assignment_pending'].forEach((s) => allowed.add(s));
+  }
+  if (canClose) {
+    ['pending_closing', 'closed'].forEach((s) => allowed.add(s));
+  }
+  if (canClose || canCorrect) allowed.add('fell_through');
+  if (canCorrect) {
+    ['buyer_interest', 'negotiating', 'assignment_pending', 'pending_closing', 'closed', 'fell_through']
+      .forEach((s) => allowed.add(s));
+  }
+  // assignment_signed is recorded only through verified canonical execution evidence.
+  allowed.delete('assignment_signed');
+  allowed.add(currentStage);
+  return stageOptionsFor(transactionType).filter((s) => allowed.has(s));
 }
 
 const CONTRIBUTION_LABELS: Record<string, string> = {
@@ -177,9 +204,10 @@ function EngagementRow(props: {
   engagement: DealEngagement;
   saving: boolean;
   locked: boolean;
+  canManage?: boolean;
   onUpdate: (id: string, payload: { status: string; offer_amount: number | null }) => Promise<void>;
 }) {
-  const { engagement, saving, locked, onUpdate } = props;
+  const { engagement, saving, locked, canManage = true, onUpdate } = props;
   const [status, setStatus] = useState(engagement.status);
   const [offer, setOffer] = useState(engagement.offer_amount != null ? String(engagement.offer_amount) : '');
   useEffect(() => {
@@ -214,17 +242,17 @@ function EngagementRow(props: {
         )}
         <div class="flex flex-wrap items-end gap-2">
           <FormField label="Status" className="min-w-40">
-            <SelectInput disabled={locked || saving} value={status} onChange={(e) => setStatus((e.currentTarget as HTMLSelectElement).value)}>
+            <SelectInput disabled={locked || saving || !canManage} value={status} onChange={(e) => setStatus((e.currentTarget as HTMLSelectElement).value)}>
               {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </SelectInput>
           </FormField>
           <FormField label="Offer amount ($)" className="min-w-36">
-            <TextInput type="number" min="0" step="100" disabled={locked || saving} value={offer} onInput={(e) => setOffer((e.currentTarget as HTMLInputElement).value)} />
+            <TextInput type="number" min="0" step="100" disabled={locked || saving || !canManage} value={offer} onInput={(e) => setOffer((e.currentTarget as HTMLInputElement).value)} />
           </FormField>
           <Button
             size="sm"
             variant="primary"
-            disabled={saving || locked}
+            disabled={saving || locked || !canManage}
             onClick={() => onUpdate(engagement.id, { status, offer_amount: parseMoney(offer) })}
           >
             Update
@@ -419,7 +447,16 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const handleSaveDeal = async () => {
     if (!form || !detail) return;
     setLocalError(null);
+    const phase5d = Boolean(detail.permissions?.phase5d);
     const terminal = ['closed', 'fell_through'].includes(detail.deal.stage);
+    if (phase5d && !detail.permissions?.can_manage_engagements && form.stage !== detail.deal.stage && form.stage !== 'assignment_signed') {
+      setLocalError('Advancing or changing disposition stages requires Phase 5D disposition management permission.');
+      return;
+    }
+    if (phase5d && (form.stage === 'pending_closing' || form.stage === 'closed') && form.stage !== detail.deal.stage && !detail.permissions?.can_close) {
+      setLocalError('Closing progression requires explicit Phase 5D closing permission.');
+      return;
+    }
     if (terminal && !form.correction_reason.trim()) {
       setLocalError('An audited correction/reopen reason is required when editing a terminal deal.');
       return;
@@ -452,11 +489,55 @@ export function DealsPresenter(props: DealsPresenterProps) {
       financing_structure: nullableText(form.financing_structure),
       notes: nullableText(form.notes),
     };
+    if (phase5d) {
+      // Never submit unchanged/protected lifecycle fields that the generic
+      // update must not mutate (execution/closing timestamps, buyer,
+      // departmental coordinator). Only changed permitted fields are sent.
+      const originalSigned = detail.deal.assignment_signed_at ? detail.deal.assignment_signed_at.slice(0, 10) : '';
+      if (!detail.permissions?.can_correct || form.assignment_signed_at === originalSigned) {
+        delete payload.assignment_signed_at;
+      }
+      const originalClosed = detail.deal.closed_at ? detail.deal.closed_at.slice(0, 10) : '';
+      if (form.closed_at === originalClosed) delete payload.closed_at;
+      const originalFell = detail.deal.fell_through_at ? detail.deal.fell_through_at.slice(0, 10) : '';
+      if (form.fell_through_at === originalFell) delete payload.fell_through_at;
+      if (form.fell_through_at === originalFell && form.fell_through_reason === (detail.deal.fell_through_reason || '')) {
+        delete payload.fell_through_reason;
+      }
+      // Departmental responsibilities always use the deal workflow endpoints.
+      delete payload.closing_coordinator_operator_id;
+      if ((detail.deal.assignment_buyer_id || '') === (form.assignment_buyer_id || '')) {
+        delete payload.assignment_buyer_id;
+      }
+      if ((detail.deal.transaction_type || 'assignment') === form.transaction_type) {
+        delete payload.transaction_type;
+      }
+      if (detail.deal.stage === form.stage) delete payload.stage;
+      if (parseMoney(form.acquisition_purchase_price) === detail.deal.acquisition_purchase_price) {
+        delete payload.acquisition_purchase_price;
+      }
+      if (parseMoney(form.buyer_assignment_price) === detail.deal.buyer_assignment_price) {
+        delete payload.buyer_assignment_price;
+      }
+      if (parseMoney(form.expected_assignment_fee) === detail.deal.expected_assignment_fee) {
+        delete payload.expected_assignment_fee;
+      }
+      if (parseMoney(form.actual_assignment_fee) === detail.deal.actual_assignment_fee) {
+        delete payload.actual_assignment_fee;
+      }
+      if (parseMoney(form.actual_assignment_costs) === detail.deal.actual_assignment_costs) {
+        delete payload.actual_assignment_costs;
+      }
+    }
     await props.saveDeal(payload);
     setEditTerminal(false);
   };
 
   const handleAddEngagement = async () => {
+    if (!canManageEngagements) {
+      setLocalError('Buyer engagement changes require Phase 5D disposition management permission.');
+      return;
+    }
     if (!selectedBuyerId) {
       setLocalError('Select a buyer for the engagement.');
       return;
@@ -480,6 +561,10 @@ export function DealsPresenter(props: DealsPresenterProps) {
   };
 
   const handleReply = async () => {
+    if (!canManageEngagements) {
+      setLocalError('Recording buyer email replies requires Phase 5D disposition management permission.');
+      return;
+    }
     if (replyNote.trim().length < 3) {
       setLocalError('Add a brief evidence note describing the verified email reply.');
       return;
@@ -515,6 +600,19 @@ export function DealsPresenter(props: DealsPresenterProps) {
 
   const terminalLocked = Boolean(detail && ['closed', 'fell_through'].includes(detail.deal.stage));
   const executedAssignment = Boolean(detail?.deal.assignment_signed_at || detail?.deal.closed_at);
+  const phase5d = Boolean(detail?.permissions?.phase5d);
+  const canManageEngagements = !phase5d || Boolean(detail?.permissions?.can_manage_engagements);
+  const canCorrectDeal = Boolean(detail?.permissions?.can_correct);
+  const canCloseDeal = Boolean(detail?.permissions?.can_close);
+  const canEditStructure = !phase5d || canManageEngagements || canCorrectDeal;
+  const canEditStage = !phase5d || canManageEngagements || canCloseDeal || canCorrectDeal;
+  const canEditBuyer = !phase5d || ((canManageEngagements || canCorrectDeal) && !executedAssignment);
+  const canEditFinancials = !phase5d || Boolean(detail?.permissions?.can_manage_financials);
+  const canEditSignedAt = !phase5d || canCorrectDeal;
+  const canCloseOutcome = !phase5d || canCloseDeal || canCorrectDeal;
+  const stageOptions = phase5d
+    ? phase5dStageOptionsFor(form?.transaction_type || 'assignment', form?.stage || '', detail?.permissions || {})
+    : stageOptionsFor(form?.transaction_type || 'assignment');
 
   return (
     <div class="space-y-6">
@@ -556,6 +654,14 @@ export function DealsPresenter(props: DealsPresenterProps) {
 
           {props.detailLoading ? <LoadingBlock /> : form && (
             <>
+              {detail.deal.deal_exists && detail.deal.deal_id && (
+                <DealWorkflowPanel
+                  dealId={detail.deal.deal_id}
+                  onChanged={() => {
+                    if (props.selectedLeadId) return props.loadDetail(props.selectedLeadId);
+                  }}
+                />
+              )}
               {(detail.deal.acquisition_price_restricted || detail.deal.disposition_financials_restricted || detail.deal.buyer_details_restricted) && (
                 <Alert variant="info">
                   Some acquisition, disposition financial, or buyer fields are restricted for your access scope.
@@ -604,8 +710,9 @@ export function DealsPresenter(props: DealsPresenterProps) {
                   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                     <FormField label="Transaction structure" hint="Creative/non-assignment structures do not require a fictional assignment agreement.">
                       <SelectInput
+                        data-testid="deal-transaction-type"
                         value={form.transaction_type}
-                        disabled={!detail.permissions?.can_write}
+                        disabled={!detail.permissions?.can_write || !canEditStructure}
                         onChange={(e) => {
                           const nextType = (e.currentTarget as HTMLSelectElement).value;
                           const allowed = stageOptionsFor(nextType);
@@ -619,9 +726,9 @@ export function DealsPresenter(props: DealsPresenterProps) {
                         {TRANSACTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
                       </SelectInput>
                     </FormField>
-                    <FormField label="Deal stage">
-                      <SelectInput value={form.stage} disabled={!detail.permissions?.can_write} onChange={(e) => setForm({ ...form, stage: (e.currentTarget as HTMLSelectElement).value })}>
-                        {stageOptionsFor(form.transaction_type).map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
+                    <FormField label="Deal stage" hint={phase5d ? 'Assignment Signed is recorded only through verified assignment execution evidence; closing/fell-through require explicit Phase 5D authority.' : undefined}>
+                      <SelectInput data-testid="deal-stage" value={form.stage} disabled={!detail.permissions?.can_write || !canEditStage} onChange={(e) => setForm({ ...form, stage: (e.currentTarget as HTMLSelectElement).value })}>
+                        {stageOptions.map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
                       </SelectInput>
                     </FormField>
                     <FormField label="Performed by (contribution credit)" hint="Separate from the employee recording this update; managers/TC recording a milestone should select the actual contributor.">
@@ -633,23 +740,23 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     <FormField label="Correction / reopen reason" hint="Required for reopening a closed/fell-through deal or correcting milestone dates.">
                       <TextInput data-testid="deal-correction-reason" value={form.correction_reason} disabled={!detail.permissions?.can_correct} onInput={(e) => setForm({ ...form, correction_reason: (e.currentTarget as HTMLInputElement).value })} placeholder="Audited reason when correcting or reopening" />
                     </FormField>
-                    <FormField label="Assignment buyer">
-                      <SelectInput value={form.assignment_buyer_id} disabled={!detail.permissions?.can_write || !!detail.deal.buyer_details_restricted} onChange={(e) => setForm({ ...form, assignment_buyer_id: (e.currentTarget as HTMLSelectElement).value })}>
-                        <option value="">Select buyer…</option>
+                    <FormField label="Assignment buyer" hint={phase5d ? 'Executed buyers are preserved; use buyer engagement workflow or renewed marketing.' : undefined}>
+                      <SelectInput data-testid="deal-assignment-buyer" value={form.assignment_buyer_id} disabled={!detail.permissions?.can_write || !!detail.deal.buyer_details_restricted || !canEditBuyer} onChange={(e) => setForm({ ...form, assignment_buyer_id: (e.currentTarget as HTMLSelectElement).value })}>
+                        <option value="">Select buyer...</option>
                         {buyerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                       </SelectInput>
                     </FormField>
-                    <FormField label="Closing coordinator">
-                      <SelectInput value={form.closing_coordinator_operator_id} disabled={!detail.permissions?.can_write} onChange={(e) => setForm({ ...form, closing_coordinator_operator_id: (e.currentTarget as HTMLSelectElement).value })}>
+                    <FormField label="Closing coordinator" hint={phase5d ? 'Departmental responsibilities are assigned through the deal workflow responsibility controls.' : undefined}>
+                      <SelectInput data-testid="deal-closing-coordinator" value={form.closing_coordinator_operator_id} disabled={!detail.permissions?.can_write || phase5d} onChange={(e) => setForm({ ...form, closing_coordinator_operator_id: (e.currentTarget as HTMLSelectElement).value })}>
                         <option value="">Unassigned</option>
                         {operators.map((op) => <option key={op.id} value={op.id}>{op.display_name}</option>)}
                       </SelectInput>
                     </FormField>
                     <FormField label="Acquisition contract price ($)">
-                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_write || !detail.permissions?.can_view_acquisition_price} value={form.acquisition_purchase_price} onInput={(e) => setForm({ ...form, acquisition_purchase_price: (e.currentTarget as HTMLInputElement).value })} />
+                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_write || !detail.permissions?.can_view_acquisition_price || !canEditFinancials} value={form.acquisition_purchase_price} onInput={(e) => setForm({ ...form, acquisition_purchase_price: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                     <FormField label="Buyer assignment price ($)">
-                      <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.buyer_assignment_price} onInput={(e) => setForm({ ...form, buyer_assignment_price: (e.currentTarget as HTMLInputElement).value })} />
+                      <TextInput data-testid="deal-buyer-assignment-price" type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.buyer_assignment_price} onInput={(e) => setForm({ ...form, buyer_assignment_price: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                     <FormField label="Expected assignment fee ($)">
                       <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.expected_assignment_fee} onInput={(e) => setForm({ ...form, expected_assignment_fee: (e.currentTarget as HTMLInputElement).value })} />
@@ -660,30 +767,31 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     <FormField label="Actual assignment costs ($)">
                       <TextInput type="number" min="0" step="100" disabled={!detail.permissions?.can_manage_financials} value={form.actual_assignment_costs} onInput={(e) => setForm({ ...form, actual_assignment_costs: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
-                    <FormField label="Assignment signed date">
-                      <TextInput type="date" disabled={!detail.permissions?.can_write || form.transaction_type !== 'assignment'} value={form.assignment_signed_at} onInput={(e) => setForm({ ...form, assignment_signed_at: (e.currentTarget as HTMLInputElement).value })} />
+                    <FormField label="Assignment signed date" hint={phase5d ? 'Verified assignment execution evidence is required; timestamp changes require an audited correction.' : undefined}>
+                      <TextInput type="date" disabled={!detail.permissions?.can_write || form.transaction_type !== 'assignment' || !canEditSignedAt} value={form.assignment_signed_at} onInput={(e) => setForm({ ...form, assignment_signed_at: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                     <FormField label="Closing completed date">
-                      <TextInput type="date" disabled={!detail.permissions?.can_write} value={form.closed_at} onInput={(e) => setForm({ ...form, closed_at: (e.currentTarget as HTMLInputElement).value })} />
+                      <TextInput type="date" disabled={!detail.permissions?.can_write || !canCloseOutcome} value={form.closed_at} onInput={(e) => setForm({ ...form, closed_at: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                     <FormField label="Closing target date">
                       <TextInput type="date" disabled={!detail.permissions?.can_write} value={form.closing_target_date} onInput={(e) => setForm({ ...form, closing_target_date: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                     <FormField label="Fell through date">
-                      <TextInput type="date" disabled={!detail.permissions?.can_write} value={form.fell_through_at} onInput={(e) => setForm({ ...form, fell_through_at: (e.currentTarget as HTMLInputElement).value })} />
+                      <TextInput type="date" disabled={!detail.permissions?.can_write || (phase5d && !canCloseOutcome)} value={form.fell_through_at} onInput={(e) => setForm({ ...form, fell_through_at: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                     <FormField label="Fell through reason">
-                      <TextInput disabled={!detail.permissions?.can_write} value={form.fell_through_reason} onInput={(e) => setForm({ ...form, fell_through_reason: (e.currentTarget as HTMLInputElement).value })} />
+                      <TextInput disabled={!detail.permissions?.can_write || (phase5d && !canCloseOutcome)} value={form.fell_through_reason} onInput={(e) => setForm({ ...form, fell_through_reason: (e.currentTarget as HTMLInputElement).value })} />
                     </FormField>
                   </div>
                   <FormField label="Financing / transaction structure notes">
                     <TextArea rows={2} disabled={!detail.permissions?.can_write} value={form.financing_structure} onInput={(e) => setForm({ ...form, financing_structure: (e.currentTarget as HTMLTextAreaElement).value })} />
                   </FormField>
                   <FormField label="Deal notes">
-                    <TextArea rows={2} disabled={!detail.permissions?.can_write} value={form.notes} onInput={(e) => setForm({ ...form, notes: (e.currentTarget as HTMLTextAreaElement).value })} />
+                    <TextArea data-testid="deal-notes" rows={2} disabled={!detail.permissions?.can_write} value={form.notes} onInput={(e) => setForm({ ...form, notes: (e.currentTarget as HTMLTextAreaElement).value })} />
                   </FormField>
                   <div class="flex flex-wrap items-center gap-2">
                     <Button
+                      data-testid="deal-save"
                       variant="primary"
                       onClick={handleSaveDeal}
                       disabled={saving || !detail.permissions?.can_write || (terminalLocked && !form.correction_reason.trim())}
@@ -791,30 +899,33 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     {executedAssignment && (
                       <p class="text-xs text-warning">Assignment execution is complete. The authoritative selected buyer is locked; additional pursuits may be recorded as non-selected only. Reopen/correct the deal to change assignment buyer.</p>
                     )}
+                    {!canManageEngagements && (
+                      <p class="text-xs text-base-content/60">Buyer engagement changes require Phase 5D disposition management permission for this deal.</p>
+                    )}
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
                       <FormField label="Buyer">
-                        <SelectInput value={selectedBuyerId} onChange={(e) => setSelectedBuyerId((e.currentTarget as HTMLSelectElement).value)}>
+                        <SelectInput value={selectedBuyerId} disabled={saving || !canManageEngagements} onChange={(e) => setSelectedBuyerId((e.currentTarget as HTMLSelectElement).value)}>
                           <option value="">Select buyer…</option>
                           {buyerOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                         </SelectInput>
                       </FormField>
                       <FormField label="Status">
-                        <SelectInput value={newStatus} onChange={(e) => setNewStatus((e.currentTarget as HTMLSelectElement).value)}>
+                        <SelectInput value={newStatus} disabled={saving || !canManageEngagements} onChange={(e) => setNewStatus((e.currentTarget as HTMLSelectElement).value)}>
                           {ENGAGEMENT_STATUSES.map((s) => <option key={s.value} value={s.value} disabled={executedAssignment && s.value === 'selected'}>{s.label}</option>)}
                         </SelectInput>
                       </FormField>
                       <FormField label="Channel">
-                        <SelectInput value={newChannel} onChange={(e) => setNewChannel((e.currentTarget as HTMLSelectElement).value)}>
+                        <SelectInput value={newChannel} disabled={saving || !canManageEngagements} onChange={(e) => setNewChannel((e.currentTarget as HTMLSelectElement).value)}>
                           {ENGAGEMENT_CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
                         </SelectInput>
                       </FormField>
                       <FormField label="Offer ($)">
-                        <TextInput type="number" min="0" step="100" value={newOffer} onInput={(e) => setNewOffer((e.currentTarget as HTMLInputElement).value)} />
+                        <TextInput type="number" min="0" step="100" disabled={saving || !canManageEngagements} value={newOffer} onInput={(e) => setNewOffer((e.currentTarget as HTMLInputElement).value)} />
                       </FormField>
-                      <Button size="sm" variant="primary" onClick={handleAddEngagement} disabled={saving}>Add engagement</Button>
+                      <Button data-testid="deal-add-engagement" size="sm" variant="primary" onClick={handleAddEngagement} disabled={saving || !canManageEngagements}>Add engagement</Button>
                     </div>
                     <FormField label="Engagement notes">
-                      <TextInput value={newNotes} onInput={(e) => setNewNotes((e.currentTarget as HTMLInputElement).value)} placeholder="Buyer interest, terms discussed, next step…" />
+                      <TextInput disabled={saving || !canManageEngagements} value={newNotes} onInput={(e) => setNewNotes((e.currentTarget as HTMLInputElement).value)} placeholder="Buyer interest, terms discussed, next step…" />
                     </FormField>
                   </CardBody>
                 </Card>
@@ -832,6 +943,7 @@ export function DealsPresenter(props: DealsPresenterProps) {
                           engagement={eng}
                           saving={saving}
                           locked={Boolean(engagementLocked)}
+                          canManage={canManageEngagements}
                           onUpdate={props.updateEngagement}
                         />
                       );
@@ -844,23 +956,26 @@ export function DealsPresenter(props: DealsPresenterProps) {
                 <h3 class="text-lg font-semibold">Verified email replies</h3>
                 <Card>
                   <CardBody class="gap-2">
+                    {!canManageEngagements && (
+                      <p class="text-xs text-base-content/60">Recording buyer replies requires Phase 5D disposition management permission for this deal.</p>
+                    )}
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
                       <FormField label="Buyer engagement">
-                        <SelectInput value={replyEngagementId} onChange={(e) => setReplyEngagementId((e.currentTarget as HTMLSelectElement).value)}>
+                        <SelectInput value={replyEngagementId} disabled={saving || !canManageEngagements} onChange={(e) => setReplyEngagementId((e.currentTarget as HTMLSelectElement).value)}>
                           <option value="">Select engagement…</option>
                           {detail.engagements.map((eng) => <option key={eng.id} value={eng.id}>{eng.buyer_name || 'Buyer'} · {eng.status_label}</option>)}
                         </SelectInput>
                       </FormField>
                       <FormField label="From email">
-                        <TextInput value={replyFrom} onInput={(e) => setReplyFrom((e.currentTarget as HTMLInputElement).value)} placeholder="buyer@example.com" />
+                        <TextInput disabled={saving || !canManageEngagements} value={replyFrom} onInput={(e) => setReplyFrom((e.currentTarget as HTMLInputElement).value)} placeholder="buyer@example.com" />
                       </FormField>
                       <FormField label="Subject">
-                        <TextInput value={replySubject} onInput={(e) => setReplySubject((e.currentTarget as HTMLInputElement).value)} />
+                        <TextInput disabled={saving || !canManageEngagements} value={replySubject} onInput={(e) => setReplySubject((e.currentTarget as HTMLInputElement).value)} />
                       </FormField>
-                      <Button size="sm" variant="primary" onClick={handleReply} disabled={saving || !detail.engagements.length}>Record reply</Button>
+                      <Button size="sm" variant="primary" onClick={handleReply} disabled={saving || !canManageEngagements || !detail.engagements.length}>Record reply</Button>
                     </div>
                     <FormField label="Evidence note (required)">
-                      <TextInput value={replyNote} onInput={(e) => setReplyNote((e.currentTarget as HTMLInputElement).value)} placeholder="Describe the verified reply and where it was confirmed" />
+                      <TextInput disabled={saving || !canManageEngagements} value={replyNote} onInput={(e) => setReplyNote((e.currentTarget as HTMLInputElement).value)} placeholder="Describe the verified reply and where it was confirmed" />
                     </FormField>
                     {detail.email_replies.length > 0 && (
                       <div class="overflow-x-auto mt-2">

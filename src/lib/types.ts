@@ -295,12 +295,29 @@ export interface CalendarDayItem {
   completion_evidence_id?: string | null;
 }
 
+export interface CalendarCommitment {
+  canonical_id: string;
+  canonical_type: string;
+  label: string;
+  due_at: string;
+  overdue?: boolean;
+  contact_id?: string;
+  assigned_operator_id?: string | null;
+  action_url?: string | null;
+  detail_href?: string | null;
+  source_id?: string | null;
+  is_shared_opportunity?: boolean;
+}
+
 export interface CalendarResponse {
   year: number;
   month: number;
   days: Record<string, CalendarDayItem[]>;
   total_count: number;
   day_counts: Record<string, number>;
+  commitments?: CalendarCommitment[];
+  commitments_count?: number;
+  commitments_error?: string | null;
 }
 
 export type AgentEmailStatus = 'unknown' | 'unverified' | 'verified' | 'bounced';
@@ -1039,6 +1056,14 @@ export interface BlastApprovalPreview {
   preview_hash: string | null;
   distribution: BuyerDistribution | null;
   available_documents: BuyerAvailableDocument[];
+  marketing_readiness?: {
+    ready: boolean;
+    blockers?: Array<{ code: string; message?: string }>;
+    [key: string]: unknown;
+  } | null;
+  marketing_blockers?: Array<{ code: string; message?: string }>;
+  approval_invalidated?: boolean;
+  approval_invalidated_reason?: string | null;
 }
 
 export interface TrashEvent {
