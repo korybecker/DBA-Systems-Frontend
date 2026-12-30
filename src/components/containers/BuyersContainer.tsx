@@ -9,6 +9,7 @@
  */
 
 import { BuyersPresenter } from '../presenters/BuyersPresenter';
+import { ContactTimelineContainer } from './ContactTimelineContainer';
 import { useBuyers } from '../../hooks/useBuyers';
 import { useOrgOperators } from '../../hooks/useOrgOperators';
 import { authState, canAccessBuyers, isAdmin } from '../../lib/auth';
@@ -24,6 +25,9 @@ export function BuyersContainer() {
       canEditProfile={canAccessBuyers.value}
       orgOperators={operators}
       currentOperatorId={authState.value.profile?.id ?? null}
+      renderTimeline={(buyerId) => (
+        <ContactTimelineContainer contactType="buyer" contactId={buyerId} />
+      )}
     />
   );
 }

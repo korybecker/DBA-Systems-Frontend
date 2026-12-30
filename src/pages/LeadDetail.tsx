@@ -23,6 +23,7 @@ import { OwnerCard } from '../components/presenters/OwnerCard';
 import { DocumentHistory } from '../components/presenters/DocumentHistory';
 import { OfferModal } from '../components/presenters/OfferModal';
 import { CallHistory } from '../components/common/CallHistory';
+import { ContactTimelineContainer } from '../components/containers/ContactTimelineContainer';
 import { useOfferModalTarget } from '../hooks/useOfferModalTarget';
 import { apiCreateRecordingAudioUrl, apiGetCallLogs } from '../api/client';
 import {
@@ -526,6 +527,15 @@ export function LeadDetail({ params }: LeadDetailProps) {
               loadCallLogs={apiGetCallLogs}
               createRecordingAudioUrl={apiCreateRecordingAudioUrl}
             />
+          </CardBody>
+        </Card>
+      </div>
+
+      <div class="lg:col-span-2" data-testid="lead-detail-timeline-section">
+        <Card>
+          <CardBody>
+            <CardTitle>Activity Timeline</CardTitle>
+            <ContactTimelineContainer contactType="lead" contactId={lead.id} />
           </CardBody>
         </Card>
       </div>

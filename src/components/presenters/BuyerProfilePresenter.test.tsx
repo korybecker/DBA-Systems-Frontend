@@ -259,19 +259,22 @@ describe('BuyerProfilePresenter', () => {
     expect(section).toHaveTextContent('Rel Rep');
   });
 
-  it('shows qualification changes, calls and follow-ups in the activity timeline', () => {
-    render(<BuyerProfilePresenter {...makeProps()} />);
+  it('renders the shared contact timeline slot in the activity timeline tab', () => {
+    render(
+      <BuyerProfilePresenter
+        {...makeProps()}
+        timeline={<div data-testid="canonical-contact-timeline">Canonical timeline</div>}
+      />,
+    );
     fireEvent.click(screen.getByTestId('buyer-profile-tab-timeline'));
     expect(screen.getByTestId('buyer-profile-section-timeline')).toBeInTheDocument();
-    expect(screen.getByText('Qualification updated')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Qualification status: contacted → qualified/),
-    ).toBeInTheDocument();
-    expect(screen.getByText('By Rel Rep')).toBeInTheDocument();
-    expect(screen.getByText(/Outbound call/)).toBeInTheDocument();
-    expect(screen.getByText(/Follow-up pending/)).toBeInTheDocument();
-    const items = screen.getAllByTestId('buyer-timeline-item');
-    expect(items.some((item) => item.getAttribute('data-timeline-kind') === 'qualification')).toBe(true);
+    expect(screen.getByTestId('canonical-contact-timeline')).toHaveTextContent('Canonical timeline');
+  });
+
+  it('shows the canonical timeline empty fallback when no timeline slot is supplied', () => {
+    render(<BuyerProfilePresenter {...makeProps()} />);
+    fireEvent.click(screen.getByTestId('buyer-profile-tab-timeline'));
+    expect(screen.getByTestId('buyer-timeline-empty')).toHaveTextContent('No activity recorded yet.');
   });
 
   it('renders follow-ups with schedule and lifecycle actions', () => {

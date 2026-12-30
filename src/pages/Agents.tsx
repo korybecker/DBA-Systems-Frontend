@@ -7,6 +7,7 @@
  */
 
 import { AgentsPresenter } from '../components/presenters/AgentsPresenter';
+import { ContactTimelineContainer } from '../components/containers/ContactTimelineContainer';
 import { AgentDetailsModal } from '../components/presenters/AgentDetailsModal';
 import { MarketSearchModal } from '../components/presenters/MarketSearchModal';
 import { EditMarketsModal } from '../components/presenters/EditMarketsModal';
@@ -223,6 +224,11 @@ export function Agents() {
         }
         onRemoveMembership={(campaignListId) =>
           selectedAgent ? onRemoveMembership(selectedAgent.id, campaignListId) : undefined
+        }
+        timeline={
+          selectedAgent ? (
+            <ContactTimelineContainer contactType="agent" contactId={selectedAgent.id} />
+          ) : null
         }
       />
 

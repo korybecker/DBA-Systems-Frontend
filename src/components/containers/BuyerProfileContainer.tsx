@@ -9,6 +9,7 @@ import { useBuyerProfile } from '../../hooks/useBuyerProfile';
 import { useOrgOperators } from '../../hooks/useOrgOperators';
 import { authState } from '../../lib/auth';
 import { BuyerProfilePresenter } from '../presenters/BuyerProfilePresenter';
+import { ContactTimelineContainer } from './ContactTimelineContainer';
 
 export interface BuyerProfileContainerProps {
   buyerId: string;
@@ -22,6 +23,7 @@ export function BuyerProfileContainer({ buyerId }: BuyerProfileContainerProps) {
       {...profile}
       orgOperators={operators}
       currentOperatorId={authState.value.profile?.id ?? null}
+      timeline={<ContactTimelineContainer contactType="buyer" contactId={buyerId} />}
     />
   );
 }

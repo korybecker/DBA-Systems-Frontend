@@ -15,6 +15,7 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import {
   Alert,
   Badge,
@@ -90,6 +91,8 @@ interface BuyerDetailsModalProps {
   /** Phase 1 explicit relationship actions (independent of qualification). */
   onChangeRelationship?: (status: string, reason?: string | null, notes?: string | null) => void | Promise<void>;
   onRecordMeaningfulInteraction?: () => void | Promise<void>;
+  /** Phase 5A unified contact timeline slot (wired by the owning container). */
+  timeline?: ComponentChildren;
 }
 
 const SOURCE_BADGE_VARIANT: Record<Buyer['source'], BadgeVariant> = {
@@ -148,6 +151,7 @@ export function BuyerDetailsModal({
   onStopRecurringFollowUp,
   onChangeRelationship,
   onRecordMeaningfulInteraction,
+  timeline,
 }: BuyerDetailsModalProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState({
@@ -1107,6 +1111,13 @@ export function BuyerDetailsModal({
           )}
         </div>
       </div>
+
+      {timeline && (
+        <div class="mt-6 border-t border-base-300 pt-4" data-testid="buyer-details-timeline-section">
+          <h3 class="font-semibold mb-2">Activity Timeline</h3>
+          {timeline}
+        </div>
+      )}
 
       <div class="border-t border-base-300 pt-4">
         <h3 class="font-semibold mb-2">Call History</h3>

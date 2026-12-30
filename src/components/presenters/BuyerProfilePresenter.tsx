@@ -12,7 +12,8 @@
  * explicit unverified framing and never shown as confirmed relationship data.
  */
 
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { Link } from 'wouter-preact';
 import {
   Alert,
@@ -28,7 +29,6 @@ import {
   SelectInput,
   TextArea,
   TextInput,
-  type BadgeVariant,
 } from '../ui';
 import { FollowUpModal } from './FollowUpModal';
 import { BuyerProfileBuyBoxes } from './BuyerProfileBuyBoxes';
@@ -64,11 +64,10 @@ import type { UseBuyerProfileResult } from '../../hooks/useBuyerProfile';
 import type {
   Buyer,
   BuyerPayload,
-  BuyerQualificationHistoryEntry,
   BuyerRepresentative,
   EventStatus,
 } from '../../lib/types';
-import type { CallLog, EventRecord, OrgOperator } from '../../api/client';
+import type { OrgOperator } from '../../api/client';
 
 const PROFILE_TABS = [
   { id: 'overview', label: 'Overview' },
@@ -503,129 +502,27 @@ function VerifyInvestorModal({
 // Activity timeline
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface TimelineEntry {
-  id: string;
-  timestamp: string;
-  kind: 'qualification' | 'verification' | 'profile' | 'call' | 'followup' | 'created';
-  title: string;
-  detail?: string;
-  actor?: string;
-}
-
-function timelineKindBadge(kind: TimelineEntry['kind']): BadgeVariant {
-  switch (kind) {
-    case 'verification': return 'success';
-    case 'qualification': return 'primary';
-    case 'call': return 'info';
-    case 'followup': return 'warning';
-    default: return 'neutral';
-  }
-}
-
-function timelineKindLabel(kind: TimelineEntry['kind']): string {
-  switch (kind) {
-    case 'verification': return 'Verification';
-    case 'qualification': return 'Qualification';
-    case 'call': return 'Call';
-    case 'followup': return 'Follow-up';
-    default: return 'Profile';
-  }
-}
-
-function buildTimeline(
-  buyer: Buyer,
-  history: BuyerQualificationHistoryEntry[],
-  callLogs: CallLog[],
-  events: EventRecord[],
-): TimelineEntry[] {
-  const entries: TimelineEntry[] = [];
-
-  for (const entry of history) {
-    const isVerification = entry.action === 'verification_recorded';
-    const isQualification = entry.action === 'qualification_updated';
-    entries.push({
-      id: `history-${entry.id}`,
-      timestamp: entry.created_at,
-      kind: isVerification ? 'verification' : isQualification ? 'qualification' : 'profile',
-      title: isVerification
-        ? 'Investor verified'
-        : isQualification
-          ? 'Qualification updated'
-          : 'Profile updated',
-      detail: [entry.summary, entry.note].filter(Boolean).join(' — '),
-      actor: entry.actor_display_name || entry.actor_username || undefined,
-    });
-  }
-
-  for (const log of callLogs) {
-    const direction = (log.direction || 'call').toLowerCase();
-    const duration = log.duration ? ` · ${log.duration}s` : '';
-    entries.push({
-      id: `call-${log.id}`,
-      timestamp: log.created_at,
-      kind: 'call',
-      title: `${direction === 'inbound' ? 'Inbound' : 'Outbound'} call${duration}`,
-      detail: log.disposition || 'No disposition recorded',
-    });
-  }
-
-  for (const ev of events) {
-    const status = ev.status ?? 'Pending';
-    entries.push({
-      id: `event-${ev.id}`,
-      timestamp: ev.created_at || ev.event_time,
-      kind: 'followup',
-      title: `Follow-up ${status.toLowerCase()} — ${formatDateTime(ev.event_time)}`,
-      detail: ev.notes || undefined,
-    });
-  }
-
-  if (buyer.created_at) {
-    entries.push({
-      id: `created-${buyer.id}`,
-      timestamp: buyer.created_at,
-      kind: 'created',
-      title: 'Buyer record created',
-      detail: `Source: ${buyerSourceLabel(buyer.source)}`,
-    });
-  }
-
-  return entries.sort((a, b) => {
-    const at = new Date(a.timestamp).getTime();
-    const bt = new Date(b.timestamp).getTime();
-    if (Number.isNaN(at) && Number.isNaN(bt)) return 0;
-    if (Number.isNaN(at)) return 1;
-    if (Number.isNaN(bt)) return -1;
-    return bt - at;
-  });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Profile presenter
-// ─────────────────────────────────────────────────────────────────────────────
-
 export type BuyerProfilePresenterProps = UseBuyerProfileResult & {
   /** Organization operators for the follow-up assignee picker (optional). */
   orgOperators?: OrgOperator[];
   /** Viewing operator id — default assignee for new follow-ups. */
   currentOperatorId?: string | null;
+  /** Phase 5A unified contact timeline slot (wired by the container). */
+  timeline?: ComponentChildren;
 };
 
 export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
   const {
     orgOperators = [],
     currentOperatorId = null,
+    timeline,
     buyerId,
     buyer,
     buyerLoading,
     buyerError,
-    history,
-    historyLoading,
     events,
     eventsLoading,
     eventsError,
-    callLogs,
-    callLogsLoading,
     representatives,
     buyBoxes,
     buyBoxesLoading,
@@ -672,11 +569,6 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
   const [activeTab, setActiveTab] = useState<ProfileTab>('overview');
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isVerifyOpen, setIsVerifyOpen] = useState(false);
-
-  const timeline = useMemo(
-    () => (buyer ? buildTimeline(buyer, history, callLogs, events) : []),
-    [buyer, history, callLogs, events],
-  );
 
   if (buyerLoading) {
     return (
@@ -1187,44 +1079,13 @@ export function BuyerProfilePresenter(props: BuyerProfilePresenterProps) {
           <CardBody>
             <h3 class="font-semibold mb-1">Activity timeline</h3>
             <p class="text-xs text-base-content/50 mb-3">
-              Qualification changes, verifications, calls and follow-ups in reverse chronological order.
+              Authorized calls, SMS, commitments, relationship changes and linked property or deal history in reverse chronological order.
             </p>
-            {(historyLoading || callLogsLoading || eventsLoading) && timeline.length === 0 ? (
-              <LoadingBlock height="h-32" size="sm" />
-            ) : timeline.length === 0 ? (
-              <EmptyState testId="buyer-timeline-empty">No activity recorded yet.</EmptyState>
-            ) : (
-              <ol class="space-y-2" data-testid="buyer-timeline-list">
-                {timeline.map((item) => (
-                  <li
-                    key={item.id}
-                    class="rounded-box border border-base-300 p-3"
-                    data-testid="buyer-timeline-item"
-                    data-timeline-kind={item.kind}
-                  >
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="flex items-center gap-2">
-                        <Badge variant={timelineKindBadge(item.kind)} size="sm">
-                          {timelineKindLabel(item.kind)}
-                        </Badge>
-                        <span class="font-medium text-sm">{item.title}</span>
-                      </div>
-                      <span class="text-xs text-base-content/50">
-                        {formatDateTime(item.timestamp)}
-                      </span>
-                    </div>
-                    {item.detail && (
-                      <p class="text-sm text-base-content/80 mt-1 whitespace-pre-wrap break-words">
-                        {item.detail}
-                      </p>
-                    )}
-                    {item.actor && (
-                      <p class="text-xs text-base-content/50 mt-1">By {item.actor}</p>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
+            <div data-testid="buyer-profile-timeline-slot">
+              {timeline ?? (
+                <EmptyState testId="buyer-timeline-empty">No activity recorded yet.</EmptyState>
+              )}
+            </div>
           </CardBody>
         </Card>
       )}
