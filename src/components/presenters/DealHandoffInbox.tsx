@@ -29,10 +29,14 @@ export function DealHandoffInbox({
   initialBox,
   initialDepartment,
   refreshSignal,
+  lockBox = false,
+  title = 'Departmental opportunities & handoffs',
 }: {
   initialBox?: DealHandoffBox;
   initialDepartment?: DealDepartment | '';
   refreshSignal?: number;
+  lockBox?: boolean;
+  title?: string;
 } = {}) {
   const profile = authState.value.profile;
   const myId = profile?.id || null;
@@ -46,6 +50,7 @@ export function DealHandoffInbox({
   const [targets, setTargets] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    if (lockBox) return;
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('view') !== 'deal_handoffs') return;
@@ -56,7 +61,7 @@ export function DealHandoffInbox({
     else next.delete('department');
     const query = next.toString();
     window.history.replaceState(null, '', `/work${query ? `?${query}` : ''}`);
-  }, [inbox.box, inbox.department]);
+  }, [inbox.box, inbox.department, lockBox]);
 
   if (inbox.disabled) return null;
 
@@ -75,13 +80,13 @@ export function DealHandoffInbox({
           value={reasonFor(h.id)}
           onInput={(e) => setReason(h.id, (e.currentTarget as HTMLInputElement).value)}
         />
-        {inbox.box === 'queue' && h.queue_offer && h.status === 'pending' && (
+        {!lockBox && inbox.box === 'queue' && h.queue_offer && h.status === 'pending' && (
           <Button size="sm" variant="primary" disabled={Boolean(inbox.busyAction)} data-testid={`inbox-claim-${h.id}`}
             onClick={() => inbox.claim(h.id)}>
             Claim
           </Button>
         )}
-        {h.status === 'pending' && !h.queue_offer && isRecipient && (
+        {!lockBox && h.status === 'pending' && !h.queue_offer && isRecipient && (
           <>
             <Button size="sm" variant="primary" disabled={Boolean(inbox.busyAction)} data-testid={`inbox-accept-${h.id}`}
               onClick={() => inbox.accept(h.id)}>
@@ -93,13 +98,13 @@ export function DealHandoffInbox({
             </Button>
           </>
         )}
-        {h.status === 'pending' && (isSender || canManage) && (
+        {h.status === 'pending' && (lockBox ? canManage : (isSender || canManage)) && (
           <Button size="sm" variant="ghost" disabled={Boolean(inbox.busyAction) || reason.length < 2}
             onClick={() => inbox.withdraw(h.id, reason)}>
             Withdraw
           </Button>
         )}
-        {h.status === 'accepted' && isRecipient && (
+        {!lockBox && h.status === 'accepted' && isRecipient && (
           <Button size="sm" variant="ghost" disabled={Boolean(inbox.busyAction) || reason.length < 2}
             onClick={() => inbox.returnHandoff(h.id, reason)}>
             Return to queue
@@ -133,15 +138,17 @@ export function DealHandoffInbox({
     <Card className="bg-base-100" testId="deal-handoff-inbox">
       <CardBody class="gap-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">Departmental opportunities &amp; handoffs</CardTitle>
-          <div class="flex flex-wrap gap-1">
-            {BOXES.map((b) => (
-              <Button key={b.id} size="xs" variant={inbox.box === b.id ? 'primary' : 'ghost'}
-                onClick={() => inbox.setBox(b.id)}>
-                {b.label}
-              </Button>
-            ))}
-          </div>
+          <CardTitle className="text-base">{title}</CardTitle>
+          {!lockBox && (
+            <div class="flex flex-wrap gap-1">
+              {BOXES.map((b) => (
+                <Button key={b.id} size="xs" variant={inbox.box === b.id ? 'primary' : 'ghost'}
+                  onClick={() => inbox.setBox(b.id)}>
+                  {b.label}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
         <div class="flex flex-wrap items-end gap-2">
           <FormField label="Department" className="min-w-44">

@@ -16,6 +16,21 @@ export const TRANSACTION_COORDINATION_PERSONAL_MODULE_KEYS: ReadonlySet<string> 
   'personal.deal_handoffs',
 ]);
 
+// `personal.deal_handoffs` is a general departmental module granted for
+// Dispositions management as well as Transaction Coordination. It is only a
+// TC-specific handoff surface when the canonical TC handoff module is also
+// authorized (which requires live can_coordinate_transactions capability).
+export const TRANSACTION_COORDINATION_HANDOFF_AUTH_MODULE_KEY =
+  'transaction_coordination.handoffs';
+
+function hasTransactionCoordinationHandoffAuthority(
+  workspace: WorkspaceDescriptor,
+): boolean {
+  return (workspace.modules || []).some(
+    (module) => module.key === TRANSACTION_COORDINATION_HANDOFF_AUTH_MODULE_KEY,
+  );
+}
+
 export interface TransactionCoordinationModuleLink {
   module: WorkspaceModuleDescriptor;
   href: string;
@@ -43,9 +58,12 @@ export function buildTransactionCoordinationModuleLinks(
 ): TransactionCoordinationModuleLink[] {
   const byKey = new Map<string, WorkspaceModuleDescriptor>();
   for (const module of workspace.modules) byKey.set(module.key, module);
-  for (const module of personalModules) {
-    if (!TRANSACTION_COORDINATION_PERSONAL_MODULE_KEYS.has(module.key)) continue;
-    if (!byKey.has(module.key)) byKey.set(module.key, module);
+  const tcHandoffAuthorized = hasTransactionCoordinationHandoffAuthority(workspace);
+  if (tcHandoffAuthorized) {
+    for (const module of personalModules) {
+      if (!TRANSACTION_COORDINATION_PERSONAL_MODULE_KEYS.has(module.key)) continue;
+      if (!byKey.has(module.key)) byKey.set(module.key, module);
+    }
   }
   const order = [
     'transaction_coordination.handoffs',
@@ -83,7 +101,7 @@ export function transactionCoordinationQuickLinks(
       href: '/work?view=transaction_tasks',
     });
   }
-  if (keys.has('transaction_coordination.handoffs') || keys.has('personal.deal_handoffs')) {
+  if (keys.has('transaction_coordination.handoffs')) {
     quick.push({
       key: 'handoffs',
       label: 'Open coordination handoffs',

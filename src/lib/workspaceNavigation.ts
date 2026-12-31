@@ -71,7 +71,7 @@ function pipelineItems(permissions: NavPermissions, includeMyWork: boolean): Nav
   return items;
 }
 
-function executionItems(permissions: NavPermissions): NavItem[] {
+function executionItems(permissions: NavPermissions, includeAdminMarketing = true): NavItem[] {
   const anyDomain = hasAnyDomain(permissions);
   const items: NavItem[] = [
     { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
@@ -86,10 +86,19 @@ function executionItems(permissions: NavPermissions): NavItem[] {
     items.push({ href: '/deals', label: 'Deals', isActive: (loc) => loc.startsWith('/deals') });
   }
   items.push({ href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') });
-  if (permissions.isAdmin) {
+  if (includeAdminMarketing && permissions.isAdmin) {
     items.push({ href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing') });
   }
   return items;
+}
+
+function administrationItems(permissions: NavPermissions): NavItem[] {
+  if (!permissions.isAdmin) return [];
+  return [
+    { href: '/admin/team', label: 'Team', isActive: (loc) => loc.startsWith('/admin/team') },
+    { href: '/admin/billing', label: 'Billing', isActive: (loc) => loc.startsWith('/admin/billing') },
+    { href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing') },
+  ];
 }
 
 function analyticsItem(permissions: NavPermissions): NavItem {
@@ -100,12 +109,12 @@ function analyticsItem(permissions: NavPermissions): NavItem {
   };
 }
 
-function systemItems(permissions: NavPermissions): NavItem[] {
+function systemItems(permissions: NavPermissions, includeAdminDestinations = true): NavItem[] {
   const items: NavItem[] = [];
   if (hasAnyDomain(permissions)) {
     items.push({ href: '/trash', label: 'Trash', isActive: (loc) => loc.startsWith('/trash') });
   }
-  if (permissions.isAdmin) {
+  if (includeAdminDestinations && permissions.isAdmin) {
     items.push({ href: '/admin/team', label: 'Team', isActive: (loc) => loc.startsWith('/admin/team') });
     items.push({ href: '/admin/billing', label: 'Billing', isActive: (loc) => loc.startsWith('/admin/billing') });
   }
@@ -216,7 +225,7 @@ function enabledGroups(
   groups.push({
     id: 'execution',
     label: 'Execution',
-    items: executionItems(permissions),
+    items: executionItems(permissions, false),
   });
   groups.push({
     id: 'intelligence',
@@ -226,8 +235,18 @@ function enabledGroups(
   groups.push({
     id: 'system',
     label: 'System',
-    items: systemItems(permissions),
+    items: systemItems(permissions, false),
   });
+  const administration = administrationItems(permissions);
+  if (administration.length > 0) {
+    groups.push({
+      id: 'administration',
+      label: 'Administration',
+      mobileLabel: 'Admin',
+      testId: 'nav-administration',
+      items: administration,
+    });
+  }
   return groups.filter((group) => group.items.length > 0);
 }
 

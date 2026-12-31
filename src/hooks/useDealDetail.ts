@@ -79,7 +79,7 @@ function classifyDealError(err: unknown): {
     ? err.message
     : 'Could not load deal details.';
   if (err instanceof APIError) {
-    if (err.status === 403) return { status: 'forbidden', message };
+    if (err.status === 401 || err.status === 403) return { status: 'forbidden', message };
     if (err.status === 404) {
       if (/not enabled|disabled|feature/i.test(message)) {
         return { status: 'disabled', message };
@@ -104,6 +104,11 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const selectedLeadIdRef = useRef<string | null>(null);
   const [detail, setDetail] = useState<DealDetailResponse | null>(null);
+  const detailRef = useRef<DealDetailResponse | null>(null);
+  const setCurrentDetail = useCallback((next: DealDetailResponse | null) => {
+    detailRef.current = next;
+    setDetail(next);
+  }, []);
   const [buyers, setBuyers] = useState<DealBuyerOption[]>([]);
   const [operators, setOperators] = useState<OrgOperator[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -181,24 +186,37 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
   }, [scopeKey, loadOperators]);
 
   // ── Detail loading with sequence/abort/scope guards ────────────────────────
-  const loadDetail = useCallback(async (leadId: string) => {
+  // Initial loads and selection changes replace the surface with an explicit
+  // loading state. Same-record background revalidation (bounded workspace tick,
+  // manual refresh, post-mutation reconcile) keeps the mounted surface and any
+  // unsaved drafts intact: no loading flip, no mutation ownership bump, and no
+  // cleared busy state. Authorization/not-found responses still clear data.
+  const loadDetail = useCallback(async (
+    leadId: string,
+    options?: { background?: boolean },
+  ) => {
     const seq = ++detailSeqRef.current;
     detailAbortRef.current?.abort();
     const controller = new AbortController();
     detailAbortRef.current = controller;
     const requestScope = scopeRef.current;
     const sameSelected = selectedLeadIdRef.current === leadId;
-    selectionEpochRef.current += 1;
-    mutationSeqRef.current += 1;
-    selectedLeadIdRef.current = leadId;
-    setSelectedLeadId(leadId);
-    if (!sameSelected) setDetail(null);
-    setDetailLoading(true);
-    setDetailStatus('loading');
-    setDetailError(null);
-    setError(null);
-    setSuccess(null);
-    setSaving(false);
+    const background = sameSelected
+      && detailRef.current !== null
+      && options?.background !== false;
+    if (!background) {
+      selectionEpochRef.current += 1;
+      mutationSeqRef.current += 1;
+      selectedLeadIdRef.current = leadId;
+      setSelectedLeadId(leadId);
+      if (!sameSelected) setCurrentDetail(null);
+      setDetailLoading(true);
+      setDetailStatus('loading');
+      setDetailError(null);
+      setError(null);
+      setSuccess(null);
+      setSaving(false);
+    }
     try {
       const res = await apiGetDealByLead(leadId, { signal: controller.signal });
       if (
@@ -206,14 +224,27 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
         requestScope !== scopeRef.current ||
         controller.signal.aborted
       ) return;
-      setDetail(res);
+      setCurrentDetail(res);
       setDetailStatus('ready');
       setDetailError(null);
     } catch (err) {
       if (isAbortError(err)) return;
       if (seq !== detailSeqRef.current || requestScope !== scopeRef.current) return;
       const classified = classifyDealError(err);
-      setDetail(null);
+      if (background && classified.status === 'error') {
+        // Transient background failure: keep the last authorized view and
+        // drafts until the next bounded revalidation succeeds or access is
+        // authoritatively revoked.
+        return;
+      }
+      if (background) {
+        selectionEpochRef.current += 1;
+        mutationSeqRef.current += 1;
+        setSaving(false);
+        setSuccess(null);
+      }
+      setCurrentDetail(null);
+      setDetailLoading(false);
       setDetailStatus(classified.status);
       setDetailError(classified.message);
       setError(classified.message);
@@ -226,7 +257,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
         setDetailLoading(false);
       }
     }
-  }, []);
+  }, [setCurrentDetail]);
 
   const clearDetail = useCallback(() => {
     detailSeqRef.current += 1;
@@ -235,7 +266,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     mutationSeqRef.current += 1;
     selectedLeadIdRef.current = null;
     setSelectedLeadId(null);
-    setDetail(null);
+    setCurrentDetail(null);
     setDetailLoading(false);
     setDetailStatus('idle');
     setDetailError(null);
@@ -260,7 +291,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     if (!scopeKey) {
       selectedLeadIdRef.current = null;
       setSelectedLeadId(null);
-      setDetail(null);
+      setCurrentDetail(null);
       setDetailLoading(false);
       setDetailStatus('idle');
       return;
@@ -268,11 +299,11 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     if (selectedLeadIdRef.current) {
       // Never keep showing restricted fields fetched under the previous scope
       // while the detail is revalidated against current live permissions.
-      setDetail(null);
+      setCurrentDetail(null);
       setDetailStatus('loading');
       void loadDetail(selectedLeadIdRef.current);
     }
-  }, [scopeKey, loadDetail]);
+  }, [scopeKey, loadDetail, setCurrentDetail]);
 
   // ── Bounded live responsibility/collaboration/team revalidation ───────────
   // A new authoritative workspace context snapshot can follow responsibility
@@ -342,7 +373,10 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     message: string,
   ): boolean => {
     if (!isCurrentMutation(ctx)) return false;
-    setDetail(res);
+    // A durable mutation response is fresher than any in-flight background
+    // detail refresh; invalidate that refresh so it cannot overwrite it.
+    detailSeqRef.current += 1;
+    setCurrentDetail(res);
     setDetailStatus('ready');
     setDetailError(null);
     setSuccess(message);
@@ -384,7 +418,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     } finally {
       finishMutation(ctx);
     }
-  }, [loadDetail]);
+  }, [loadDetail, setCurrentDetail]);
 
   const saveDeal = useCallback(async (payload: DealUpdatePayload) => {
     if (!selectedLeadIdRef.current) return;

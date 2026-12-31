@@ -49,7 +49,17 @@ function badgeFor(status: string) {
   return <Badge variant={map[status] || 'neutral'} size="sm">{status}</Badge>;
 }
 
-export function HandoffInbox({ refreshSignal }: { refreshSignal?: number } = {}) {
+export function HandoffInbox({
+  refreshSignal,
+  initialBox,
+  lockBox = false,
+  title = 'Acquisitions Handoffs',
+}: {
+  refreshSignal?: number;
+  initialBox?: Box;
+  lockBox?: boolean;
+  title?: string;
+} = {}) {
   const profile = authState.value.profile;
   const token = authState.value.token || '';
   const scopeKey = profile
@@ -60,7 +70,7 @@ export function HandoffInbox({ refreshSignal }: { refreshSignal?: number } = {})
   const requestSeqRef = useRef(0);
   const myId = profile?.id || null;
   const isManagerOrAdmin = profile?.role === 'admin' || profile?.role === 'manager';
-  const [box, setBox] = useState<Box>('incoming');
+  const [box, setBox] = useState<Box>(initialBox || 'incoming');
   const [statusFilter, setStatusFilter] = useState('');
   const [items, setItems] = useState<OpportunityHandoff[]>([]);
   const [total, setTotal] = useState(0);
@@ -195,25 +205,27 @@ export function HandoffInbox({ refreshSignal }: { refreshSignal?: number } = {})
   if (isManagerOrAdmin) boxes.push({ key: 'managed', label: 'Team Handoffs' });
 
   return (
-    <Card data-testid="handoff-inbox">
+    <Card testId="handoff-inbox">
       <CardBody class="p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle size="lg">Acquisitions Handoffs</CardTitle>
+          <CardTitle size="lg">{title}</CardTitle>
           <div class="flex flex-wrap items-center gap-2">
-            <div role="tablist" class="tabs tabs-boxed tabs-sm">
-              {boxes.map((b) => (
-                <button
-                  key={b.key}
-                  type="button"
-                  role="tab"
-                  class={`tab ${box === b.key ? 'tab-active' : ''}`}
-                  data-testid={`handoff-box-${b.key}`}
-                  onClick={() => { setBox(b.key); setPage(1); }}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
+            {!lockBox && (
+              <div role="tablist" class="tabs tabs-boxed tabs-sm">
+                {boxes.map((b) => (
+                  <button
+                    key={b.key}
+                    type="button"
+                    role="tab"
+                    class={`tab ${box === b.key ? 'tab-active' : ''}`}
+                    data-testid={`handoff-box-${b.key}`}
+                    onClick={() => { setBox(b.key); setPage(1); }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <select
               class="select select-bordered select-sm"
               value={statusFilter}
@@ -295,7 +307,7 @@ export function HandoffInbox({ refreshSignal }: { refreshSignal?: number } = {})
                       <Link href={`/leads/${encodeURIComponent(h.lead_id)}`}>
                         <Button variant="ghost" size="xs" outline>Open Opportunity</Button>
                       </Link>
-                      {h.status === 'pending' && isIncoming && (
+                      {!lockBox && h.status === 'pending' && isIncoming && (
                         <>
                           <Button
                             variant="success"
@@ -319,7 +331,7 @@ export function HandoffInbox({ refreshSignal }: { refreshSignal?: number } = {})
                           </Button>
                         </>
                       )}
-                      {h.status === 'pending' && isSender && (
+                      {!lockBox && h.status === 'pending' && isSender && (
                         <Button
                           variant="ghost"
                           size="xs"

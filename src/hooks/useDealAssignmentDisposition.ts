@@ -53,7 +53,7 @@ export function useDealAssignmentDisposition(dealId: string | null, onChanged?: 
   const actionSeqRef = useRef(0);
   const viewEpochRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     const seq = ++refreshSeqRef.current;
     const requestDealId = dealId;
     const requestScope = scopeRef.current;
@@ -70,24 +70,39 @@ export function useDealAssignmentDisposition(dealId: string | null, onChanged?: 
       setOverview(null);
       return;
     }
-    setIsLoading(true);
-    setError(null);
+    if (!background) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const next = await apiGetDealAssignmentOverview(dealId);
       if (!isCurrent()) return;
       setOverview(next);
       setDisabled(false);
+      setError(null);
     } catch (err) {
       if (!isCurrent()) return;
       if (err instanceof APIError && err.status === 404) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setDisabled(true);
         setOverview(null);
         setPreview(null);
       } else if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setOverview(null);
         setPreview(null);
         setError(err.message || 'You do not have access to assignment and disposition lifecycle.');
-      } else {
+      } else if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load assignment and disposition lifecycle.');
       }
     } finally {
@@ -105,20 +120,21 @@ export function useDealAssignmentDisposition(dealId: string | null, onChanged?: 
     previousScopeRef.current = scopeKey;
     const first = !initializedRef.current;
     initializedRef.current = true;
-    viewEpochRef.current += 1;
-    actionSeqRef.current += 1;
-    setBusyAction(null);
-    setActionError(null);
-    setNotice(null);
-    setPreview(null);
-    setDispatchUncertain(false);
-    dispatchKeyRef.current = null;
-    if (first || dealChanged || scopeChanged) {
+    const background = !first && !dealChanged && !scopeChanged;
+    if (!background) {
+      viewEpochRef.current += 1;
+      actionSeqRef.current += 1;
+      setBusyAction(null);
+      setActionError(null);
+      setNotice(null);
+      setPreview(null);
+      setDispatchUncertain(false);
+      dispatchKeyRef.current = null;
       setOverview(null);
       setDisabled(false);
       setError(null);
     }
-    void refresh();
+    void refresh(background);
   }, [dealId, scopeKey, workspaceRevalidationTick, refresh]);
 
   useEffect(() => {

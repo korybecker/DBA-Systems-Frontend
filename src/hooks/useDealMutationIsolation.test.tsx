@@ -260,12 +260,11 @@ describe('useDealDetail mutation lifecycle isolation', () => {
     expect(api.apiCreateDealReceipt).toHaveBeenCalledTimes(1);
   });
 
-  it('isolates a delayed mutation from a concurrent detail refresh and reconciles', async () => {
+  it('retains pending mutation ownership across a same-record background refresh and ignores its stale response', async () => {
     const refresh = deferred<any>();
     api.apiGetDealByLead
       .mockResolvedValueOnce(dealDetail('lead-a', 'A-initial'))
-      .mockReturnValueOnce(refresh.promise)
-      .mockResolvedValueOnce(dealDetail('lead-a', 'A-authoritative'));
+      .mockReturnValueOnce(refresh.promise);
     const receipt = deferred<any>();
     api.apiCreateDealReceipt.mockReturnValueOnce(receipt.promise);
 
@@ -275,27 +274,35 @@ describe('useDealDetail mutation lifecycle isolation', () => {
 
     let mutation!: Promise<boolean>;
     act(() => { mutation = result.current.createReceipt({ amount: 1200 }); });
+    expect(result.current.saving).toBe(true);
     let refreshPromise!: Promise<void>;
     act(() => { refreshPromise = result.current.reloadDetail(); });
-    expect(result.current.saving).toBe(false);
+    // Background refresh keeps the mounted detail and busy ownership.
+    expect(result.current.detailLoading).toBe(false);
+    expect(result.current.detail?.lead?.address).toBe('A-initial');
+    expect(result.current.saving).toBe(true);
     expect(result.current.success).toBeNull();
 
-    let applied = true;
+    let applied = false;
     await act(async () => {
-      receipt.resolve(dealDetail('lead-a', 'A-stale-mutation'));
+      receipt.resolve(dealDetail('lead-a', 'A-saved'));
       applied = await mutation;
     });
-    expect(applied).toBe(false);
-    await waitFor(() => expect(api.apiGetDealByLead).toHaveBeenCalledTimes(3));
+    expect(applied).toBe(true);
+    expect(result.current.detail?.lead?.address).toBe('A-saved');
+    expect(result.current.saving).toBe(false);
+    expect(result.current.success).not.toBeNull();
 
     await act(async () => {
       refresh.resolve(dealDetail('lead-a', 'A-stale-refresh'));
       await refreshPromise;
     });
-    await waitFor(() => expect(result.current.detail?.lead?.address).toBe('A-authoritative'));
-    expect(result.current.success).toBeNull();
+    // The older in-flight background refresh must not overwrite the durable
+    // mutation response.
+    expect(result.current.detail?.lead?.address).toBe('A-saved');
+    expect(result.current.success).not.toBeNull();
     expect(result.current.error).toBeNull();
-    expect(result.current.saving).toBe(false);
+    expect(api.apiGetDealByLead).toHaveBeenCalledTimes(2);
     expect(api.apiCreateDealReceipt).toHaveBeenCalledTimes(1);
   });
 

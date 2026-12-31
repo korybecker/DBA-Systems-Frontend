@@ -449,7 +449,10 @@ export function DealsPresenter(props: DealsPresenterProps) {
     setEditTerminal(false);
     receiptKeyRef.current = '';
     setLocalError(null);
-  }, [detail?.lead.id, detail?.deal.stage, detail?.deal.transaction_type]);
+    // Reset drafts only when the selected lead changes (or authorization
+    // revokes detail). Same-record background refresh must not discard
+    // authorized unsaved edits.
+  }, [detail?.lead.id]);
 
   const filteredItems = useMemo(() => {
     const items = list?.items ?? [];

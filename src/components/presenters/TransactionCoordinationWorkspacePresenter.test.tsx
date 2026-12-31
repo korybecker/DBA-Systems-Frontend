@@ -16,6 +16,10 @@ import {
   transactionCoordinationOversightWorkspace,
   transactionCoordinationQuickLinks,
 } from '../../lib/transactionCoordination';
+import {
+  buildDispositionModuleLinks,
+  dispositionQuickLinks,
+} from '../../lib/dispositions';
 import { TransactionCoordinationWorkspacePresenter } from './TransactionCoordinationWorkspacePresenter';
 
 function mod(
@@ -109,6 +113,61 @@ describe('Transaction Coordination workspace helpers', () => {
       'deals',
       'closing_readiness',
     ]);
+  });
+
+  it('does not convert a general personal handoff module into a TC link without coordination capability', () => {
+    // Dispositions management + independent closing capability, no
+    // can_coordinate_transactions: server grants closing readiness and the
+    // general personal.deal_handoffs module, but not TC handoffs.
+    const mixedWorkspace: WorkspaceDescriptor = {
+      ...TC_WORKSPACE,
+      modules: [
+        mod('transaction_coordination.deals', 'Coordination Deals'),
+        mod('transaction_coordination.closing_readiness', 'Closing Readiness'),
+      ],
+    };
+    const links = buildTransactionCoordinationModuleLinks(mixedWorkspace, PERSONAL_MODULES);
+    expect(links.map((link) => link.module.key)).toEqual([
+      'transaction_coordination.deals',
+      'transaction_coordination.closing_readiness',
+    ]);
+    expect(transactionCoordinationQuickLinks(links).map((link) => link.key)).toEqual([
+      'deals',
+      'closing_readiness',
+    ]);
+
+    // Legitimate Dispositions access to the same personal module is preserved.
+    const dispositionWorkspace: WorkspaceDescriptor = {
+      key: 'dispositions',
+      label: 'Dispositions',
+      description: 'Disposition workflow.',
+      href: '/workspaces/dispositions',
+      scope: 'personal',
+      modules: [
+        mod('dispositions.handoffs', 'Disposition handoffs'),
+        mod('dispositions.deals', 'Disposition deals'),
+      ],
+    };
+    const dispositionLinks = buildTransactionCoordinationModuleLinks(
+      dispositionWorkspace,
+      PERSONAL_MODULES,
+    );
+    expect(dispositionLinks.map((link) => link.module.key)).toEqual([
+      'dispositions.handoffs',
+      'dispositions.deals',
+    ]);
+    expect(dispositionLinks.some((link) => link.module.key === 'personal.deal_handoffs')).toBe(false);
+    const canonicalDispositionLinks = buildDispositionModuleLinks(
+      dispositionWorkspace,
+      PERSONAL_MODULES,
+    );
+    expect(canonicalDispositionLinks.map((link) => link.module.key)).toContain(
+      'personal.deal_handoffs',
+    );
+    expect(canonicalDispositionLinks.find((link) => link.module.key === 'personal.deal_handoffs')?.href).toBe(
+      '/work?view=deal_handoffs&department=dispositions',
+    );
+    expect(dispositionQuickLinks(canonicalDispositionLinks).map((link) => link.key)).toContain('handoffs');
   });
 
   it('returns oversight only when a team oversight workspace is authorized', () => {

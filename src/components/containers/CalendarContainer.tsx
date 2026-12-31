@@ -127,6 +127,24 @@ export function CalendarContainer() {
     openDate(dateStr);
   }, [search, canFilterCalendar, setViewValue, openDate]);
 
+  // Team Oversight deep link: /calendar?scope=all selects the authorized
+  // team/company all-appointments view; the server still enforces scope.
+  useEffect(() => {
+    const params = new URLSearchParams(search || '');
+    const scope = params.get('scope');
+    if (scope === 'all' && canFilterCalendar) setViewValue('all');
+    else if (scope === 'mine') setViewValue('mine');
+  }, [search, canFilterCalendar, setViewValue]);
+
+  const handleViewChange = useCallback((value: string) => {
+    setViewValue(value);
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (value === 'all') url.searchParams.set('scope', 'all');
+    else url.searchParams.delete('scope');
+    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [setViewValue]);
+
   const handleRequestStatus = useCallback((eventId: string, status: EventStatus) => {
     if (status === 'Completed' || status === 'No Show') {
       const item = selectedDayLeads.find((ev) => ev.id === eventId);
@@ -188,7 +206,7 @@ export function CalendarContainer() {
         canFilter={canFilterCalendar}
         viewValue={viewValue}
         viewOptions={calendarViewOptions}
-        onViewChange={setViewValue}
+        onViewChange={handleViewChange}
         commitments={data?.commitments ?? []}
         commitmentsError={data?.commitments_error ?? null}
       />

@@ -88,6 +88,7 @@ vi.mock('../lib/academy', async () => {
 });
 
 import { useDeals } from './useDeals';
+import { useDealDetail } from './useDealDetail';
 import { useDealWorkflow } from './useDealWorkflow';
 import { useDealTransactionTasks } from './useDealTransactionTasks';
 import { useDealMarketing } from './useDealMarketing';
@@ -233,6 +234,46 @@ describe('live deal responsibility revalidation', () => {
 
   afterEach(() => {
     resetWorkspaceContext();
+  });
+
+  it('keeps same-record detail mounted and pending mutation ownership across background revalidation', async () => {
+    api.apiGetDealByLead
+      .mockResolvedValueOnce(dealDetail('lead-1'))
+      .mockResolvedValueOnce({
+        ...dealDetail('lead-1'),
+        lead: { ...dealDetail('lead-1').lead, address: 'lead-1 background St' },
+      });
+    let resolveReceipt!: (value: any) => void;
+    api.apiCreateDealReceipt.mockReturnValueOnce(new Promise((resolve) => { resolveReceipt = resolve; }));
+
+    const { result } = renderHook(() => useDealDetail());
+    await act(async () => { await result.current.loadDetail('lead-1'); });
+    await waitFor(() => expect(result.current.detail?.lead.address).toBe('lead-1 St'));
+    expect(result.current.detailLoading).toBe(false);
+
+    let mutation!: Promise<boolean>;
+    act(() => { mutation = result.current.createReceipt({ amount: 425 } as any); });
+    expect(result.current.saving).toBe(true);
+
+    await act(async () => { revalidateWorkspaceContext(); });
+    await waitFor(() => expect(api.apiGetDealByLead).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.detail?.lead.address).toBe('lead-1 background St'));
+    expect(result.current.detailLoading).toBe(false);
+    expect(result.current.detailStatus).toBe('ready');
+    expect(result.current.saving).toBe(true);
+    expect(result.current.success).toBeNull();
+
+    await act(async () => {
+      resolveReceipt({
+        ...dealDetail('lead-1'),
+        lead: { ...dealDetail('lead-1').lead, address: 'lead-1 saved St' },
+      });
+      expect(await mutation).toBe(true);
+    });
+    expect(result.current.detail?.lead.address).toBe('lead-1 saved St');
+    expect(result.current.saving).toBe(false);
+    expect(result.current.success).not.toBeNull();
+    expect(api.apiGetDealByLead).toHaveBeenCalledTimes(2);
   });
 
   it('revalidates mounted list and authorized detail, clears revoked detail, and stays bounded', async () => {

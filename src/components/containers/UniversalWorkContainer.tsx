@@ -32,19 +32,25 @@ import type { DealHandoffBox } from '../../hooks/useDealHandoffInbox';
 
 const DEAL_DEPARTMENTS = new Set(['dispositions', 'transaction_coordination']);
 const DEAL_BOXES = new Set(['queue', 'incoming', 'outgoing', 'all']);
+const ACQUISITION_BOXES = new Set(['incoming', 'outgoing', 'managed']);
 
 function parseDealHandoffParams(search: string): {
   department: DealDepartment | '';
   box: DealHandoffBox | undefined;
+  acquisitionBox: 'incoming' | 'outgoing' | 'managed' | undefined;
 } {
   const params = new URLSearchParams(search);
   const rawDepartment = (params.get('department') || '').trim();
   const rawBox = (params.get('box') || '').trim();
+  const acquisitionRaw = rawBox === 'all' ? 'managed' : rawBox;
   return {
     department: DEAL_DEPARTMENTS.has(rawDepartment)
       ? (rawDepartment as DealDepartment)
       : '',
     box: DEAL_BOXES.has(rawBox) ? (rawBox as DealHandoffBox) : undefined,
+    acquisitionBox: ACQUISITION_BOXES.has(acquisitionRaw)
+      ? (acquisitionRaw as 'incoming' | 'outgoing' | 'managed')
+      : undefined,
   };
 }
 
@@ -100,7 +106,7 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
   if (!active) return null;
 
   const dealParams = parseDealHandoffParams(search);
-  const moduleKey = `${active.key}:${signature}:${active.kind === 'deal_handoffs' ? `${dealParams.department}:${dealParams.box || ''}` : ''}`;
+  const moduleKey = `${active.key}:${signature}:${active.kind === 'deal_handoffs' ? `${dealParams.department}:${dealParams.box || ''}` : ''}${active.kind === 'acquisition_handoffs' ? `${dealParams.acquisitionBox || ''}` : ''}`;
 
   const renderModule = (module: MyWorkModule) => {
     switch (module.kind) {
@@ -121,7 +127,12 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
           />
         );
       case 'acquisition_handoffs':
-        return <HandoffInbox refreshSignal={refreshSignal} />;
+        return (
+          <HandoffInbox
+            initialBox={dealParams.acquisitionBox}
+            refreshSignal={refreshSignal}
+          />
+        );
       case 'deal_handoffs':
         return (
           <DealHandoffInbox

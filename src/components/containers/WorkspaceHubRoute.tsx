@@ -15,6 +15,7 @@ import { findWorkspaceBySlug } from '../../lib/workspaceContext';
 import { AcquisitionsWorkspaceContainer } from './AcquisitionsWorkspaceContainer';
 import { DispositionsWorkspaceContainer } from './DispositionsWorkspaceContainer';
 import { TransactionCoordinationWorkspaceContainer } from './TransactionCoordinationWorkspaceContainer';
+import { TeamOversightWorkspaceContainer } from './TeamOversightWorkspaceContainer';
 import { WorkspaceHubPresenter } from '../presenters/WorkspaceHubPresenter';
 import { WorkspaceContextErrorState } from '../presenters/WorkspaceContextErrorState';
 
@@ -75,6 +76,17 @@ export function WorkspaceHubRoute({ slug }: { slug: string }) {
   if (workspace.key === 'transaction_coordination') {
     return (
       <TransactionCoordinationWorkspaceContainer
+        workspace={workspace}
+        workspaces={workspaceState.data.workspaces}
+        primaryWorkspaceKey={workspaceState.data.primary_workspace_key}
+        context={workspaceState.data}
+      />
+    );
+  }
+
+  if (workspace.key === 'team_oversight') {
+    return (
+      <TeamOversightWorkspaceContainer
         workspace={workspace}
         workspaces={workspaceState.data.workspaces}
         primaryWorkspaceKey={workspaceState.data.primary_workspace_key}

@@ -327,7 +327,7 @@ describe('shared deal workflow hook mutation isolation', () => {
     expect(api.apiGetDealAssignmentOverview).toHaveBeenCalledTimes(2);
   });
 
-  it('invalidates stale action UI on live workspace revalidation and refreshes authoritative state', async () => {
+  it('keeps pending action ownership across live workspace revalidation and reconciles success', async () => {
     seedWorkspaceContext();
     const handoff = deferred<any>();
     api.apiCreateDealHandoff.mockReturnValueOnce(handoff.promise);
@@ -343,7 +343,8 @@ describe('shared deal workflow hook mutation isolation', () => {
 
     await act(async () => { revalidateWorkspaceContext(); });
     await waitFor(() => expect(api.apiGetDealWorkflow).toHaveBeenCalledTimes(2));
-    expect(captured.wf.busyAction).toBeNull();
+    // Same-deal background refresh must not steal busy ownership or clear UI.
+    expect(captured.wf.busyAction).toBe('create:transaction_coordination');
     expect(captured.wf.notice).toBeNull();
     expect(captured.wf.actionError).toBeNull();
 
@@ -352,7 +353,7 @@ describe('shared deal workflow hook mutation isolation', () => {
       await action;
     });
     await waitFor(() => expect(api.apiGetDealWorkflow).toHaveBeenCalledTimes(3));
-    expect(captured.wf.notice).toBeNull();
+    expect(captured.wf.notice).toBe('Directed departmental handoff offer created.');
     expect(captured.wf.actionError).toBeNull();
     expect(captured.wf.busyAction).toBeNull();
     expect(api.apiCreateDealHandoff).toHaveBeenCalledTimes(1);

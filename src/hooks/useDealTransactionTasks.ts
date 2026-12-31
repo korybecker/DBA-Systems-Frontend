@@ -48,7 +48,7 @@ export function useDealTransactionTasks(dealId: string | null, onChanged?: () =>
   const taskDetailSeqRef = useRef(0);
   const viewEpochRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     const seq = ++refreshSeqRef.current;
     const requestDealId = dealId;
     const requestScope = scopeRef.current;
@@ -66,8 +66,10 @@ export function useDealTransactionTasks(dealId: string | null, onChanged?: () =>
       setReadiness(null);
       return;
     }
-    setIsLoading(true);
-    setError(null);
+    if (!background) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const [tasks, closing] = await Promise.all([
         apiGetDealTasks(dealId),
@@ -77,18 +79,33 @@ export function useDealTransactionTasks(dealId: string | null, onChanged?: () =>
       setTasksResponse(tasks);
       setReadiness(closing);
       setDisabled(false);
+      setError(null);
     } catch (err) {
       if (!isCurrent()) return;
       if (err instanceof APIError && err.status === 404) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          taskDetailSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setDisabled(true);
         setTasksResponse(null);
         setReadiness(null);
       } else if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          taskDetailSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setTasksResponse(null);
         setReadiness(null);
         setTaskDetail(null);
         setError(err.message || 'You no longer have access to transaction tasks.');
-      } else {
+      } else if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load transaction tasks and closing readiness.');
       }
     } finally {
@@ -106,20 +123,21 @@ export function useDealTransactionTasks(dealId: string | null, onChanged?: () =>
     previousScopeRef.current = scopeKey;
     const first = !initializedRef.current;
     initializedRef.current = true;
-    viewEpochRef.current += 1;
-    actionSeqRef.current += 1;
-    taskDetailSeqRef.current += 1;
-    setBusyAction(null);
-    setActionError(null);
-    setNotice(null);
-    setTaskDetail(null);
-    if (first || dealChanged || scopeChanged) {
+    const background = !first && !dealChanged && !scopeChanged;
+    if (!background) {
+      viewEpochRef.current += 1;
+      actionSeqRef.current += 1;
+      taskDetailSeqRef.current += 1;
+      setBusyAction(null);
+      setActionError(null);
+      setNotice(null);
+      setTaskDetail(null);
       setTasksResponse(null);
       setReadiness(null);
       setDisabled(false);
       setError(null);
     }
-    void refresh();
+    void refresh(background);
   }, [dealId, scopeKey, workspaceRevalidationTick, refresh]);
 
   useEffect(() => {

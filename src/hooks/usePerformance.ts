@@ -104,6 +104,20 @@ export function defaultTabForRole(role: string | undefined | null): PerformanceT
   return 'personal';
 }
 
+function requestedTabForRole(role: string | undefined | null): PerformanceTab | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get('view') || params.get('tab');
+  if (requested === 'company' && role === 'admin') return 'company';
+  if (requested === 'team' && (role === 'admin' || role === 'manager')) return 'team';
+  if (requested === 'personal') return 'personal';
+  return null;
+}
+
+export function initialTabForRole(role: string | undefined | null): PerformanceTab {
+  return requestedTabForRole(role) || defaultTabForRole(role);
+}
+
 export function usePerformance() {
   const profile = authState.value.profile;
   const authenticated = authState.value.isAuthenticated && Boolean(profile);
@@ -118,7 +132,7 @@ export function usePerformance() {
   const [period, setPeriod] = useState<PerformancePeriod>('this_month');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [tab, setTabState] = useState<PerformanceTab>(() => defaultTabForRole(profile?.role));
+  const [tab, setTabState] = useState<PerformanceTab>(() => initialTabForRole(profile?.role));
   const [operatorDetail, setOperatorDetail] = useState<PerformancePerson | null>(null);
   const [operatorDetailLoading, setOperatorDetailLoading] = useState(false);
   const [registry, setRegistry] = useState<RegistryResponse | null>(() => registryCache);
@@ -146,13 +160,13 @@ export function usePerformance() {
   // choice, local detail cache, or visible role cards from the prior session.
   useEffect(() => {
     tabTouchedRef.current = false;
-    setTabState(defaultTabForRole(profile?.role));
+    setTabState(initialTabForRole(profile?.role));
     detailCacheRef.current.clear();
   }, [scopeKey, trainingContext, profile?.role]);
 
   useEffect(() => {
     if (!tabTouchedRef.current) {
-      setTabState(defaultTabForRole(profile?.role));
+      setTabState(initialTabForRole(profile?.role));
     }
   }, [profile?.role]);
 

@@ -230,6 +230,43 @@ describe('workspace navigation shell', () => {
     expect(DISP_FINANCE_MODULE.href).toBe('/deals?scope=mine');
   });
 
+  it('keeps Administration as an admin-only global navigation group', () => {
+    const ctx = context([TEAM_WORKSPACE], [], 'team_oversight');
+    const adminPerms: NavPermissions = {
+      ...NO_PERMS,
+      canAccessProspects: true,
+      canAccessAgents: true,
+      canAccessBuyers: true,
+      isAdmin: true,
+      canViewTeamMetrics: true,
+    };
+    const adminGroups = buildNavigationGroups(ctx, adminPerms, '/dashboard');
+    const administration = adminGroups.find((group) => group.id === 'administration');
+    expect(administration?.label).toBe('Administration');
+    expect(administration?.testId).toBe('nav-administration');
+    expect(administration?.items.map((item) => item.href)).toEqual([
+      '/admin/team',
+      '/admin/billing',
+      '/marketing',
+    ]);
+    // Administration is a global nav group, never a workspace switcher entry.
+    expect(adminGroups.find((group) => group.id === 'workspaces')?.items.map((item) => item.href)).toEqual([
+      '/work',
+      '/workspaces/team',
+    ]);
+    // Admin destinations are not duplicated in Execution/System.
+    expect(adminGroups.find((group) => group.id === 'execution')?.items.some((item) => item.href === '/marketing')).toBe(false);
+    expect(adminGroups.find((group) => group.id === 'system')?.items.some((item) => item.href === '/admin/team')).toBe(false);
+
+    const managerGroups = buildNavigationGroups(ctx, { ...adminPerms, isAdmin: false }, '/dashboard');
+    expect(managerGroups.some((group) => group.id === 'administration')).toBe(false);
+    expect(allItems(managerGroups).some((item) => item.href.startsWith('/admin/') || item.href === '/marketing')).toBe(false);
+
+    const employeeGroups = buildNavigationGroups(ctx, NO_PERMS, '/dashboard');
+    expect(employeeGroups.some((group) => group.id === 'administration')).toBe(false);
+    expect(allItems(employeeGroups).some((item) => item.href.startsWith('/admin/') || item.href === '/marketing')).toBe(false);
+  });
+
   it('hides Deals when Phase 4 is disabled even with prospect access', () => {
     const groups = buildNavigationGroups(
       context([ACQ_WORKSPACE], [ACQ_MODULE], 'acquisitions'),

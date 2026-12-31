@@ -39,8 +39,13 @@ export function useCalendar() {
   const currentOperatorId = profile?.id ?? null;
   const currentUsername = profile?.username ?? authState.value.username ?? null;
   const { operators: orgOperators } = useOrgOperators();
-  const [viewValue, setViewValue] = useState<string>('mine');
   const canFilterCalendar = profile?.role === 'admin' || profile?.role === 'manager';
+  const [viewValue, setViewValue] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'mine';
+    const requested = new URLSearchParams(window.location.search).get('scope');
+    if (requested === 'all' && canFilterCalendar) return 'all';
+    return 'mine';
+  });
 
   const calendarViewOptions = useMemo<CalendarViewOption[]>(() => {
     if (!canFilterCalendar) return [];

@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { apiGetDealByLead } from '../../api/client';
+import { APIError, apiGetDealByLead } from '../../api/client';
 import { useWorkspaceRevalidationTick } from '../../hooks/useWorkspaceRevalidation';
 import { Alert } from '../ui';
 import { DealWorkflowPanel } from '../presenters/DealWorkflowPanel';
@@ -35,12 +35,25 @@ export function LeadDealWorkflowPanel({
   const [hidden, setHidden] = useState(false);
   const { scopeKey, tick } = useWorkspaceRevalidationTick();
   const requestSeqRef = useRef(0);
+  const previousLeadRef = useRef<string | null>(leadId);
+  const previousScopeRef = useRef<string | null>(scopeKey);
+  const initializedRef = useRef(false);
   const hasFocusTarget = Boolean(focusDealId || focusTaskId || focusHandoffId);
 
   useEffect(() => {
     const seq = ++requestSeqRef.current;
     const requestScope = scopeKey;
-    setResolved(false);
+    const leadChanged = previousLeadRef.current !== leadId;
+    const scopeChanged = previousScopeRef.current !== scopeKey;
+    previousLeadRef.current = leadId;
+    previousScopeRef.current = scopeKey;
+    const first = !initializedRef.current;
+    initializedRef.current = true;
+    // Same-lead background revalidation must not unmount the nested workflow
+    // panel (which owns unsaved evidence/notes drafts). Selection or scope
+    // changes still reset to an explicit unresolved state.
+    const background = !first && !leadChanged && !scopeChanged;
+    if (!background) setResolved(false);
     apiGetDealByLead(leadId)
       .then((res) => {
         if (seq !== requestSeqRef.current || requestScope !== scopeKey) return;
@@ -48,8 +61,17 @@ export function LeadDealWorkflowPanel({
         setHidden(false);
         setResolved(true);
       })
-      .catch(() => {
+      .catch((err) => {
         if (seq !== requestSeqRef.current || requestScope !== scopeKey) return;
+        if (background) {
+          const status = err instanceof APIError ? err.status : null;
+          if (status === 401 || status === 403 || status === 404) {
+            setDealId(null);
+            setHidden(true);
+            setResolved(true);
+          }
+          return;
+        }
         setDealId(null);
         setHidden(true);
         setResolved(true);

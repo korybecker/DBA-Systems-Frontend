@@ -45,7 +45,7 @@ export function useDealMarketing(
   const actionSeqRef = useRef(0);
   const viewEpochRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     const seq = ++refreshSeqRef.current;
     const requestLeadId = leadId;
     const requestScope = scopeRef.current;
@@ -62,22 +62,38 @@ export function useDealMarketing(
       setIsLoading(false);
       return;
     }
-    setIsLoading(true);
-    setError(null);
+    if (!background) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const data = await apiGetDealMarketingOverview(leadId);
       if (!isCurrent()) return;
       setOverview(data);
       setDisabled(false);
+      setError(null);
     } catch (err) {
       if (!isCurrent()) return;
       if (err instanceof APIError && (err.status === 403 || err.status === 404)) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setDisabled(true);
         setOverview(null);
+        if (err.status === 403) setError(err.message || 'You no longer have access to buyer marketing.');
       } else if (err instanceof APIError && err.status === 401) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setOverview(null);
         setError(err.message || 'You no longer have access to buyer marketing.');
-      } else {
+      } else if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load buyer marketing.');
       }
     } finally {
@@ -95,17 +111,18 @@ export function useDealMarketing(
     previousScopeRef.current = scopeKey;
     const first = !initializedRef.current;
     initializedRef.current = true;
-    viewEpochRef.current += 1;
-    actionSeqRef.current += 1;
-    setBusyAction(null);
-    setActionError(null);
-    setNotice(null);
-    if (first || leadChanged || scopeChanged) {
+    const background = !first && !leadChanged && !scopeChanged;
+    if (!background) {
+      viewEpochRef.current += 1;
+      actionSeqRef.current += 1;
+      setBusyAction(null);
+      setActionError(null);
+      setNotice(null);
       setOverview(null);
       setDisabled(false);
       setError(null);
     }
-    void refresh();
+    void refresh(background);
   }, [leadId, scopeKey, workspaceRevalidationTick, refresh]);
 
   useEffect(() => {

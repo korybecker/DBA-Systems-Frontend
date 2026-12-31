@@ -65,7 +65,7 @@ export function useDealWorkflow(dealId: string | null, onChanged?: () => void | 
   const actionSeqRef = useRef(0);
   const viewEpochRef = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (background = false) => {
     const seq = ++refreshSeqRef.current;
     const requestDealId = dealId;
     const requestScope = scopeRef.current;
@@ -83,8 +83,10 @@ export function useDealWorkflow(dealId: string | null, onChanged?: () => void | 
       setWorkflow(null);
       return;
     }
-    setIsLoading(true);
-    setError(null);
+    if (!background) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const [nextReadiness, nextWorkflow] = await Promise.all([
         apiGetDealReadiness(dealId),
@@ -94,19 +96,33 @@ export function useDealWorkflow(dealId: string | null, onChanged?: () => void | 
       setReadiness(nextReadiness);
       setWorkflow(nextWorkflow);
       setDisabled(false);
+      setError(null);
     } catch (err) {
       if (!isCurrent()) return;
       if (err instanceof APIError && err.status === 404 && /not enabled|Phase 5D/i.test(err.message)) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setDisabled(true);
         setReadiness(null);
         setWorkflow(null);
+        setError(null);
       } else if (err instanceof APIError && (err.status === 401 || err.status === 403 || err.status === 404)) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setReadiness(null);
         setWorkflow(null);
         setEligible({ dispositions: [], transaction_coordination: [] });
         setInactive([]);
         setError(err.message || 'You no longer have access to this deal workflow.');
-      } else {
+      } else if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load deal workflow.');
       }
     } finally {
@@ -116,23 +132,22 @@ export function useDealWorkflow(dealId: string | null, onChanged?: () => void | 
 
   const previousDealRef = useRef<string | null>(dealId);
   const previousScopeRef = useRef<string | null>(scopeKey);
-  const previousTickRef = useRef(workspaceRevalidationTick);
   const initializedRef = useRef(false);
   useEffect(() => {
     const dealChanged = previousDealRef.current !== dealId;
     const scopeChanged = previousScopeRef.current !== scopeKey;
     previousDealRef.current = dealId;
     previousScopeRef.current = scopeKey;
-    previousTickRef.current = workspaceRevalidationTick;
     const first = !initializedRef.current;
     initializedRef.current = true;
-    viewEpochRef.current += 1;
-    actionSeqRef.current += 1;
-    setBusyAction(null);
-    setActionError(null);
-    setNotice(null);
-    setIsLoadingEligible(null);
-    if (first || dealChanged || scopeChanged) {
+    const background = !first && !dealChanged && !scopeChanged;
+    if (!background) {
+      viewEpochRef.current += 1;
+      actionSeqRef.current += 1;
+      setBusyAction(null);
+      setActionError(null);
+      setNotice(null);
+      setIsLoadingEligible(null);
       setReadiness(null);
       setWorkflow(null);
       setEligible({ dispositions: [], transaction_coordination: [] });
@@ -140,7 +155,7 @@ export function useDealWorkflow(dealId: string | null, onChanged?: () => void | 
       setDisabled(false);
       setError(null);
     }
-    void refresh();
+    void refresh(background);
   }, [dealId, scopeKey, workspaceRevalidationTick, refresh]);
 
   useEffect(() => {
