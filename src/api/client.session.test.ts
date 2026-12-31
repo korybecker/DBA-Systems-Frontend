@@ -42,6 +42,28 @@ describe('API client session-aware 401 handling', () => {
     expect(authState.value.token).toBe('token-b');
   });
 
+  it('does not clear a re-login session that reuses the same token string', async () => {
+    let resolveFetch!: (response: Response) => void;
+    const fetchMock = vi.fn().mockImplementationOnce(
+      () => new Promise<Response>((resolve) => { resolveFetch = resolve; }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    saveToken('token-a');
+    const pending = apiGetMe();
+
+    removeToken();
+    saveToken('token-a');
+    resolveFetch(new Response(JSON.stringify({ detail: 'unauthorized' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+
+    await expect(pending).rejects.toBeInstanceOf(APIError);
+    expect(authState.value.isAuthenticated).toBe(true);
+    expect(authState.value.token).toBe('token-a');
+  });
+
   it('still clears the current session when its own request returns 401', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ detail: 'unauthorized' }), {

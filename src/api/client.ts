@@ -55,7 +55,7 @@ import type {
   SubscriptionStatus,
   TrashEvent,
 } from '../lib/types';
-import { getToken, logout } from '../lib/auth';
+import { getSessionGeneration, getToken, logout } from '../lib/auth';
 import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
 import { clearAnalyticsQueryCache } from '../lib/analyticsQueryCache';
@@ -206,15 +206,20 @@ export class APIError extends Error {
  *
  * Only call this for a NON-OK response: it always throws (`never`).
  */
-// Every authenticated response is associated with the token used to issue it.
-// A delayed 401 from an earlier session must not log out a newer login.
-const responseAuthTokens = new WeakMap<Response, string | null>();
+// Every authenticated response is associated with the token and session
+// generation used to issue it. A delayed 401 from an earlier session must not
+// log out a newer login, even when the token string is reused.
+const responseAuthSessions = new WeakMap<
+  Response,
+  { token: string | null; generation: number }
+>();
 
 async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const token = getToken();
+  const generation = getSessionGeneration();
   const response = await fetch(input, init);
   try {
-    responseAuthTokens.set(response, token);
+    responseAuthSessions.set(response, { token, generation });
   } catch {
     // Some synthetic Response-like test doubles may not be WeakMap keys.
   }
@@ -224,10 +229,16 @@ async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
 async function handleProblemDetail(res: Response, fallback?: string): Promise<never> {
   if (res.status === 401) {
     const currentToken = getToken();
-    const requestToken = responseAuthTokens.has(res)
-      ? responseAuthTokens.get(res)
-      : currentToken;
-    if (requestToken === currentToken) {
+    const currentGeneration = getSessionGeneration();
+    const requestSession = responseAuthSessions.get(res);
+    const requestToken = requestSession ? requestSession.token : currentToken;
+    const requestGeneration = requestSession
+      ? requestSession.generation
+      : currentGeneration;
+    if (
+      requestToken === currentToken &&
+      requestGeneration === currentGeneration
+    ) {
       logout();
       window.location.href = '/login';
     }

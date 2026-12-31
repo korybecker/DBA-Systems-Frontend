@@ -249,6 +249,16 @@ function invalidateSessionRequests(): void {
 }
 
 /**
+ * Monotonic session generation incremented on every token save/remove.
+ * API responses capture this value when issued so a delayed 401 from a
+ * superseded session (including logout/login with the same token string)
+ * cannot log out the current session.
+ */
+export function getSessionGeneration(): number {
+  return sessionGeneration;
+}
+
+/**
  * Save JWT token to localStorage and update auth state
  */
 export function saveToken(token: string): void {
