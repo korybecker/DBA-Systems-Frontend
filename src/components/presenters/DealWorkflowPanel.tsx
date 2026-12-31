@@ -90,6 +90,8 @@ export function DealWorkflowPanel({
   const [collabTarget, setCollabTarget] = useState('');
   const [actionReason, setActionReason] = useState('');
   const [checklistDrafts, setChecklistDrafts] = useState<Record<string, string>>({});
+  const checklistBaselineRef = useRef<Record<string, string>>({});
+  const checklistContextRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!wf.workflow?.transaction_type) return;
@@ -116,10 +118,47 @@ export function DealWorkflowPanel({
   }, [focusHandoffId, dealId, wf.isLoading, wf.workflow]);
 
   useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const item of wf.readiness?.checklist || []) next[item.item_key] = item.status;
-    setChecklistDrafts(next);
-  }, [wf.readiness?.checklist]);
+    const readiness = wf.readiness;
+    if (!readiness || readiness.deal_id !== dealId) {
+      checklistContextRef.current = null;
+      checklistBaselineRef.current = {};
+      setChecklistDrafts({});
+      return;
+    }
+    const contextKey = `${dealId || ''}:${readiness.deal_id}`;
+    const contextChanged = checklistContextRef.current !== contextKey;
+    if (contextChanged) {
+      checklistContextRef.current = contextKey;
+      checklistBaselineRef.current = {};
+    }
+    const previousBaseline = contextChanged ? {} : checklistBaselineRef.current;
+    const nextBaseline: Record<string, string> = {};
+    for (const item of readiness.checklist || []) {
+      nextBaseline[item.item_key] = item.status;
+    }
+    const canUpdate = Boolean(readiness.permissions?.can_update_readiness);
+    checklistBaselineRef.current = nextBaseline;
+    setChecklistDrafts((previousDrafts) => {
+      if (!canUpdate) return {};
+      const nextDrafts: Record<string, string> = {};
+      for (const item of readiness.checklist || []) {
+        const key = item.item_key;
+        const authoritative = item.status;
+        const previousAuthoritative = previousBaseline[key];
+        const draft = previousDrafts[key];
+        if (draft === undefined) continue;
+        if (draft === authoritative) continue;
+        if (previousAuthoritative !== undefined && draft === previousAuthoritative) {
+          // Previously clean item: adopt any authoritative update.
+          continue;
+        }
+        // Authorized, intentionally edited draft: preserve it across a
+        // same-record readiness refresh even though the array identity changed.
+        nextDrafts[key] = draft;
+      }
+      return nextDrafts;
+    });
+  }, [dealId, wf.readiness]);
 
   if (!dealId || wf.disabled) return null;
   if (wf.isLoading && !wf.readiness) return <LoadingBlock message="Loading acquisition release and departmental responsibilities..." />;
@@ -369,9 +408,23 @@ export function DealWorkflowPanel({
                   <option value="complete">Complete</option>
                   <option value="not_applicable">Not applicable</option>
                 </SelectInput>
-                {readiness.permissions.can_update_readiness && checklistDrafts[item.item_key] !== item.status && (
+                {readiness.permissions.can_update_readiness
+                  && checklistDrafts[item.item_key] !== undefined
+                  && checklistDrafts[item.item_key] !== item.status && (
                   <Button size="xs" outline disabled={Boolean(wf.busyAction)}
-                    onClick={() => wf.updateReadinessItem(item.item_key, (checklistDrafts[item.item_key] || 'incomplete') as any)}>
+                    onClick={async () => {
+                      const key = item.item_key;
+                      const value = (checklistDrafts[key] || 'incomplete') as any;
+                      const ok = await wf.updateReadinessItem(key, value);
+                      if (ok) {
+                        setChecklistDrafts((prev) => {
+                          if (prev[key] !== value) return prev;
+                          const next = { ...prev };
+                          delete next[key];
+                          return next;
+                        });
+                      }
+                    }}>
                     Save
                   </Button>
                 )}

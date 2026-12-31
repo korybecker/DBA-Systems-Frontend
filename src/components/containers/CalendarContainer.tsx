@@ -9,7 +9,7 @@ import { CalendarPresenter } from '../presenters/CalendarPresenter';
 import { DayLeadsModal } from '../presenters/DayLeadsModal';
 import { AddEventModal, type EventOwnerType } from '../presenters/AddEventModal';
 import { EventCompletionModal } from '../presenters/EventCompletionModal';
-import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../../lib/auth';
+import { canAccessAgents, canAccessBuyers, canAccessProspects, authState } from '../../lib/auth';
 import { FollowUpModal } from '../presenters/FollowUpModal';
 import { OfferModal } from '../presenters/OfferModal';
 import { useCalendar } from '../../hooks/useCalendar';
@@ -128,22 +128,45 @@ export function CalendarContainer() {
   }, [search, canFilterCalendar, setViewValue, openDate]);
 
   // Team Oversight deep link: /calendar?scope=all selects the authorized
-  // team/company all-appointments view; the server still enforces scope.
+  // team/company all-appointments view; unauthorized/unknown scope params
+  // safely fall back to the caller's own appointments (server still enforces).
   useEffect(() => {
     const params = new URLSearchParams(search || '');
     const scope = params.get('scope');
-    if (scope === 'all' && canFilterCalendar) setViewValue('all');
-    else if (scope === 'mine') setViewValue('mine');
+    const profileLoaded = Boolean(authState.value.profile);
+    const stripScopeParam = () => {
+      if (typeof window === 'undefined') return;
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('scope')) return;
+      url.searchParams.delete('scope');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    };
+    if (scope === 'all' && canFilterCalendar) {
+      setViewValue('all');
+    } else if (scope === 'mine') {
+      setViewValue('mine');
+    } else if (scope) {
+      setViewValue('mine');
+      if (profileLoaded) stripScopeParam();
+    }
   }, [search, canFilterCalendar, setViewValue]);
+
+  // Authorization failures / demotion clear the hook's calendar data; any
+  // open restricted completion detail must close as well.
+  useEffect(() => {
+    if (data !== null) return;
+    setCompletionTarget(null);
+    setCompletionError(null);
+  }, [data]);
 
   const handleViewChange = useCallback((value: string) => {
     setViewValue(value);
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
-    if (value === 'all') url.searchParams.set('scope', 'all');
+    if (value === 'all' && canFilterCalendar) url.searchParams.set('scope', 'all');
     else url.searchParams.delete('scope');
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [setViewValue]);
+  }, [setViewValue, canFilterCalendar]);
 
   const handleRequestStatus = useCallback((eventId: string, status: EventStatus) => {
     if (status === 'Completed' || status === 'No Show') {

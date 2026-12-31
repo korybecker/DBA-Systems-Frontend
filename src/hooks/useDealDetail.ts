@@ -420,13 +420,19 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     }
   }, [loadDetail, setCurrentDetail]);
 
-  const saveDeal = useCallback(async (payload: DealUpdatePayload) => {
-    if (!selectedLeadIdRef.current) return;
-    await runMutation(
-      () => apiUpdateDeal(selectedLeadIdRef.current!, payload),
+  const saveDeal = useCallback(async (payload: DealUpdatePayload): Promise<DealDetailResponse | null> => {
+    if (!selectedLeadIdRef.current) return null;
+    let persisted: DealDetailResponse | null = null;
+    const ok = await runMutation(
+      async () => {
+        const res = await apiUpdateDeal(selectedLeadIdRef.current!, payload);
+        persisted = res;
+        return res;
+      },
       'Deal updated.',
       'Could not update the deal.',
     );
+    return ok ? persisted : null;
   }, [runMutation]);
 
   const addEngagement = useCallback(async (payload: {

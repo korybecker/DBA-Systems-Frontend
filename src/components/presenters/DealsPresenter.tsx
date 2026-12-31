@@ -162,6 +162,113 @@ function emptyForm(detail: DealDetailResponse): DealFormState {
   };
 }
 
+type DealFormKey = keyof DealFormState;
+
+interface DealFormAuthority {
+  fields: Record<DealFormKey, boolean>;
+  canWrite: boolean;
+  canManageEngagements: boolean;
+  canManageFinancials: boolean;
+  financialsRestricted: boolean;
+  buyerDetailsRestricted: boolean;
+  canCorrect: boolean;
+}
+
+// Mirrors the rendered disabled/authorization predicates so reconciliation
+// never preserves a draft for a field the current authorization can no longer
+// view or submit.
+function dealFormAuthority(detail: DealDetailResponse): DealFormAuthority {
+  const p = detail.permissions || {};
+  const deal = detail.deal;
+  const phase5d = Boolean(p.phase5d);
+  const canWrite = Boolean(p.can_write);
+  const canManageEngagements = !phase5d || Boolean(p.can_manage_engagements);
+  const canCorrect = Boolean(p.can_correct);
+  const canClose = Boolean(p.can_close);
+  const executedAssignment = Boolean(deal.assignment_signed_at || deal.closed_at);
+  const canEditStructure = !phase5d || canManageEngagements || canCorrect;
+  const canEditStage = !phase5d || canManageEngagements || canClose || canCorrect;
+  const canEditBuyer = !phase5d || ((canManageEngagements || canCorrect) && !executedAssignment);
+  const canEditFinancials = !phase5d || Boolean(p.can_manage_financials);
+  const canEditSignedAt = !phase5d || canCorrect;
+  const canCloseOutcome = !phase5d || canClose || canCorrect;
+  const buyerDetailsRestricted = Boolean(
+    deal.buyer_details_restricted
+    || (phase5d && !p.can_view_buyer_details && !canManageEngagements),
+  );
+  const financialsRestricted = Boolean(
+    deal.disposition_financials_restricted
+    || (phase5d && !p.can_view_disposition_financials && !p.can_manage_financials),
+  );
+  const acquisitionPriceRestricted = Boolean(deal.acquisition_price_restricted);
+  return {
+    canWrite,
+    canManageEngagements,
+    canManageFinancials: Boolean(p.can_manage_financials),
+    financialsRestricted,
+    buyerDetailsRestricted,
+    canCorrect,
+    fields: {
+      stage: canWrite && canEditStage,
+      transaction_type: canWrite && canEditStructure,
+      performed_by_operator_id: canWrite,
+      correction_reason: canCorrect,
+      assignment_buyer_id: canWrite && !buyerDetailsRestricted && canEditBuyer,
+      closing_coordinator_operator_id: canWrite && !phase5d,
+      acquisition_purchase_price: canWrite
+        && Boolean(p.can_view_acquisition_price)
+        && !acquisitionPriceRestricted
+        && canEditFinancials,
+      buyer_assignment_price: Boolean(p.can_manage_financials),
+      expected_assignment_fee: Boolean(p.can_manage_financials),
+      actual_assignment_fee: Boolean(p.can_manage_financials),
+      actual_assignment_costs: Boolean(p.can_manage_financials),
+      assignment_signed_at: canWrite && canEditSignedAt,
+      closed_at: canWrite && canCloseOutcome,
+      closing_target_date: canWrite,
+      fell_through_at: canWrite && (!phase5d || canCloseOutcome),
+      fell_through_reason: canWrite && (!phase5d || canCloseOutcome),
+      financing_structure: canWrite,
+      notes: canWrite,
+    },
+  };
+}
+
+function reconcileDealForm(
+  current: DealFormState,
+  previousAuthoritative: DealFormState,
+  nextAuthoritative: DealFormState,
+  nextAuthority: DealFormAuthority,
+  submitted: DealFormState | null,
+): DealFormState {
+  const result = { ...current };
+  for (const key of Object.keys(nextAuthoritative) as DealFormKey[]) {
+    const draft = current[key];
+    const oldValue = previousAuthoritative[key];
+    const nextValue = nextAuthoritative[key];
+    if (!nextAuthority.fields[key]) {
+      // Newly restricted/unauthorized values and drafts are discarded in
+      // favor of the server's authoritative (redacted) value.
+      result[key] = nextValue;
+      continue;
+    }
+    if (submitted && submitted[key] === draft) {
+      // The field was submitted and the mutation succeeded: reconcile with
+      // the persisted server response rather than keeping the local draft.
+      result[key] = nextValue;
+      continue;
+    }
+    if (draft === oldValue || draft === nextValue) {
+      // Untouched or already matching authoritative state: adopt the newest
+      // server value so stale clean fields cannot overwrite newer data.
+      result[key] = nextValue;
+      continue;
+    }
+    result[key] = draft;
+  }
+  return result;
+}
+
 function parseMoney(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -372,7 +479,7 @@ export interface DealsPresenterProps {
   loadList: () => Promise<void>;
   loadDetail: (leadId: string) => Promise<void>;
   clearDetail: () => void;
-  saveDeal: (payload: DealUpdatePayload) => Promise<void>;
+  saveDeal: (payload: DealUpdatePayload) => Promise<DealDetailResponse | boolean | null | void>;
   addEngagement: (payload: {
     buyer_id: string;
     status?: string;
@@ -431,9 +538,12 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const [editTerminal, setEditTerminal] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const receiptKeyRef = useRef<string>('');
+  const formLeadIdRef = useRef<string | null | undefined>(undefined);
+  const baselineFormRef = useRef<DealFormState | null>(null);
+  const formAuthorityRef = useRef<DealFormAuthority | null>(null);
+  const pendingSubmissionRef = useRef<{ leadId: string; form: DealFormState; resolved: boolean } | null>(null);
 
-  useEffect(() => {
-    setForm(detail ? emptyForm(detail) : null);
+  const resetDealDrafts = () => {
     setSelectedBuyerId('');
     setNewStatus('interested');
     setNewChannel('call');
@@ -449,10 +559,73 @@ export function DealsPresenter(props: DealsPresenterProps) {
     setEditTerminal(false);
     receiptKeyRef.current = '';
     setLocalError(null);
-    // Reset drafts only when the selected lead changes (or authorization
-    // revokes detail). Same-record background refresh must not discard
-    // authorized unsaved edits.
-  }, [detail?.lead.id]);
+  };
+
+  const clearDraftsForRevocation = (prev: DealFormAuthority, next: DealFormAuthority) => {
+    let revoked = false;
+    const financialsWritable = (a: DealFormAuthority) => a.canManageFinancials && !a.financialsRestricted;
+    if (financialsWritable(prev) && !financialsWritable(next)) {
+      setReceiptAmount('');
+      setReceiptDate('');
+      setReceiptNote('');
+      receiptKeyRef.current = '';
+      revoked = true;
+    }
+    const buyerDraftsWritable = (a: DealFormAuthority) =>
+      a.canManageEngagements && !a.buyerDetailsRestricted;
+    if (buyerDraftsWritable(prev) && !buyerDraftsWritable(next)) {
+      setSelectedBuyerId('');
+      setNewStatus('interested');
+      setNewChannel('call');
+      setNewOffer('');
+      setNewNotes('');
+      setReplyEngagementId('');
+      setReplyFrom('');
+      setReplySubject('');
+      setReplyNote('');
+      revoked = true;
+    }
+    if (prev.canCorrect && !next.canCorrect) {
+      setEditTerminal(false);
+      revoked = true;
+    }
+    if (revoked) setLocalError(null);
+  };
+
+  useEffect(() => {
+    const leadId = detail?.lead.id ?? null;
+    if (leadId !== formLeadIdRef.current) {
+      setForm(detail ? emptyForm(detail) : null);
+      resetDealDrafts();
+      formLeadIdRef.current = leadId;
+      baselineFormRef.current = detail ? emptyForm(detail) : null;
+      formAuthorityRef.current = detail ? dealFormAuthority(detail) : null;
+      pendingSubmissionRef.current = null;
+      return;
+    }
+    if (!detail) {
+      baselineFormRef.current = null;
+      formAuthorityRef.current = null;
+      pendingSubmissionRef.current = null;
+      return;
+    }
+    const nextAuthoritative = emptyForm(detail);
+    const nextAuthority = dealFormAuthority(detail);
+    const previousAuthoritative = baselineFormRef.current ?? nextAuthoritative;
+    const previousAuthority = formAuthorityRef.current ?? nextAuthority;
+    const pending = pendingSubmissionRef.current;
+    const submitted =
+      pending && pending.leadId === leadId && pending.resolved ? pending.form : null;
+    if (submitted) pendingSubmissionRef.current = null;
+    clearDraftsForRevocation(previousAuthority, nextAuthority);
+    setForm((current) => (
+      current
+        ? reconcileDealForm(current, previousAuthoritative, nextAuthoritative, nextAuthority, submitted)
+        : nextAuthoritative
+    ));
+    baselineFormRef.current = nextAuthoritative;
+    formAuthorityRef.current = nextAuthority;
+  }, [detail]);
 
   const filteredItems = useMemo(() => {
     const items = list?.items ?? [];
@@ -546,8 +719,46 @@ export function DealsPresenter(props: DealsPresenterProps) {
         delete payload.actual_assignment_costs;
       }
     }
-    await props.saveDeal(payload);
+    const submittedForm = { ...form };
+    pendingSubmissionRef.current = {
+      leadId: detail.lead.id,
+      form: submittedForm,
+      resolved: false,
+    };
+    const result = await props.saveDeal(payload);
     setEditTerminal(false);
+    if (result === false || result === null) {
+      pendingSubmissionRef.current = null;
+      return;
+    }
+    if (
+      result
+      && typeof result === 'object'
+      && 'deal' in result
+      && 'lead' in result
+      && result.lead?.id === detail.lead.id
+    ) {
+      const persisted = result as DealDetailResponse;
+      const nextAuthoritative = emptyForm(persisted);
+      const nextAuthority = dealFormAuthority(persisted);
+      const previousAuthoritative = baselineFormRef.current ?? nextAuthoritative;
+      const previousAuthority = formAuthorityRef.current ?? nextAuthority;
+      clearDraftsForRevocation(previousAuthority, nextAuthority);
+      setForm((current) => (
+        current
+          ? reconcileDealForm(current, previousAuthoritative, nextAuthoritative, nextAuthority, submittedForm)
+          : nextAuthoritative
+      ));
+      baselineFormRef.current = nextAuthoritative;
+      formAuthorityRef.current = nextAuthority;
+      pendingSubmissionRef.current = null;
+    } else {
+      pendingSubmissionRef.current = {
+        leadId: detail.lead.id,
+        form: submittedForm,
+        resolved: true,
+      };
+    }
   };
 
   const handleAddEngagement = async () => {
