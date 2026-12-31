@@ -5,30 +5,63 @@
  * departmental handoff offers, incoming/outgoing history, and reassignment.
  */
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { authState } from '../../lib/auth';
 import { formatDateTime } from '../../lib/format';
-import { useDealHandoffInbox } from '../../hooks/useDealHandoffInbox';
+import {
+  useDealHandoffInbox,
+  type DealHandoffBox,
+} from '../../hooks/useDealHandoffInbox';
 import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
 import {
   Alert, Badge, Button, Card, CardBody, CardTitle, EmptyState, FormField,
   LoadingBlock, SelectInput, TextInput,
 } from '../ui';
 
-const BOXES: Array<{ id: 'queue' | 'incoming' | 'outgoing' | 'all'; label: string }> = [
+const BOXES: Array<{ id: DealHandoffBox; label: string }> = [
   { id: 'queue', label: 'Department queues' },
   { id: 'incoming', label: 'Incoming offers' },
   { id: 'outgoing', label: 'Outgoing' },
   { id: 'all', label: 'All (management)' },
 ];
 
-export function DealHandoffInbox() {
+export function DealHandoffInbox({
+  initialBox,
+  initialDepartment,
+  refreshSignal,
+  lockBox = false,
+  title = 'Departmental opportunities & handoffs',
+}: {
+  initialBox?: DealHandoffBox;
+  initialDepartment?: DealDepartment | '';
+  refreshSignal?: number;
+  lockBox?: boolean;
+  title?: string;
+} = {}) {
   const profile = authState.value.profile;
   const myId = profile?.id || null;
   const canManage = profile?.role === 'admin' || profile?.role === 'manager';
-  const inbox = useDealHandoffInbox();
+  const inbox = useDealHandoffInbox(undefined, {
+    initialBox,
+    initialDepartment,
+    refreshSignal,
+  });
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [targets, setTargets] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (lockBox) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view') !== 'deal_handoffs') return;
+    const next = new URLSearchParams(params);
+    if (inbox.box && inbox.box !== 'incoming') next.set('box', inbox.box);
+    else next.delete('box');
+    if (inbox.department) next.set('department', inbox.department);
+    else next.delete('department');
+    const query = next.toString();
+    window.history.replaceState(null, '', `/work${query ? `?${query}` : ''}`);
+  }, [inbox.box, inbox.department, lockBox]);
 
   if (inbox.disabled) return null;
 
@@ -47,13 +80,13 @@ export function DealHandoffInbox() {
           value={reasonFor(h.id)}
           onInput={(e) => setReason(h.id, (e.currentTarget as HTMLInputElement).value)}
         />
-        {inbox.box === 'queue' && h.queue_offer && h.status === 'pending' && (
+        {!lockBox && inbox.box === 'queue' && h.queue_offer && h.status === 'pending' && (
           <Button size="sm" variant="primary" disabled={Boolean(inbox.busyAction)} data-testid={`inbox-claim-${h.id}`}
             onClick={() => inbox.claim(h.id)}>
             Claim
           </Button>
         )}
-        {h.status === 'pending' && !h.queue_offer && isRecipient && (
+        {!lockBox && h.status === 'pending' && !h.queue_offer && isRecipient && (
           <>
             <Button size="sm" variant="primary" disabled={Boolean(inbox.busyAction)} data-testid={`inbox-accept-${h.id}`}
               onClick={() => inbox.accept(h.id)}>
@@ -65,13 +98,13 @@ export function DealHandoffInbox() {
             </Button>
           </>
         )}
-        {h.status === 'pending' && (isSender || canManage) && (
+        {h.status === 'pending' && (lockBox ? canManage : (isSender || canManage)) && (
           <Button size="sm" variant="ghost" disabled={Boolean(inbox.busyAction) || reason.length < 2}
             onClick={() => inbox.withdraw(h.id, reason)}>
             Withdraw
           </Button>
         )}
-        {h.status === 'accepted' && isRecipient && (
+        {!lockBox && h.status === 'accepted' && isRecipient && (
           <Button size="sm" variant="ghost" disabled={Boolean(inbox.busyAction) || reason.length < 2}
             onClick={() => inbox.returnHandoff(h.id, reason)}>
             Return to queue
@@ -105,15 +138,17 @@ export function DealHandoffInbox() {
     <Card className="bg-base-100" testId="deal-handoff-inbox">
       <CardBody class="gap-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">Departmental opportunities &amp; handoffs</CardTitle>
-          <div class="flex flex-wrap gap-1">
-            {BOXES.map((b) => (
-              <Button key={b.id} size="xs" variant={inbox.box === b.id ? 'primary' : 'ghost'}
-                onClick={() => inbox.setBox(b.id)}>
-                {b.label}
-              </Button>
-            ))}
-          </div>
+          <CardTitle className="text-base">{title}</CardTitle>
+          {!lockBox && (
+            <div class="flex flex-wrap gap-1">
+              {BOXES.map((b) => (
+                <Button key={b.id} size="xs" variant={inbox.box === b.id ? 'primary' : 'ghost'}
+                  onClick={() => inbox.setBox(b.id)}>
+                  {b.label}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
         <div class="flex flex-wrap items-end gap-2">
           <FormField label="Department" className="min-w-44">
@@ -143,7 +178,14 @@ export function DealHandoffInbox() {
             </div>
           </Alert>
         )}
-        {inbox.error && <Alert variant="error">{inbox.error}</Alert>}
+        {inbox.error && (
+          <div class="space-y-2" data-testid="deal-handoff-inbox-error">
+            <Alert variant="error">{inbox.error}</Alert>
+            <Button size="xs" variant="ghost" outline onClick={() => void inbox.refresh()} data-testid="deal-handoff-inbox-retry">
+              Retry
+            </Button>
+          </div>
+        )}
         {inbox.isLoading ? (
           <LoadingBlock message="Loading departmental handoffs..." />
         ) : inbox.items.length === 0 ? (

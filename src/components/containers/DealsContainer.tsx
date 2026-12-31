@@ -11,19 +11,35 @@ import { useSearch } from 'wouter-preact';
 
 import { DealsPresenter } from '../presenters/DealsPresenter';
 import { useDeals } from '../../hooks/useDeals';
+import { authState } from '../../lib/auth';
 
 export function DealsContainer() {
   const deals = useDeals();
   const search = useSearch();
   const handledLeadRef = useRef<string | null>(null);
+  const role = authState.value.profile?.role;
+  // Mirrors backend scope authorization: admins have company oversight (the
+  // backend rejects scope=team for admins), managers have personal + team.
+  const availableScopes = role === 'admin'
+    ? ['mine', 'company']
+    : role === 'manager'
+      ? ['mine', 'team']
+      : ['mine'];
 
   useEffect(() => {
     const params = new URLSearchParams(search || '');
     const leadId = params.get('lead');
-    if (!leadId || handledLeadRef.current === leadId) return;
+    if (!leadId) {
+      if (handledLeadRef.current !== null) {
+        handledLeadRef.current = null;
+        if (deals.selectedLeadId) deals.clearDetail();
+      }
+      return;
+    }
+    if (handledLeadRef.current === leadId) return;
     handledLeadRef.current = leadId;
     void deals.loadDetail(leadId);
   }, [search, deals]);
 
-  return <DealsPresenter {...deals} />;
+  return <DealsPresenter {...deals} availableScopes={availableScopes} />;
 }

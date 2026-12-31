@@ -7,11 +7,11 @@
  * resolution. Server enforces authorization; this panel only reflects flags.
  */
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { authState } from '../../lib/auth';
 import { formatDateTime } from '../../lib/format';
 import { useDealWorkflow } from '../../hooks/useDealWorkflow';
-import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
+import { apiGetDealHandoff, type DealDepartment, type DealWorkflowHandoff } from '../../api/client';
 import { DealMarketingPanel } from './DealMarketingPanel';
 import { DealAssignmentLifecyclePanel } from './DealAssignmentLifecyclePanel';
 import { DealTransactionTasksPanel } from './DealTransactionTasksPanel';
@@ -39,6 +39,9 @@ const TRANSACTION_TYPES = ['assignment', 'double_close', 'sub_to', 'creative_fin
 interface DealWorkflowPanelProps {
   dealId: string | null;
   onChanged?: () => void | Promise<void>;
+  canViewMarketing?: boolean;
+  focusHandoffId?: string | null;
+  focusTaskId?: string | null;
 }
 
 function statusBadge(status: string) {
@@ -49,10 +52,16 @@ function statusBadge(status: string) {
   return <Badge variant={variant} size="sm">{status.replace('_', ' ')}</Badge>;
 }
 
-export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps) {
+export function DealWorkflowPanel({
+  dealId,
+  onChanged,
+  canViewMarketing = true,
+  focusHandoffId = null,
+  focusTaskId = null,
+}: DealWorkflowPanelProps) {
   const profile = authState.value.profile;
   const myId = profile?.id || null;
-  const canManage = profile?.role === 'admin' || profile?.role === 'manager';
+  const roleCanManage = profile?.role === 'admin' || profile?.role === 'manager';
   const wf = useDealWorkflow(dealId, onChanged);
 
   const [evidenceType, setEvidenceType] = useState<'auto' | 'documenso' | 'external'>('auto');
@@ -60,6 +69,8 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
   const [reference, setReference] = useState('');
   const [executedAt, setExecutedAt] = useState('');
   const [transactionType, setTransactionType] = useState('assignment');
+  const [extraFocusedHandoff, setExtraFocusedHandoff] = useState<DealWorkflowHandoff | null>(null);
+  const focusHandoffSeqRef = useRef(0);
   const [evidenceNotes, setEvidenceNotes] = useState('');
   const [releaseNote, setReleaseNote] = useState('');
   const [releaseToQueue, setReleaseToQueue] = useState(true);
@@ -79,6 +90,8 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
   const [collabTarget, setCollabTarget] = useState('');
   const [actionReason, setActionReason] = useState('');
   const [checklistDrafts, setChecklistDrafts] = useState<Record<string, string>>({});
+  const checklistBaselineRef = useRef<Record<string, string>>({});
+  const checklistContextRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!wf.workflow?.transaction_type) return;
@@ -86,10 +99,66 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
   }, [wf.workflow?.transaction_type]);
 
   useEffect(() => {
-    const next: Record<string, string> = {};
-    for (const item of wf.readiness?.checklist || []) next[item.item_key] = item.status;
-    setChecklistDrafts(next);
-  }, [wf.readiness?.checklist]);
+    const seq = ++focusHandoffSeqRef.current;
+    setExtraFocusedHandoff(null);
+    if (!focusHandoffId || !dealId || wf.isLoading || !wf.workflow) return;
+    if (wf.workflow.handoffs.some((item) => item.id === focusHandoffId)) return;
+    let active = true;
+    void apiGetDealHandoff(focusHandoffId)
+      .then((res) => {
+        if (!active || seq !== focusHandoffSeqRef.current) return;
+        const handoff = res?.handoff || null;
+        setExtraFocusedHandoff(handoff && handoff.deal_id === dealId ? handoff : null);
+      })
+      .catch(() => {
+        if (!active || seq !== focusHandoffSeqRef.current) return;
+        setExtraFocusedHandoff(null);
+      });
+    return () => { active = false; };
+  }, [focusHandoffId, dealId, wf.isLoading, wf.workflow]);
+
+  useEffect(() => {
+    const readiness = wf.readiness;
+    if (!readiness || readiness.deal_id !== dealId) {
+      checklistContextRef.current = null;
+      checklistBaselineRef.current = {};
+      setChecklistDrafts({});
+      return;
+    }
+    const contextKey = `${dealId || ''}:${readiness.deal_id}`;
+    const contextChanged = checklistContextRef.current !== contextKey;
+    if (contextChanged) {
+      checklistContextRef.current = contextKey;
+      checklistBaselineRef.current = {};
+    }
+    const previousBaseline = contextChanged ? {} : checklistBaselineRef.current;
+    const nextBaseline: Record<string, string> = {};
+    for (const item of readiness.checklist || []) {
+      nextBaseline[item.item_key] = item.status;
+    }
+    const canUpdate = Boolean(readiness.permissions?.can_update_readiness);
+    checklistBaselineRef.current = nextBaseline;
+    setChecklistDrafts((previousDrafts) => {
+      if (!canUpdate) return {};
+      const nextDrafts: Record<string, string> = {};
+      for (const item of readiness.checklist || []) {
+        const key = item.item_key;
+        const authoritative = item.status;
+        const previousAuthoritative = previousBaseline[key];
+        const draft = previousDrafts[key];
+        if (draft === undefined) continue;
+        if (draft === authoritative) continue;
+        if (previousAuthoritative !== undefined && draft === previousAuthoritative) {
+          // Previously clean item: adopt any authoritative update.
+          continue;
+        }
+        // Authorized, intentionally edited draft: preserve it across a
+        // same-record readiness refresh even though the array identity changed.
+        nextDrafts[key] = draft;
+      }
+      return nextDrafts;
+    });
+  }, [dealId, wf.readiness]);
 
   if (!dealId || wf.disabled) return null;
   if (wf.isLoading && !wf.readiness) return <LoadingBlock message="Loading acquisition release and departmental responsibilities..." />;
@@ -104,6 +173,22 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
   const responsibilities = new Map(workflow.responsibilities.map((r) => [r.department, r]));
   const pending = workflow.handoffs.find((h) => h.status === 'pending') || null;
   const acceptedHandoffs = workflow.handoffs.filter((h) => h.status === 'accepted');
+  const workflowPermissions = (workflow.permissions || {}) as Record<string, boolean>;
+  const canManage = 'can_manage_responsibilities' in workflowPermissions
+    ? Boolean(workflowPermissions.can_manage_responsibilities)
+    : roleCanManage;
+  const canManageCollaborators = 'can_manage_collaborators' in workflowPermissions
+    ? Boolean(workflowPermissions.can_manage_collaborators)
+    : Boolean(roleCanManage || readiness.permissions.can_update_readiness);
+  const canOperateWorkflow = Boolean(
+    canManage || readiness.permissions.can_update_readiness || canManageCollaborators
+  );
+  const focusedHandoff = focusHandoffId
+    ? workflow.handoffs.find((h) => h.id === focusHandoffId)
+      || (extraFocusedHandoff?.id === focusHandoffId && extraFocusedHandoff.deal_id === dealId
+        ? extraFocusedHandoff
+        : null)
+    : null;
 
   const departmentAvailable = (department: DealDepartment) =>
     department === 'dispositions' ? readiness.ready_for_dispositions : readiness.tc_available;
@@ -206,6 +291,24 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
           </Alert>
         )}
 
+        {focusHandoffId && (
+          <div data-testid="deal-focused-handoff">
+            {focusedHandoff ? (
+              <Alert variant="info">
+                <div class="text-xs">
+                  Linked handoff <span class="font-mono">{focusedHandoff.id}</span> ·{' '}
+                  {focusedHandoff.department.replace('_', ' ')} · status {focusedHandoff.status.replace('_', ' ')}
+                  {focusedHandoff.to_operator?.name ? ` · ${focusedHandoff.to_operator.name}` : ''}
+                </div>
+              </Alert>
+            ) : (
+              <Alert variant="warning">
+                The linked handoff is unavailable or is not part of this deal.
+              </Alert>
+            )}
+          </div>
+        )}
+
         <div class="grid gap-3 md:grid-cols-2">
           <div class="rounded-box border border-base-300 p-3" data-testid="deal-readiness-summary">
             <div class="font-semibold text-sm">Contract evidence &amp; readiness</div>
@@ -305,9 +408,23 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
                   <option value="complete">Complete</option>
                   <option value="not_applicable">Not applicable</option>
                 </SelectInput>
-                {readiness.permissions.can_update_readiness && checklistDrafts[item.item_key] !== item.status && (
+                {readiness.permissions.can_update_readiness
+                  && checklistDrafts[item.item_key] !== undefined
+                  && checklistDrafts[item.item_key] !== item.status && (
                   <Button size="xs" outline disabled={Boolean(wf.busyAction)}
-                    onClick={() => wf.updateReadinessItem(item.item_key, (checklistDrafts[item.item_key] || 'incomplete') as any)}>
+                    onClick={async () => {
+                      const key = item.item_key;
+                      const value = (checklistDrafts[key] || 'incomplete') as any;
+                      const ok = await wf.updateReadinessItem(key, value);
+                      if (ok) {
+                        setChecklistDrafts((prev) => {
+                          if (prev[key] !== value) return prev;
+                          const next = { ...prev };
+                          delete next[key];
+                          return next;
+                        });
+                      }
+                    }}>
                     Save
                   </Button>
                 )}
@@ -390,59 +507,61 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
                   </div>
                 ))}
 
-                <div class="mt-3 border-t border-base-300 pt-2 grid gap-2">
-                  <div class="text-xs font-medium">Handoff / assignment</div>
-                  <div class="flex flex-wrap items-end gap-2">
-                    <FormField label="Target" className="min-w-44">
-                      <SelectInput
-                        class="select-sm"
-                        value={targets[dept.id]}
-                        onClick={() => { if (!options.length) void wf.loadEligible(dept.id); }}
-                        onChange={(e) => setTargets((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLSelectElement).value }))}
-                      >
-                        <option value="">Shared departmental queue</option>
-                        {options.map((op) => <option key={op.operator_id} value={op.operator_id}>{op.name}</option>)}
-                      </SelectInput>
-                    </FormField>
-                    <FormField label="Note" className="min-w-40">
-                      <TextInput class="input-sm" value={notes[dept.id]} onInput={(e) => setNotes((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLInputElement).value }))} />
-                    </FormField>
-                    <Button
-                      size="sm" variant="primary" disabled={!available || Boolean(wf.busyAction)}
-                      data-testid={`deal-create-handoff-${dept.id}`}
-                      onClick={() => wf.createHandoff(dept.id, targets[dept.id] || null, notes[dept.id].trim() || null)}
-                    >
-                      Create handoff
-                    </Button>
-                  </div>
-
-                  {canManage && (
-                    <div class="flex flex-wrap items-end gap-2" data-testid={`deal-management-assign-${dept.id}`}>
-                      <FormField label="Direct management assignment" className="min-w-44">
+                {canOperateWorkflow && (
+                  <div class="mt-3 border-t border-base-300 pt-2 grid gap-2">
+                    <div class="text-xs font-medium">Handoff / assignment</div>
+                    <div class="flex flex-wrap items-end gap-2">
+                      <FormField label="Target" className="min-w-44">
                         <SelectInput
                           class="select-sm"
-                          value={assignTarget[dept.id]}
+                          value={targets[dept.id]}
                           onClick={() => { if (!options.length) void wf.loadEligible(dept.id); }}
-                          onChange={(e) => setAssignTarget((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLSelectElement).value }))}
+                          onChange={(e) => setTargets((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLSelectElement).value }))}
                         >
-                          <option value="">Clear responsibility</option>
+                          <option value="">Shared departmental queue</option>
                           {options.map((op) => <option key={op.operator_id} value={op.operator_id}>{op.name}</option>)}
                         </SelectInput>
                       </FormField>
-                      <FormField label="Reason" className="min-w-40">
-                        <TextInput class="input-sm" value={assignReason[dept.id]} onInput={(e) => setAssignReason((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLInputElement).value }))} />
+                      <FormField label="Note" className="min-w-40">
+                        <TextInput class="input-sm" value={notes[dept.id]} onInput={(e) => setNotes((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLInputElement).value }))} />
                       </FormField>
                       <Button
-                        size="sm" outline
-                        disabled={!available || Boolean(wf.busyAction) || assignReason[dept.id].trim().length < 2}
-                        data-testid={`deal-assign-btn-${dept.id}`}
-                        onClick={() => wf.assignResponsibility(dept.id, assignTarget[dept.id] || null, assignReason[dept.id].trim())}
+                        size="sm" variant="primary" disabled={!available || Boolean(wf.busyAction)}
+                        data-testid={`deal-create-handoff-${dept.id}`}
+                        onClick={() => wf.createHandoff(dept.id, targets[dept.id] || null, notes[dept.id].trim() || null)}
                       >
-                        Assign
+                        Create handoff
                       </Button>
                     </div>
-                  )}
-                </div>
+
+                    {canManage && (
+                      <div class="flex flex-wrap items-end gap-2" data-testid={`deal-management-assign-${dept.id}`}>
+                        <FormField label="Direct management assignment" className="min-w-44">
+                          <SelectInput
+                            class="select-sm"
+                            value={assignTarget[dept.id]}
+                            onClick={() => { if (!options.length) void wf.loadEligible(dept.id); }}
+                            onChange={(e) => setAssignTarget((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLSelectElement).value }))}
+                          >
+                            <option value="">Clear responsibility</option>
+                            {options.map((op) => <option key={op.operator_id} value={op.operator_id}>{op.name}</option>)}
+                          </SelectInput>
+                        </FormField>
+                        <FormField label="Reason" className="min-w-40">
+                          <TextInput class="input-sm" value={assignReason[dept.id]} onInput={(e) => setAssignReason((prev) => ({ ...prev, [dept.id]: (e.currentTarget as HTMLInputElement).value }))} />
+                        </FormField>
+                        <Button
+                          size="sm" outline
+                          disabled={!available || Boolean(wf.busyAction) || assignReason[dept.id].trim().length < 2}
+                          data-testid={`deal-assign-btn-${dept.id}`}
+                          onClick={() => wf.assignResponsibility(dept.id, assignTarget[dept.id] || null, assignReason[dept.id].trim())}
+                        >
+                          Assign
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -458,7 +577,7 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
                 {workflow.collaborators.map((c) => (
                   <li key={c.id} class="flex items-center justify-between gap-2 text-xs">
                     <span>{c.operator_name || c.operator_id}</span>
-                    {readiness.permissions.can_update_readiness && (
+                    {canManageCollaborators && (
                       <Button size="xs" variant="ghost" disabled={Boolean(wf.busyAction)}
                         onClick={() => wf.removeCollaborator(c.operator_id, 'Removed by authorized user')}>
                         Remove
@@ -468,20 +587,22 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
                 ))}
               </ul>
             )}
-            <div class="flex flex-wrap items-end gap-2 mt-2">
-              <FormField label="Add disposition collaborator" className="min-w-44">
-                <SelectInput class="select-sm" value={collabTarget}
-                  onClick={() => { if (!wf.eligible.dispositions.length) void wf.loadEligible('dispositions'); }}
-                  onChange={(e) => setCollabTarget((e.currentTarget as HTMLSelectElement).value)}>
-                  <option value="">Select operator</option>
-                  {(wf.eligible.dispositions || []).map((op) => <option key={op.operator_id} value={op.operator_id}>{op.name}</option>)}
-                </SelectInput>
-              </FormField>
-              <Button size="sm" outline disabled={!collabTarget || !readiness.ready_for_dispositions || Boolean(wf.busyAction)}
-                onClick={() => wf.addCollaborator(collabTarget)}>
-                Add collaborator
-              </Button>
-            </div>
+            {canManageCollaborators && (
+              <div class="flex flex-wrap items-end gap-2 mt-2">
+                <FormField label="Add disposition collaborator" className="min-w-44">
+                  <SelectInput class="select-sm" value={collabTarget}
+                    onClick={() => { if (!wf.eligible.dispositions.length) void wf.loadEligible('dispositions'); }}
+                    onChange={(e) => setCollabTarget((e.currentTarget as HTMLSelectElement).value)}>
+                    <option value="">Select operator</option>
+                    {(wf.eligible.dispositions || []).map((op) => <option key={op.operator_id} value={op.operator_id}>{op.name}</option>)}
+                  </SelectInput>
+                </FormField>
+                <Button size="sm" outline disabled={!collabTarget || !readiness.ready_for_dispositions || Boolean(wf.busyAction)}
+                  onClick={() => wf.addCollaborator(collabTarget)}>
+                  Add collaborator
+                </Button>
+              </div>
+            )}
           </div>
 
           {canManage && (
@@ -532,9 +653,11 @@ export function DealWorkflowPanel({ dealId, onChanged }: DealWorkflowPanelProps)
           Acquisition opportunity owner: {workflow.acquisition_owner_operator_id || 'Unassigned'} · Relationship ownership: {workflow.relationship_owner_operator_id || 'Unassigned'} (preserved through release and departmental assignment)
         </div>
 
-        <DealMarketingPanel leadId={workflow.lead_id} onChanged={onChanged} />
+        {canViewMarketing && (
+          <DealMarketingPanel leadId={workflow.lead_id} onChanged={onChanged} />
+        )}
         <DealAssignmentLifecyclePanel dealId={dealId} onChanged={onChanged} />
-        <DealTransactionTasksPanel dealId={dealId} onChanged={onChanged} />
+        <DealTransactionTasksPanel dealId={dealId} onChanged={onChanged} focusTaskId={focusTaskId} />
       </CardBody>
     </Card>
   );

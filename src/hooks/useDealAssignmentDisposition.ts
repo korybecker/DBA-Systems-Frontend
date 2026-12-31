@@ -1,9 +1,11 @@
 /**
  * frontend/src/hooks/useDealAssignmentDisposition.ts
  *
- * Phase 5D.4: assignment agreement preparation/preview/dispatch/execution,
- * template status, and disposition lifecycle actions for one canonical deal.
- * All API access lives here; presenters only reflect server permission flags.
+ * Phase 5D.4/5E.6/5E.7: assignment agreement
+ * preparation/preview/dispatch/execution, template status, and disposition
+ * lifecycle actions for one canonical deal. All API access lives here;
+ * presenters only reflect server permission flags. Responses and action UI are
+ * isolated by deal/scope/revalidation epoch, and revoked data is cleared.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
@@ -25,6 +27,7 @@ import {
   type DealAssignmentExecutionPayload,
   type DealAssignmentPreviewResponse,
 } from '../api/client';
+import { useWorkspaceRevalidationTick } from './useWorkspaceRevalidation';
 
 export function useDealAssignmentDisposition(dealId: string | null, onChanged?: () => void | Promise<void>) {
   const [overview, setOverview] = useState<DealAssignmentDispositionOverview | null>(null);
@@ -38,57 +41,154 @@ export function useDealAssignmentDisposition(dealId: string | null, onChanged?: 
   const [dispatchUncertain, setDispatchUncertain] = useState(false);
   const dispatchKeyRef = useRef<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  const { scopeKey, tick: workspaceRevalidationTick } = useWorkspaceRevalidationTick();
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+  const dealIdRef = useRef(dealId);
+  dealIdRef.current = dealId;
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+  const actionSeqRef = useRef(0);
+  const viewEpochRef = useRef(0);
+
+  const refresh = useCallback(async (background = false) => {
+    const seq = ++refreshSeqRef.current;
+    const requestDealId = dealId;
+    const requestScope = scopeRef.current;
+    const requestEpoch = viewEpochRef.current;
+    const isCurrent = () => (
+      mountedRef.current
+      && seq === refreshSeqRef.current
+      && requestDealId === dealIdRef.current
+      && requestScope === scopeRef.current
+      && requestEpoch === viewEpochRef.current
+    );
     if (!dealId) {
       setIsLoading(false);
       setOverview(null);
       return;
     }
-    setIsLoading(true);
-    setError(null);
+    if (!background) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const next = await apiGetDealAssignmentOverview(dealId);
+      if (!isCurrent()) return;
       setOverview(next);
       setDisabled(false);
+      setError(null);
     } catch (err) {
+      if (!isCurrent()) return;
       if (err instanceof APIError && err.status === 404) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
         setDisabled(true);
         setOverview(null);
-      } else {
+        setPreview(null);
+      } else if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
+        if (background) {
+          viewEpochRef.current += 1;
+          actionSeqRef.current += 1;
+          setBusyAction(null);
+          setIsLoading(false);
+        }
+        setOverview(null);
+        setPreview(null);
+        setError(err.message || 'You do not have access to assignment and disposition lifecycle.');
+      } else if (!background) {
         setError(err instanceof Error ? err.message : 'Failed to load assignment and disposition lifecycle.');
       }
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   }, [dealId]);
 
+  const previousDealRef = useRef<string | null>(dealId);
+  const previousScopeRef = useRef<string | null>(scopeKey);
+  const initializedRef = useRef(false);
   useEffect(() => {
-    setPreview(null);
-    setDispatchUncertain(false);
-    dispatchKeyRef.current = null;
-    void refresh();
-  }, [refresh]);
+    const dealChanged = previousDealRef.current !== dealId;
+    const scopeChanged = previousScopeRef.current !== scopeKey;
+    previousDealRef.current = dealId;
+    previousScopeRef.current = scopeKey;
+    const first = !initializedRef.current;
+    initializedRef.current = true;
+    const background = !first && !dealChanged && !scopeChanged;
+    if (!background) {
+      viewEpochRef.current += 1;
+      actionSeqRef.current += 1;
+      setBusyAction(null);
+      setActionError(null);
+      setNotice(null);
+      setPreview(null);
+      setDispatchUncertain(false);
+      dispatchKeyRef.current = null;
+      setOverview(null);
+      setDisabled(false);
+      setError(null);
+    }
+    void refresh(background);
+  }, [dealId, scopeKey, workspaceRevalidationTick, refresh]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      refreshSeqRef.current += 1;
+      actionSeqRef.current += 1;
+      viewEpochRef.current += 1;
+    };
+  }, []);
 
   const runAction = useCallback(
     async (key: string, fn: () => Promise<unknown>, successMessage: string, options?: { uncertainOn409?: boolean }) => {
+      const actionSeq = ++actionSeqRef.current;
+      const requestDealId = dealIdRef.current;
+      const requestScope = scopeRef.current;
+      const requestEpoch = viewEpochRef.current;
+      const isCurrent = () => (
+        mountedRef.current
+        && actionSeq === actionSeqRef.current
+        && requestEpoch === viewEpochRef.current
+        && requestDealId === dealIdRef.current
+        && requestScope === scopeRef.current
+      );
       setBusyAction(key);
       setActionError(null);
       setNotice(null);
       if (options?.uncertainOn409) setDispatchUncertain(false);
       try {
         await fn();
+        if (!isCurrent()) {
+          if (
+            mountedRef.current
+            && requestDealId
+            && requestDealId === dealIdRef.current
+            && requestScope === scopeRef.current
+          ) {
+            void refresh();
+            void Promise.resolve(onChangedRef.current?.()).catch(() => undefined);
+          }
+          return false;
+        }
         setNotice(successMessage);
         setPreview(null);
         dispatchKeyRef.current = null;
         await refresh();
-        await Promise.resolve(onChanged?.());
+        if (isCurrent()) await Promise.resolve(onChangedRef.current?.());
         return true;
       } catch (err) {
+        if (!isCurrent()) return false;
         const message = err instanceof Error ? err.message : 'Action failed.';
         if (options?.uncertainOn409 && err instanceof APIError && err.status === 409 && /uncertain|reconcil/i.test(message)) {
           setDispatchUncertain(true);
-          setActionError(message);
-        } else if (err instanceof APIError && (err.status === 409 || err.status === 404)) {
           setActionError(message);
         } else {
           setActionError(message);
@@ -96,27 +196,41 @@ export function useDealAssignmentDisposition(dealId: string | null, onChanged?: 
         await refresh();
         return false;
       } finally {
-        setBusyAction(null);
+        if (isCurrent()) setBusyAction(null);
       }
     },
-    [refresh, onChanged],
+    [refresh],
   );
 
   const previewAssignment = useCallback(async (buyerId?: string | null) => {
     if (!dealId) return null;
+    const actionSeq = ++actionSeqRef.current;
+    const requestDealId = dealIdRef.current;
+    const requestScope = scopeRef.current;
+    const requestEpoch = viewEpochRef.current;
+    const isCurrent = () => (
+      mountedRef.current
+      && actionSeq === actionSeqRef.current
+      && requestEpoch === viewEpochRef.current
+      && requestDealId === dealIdRef.current
+      && requestScope === scopeRef.current
+    );
     setBusyAction('preview');
     setActionError(null);
     setNotice(null);
     try {
       const result = await apiPreviewDealAssignment(dealId, { buyer_id: buyerId ?? null });
+      if (!isCurrent()) return null;
       setPreview(result);
       dispatchKeyRef.current = `assignment-dispatch:${dealId}:${result.payload_hash}`;
       return result;
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to preview assignment agreement.');
+      if (isCurrent()) {
+        setActionError(err instanceof Error ? err.message : 'Failed to preview assignment agreement.');
+      }
       return null;
     } finally {
-      setBusyAction(null);
+      if (isCurrent()) setBusyAction(null);
     }
   }, [dealId]);
 

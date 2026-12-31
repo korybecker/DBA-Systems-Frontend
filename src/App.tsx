@@ -34,7 +34,6 @@ import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Leads } from './pages/Leads';
-import { LeadDetail } from './pages/LeadDetail';
 import { Agents } from './pages/Agents';
 import { SharedInventory } from './pages/SharedInventory';
 import { Work } from './pages/Work';
@@ -45,7 +44,6 @@ import { PowerDialer } from './pages/PowerDialer';
 import { CalendarPage } from './pages/Calendar';
 import { Calls } from './pages/Calls';
 import { Analytics } from './pages/Analytics';
-import { Deals } from './pages/Deals';
 import { Trash } from './pages/Trash';
 import { Documents } from './pages/Documents';
 import { AdminTeam } from './pages/AdminTeam';
@@ -63,6 +61,9 @@ import { TrainingAdmin } from './pages/TrainingAdmin';
 import { TrainingPreviewLesson, TrainingPreviewProgram } from './pages/TrainingPreview';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
+import { WorkspaceHubRoute } from './components/containers/WorkspaceHubRoute';
+import { DealsRoute } from './components/containers/DealsRoute';
+import { LeadRoute } from './components/containers/LeadRoute';
 import { loadSmsTemplates } from './hooks/useSmsTemplates';
 import { loadPhase4Config, phase4Config } from './hooks/usePhase4Config';
 
@@ -155,6 +156,12 @@ export function App() {
       <Layout>
         <Switch>
           <Route path="/dashboard"><Dashboard /></Route>
+          {/* Phase 5E departmental workspace hubs. Visibility is resolved from
+              the canonical workspace context; disabled context redirects to
+              the existing dashboard behavior. */}
+          <Route path="/workspaces/:slug">
+            {(params) => <WorkspaceHubRoute slug={params!.slug} />}
+          </Route>
           {/* Logged-in operators have no business on the login page — send
               them to the dashboard instead of the 404 catch-all. */}
           <Route path="/login"><Redirect to="/dashboard" /></Route>
@@ -165,7 +172,7 @@ export function App() {
             {canAccessProspects.value ? <Leads /> : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/leads/:id">
-            {(params) => canAccessProspects.value ? <LeadDetail params={params!} /> : <Redirect to="/dashboard" />}
+            {(params) => <LeadRoute params={params!} />}
           </Route>
           <Route path="/prospects">
             {canAccessProspects.value ? <Prospects /> : <Redirect to="/dashboard" />}
@@ -191,9 +198,7 @@ export function App() {
               : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/work">
-            {canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value
-              ? <Work />
-              : <Redirect to="/dashboard" />}
+            <Work />
           </Route>
           <Route path="/workload">
             {isAdmin.value || authState.value.profile?.role === 'manager'
@@ -224,9 +229,9 @@ export function App() {
           <Route path="/deals">
             {!phase4.loaded
               ? <div class="p-8 flex justify-center"><span class="loading loading-spinner loading-lg text-primary"></span></div>
-              : phase4.enabled && (canAccessProspects.value || canAccessBuyers.value)
-                ? <Deals />
-                : <Redirect to="/dashboard" />}
+              : !phase4.enabled
+                ? <Redirect to="/dashboard" />
+                : <DealsRoute />}
           </Route>
           <Route path="/documents"><Documents /></Route>
           {/* Trash mixes all three domains — visible with any scope; the page

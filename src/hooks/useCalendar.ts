@@ -6,8 +6,9 @@
  * deletion, and the send-offer modal flow.
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'preact/hooks';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'preact/hooks';
 import {
+  APIError,
   apiGetCalendar,
   apiUpdateEvent,
   apiDeleteEvent,
@@ -18,6 +19,7 @@ import type { CalendarResponse, CalendarDayItem, EventStatus } from '../lib/type
 import type { RecurrenceConfig } from '../lib/recurrence';
 import { authState } from '../lib/auth';
 import { useOrgOperators } from './useOrgOperators';
+import { useWorkspaceRevalidationTick } from './useWorkspaceRevalidation';
 
 export interface CalendarViewOption {
   value: string;
@@ -29,18 +31,26 @@ export function useCalendar() {
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [data, setData] = useState<CalendarResponse | null>(null);
   const [selectedDayDate, setSelectedDayDate] = useState<string | null>(null);
-
-  // ── Appointment visibility filter (admin/manager) ───────────────
-  // Default view is always the caller's own appointments (server-side:
-  // assigned to me or created by me, plus legacy unassigned rows). Admins may
-  // select any org operator or toggle All appointments; managers may select a
-  // direct report or toggle All team appointments. The backend enforces scope.
-  const profile = authState.value.profile;
+  const { scopeKey: workspaceScopeKey, tick: workspaceRevalidationTick } = useWorkspaceRevalidationTick();
+  const auth = authState.value;
+  const profile = auth.profile;
+  const token = auth.token;
   const currentOperatorId = profile?.id ?? null;
-  const currentUsername = profile?.username ?? authState.value.username ?? null;
-  const { operators: orgOperators } = useOrgOperators();
-  const [viewValue, setViewValue] = useState<string>('mine');
+  const currentUsername = profile?.username ?? auth.username ?? null;
+  const { operators: orgOperators } = useOrgOperators({ refreshSignal: workspaceRevalidationTick });
   const canFilterCalendar = profile?.role === 'admin' || profile?.role === 'manager';
+  const sessionKey = workspaceScopeKey ?? JSON.stringify([
+    token ?? '',
+    profile?.id ?? '',
+    profile?.role ?? '',
+    profile?.manager_id ?? '',
+  ]);
+  const [viewValue, setViewValue] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'mine';
+    const requested = new URLSearchParams(window.location.search).get('scope');
+    if (requested === 'all' && canFilterCalendar) return 'all';
+    return 'mine';
+  });
 
   const calendarViewOptions = useMemo<CalendarViewOption[]>(() => {
     if (!canFilterCalendar) return [];
@@ -60,16 +70,29 @@ export function useCalendar() {
     return options;
   }, [canFilterCalendar, orgOperators, currentOperatorId, profile?.role]);
 
-  // If a selected member disappears from the directory, fall back to own view.
-  useEffect(() => {
-    if (
-      viewValue !== 'mine' &&
-      viewValue !== 'all' &&
-      !calendarViewOptions.some((option) => option.value === viewValue)
-    ) {
-      setViewValue('mine');
+  const isViewAuthorized = useCallback((value: string) => {
+    if (value === 'mine') return true;
+    if (value === 'all') return canFilterCalendar;
+    if (value.startsWith('member:')) {
+      return canFilterCalendar && calendarViewOptions.some((option) => option.value === value);
     }
-  }, [calendarViewOptions, viewValue]);
+    return false;
+  }, [canFilterCalendar, calendarViewOptions]);
+  const safeViewValue = isViewAuthorized(viewValue) ? viewValue : 'mine';
+
+  // Live role/capability/reporting-scope normalization: demotion or a removed
+  // direct report immediately falls back to an authorized selection.
+  useEffect(() => {
+    if (viewValue !== safeViewValue) setViewValue(safeViewValue);
+  }, [viewValue, safeViewValue]);
+
+  const reportingScopeKey = JSON.stringify([
+    canFilterCalendar,
+    profile?.role ?? '',
+    currentOperatorId ?? '',
+    profile?.manager_id ?? '',
+    canFilterCalendar ? calendarViewOptions.map((option) => option.value) : [],
+  ]);
 
   // ── Add Event modal state (create a new lead/agent/buyer event) ──
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
@@ -111,44 +134,77 @@ export function useCalendar() {
     return () => clearTimeout(t);
   }, [actionError]);
 
-  // Fetch calendar data whenever year/month/visibility filter changes
-  const fetchCalendar = useCallback(() => {
-    if (viewValue === 'all') return apiGetCalendar(year, month, { scope: 'all' });
-    if (viewValue.startsWith('member:')) {
-      return apiGetCalendar(year, month, { assigneeId: viewValue.slice('member:'.length) });
-    }
-    return apiGetCalendar(year, month);
-  }, [year, month, viewValue]);
+  const requestSeqRef = useRef(0);
+  const requestContextKey = `${sessionKey}|${safeViewValue}`;
+  const requestContextKeyRef = useRef(requestContextKey);
+  requestContextKeyRef.current = requestContextKey;
+  const previousContextKeyRef = useRef(requestContextKey);
 
+  const clearRestrictedDetail = useCallback(() => {
+    setSelectedDayDate(null);
+    setOfferTarget(null);
+    setFollowUpEventId(null);
+    setFollowUpAgentId(null);
+    setFollowUpBuyerId(null);
+    setFollowUpInitialDate('');
+    setFollowUpInitialTime('');
+    setFollowUpInitialNotes('');
+    setFollowUpAssignedOperatorId(null);
+    setFollowUpAssignedOperatorName(null);
+  }, []);
+
+  // Session/scope changes and demotion/view fallbacks immediately discard
+  // restricted calendar data and any open restricted detail before refetching.
   useEffect(() => {
-    let cancelled = false;
-    fetchCalendar()
-      .then((res) => {
-        if (!cancelled) {
-          setData(res);
-          setError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to load the calendar');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchCalendar]);
+    if (previousContextKeyRef.current === requestContextKey) return;
+    previousContextKeyRef.current = requestContextKey;
+    requestSeqRef.current += 1;
+    setData(null);
+    setError(null);
+    clearRestrictedDetail();
+  }, [requestContextKey, clearRestrictedDetail]);
 
-  const reloadCalendar = useCallback(() => {
-    fetchCalendar()
+  // Fetch calendar data whenever year/month/visibility/scope changes or the
+  // existing bounded workspace revalidation succeeds (role/reporting scope).
+  const loadCalendar = useCallback(() => {
+    const seq = ++requestSeqRef.current;
+    const requestContext = `${sessionKey}|${safeViewValue}`;
+    const fetchPromise = safeViewValue === 'all'
+      ? apiGetCalendar(year, month, { scope: 'all' })
+      : safeViewValue.startsWith('member:')
+        ? apiGetCalendar(year, month, { assigneeId: safeViewValue.slice('member:'.length) })
+        : apiGetCalendar(year, month);
+    return fetchPromise
       .then((res) => {
+        if (seq !== requestSeqRef.current || requestContext !== requestContextKeyRef.current) return;
         setData(res);
         setError(null);
       })
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Failed to refresh the calendar'),
-      );
-  }, [fetchCalendar]);
+      .catch((err) => {
+        if (seq !== requestSeqRef.current || requestContext !== requestContextKeyRef.current) return;
+        if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
+          setData(null);
+          clearRestrictedDetail();
+        }
+        setError(err instanceof Error ? err.message : 'Failed to load the calendar');
+      });
+  }, [year, month, safeViewValue, sessionKey, reportingScopeKey, clearRestrictedDetail]);
+
+  const safeSetViewValue = useCallback((value: string) => {
+    setViewValue(isViewAuthorized(value) ? value : 'mine');
+  }, [isViewAuthorized]);
+
+  useEffect(() => {
+    void loadCalendar();
+  }, [loadCalendar, workspaceRevalidationTick]);
+
+  useEffect(() => () => {
+    requestSeqRef.current += 1;
+  }, []);
+
+  const reloadCalendar = useCallback(async () => {
+    await loadCalendar();
+  }, [loadCalendar]);
 
   const refresh = reloadCalendar;
 
@@ -422,8 +478,8 @@ export function useCalendar() {
     orgOperators,
     currentOperatorId,
     currentUsername,
-    viewValue,
-    setViewValue,
+    viewValue: safeViewValue,
+    setViewValue: safeSetViewValue,
     canFilterCalendar,
     calendarViewOptions,
     offerTarget,

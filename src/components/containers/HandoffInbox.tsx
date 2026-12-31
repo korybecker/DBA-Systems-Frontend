@@ -5,7 +5,7 @@
  * Pending handoffs are shown separately from confirmed appointment commitments.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import {
   apiAcceptHandoff,
@@ -16,6 +16,8 @@ import {
   apiWithdrawHandoff,
 } from '../../api/client';
 import { authState } from '../../lib/auth';
+import { trainingContextActive } from '../../lib/academy';
+import { workspaceContextScopeKey } from '../../lib/workspaceContext';
 import { formatDateTime } from '../../lib/format';
 import type { EligibleHandoffRecipient, OpportunityHandoff } from '../../lib/types';
 import {
@@ -27,6 +29,7 @@ import {
   CardTitle,
   EmptyState,
   FormField,
+  LoadingBlock,
   Modal,
   SelectInput,
   TextArea,
@@ -46,11 +49,28 @@ function badgeFor(status: string) {
   return <Badge variant={map[status] || 'neutral'} size="sm">{status}</Badge>;
 }
 
-export function HandoffInbox() {
+export function HandoffInbox({
+  refreshSignal,
+  initialBox,
+  lockBox = false,
+  title = 'Acquisitions Handoffs',
+}: {
+  refreshSignal?: number;
+  initialBox?: Box;
+  lockBox?: boolean;
+  title?: string;
+} = {}) {
   const profile = authState.value.profile;
+  const token = authState.value.token || '';
+  const scopeKey = profile
+    ? workspaceContextScopeKey(profile, token, trainingContextActive.value)
+    : '';
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+  const requestSeqRef = useRef(0);
   const myId = profile?.id || null;
   const isManagerOrAdmin = profile?.role === 'admin' || profile?.role === 'manager';
-  const [box, setBox] = useState<Box>('incoming');
+  const [box, setBox] = useState<Box>(initialBox || 'incoming');
   const [statusFilter, setStatusFilter] = useState('');
   const [items, setItems] = useState<OpportunityHandoff[]>([]);
   const [total, setTotal] = useState(0);
@@ -67,6 +87,15 @@ export function HandoffInbox() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
+    const requestScope = scopeRef.current;
+    if (!requestScope) {
+      setItems([]);
+      setTotal(0);
+      setPages(0);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
@@ -76,19 +105,33 @@ export function HandoffInbox() {
         page,
         per_page: 20,
       });
+      if (requestSeqRef.current !== seq || scopeRef.current !== requestScope) return;
       setItems(res.items || []);
       setTotal(res.total);
       setPages(res.pages);
     } catch (err) {
+      if (requestSeqRef.current !== seq || scopeRef.current !== requestScope) return;
       setError(err instanceof Error ? err.message : 'Failed to load handoffs');
     } finally {
-      setIsLoading(false);
+      if (requestSeqRef.current === seq && scopeRef.current === requestScope) {
+        setIsLoading(false);
+      }
     }
-  }, [box, statusFilter, page]);
+  }, [box, statusFilter, page, scopeKey]);
 
   useEffect(() => {
+    setItems([]);
+    setError(null);
     void load();
   }, [load]);
+
+  const lastRefreshSignalRef = useRef(refreshSignal);
+  useEffect(() => {
+    if (refreshSignal === undefined) return;
+    if (lastRefreshSignalRef.current === refreshSignal) return;
+    lastRefreshSignalRef.current = refreshSignal;
+    void load();
+  }, [refreshSignal, load]);
 
   const openModal = async (
     action: 'decline' | 'withdraw' | 'reassign',
@@ -162,25 +205,27 @@ export function HandoffInbox() {
   if (isManagerOrAdmin) boxes.push({ key: 'managed', label: 'Team Handoffs' });
 
   return (
-    <Card data-testid="handoff-inbox">
+    <Card testId="handoff-inbox">
       <CardBody class="p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle size="lg">Acquisitions Handoffs</CardTitle>
+          <CardTitle size="lg">{title}</CardTitle>
           <div class="flex flex-wrap items-center gap-2">
-            <div role="tablist" class="tabs tabs-boxed tabs-sm">
-              {boxes.map((b) => (
-                <button
-                  key={b.key}
-                  type="button"
-                  role="tab"
-                  class={`tab ${box === b.key ? 'tab-active' : ''}`}
-                  data-testid={`handoff-box-${b.key}`}
-                  onClick={() => { setBox(b.key); setPage(1); }}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
+            {!lockBox && (
+              <div role="tablist" class="tabs tabs-boxed tabs-sm">
+                {boxes.map((b) => (
+                  <button
+                    key={b.key}
+                    type="button"
+                    role="tab"
+                    class={`tab ${box === b.key ? 'tab-active' : ''}`}
+                    data-testid={`handoff-box-${b.key}`}
+                    onClick={() => { setBox(b.key); setPage(1); }}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <select
               class="select select-bordered select-sm"
               value={statusFilter}
@@ -199,11 +244,18 @@ export function HandoffInbox() {
         </div>
 
         {notice && <Alert variant="success">{notice}</Alert>}
-        {error && <Alert variant="error">{error}</Alert>}
+        {error && (
+          <div class="space-y-2" data-testid="handoff-inbox-error">
+            <Alert variant="error">{error}</Alert>
+            <Button size="xs" variant="ghost" outline onClick={() => void load()} data-testid="handoff-inbox-retry">
+              Retry
+            </Button>
+          </div>
+        )}
 
         {isLoading ? (
-          <div class="text-sm text-base-content/60 py-4">Loading handoffs…</div>
-        ) : items.length === 0 ? (
+          <LoadingBlock height="h-20" message="Loading handoffs..." />
+        ) : error && items.length === 0 ? null : items.length === 0 ? (
           <EmptyState>
             <div class="text-sm text-base-content/60" data-testid="handoff-inbox-empty">
               No handoffs in this view.
@@ -255,7 +307,7 @@ export function HandoffInbox() {
                       <Link href={`/leads/${encodeURIComponent(h.lead_id)}`}>
                         <Button variant="ghost" size="xs" outline>Open Opportunity</Button>
                       </Link>
-                      {h.status === 'pending' && isIncoming && (
+                      {!lockBox && h.status === 'pending' && isIncoming && (
                         <>
                           <Button
                             variant="success"
@@ -279,7 +331,7 @@ export function HandoffInbox() {
                           </Button>
                         </>
                       )}
-                      {h.status === 'pending' && isSender && (
+                      {!lockBox && h.status === 'pending' && isSender && (
                         <Button
                           variant="ghost"
                           size="xs"

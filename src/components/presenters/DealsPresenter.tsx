@@ -162,6 +162,113 @@ function emptyForm(detail: DealDetailResponse): DealFormState {
   };
 }
 
+type DealFormKey = keyof DealFormState;
+
+interface DealFormAuthority {
+  fields: Record<DealFormKey, boolean>;
+  canWrite: boolean;
+  canManageEngagements: boolean;
+  canManageFinancials: boolean;
+  financialsRestricted: boolean;
+  buyerDetailsRestricted: boolean;
+  canCorrect: boolean;
+}
+
+// Mirrors the rendered disabled/authorization predicates so reconciliation
+// never preserves a draft for a field the current authorization can no longer
+// view or submit.
+function dealFormAuthority(detail: DealDetailResponse): DealFormAuthority {
+  const p = detail.permissions || {};
+  const deal = detail.deal;
+  const phase5d = Boolean(p.phase5d);
+  const canWrite = Boolean(p.can_write);
+  const canManageEngagements = !phase5d || Boolean(p.can_manage_engagements);
+  const canCorrect = Boolean(p.can_correct);
+  const canClose = Boolean(p.can_close);
+  const executedAssignment = Boolean(deal.assignment_signed_at || deal.closed_at);
+  const canEditStructure = !phase5d || canManageEngagements || canCorrect;
+  const canEditStage = !phase5d || canManageEngagements || canClose || canCorrect;
+  const canEditBuyer = !phase5d || ((canManageEngagements || canCorrect) && !executedAssignment);
+  const canEditFinancials = !phase5d || Boolean(p.can_manage_financials);
+  const canEditSignedAt = !phase5d || canCorrect;
+  const canCloseOutcome = !phase5d || canClose || canCorrect;
+  const buyerDetailsRestricted = Boolean(
+    deal.buyer_details_restricted
+    || (phase5d && !p.can_view_buyer_details && !canManageEngagements),
+  );
+  const financialsRestricted = Boolean(
+    deal.disposition_financials_restricted
+    || (phase5d && !p.can_view_disposition_financials && !p.can_manage_financials),
+  );
+  const acquisitionPriceRestricted = Boolean(deal.acquisition_price_restricted);
+  return {
+    canWrite,
+    canManageEngagements,
+    canManageFinancials: Boolean(p.can_manage_financials),
+    financialsRestricted,
+    buyerDetailsRestricted,
+    canCorrect,
+    fields: {
+      stage: canWrite && canEditStage,
+      transaction_type: canWrite && canEditStructure,
+      performed_by_operator_id: canWrite,
+      correction_reason: canCorrect,
+      assignment_buyer_id: canWrite && !buyerDetailsRestricted && canEditBuyer,
+      closing_coordinator_operator_id: canWrite && !phase5d,
+      acquisition_purchase_price: canWrite
+        && Boolean(p.can_view_acquisition_price)
+        && !acquisitionPriceRestricted
+        && canEditFinancials,
+      buyer_assignment_price: Boolean(p.can_manage_financials),
+      expected_assignment_fee: Boolean(p.can_manage_financials),
+      actual_assignment_fee: Boolean(p.can_manage_financials),
+      actual_assignment_costs: Boolean(p.can_manage_financials),
+      assignment_signed_at: canWrite && canEditSignedAt,
+      closed_at: canWrite && canCloseOutcome,
+      closing_target_date: canWrite,
+      fell_through_at: canWrite && (!phase5d || canCloseOutcome),
+      fell_through_reason: canWrite && (!phase5d || canCloseOutcome),
+      financing_structure: canWrite,
+      notes: canWrite,
+    },
+  };
+}
+
+function reconcileDealForm(
+  current: DealFormState,
+  previousAuthoritative: DealFormState,
+  nextAuthoritative: DealFormState,
+  nextAuthority: DealFormAuthority,
+  submitted: DealFormState | null,
+): DealFormState {
+  const result = { ...current };
+  for (const key of Object.keys(nextAuthoritative) as DealFormKey[]) {
+    const draft = current[key];
+    const oldValue = previousAuthoritative[key];
+    const nextValue = nextAuthoritative[key];
+    if (!nextAuthority.fields[key]) {
+      // Newly restricted/unauthorized values and drafts are discarded in
+      // favor of the server's authoritative (redacted) value.
+      result[key] = nextValue;
+      continue;
+    }
+    if (submitted && submitted[key] === draft) {
+      // The field was submitted and the mutation succeeded: reconcile with
+      // the persisted server response rather than keeping the local draft.
+      result[key] = nextValue;
+      continue;
+    }
+    if (draft === oldValue || draft === nextValue) {
+      // Untouched or already matching authoritative state: adopt the newest
+      // server value so stale clean fields cannot overwrite newer data.
+      result[key] = nextValue;
+      continue;
+    }
+    result[key] = draft;
+  }
+  return result;
+}
+
 function parseMoney(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -189,12 +296,14 @@ function newIdempotencyKey(): string {
   return `receipt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function MoneySummary(props: { label: string; value: number | null; tone?: string }) {
+function MoneySummary(props: { label: string; value: number | null; tone?: string; restricted?: boolean; testId?: string }) {
   return (
-    <div class="stat bg-base-100 border border-base-300 rounded-box p-3">
+    <div class="stat bg-base-100 border border-base-300 rounded-box p-3" data-testid={props.testId}>
       <div class="stat-title text-xs">{props.label}</div>
       <div class={`stat-value text-lg ${props.tone ?? ''}`}>
-        {props.value === null || props.value === undefined ? 'Unknown' : formatCurrency(props.value)}
+        {props.restricted
+          ? <span class="text-base-content/50" data-testid={props.testId ? `${props.testId}-value` : undefined}>Restricted</span>
+          : props.value === null || props.value === undefined ? 'Unknown' : formatCurrency(props.value)}
       </div>
     </div>
   );
@@ -353,6 +462,11 @@ export interface DealsPresenterProps {
   setPage: (p: number) => void;
   stageFilter: string;
   setStageFilter: (s: string) => void;
+  scopeFilter?: string;
+  setScopeFilter?: (s: string) => void;
+  responsibilityFilter?: string;
+  setResponsibilityFilter?: (s: string) => void;
+  availableScopes?: string[];
   selectedLeadId: string | null;
   detail: DealDetailResponse | null;
   buyers: DealBuyerOption[];
@@ -365,7 +479,7 @@ export interface DealsPresenterProps {
   loadList: () => Promise<void>;
   loadDetail: (leadId: string) => Promise<void>;
   clearDetail: () => void;
-  saveDeal: (payload: DealUpdatePayload) => Promise<void>;
+  saveDeal: (payload: DealUpdatePayload) => Promise<DealDetailResponse | boolean | null | void>;
   addEngagement: (payload: {
     buyer_id: string;
     status?: string;
@@ -397,6 +511,13 @@ export interface DealsPresenterProps {
     idempotency_key?: string | null;
   }) => Promise<boolean>;
   voidReceipt: (receiptId: string, payload: { correction_reason: string; idempotency_key?: string | null }) => Promise<boolean>;
+  /** Phase 5E.6 authorized deal-context embedding (no list chrome). */
+  contextMode?: boolean;
+  contextTitle?: string;
+  focusDealId?: string | null;
+  focusTaskId?: string | null;
+  focusHandoffId?: string | null;
+  onRefreshDetail?: () => void | Promise<void>;
 }
 
 export function DealsPresenter(props: DealsPresenterProps) {
@@ -417,9 +538,12 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const [editTerminal, setEditTerminal] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const receiptKeyRef = useRef<string>('');
+  const formLeadIdRef = useRef<string | null | undefined>(undefined);
+  const baselineFormRef = useRef<DealFormState | null>(null);
+  const formAuthorityRef = useRef<DealFormAuthority | null>(null);
+  const pendingSubmissionRef = useRef<{ leadId: string; form: DealFormState; resolved: boolean } | null>(null);
 
-  useEffect(() => {
-    setForm(detail ? emptyForm(detail) : null);
+  const resetDealDrafts = () => {
     setSelectedBuyerId('');
     setNewStatus('interested');
     setNewChannel('call');
@@ -435,7 +559,73 @@ export function DealsPresenter(props: DealsPresenterProps) {
     setEditTerminal(false);
     receiptKeyRef.current = '';
     setLocalError(null);
-  }, [detail?.lead.id, detail?.deal.stage, detail?.deal.transaction_type]);
+  };
+
+  const clearDraftsForRevocation = (prev: DealFormAuthority, next: DealFormAuthority) => {
+    let revoked = false;
+    const financialsWritable = (a: DealFormAuthority) => a.canManageFinancials && !a.financialsRestricted;
+    if (financialsWritable(prev) && !financialsWritable(next)) {
+      setReceiptAmount('');
+      setReceiptDate('');
+      setReceiptNote('');
+      receiptKeyRef.current = '';
+      revoked = true;
+    }
+    const buyerDraftsWritable = (a: DealFormAuthority) =>
+      a.canManageEngagements && !a.buyerDetailsRestricted;
+    if (buyerDraftsWritable(prev) && !buyerDraftsWritable(next)) {
+      setSelectedBuyerId('');
+      setNewStatus('interested');
+      setNewChannel('call');
+      setNewOffer('');
+      setNewNotes('');
+      setReplyEngagementId('');
+      setReplyFrom('');
+      setReplySubject('');
+      setReplyNote('');
+      revoked = true;
+    }
+    if (prev.canCorrect && !next.canCorrect) {
+      setEditTerminal(false);
+      revoked = true;
+    }
+    if (revoked) setLocalError(null);
+  };
+
+  useEffect(() => {
+    const leadId = detail?.lead.id ?? null;
+    if (leadId !== formLeadIdRef.current) {
+      setForm(detail ? emptyForm(detail) : null);
+      resetDealDrafts();
+      formLeadIdRef.current = leadId;
+      baselineFormRef.current = detail ? emptyForm(detail) : null;
+      formAuthorityRef.current = detail ? dealFormAuthority(detail) : null;
+      pendingSubmissionRef.current = null;
+      return;
+    }
+    if (!detail) {
+      baselineFormRef.current = null;
+      formAuthorityRef.current = null;
+      pendingSubmissionRef.current = null;
+      return;
+    }
+    const nextAuthoritative = emptyForm(detail);
+    const nextAuthority = dealFormAuthority(detail);
+    const previousAuthoritative = baselineFormRef.current ?? nextAuthoritative;
+    const previousAuthority = formAuthorityRef.current ?? nextAuthority;
+    const pending = pendingSubmissionRef.current;
+    const submitted =
+      pending && pending.leadId === leadId && pending.resolved ? pending.form : null;
+    if (submitted) pendingSubmissionRef.current = null;
+    clearDraftsForRevocation(previousAuthority, nextAuthority);
+    setForm((current) => (
+      current
+        ? reconcileDealForm(current, previousAuthoritative, nextAuthoritative, nextAuthority, submitted)
+        : nextAuthoritative
+    ));
+    baselineFormRef.current = nextAuthoritative;
+    formAuthorityRef.current = nextAuthority;
+  }, [detail]);
 
   const filteredItems = useMemo(() => {
     const items = list?.items ?? [];
@@ -529,8 +719,46 @@ export function DealsPresenter(props: DealsPresenterProps) {
         delete payload.actual_assignment_costs;
       }
     }
-    await props.saveDeal(payload);
+    const submittedForm = { ...form };
+    pendingSubmissionRef.current = {
+      leadId: detail.lead.id,
+      form: submittedForm,
+      resolved: false,
+    };
+    const result = await props.saveDeal(payload);
     setEditTerminal(false);
+    if (result === false || result === null) {
+      pendingSubmissionRef.current = null;
+      return;
+    }
+    if (
+      result
+      && typeof result === 'object'
+      && 'deal' in result
+      && 'lead' in result
+      && result.lead?.id === detail.lead.id
+    ) {
+      const persisted = result as DealDetailResponse;
+      const nextAuthoritative = emptyForm(persisted);
+      const nextAuthority = dealFormAuthority(persisted);
+      const previousAuthoritative = baselineFormRef.current ?? nextAuthoritative;
+      const previousAuthority = formAuthorityRef.current ?? nextAuthority;
+      clearDraftsForRevocation(previousAuthority, nextAuthority);
+      setForm((current) => (
+        current
+          ? reconcileDealForm(current, previousAuthoritative, nextAuthoritative, nextAuthority, submittedForm)
+          : nextAuthoritative
+      ));
+      baselineFormRef.current = nextAuthoritative;
+      formAuthorityRef.current = nextAuthority;
+      pendingSubmissionRef.current = null;
+    } else {
+      pendingSubmissionRef.current = {
+        leadId: detail.lead.id,
+        form: submittedForm,
+        resolved: true,
+      };
+    }
   };
 
   const handleAddEngagement = async () => {
@@ -610,6 +838,22 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const canEditFinancials = !phase5d || Boolean(detail?.permissions?.can_manage_financials);
   const canEditSignedAt = !phase5d || canCorrectDeal;
   const canCloseOutcome = !phase5d || canCloseDeal || canCorrectDeal;
+  const contextMode = Boolean(props.contextMode);
+  const canWriteDeal = Boolean(detail?.permissions?.can_write);
+  const readOnlyLifecycle = Boolean(contextMode && detail && !canWriteDeal && !canCorrectDeal);
+  const buyerDetailsRestricted = Boolean(detail && (
+    detail.deal.buyer_details_restricted
+    || (phase5d && !detail.permissions?.can_view_buyer_details && !canManageEngagements)
+  ));
+  const financialsRestricted = Boolean(detail && (
+    detail.deal.disposition_financials_restricted
+    || (phase5d && !detail.permissions?.can_view_disposition_financials && !detail.permissions?.can_manage_financials)
+  ));
+  const acquisitionPriceRestricted = Boolean(detail?.deal.acquisition_price_restricted);
+  const focusDealMismatch = Boolean(
+    contextMode && detail && props.focusDealId
+    && (detail.deal.deal_id || null) !== props.focusDealId
+  );
   const stageOptions = phase5d
     ? phase5dStageOptionsFor(form?.transaction_type || 'assignment', form?.stage || '', detail?.permissions || {})
     : stageOptionsFor(form?.transaction_type || 'assignment');
@@ -617,16 +861,64 @@ export function DealsPresenter(props: DealsPresenterProps) {
   return (
     <div class="space-y-6">
       <PageHeader
-        title="Deals"
+        title={contextMode ? (props.contextTitle || 'Authorized deal context') : 'Deals'}
         actions={
           <div class="flex flex-wrap items-end gap-2">
-            <FormField label="Stage filter" className="min-w-44">
-              <SelectInput value={props.stageFilter} onChange={(e) => { props.setStageFilter((e.currentTarget as HTMLSelectElement).value); props.setPage(1); }}>
-                <option value="">All stages</option>
-                {Object.entries(STAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </SelectInput>
-            </FormField>
-            <Button size="sm" variant="ghost" onClick={() => props.loadList()}>Refresh</Button>
+            {!contextMode && (
+              <>
+                <FormField label="Stage filter" className="min-w-44">
+                  <SelectInput value={props.stageFilter} onChange={(e) => { props.setStageFilter((e.currentTarget as HTMLSelectElement).value); props.setPage(1); }}>
+                    <option value="">All stages</option>
+                    {Object.entries(STAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </SelectInput>
+                </FormField>
+                {props.setScopeFilter && (
+                  <FormField label="Scope" className="min-w-36">
+                    <SelectInput
+                      value={props.scopeFilter || ''}
+                      onChange={(e) => {
+                        props.setScopeFilter?.((e.currentTarget as HTMLSelectElement).value);
+                        props.setPage(1);
+                      }}
+                      data-testid="deals-scope-filter"
+                    >
+                      <option value="">Default scope</option>
+                      {(props.availableScopes || []).map((scope) => (
+                        <option key={scope} value={scope}>
+                          {scope === 'mine' ? 'My deals' : scope === 'team' ? 'Team deals' : 'Company deals'}
+                        </option>
+                      ))}
+                    </SelectInput>
+                  </FormField>
+                )}
+                {props.setResponsibilityFilter && (
+                  <FormField label="Department" className="min-w-44">
+                    <SelectInput
+                      value={props.responsibilityFilter || ''}
+                      onChange={(e) => {
+                        props.setResponsibilityFilter?.((e.currentTarget as HTMLSelectElement).value);
+                        props.setPage(1);
+                      }}
+                      data-testid="deals-responsibility-filter"
+                    >
+                      <option value="">All departments</option>
+                      <option value="acquisitions">Acquisitions</option>
+                      <option value="dispositions">Dispositions</option>
+                      <option value="transaction_coordination">Transaction Coordination</option>
+                    </SelectInput>
+                  </FormField>
+                )}
+              </>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => (contextMode
+                ? (props.onRefreshDetail ? props.onRefreshDetail() : props.clearDetail())
+                : props.loadList())}
+            >
+              Refresh
+            </Button>
           </div>
         }
       />
@@ -639,7 +931,7 @@ export function DealsPresenter(props: DealsPresenterProps) {
         <div class="space-y-6">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <Button size="sm" variant="ghost" onClick={props.clearDetail}>← All deals</Button>
+              {!contextMode && <Button size="sm" variant="ghost" onClick={props.clearDetail}>← All deals</Button>}
               <h2 class="text-xl font-bold mt-1">{detail.lead.address || detail.lead.owner_name || 'Deal'}</h2>
               <p class="text-sm text-base-content/60">
                 {[detail.lead.city, detail.lead.state].filter(Boolean).join(', ')}
@@ -648,61 +940,94 @@ export function DealsPresenter(props: DealsPresenterProps) {
             </div>
             <div class="flex items-center gap-2">
               <Badge variant={stageVariant(detail.deal.stage)}>{detail.deal.stage_label}</Badge>
-              {detail.deal.assignment_buyer_name && <Badge variant="outline">Buyer: {detail.deal.assignment_buyer_name}</Badge>}
+              {detail.deal.assignment_buyer_name
+                ? <Badge variant="outline">Buyer: {detail.deal.assignment_buyer_name}</Badge>
+                : detail.deal.buyer_details_restricted
+                  ? <Badge variant="outline" data-testid="deal-buyer-restricted-badge">Buyer restricted</Badge>
+                  : null}
             </div>
           </div>
 
-          {props.detailLoading ? <LoadingBlock /> : form && (
+          {props.detailLoading ? <LoadingBlock /> : focusDealMismatch ? (
+            <Alert variant="warning">
+              <span data-testid="deal-context-mismatch">
+                The linked deal does not match this lead record or is unavailable for your access.
+              </span>
+            </Alert>
+          ) : form && (
             <>
               {detail.deal.deal_exists && detail.deal.deal_id && (
                 <DealWorkflowPanel
                   dealId={detail.deal.deal_id}
+                  canViewMarketing={Boolean(detail.permissions?.can_view_marketing)}
+                  focusHandoffId={props.focusHandoffId || null}
+                  focusTaskId={props.focusTaskId || null}
                   onChanged={() => {
+                    if (props.onRefreshDetail) return props.onRefreshDetail();
                     if (props.selectedLeadId) return props.loadDetail(props.selectedLeadId);
                   }}
                 />
               )}
-              {(detail.deal.acquisition_price_restricted || detail.deal.disposition_financials_restricted || detail.deal.buyer_details_restricted) && (
+              {contextMode && detail.permissions?.phase5d === false && (props.focusTaskId || props.focusHandoffId) && (
+                <Alert variant="warning">
+                  <span data-testid="deal-context-linked-workflow-unavailable">
+                    The linked {props.focusTaskId ? 'task' : 'handoff'} is unavailable because the deal workflow is disabled.
+                  </span>
+                </Alert>
+              )}
+              {(acquisitionPriceRestricted || financialsRestricted || buyerDetailsRestricted) && (
                 <Alert variant="info">
-                  Some acquisition, disposition financial, or buyer fields are restricted for your access scope.
+                  <span data-testid="deal-redaction-notice">
+                    Some acquisition, disposition financial, or buyer fields are restricted for your access scope.
+                  </span>
                 </Alert>
               )}
               <Card>
                 <CardBody class="gap-4">
-                  <CardTitle className="text-base">Lifecycle & financials</CardTitle>
+                  <CardTitle className="text-base">{'Lifecycle & financials'}</CardTitle>
                   <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <MoneySummary label="Acquisition contract price" value={detail.deal.acquisition_purchase_price} />
-                    <MoneySummary label="Buyer assignment price" value={detail.deal.buyer_assignment_price} />
-                    <MoneySummary label="Expected assignment fee" value={detail.deal.expected_assignment_fee} />
-                    <MoneySummary label="Actual assignment fee" value={detail.deal.actual_assignment_fee} />
-                    <MoneySummary label="Funds received" value={detail.deal.funds_received} />
-                    <MoneySummary label="Outstanding" value={detail.deal.outstanding_receivables} tone={detail.deal.outstanding_receivables ? 'text-warning' : ''} />
-                    <MoneySummary label="Gross profit" value={detail.deal.deal_gross_profit} />
+                    <MoneySummary label="Acquisition contract price" value={detail.deal.acquisition_purchase_price} restricted={acquisitionPriceRestricted} testId="deal-acquisition-price" />
+                    <MoneySummary label="Buyer assignment price" value={detail.deal.buyer_assignment_price} restricted={financialsRestricted} testId="deal-buyer-assignment-price-summary" />
+                    <MoneySummary label="Expected assignment fee" value={detail.deal.expected_assignment_fee} restricted={financialsRestricted} />
+                    <MoneySummary label="Actual assignment fee" value={detail.deal.actual_assignment_fee} restricted={financialsRestricted} />
+                    <MoneySummary label="Funds received" value={detail.deal.funds_received} restricted={financialsRestricted} />
+                    <MoneySummary label="Outstanding" value={detail.deal.outstanding_receivables} tone={detail.deal.outstanding_receivables ? 'text-warning' : ''} restricted={financialsRestricted} />
+                    <MoneySummary label="Gross profit" value={detail.deal.deal_gross_profit} restricted={financialsRestricted} />
                     <div class="stat bg-base-100 border border-base-300 rounded-box p-3">
                       <div class="stat-title text-xs">Closing coordinator</div>
                       <div class="stat-value text-sm font-semibold">{detail.deal.closing_coordinator_name || 'Unassigned'}</div>
                     </div>
                   </div>
-                  {terminalLocked && !editTerminal ? (
+                  {(terminalLocked && !editTerminal) || readOnlyLifecycle ? (
                     <div class="space-y-3">
                       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
                         <div><span class="text-base-content/50">Structure:</span> {TRANSACTION_TYPES.find((t) => t.value === (detail.deal.transaction_type || 'assignment'))?.label || detail.deal.transaction_type}</div>
-                        <div><span class="text-base-content/50">Buyer:</span> {detail.deal.assignment_buyer_name || '—'}</div>
+                        <div><span class="text-base-content/50">Buyer:</span> {detail.deal.buyer_details_restricted ? 'Restricted' : (detail.deal.assignment_buyer_name || '—')}</div>
                         <div><span class="text-base-content/50">Assignment signed:</span> {detail.deal.assignment_signed_at ? formatDateTimeShort(detail.deal.assignment_signed_at) : 'Not applicable'}</div>
                         <div><span class="text-base-content/50">Closed:</span> {detail.deal.closed_at ? formatDateTimeShort(detail.deal.closed_at) : '—'}</div>
                         <div><span class="text-base-content/50">Closing target:</span> {detail.deal.closing_target_date || 'Unknown'}</div>
                         <div><span class="text-base-content/50">Fell through:</span> {detail.deal.fell_through_at ? formatDateTimeShort(detail.deal.fell_through_at) : '—'}</div>
                         <div class="lg:col-span-2"><span class="text-base-content/50">Notes:</span> {detail.deal.notes || '—'}</div>
                       </div>
-                      <Alert variant="info">
-                        This is a terminal deal. Historical lifecycle and financial edits are locked behind an authorized, audited correction/reopening action.
-                      </Alert>
-                      {detail.permissions?.can_correct ? (
-                        <Button variant="warning" size="sm" onClick={() => setEditTerminal(true)} data-testid="deal-open-correction">
-                          Correct / reopen deal
-                        </Button>
+                      {terminalLocked ? (
+                        <>
+                          <Alert variant="info">
+                            This is a terminal deal. Historical lifecycle and financial edits are locked behind an authorized, audited correction/reopening action.
+                          </Alert>
+                          {detail.permissions?.can_correct ? (
+                            <Button variant="warning" size="sm" onClick={() => setEditTerminal(true)} data-testid="deal-open-correction">
+                              Correct / reopen deal
+                            </Button>
+                          ) : (
+                            <p class="text-xs text-base-content/50">Only a manager or administrator with correction permission can reopen or correct this deal.</p>
+                          )}
+                        </>
                       ) : (
-                        <p class="text-xs text-base-content/50">Only a manager or administrator with correction permission can reopen or correct this deal.</p>
+                        <Alert variant="info">
+                          <span data-testid="deal-readonly-lifecycle">
+                            You have read-only access to this deal lifecycle. Editing actions are not available for your access scope.
+                          </span>
+                        </Alert>
                       )}
                     </div>
                   ) : (
@@ -812,7 +1137,19 @@ export function DealsPresenter(props: DealsPresenterProps) {
                 </CardBody>
               </Card>
 
-              <section class="space-y-3">
+              {financialsRestricted ? (
+                <section class="space-y-3" data-testid="deal-receipts-restricted">
+                  <h3 class="text-lg font-semibold">Receipts ledger</h3>
+                  <Card>
+                    <CardBody class="gap-2">
+                      <Alert variant="info">
+                        Disposition financials and receipt records are restricted for your access scope.
+                      </Alert>
+                    </CardBody>
+                  </Card>
+                </section>
+              ) : (
+              <section class="space-y-3" data-testid="deal-receipts-section">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 class="text-lg font-semibold">Receipts ledger ({detail.receipts.length})</h3>
                   <span class="text-xs text-base-content/50">Multiple partial receipts are reported by receipt date, separately from closing and assignment execution; corrections and voids are audited.</span>
@@ -887,8 +1224,21 @@ export function DealsPresenter(props: DealsPresenterProps) {
                   </CardBody>
                 </Card>
               </section>
+              )}
 
-              <section class="space-y-3">
+              {buyerDetailsRestricted ? (
+                <section class="space-y-3" data-testid="deal-buyer-restricted-section">
+                  <h3 class="text-lg font-semibold">Buyer engagement</h3>
+                  <Card>
+                    <CardBody class="gap-2">
+                      <Alert variant="info">
+                        Buyer details, engagements and buyer correspondence are restricted for your access scope.
+                      </Alert>
+                    </CardBody>
+                  </Card>
+                </section>
+              ) : (
+              <section class="space-y-3" data-testid="deal-buyer-engagement-section">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 class="text-lg font-semibold">Buyer engagement ({detail.engagements.length})</h3>
                   <span class="text-xs text-base-content/50">Multiple buyers may pursue the same deal; rejected or withdrawn negotiations are not completed dispositions.</span>
@@ -902,6 +1252,7 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     {!canManageEngagements && (
                       <p class="text-xs text-base-content/60">Buyer engagement changes require Phase 5D disposition management permission for this deal.</p>
                     )}
+                    {(!contextMode || canManageEngagements) && (
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-2 items-end">
                       <FormField label="Buyer">
                         <SelectInput value={selectedBuyerId} disabled={saving || !canManageEngagements} onChange={(e) => setSelectedBuyerId((e.currentTarget as HTMLSelectElement).value)}>
@@ -924,9 +1275,12 @@ export function DealsPresenter(props: DealsPresenterProps) {
                       </FormField>
                       <Button data-testid="deal-add-engagement" size="sm" variant="primary" onClick={handleAddEngagement} disabled={saving || !canManageEngagements}>Add engagement</Button>
                     </div>
+                    )}
+                    {(!contextMode || canManageEngagements) && (
                     <FormField label="Engagement notes">
                       <TextInput disabled={saving || !canManageEngagements} value={newNotes} onInput={(e) => setNewNotes((e.currentTarget as HTMLInputElement).value)} placeholder="Buyer interest, terms discussed, next step…" />
                     </FormField>
+                    )}
                   </CardBody>
                 </Card>
                 {detail.engagements.length === 0 ? (
@@ -951,14 +1305,18 @@ export function DealsPresenter(props: DealsPresenterProps) {
                   </div>
                 )}
               </section>
+              )}
 
-              <section class="space-y-3">
+              {!buyerDetailsRestricted && (
+              <section class="space-y-3" data-testid="deal-email-replies-section">
                 <h3 class="text-lg font-semibold">Verified email replies</h3>
                 <Card>
                   <CardBody class="gap-2">
                     {!canManageEngagements && (
                       <p class="text-xs text-base-content/60">Recording buyer replies requires Phase 5D disposition management permission for this deal.</p>
                     )}
+                    {(!contextMode || canManageEngagements) && (
+                    <>
                     <div class="grid grid-cols-1 md:grid-cols-4 gap-2 items-end">
                       <FormField label="Buyer engagement">
                         <SelectInput value={replyEngagementId} disabled={saving || !canManageEngagements} onChange={(e) => setReplyEngagementId((e.currentTarget as HTMLSelectElement).value)}>
@@ -977,6 +1335,8 @@ export function DealsPresenter(props: DealsPresenterProps) {
                     <FormField label="Evidence note (required)">
                       <TextInput disabled={saving || !canManageEngagements} value={replyNote} onInput={(e) => setReplyNote((e.currentTarget as HTMLInputElement).value)} placeholder="Describe the verified reply and where it was confirmed" />
                     </FormField>
+                    </>
+                    )}
                     {detail.email_replies.length > 0 && (
                       <div class="overflow-x-auto mt-2">
                         <table class="table table-sm">
@@ -998,9 +1358,10 @@ export function DealsPresenter(props: DealsPresenterProps) {
                   </CardBody>
                 </Card>
               </section>
+              )}
 
               <section class="space-y-3">
-                <h3 class="text-lg font-semibold">Contributions & history</h3>
+                <h3 class="text-lg font-semibold">{'Contributions & history'}</h3>
                 <DataTable framed head={<><th>When</th><th>Employee</th><th>Contribution</th><th>Basis</th></>}>
                   {detail.contributions.length === 0 ? (
                     <tr><td colspan={4}><EmptyState>No contribution evidence recorded yet.</EmptyState></td></tr>

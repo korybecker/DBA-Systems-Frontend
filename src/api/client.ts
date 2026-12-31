@@ -55,7 +55,7 @@ import type {
   SubscriptionStatus,
   TrashEvent,
 } from '../lib/types';
-import { getToken, logout } from '../lib/auth';
+import { getSessionGeneration, getToken, logout } from '../lib/auth';
 import type { OperatorProfile, OperatorRole, TokenResponse } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
 import { clearAnalyticsQueryCache } from '../lib/analyticsQueryCache';
@@ -206,10 +206,42 @@ export class APIError extends Error {
  *
  * Only call this for a NON-OK response: it always throws (`never`).
  */
+// Every authenticated response is associated with the token and session
+// generation used to issue it. A delayed 401 from an earlier session must not
+// log out a newer login, even when the token string is reused.
+const responseAuthSessions = new WeakMap<
+  Response,
+  { token: string | null; generation: number }
+>();
+
+async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const token = getToken();
+  const generation = getSessionGeneration();
+  const response = await fetch(input, init);
+  try {
+    responseAuthSessions.set(response, { token, generation });
+  } catch {
+    // Some synthetic Response-like test doubles may not be WeakMap keys.
+  }
+  return response;
+}
+
 async function handleProblemDetail(res: Response, fallback?: string): Promise<never> {
   if (res.status === 401) {
-    logout();
-    window.location.href = '/login';
+    const currentToken = getToken();
+    const currentGeneration = getSessionGeneration();
+    const requestSession = responseAuthSessions.get(res);
+    const requestToken = requestSession ? requestSession.token : currentToken;
+    const requestGeneration = requestSession
+      ? requestSession.generation
+      : currentGeneration;
+    if (
+      requestToken === currentToken &&
+      requestGeneration === currentGeneration
+    ) {
+      logout();
+      window.location.href = '/login';
+    }
     throw new APIError('Unauthorized', 401);
   }
   const fallbackMessage = fallback || `Request failed: ${res.status}`;
@@ -249,7 +281,7 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
   const headers = authHeaders();
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await apiFetch(url, {
       headers,
       signal: options?.signal,
     });
@@ -263,7 +295,7 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
       err instanceof TypeError &&
       /AbortSignal|Expected signal/i.test(err.message)
     ) {
-      response = await fetch(url, { headers });
+      response = await apiFetch(url, { headers: authHeaders() });
     } else {
       throw err;
     }
@@ -272,11 +304,30 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
 }
 
 /** GET that parses a JSON response, with no-store cache semantics. */
-async function getNoStore<T>(path: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: authHeaders(),
-    cache: 'no-store',
-  });
+async function getNoStore<T>(
+  path: string,
+  options?: { signal?: AbortSignal },
+): Promise<T> {
+  const url = `${BASE_URL}${path}`;
+  const headers = authHeaders();
+  let response: Response;
+  try {
+    response = await apiFetch(url, {
+      headers,
+      cache: 'no-store',
+      signal: options?.signal,
+    });
+  } catch (err) {
+    if (
+      options?.signal &&
+      err instanceof TypeError &&
+      /AbortSignal|Expected signal/i.test(err.message)
+    ) {
+      response = await apiFetch(url, { headers: authHeaders(), cache: 'no-store' });
+    } else {
+      throw err;
+    }
+  }
   return handleResponse<T>(response);
 }
 
@@ -286,7 +337,7 @@ async function post<T>(
   body?: unknown,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: {
       ...authHeaders(),
@@ -300,7 +351,7 @@ async function post<T>(
 
 /** POST with a JSON body and no response body expected. */
 async function postVoid(path: string, body?: unknown): Promise<void> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -310,7 +361,7 @@ async function postVoid(path: string, body?: unknown): Promise<void> {
 
 /** PATCH with a JSON body that parses a JSON response. */
 async function patch<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -325,7 +376,7 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
  * postOffer (known drift) — new endpoints use this instead of a new copy.
  */
 async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -338,7 +389,7 @@ async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: 
 
 /** PUT helper preserving RFC 7807 problem detail (same contract as PATCH/POST). */
 async function putWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'PUT',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -351,7 +402,7 @@ async function putWithProblemDetail<T>(path: string, body: unknown, fallback: st
 
 /** DELETE with no response body expected. */
 async function del(path: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });
@@ -363,7 +414,7 @@ async function del(path: string): Promise<void> {
  * with a JSON response body (mirrors postWithProblemDetail / patchWithProblemDetail).
  */
 async function deleteWithProblemDetail<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });
@@ -409,7 +460,7 @@ export function unwrapItems<T>(d: unknown): T[] {
  * Login.tsx can feed it to extractAuthError for the ORG_PENDING branch.
  */
 export async function apiLogin(username: string, password: string): Promise<TokenResponse> {
-  const response = await fetch(`${BASE_URL}/api/auth/login`, {
+  const response = await apiFetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -426,8 +477,8 @@ export async function apiLogin(username: string, password: string): Promise<Toke
  * Bearer token. GET /api/auth/me. Throws APIError on failure; a 401 is turned
  * into logout() + redirect by handleResponse (the session is dead).
  */
-export async function apiGetMe(): Promise<OperatorProfile> {
-  return get<OperatorProfile>('/api/auth/me');
+export async function apiGetMe(options?: { signal?: AbortSignal }): Promise<OperatorProfile> {
+  return get<OperatorProfile>('/api/auth/me', options);
 }
 
 /**
@@ -447,8 +498,8 @@ export interface OrgOperator {
  * Fetch active operators in the caller's organization.
  * GET /api/auth/operators
  */
-export async function apiGetOrgOperators(): Promise<OrgOperator[]> {
-  return get<OrgOperator[]>('/api/auth/operators');
+export async function apiGetOrgOperators(options?: { signal?: AbortSignal }): Promise<OrgOperator[]> {
+  return get<OrgOperator[]>('/api/auth/operators', options);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -470,7 +521,7 @@ export async function apiGetLead(id: string): Promise<Lead> {
  * callers treat it as "no media" rather than an error.
  */
 export async function apiCreateLeadAdCreativeUrl(leadId: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/leads/${encodeURIComponent(leadId)}/ad-creative`, {
+  const response = await apiFetch(`${BASE_URL}/api/leads/${encodeURIComponent(leadId)}/ad-creative`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -522,8 +573,10 @@ export async function apiGetLeadsFiltered(params: {
   /** Phase 5C opportunity responsibility filter: mine | unassigned | operator id. */
   opportunity_owner?: string;
   acquisition_method?: string;
-}): Promise<LeadListResponse> {
-  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
+  /** Phase 5E.3 Operational Home personal seller projection (canonical owner). */
+  personal_seller?: boolean;
+}, options?: { signal?: AbortSignal }): Promise<LeadListResponse> {
+  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`, options);
 }
 
 /**
@@ -756,7 +809,7 @@ async function postWithProblemDetail<T>(
   fallback?: string,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json', ...(extraHeaders || {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -807,7 +860,7 @@ export interface OrgSignupResponse {
  * POST /api/organizations/signup
  */
 export async function apiSignupOrganization(body: OrgSignupRequest): Promise<OrgSignupResponse> {
-  const response = await fetch(`${BASE_URL}/api/organizations/signup`, {
+  const response = await apiFetch(`${BASE_URL}/api/organizations/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -992,7 +1045,7 @@ export async function apiGetTeam(): Promise<TeamEmployee[]> {
  * POST /api/admin/team
  */
 export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise<TeamEmployee> {
-  const response = await fetch(`${BASE_URL}/api/admin/team`, {
+  const response = await apiFetch(`${BASE_URL}/api/admin/team`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -1010,7 +1063,7 @@ export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise
  * Preserves the backend's RFC 7807 detail message on failure.
  */
 export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpdatePayload): Promise<TeamEmployee> {
-  const response = await fetch(`${BASE_URL}/api/admin/team/${employeeId}`, {
+  const response = await apiFetch(`${BASE_URL}/api/admin/team/${employeeId}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
@@ -1456,7 +1509,7 @@ export async function apiCreateAgent(data: {
   license_number?: string | null;
   list_id?: string | null;
 }): Promise<Agent> {
-  const response = await fetch(`${BASE_URL}/api/agents`, {
+  const response = await apiFetch(`${BASE_URL}/api/agents`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -2343,7 +2396,7 @@ export async function apiLookupCaller(phone: string): Promise<CallerDetails> {
  * URL.revokeObjectURL() when the player unmounts.
  */
 export async function apiCreateRecordingAudioUrl(recordingSid: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/twilio/recordings/${encodeURIComponent(recordingSid)}/audio`, {
+  const response = await apiFetch(`${BASE_URL}/api/twilio/recordings/${encodeURIComponent(recordingSid)}/audio`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -2649,7 +2702,7 @@ async function extractOfferError(res: Response, fallback: string): Promise<strin
 }
 
 async function postOffer<T>(path: string, body: OfferRequest, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -2697,7 +2750,7 @@ export interface PreviewOfferRequest extends OfferRequest {
  * and MUST revoke it with URL.revokeObjectURL() once the viewer has loaded.
  */
 export async function apiPreviewOffer(body: PreviewOfferRequest): Promise<Blob> {
-  const response = await fetch(`${BASE_URL}/api/documenso/preview-offer`, {
+  const response = await apiFetch(`${BASE_URL}/api/documenso/preview-offer`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -2732,7 +2785,7 @@ export interface OfferTemplateSourceResponse {
 export async function apiGetOfferTemplateSource(
   body: OfferTemplateSourceRequest,
 ): Promise<OfferTemplateSourceResponse> {
-  const response = await fetch(`${BASE_URL}/api/documenso/template-source`, {
+  const response = await apiFetch(`${BASE_URL}/api/documenso/template-source`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -3373,7 +3426,7 @@ function _attachmentFilename(header: string | null, fallback: string): string {
  * apiCreateLeadAdCreativeUrl. Returns when the download has been initiated.
  */
 export async function apiDownloadExpenseReport(): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/billing/report?format=csv`, {
+  const response = await apiFetch(`${BASE_URL}/api/billing/report?format=csv`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -3518,7 +3571,7 @@ export async function apiGetDocument(documentId: string): Promise<DocumentTimeli
  * Returns null when the backend cannot serve the contract yet (404 not found).
  */
 export async function apiGetDocumentPdfUrl(documentId: string): Promise<string | null> {
-  const response = await fetch(`${BASE_URL}/api/documents/${encodeURIComponent(documentId)}/pdf`, {
+  const response = await apiFetch(`${BASE_URL}/api/documents/${encodeURIComponent(documentId)}/pdf`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -3615,7 +3668,7 @@ export async function apiUpdateReportSetting(
  * Throws APIError with the server's RFC 7807 detail on failure (409 dup email).
  */
 export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
-  const response = await fetch(`${BASE_URL}/api/buyers/signup`, {
+  const response = await apiFetch(`${BASE_URL}/api/buyers/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -3960,7 +4013,7 @@ export async function apiGetDealMarketingOverview(
  * POST /api/buyers/blasts/{leadId}
  */
 export async function apiTriggerBlast(leadId: string, force = false): Promise<BlastResponse> {
-  const response = await fetch(`${BASE_URL}/api/buyers/blasts/${encodeURIComponent(leadId)}`, {
+  const response = await apiFetch(`${BASE_URL}/api/buyers/blasts/${encodeURIComponent(leadId)}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ force }),
@@ -4392,7 +4445,7 @@ export async function apiSendSms(
   body: string,
   mediaIds: string[] = [],
 ): Promise<SmsMessage> {
-  const response = await fetch(`${BASE_URL}/api/sms`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -4416,7 +4469,7 @@ export async function apiSendSms(
 export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(`${BASE_URL}/api/sms/media`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms/media`, {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -4437,7 +4490,7 @@ export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
  * image unmounts (see useSmsMediaUrl, which owns that lifecycle).
  */
 export async function apiGetSmsMediaBlobUrl(mediaId: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/sms/media/${encodeURIComponent(mediaId)}`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms/media/${encodeURIComponent(mediaId)}`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -4463,7 +4516,7 @@ export async function apiSendSmsBatch(
   body?: string,
   listIds?: string[],
 ): Promise<SmsBatchResult> {
-  const response = await fetch(`${BASE_URL}/api/sms/batch`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms/batch`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -5238,7 +5291,7 @@ export async function apiDeleteMarketingEntry(entryId: string): Promise<void> {
 export async function apiUploadMarketingDocument(entryId: string, file: File): Promise<MarketingEntry> {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
+  const response = await apiFetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -5254,7 +5307,7 @@ export async function apiUploadMarketingDocument(entryId: string, file: File): P
  * viewer has loaded it. Returns null when no document is attached (404).
  */
 export async function apiGetMarketingDocumentUrl(entryId: string): Promise<string | null> {
-  const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
+  const response = await apiFetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -5353,7 +5406,7 @@ export async function apiGetMarketingEntryDocumentUrl(
   entryId: string,
   documentId: string,
 ): Promise<string | null> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/pdf`,
     { headers: authHeaders() },
   );
@@ -6391,6 +6444,40 @@ export async function apiGetPhase4Config(): Promise<{
   return get('/api/analytics/phase4-config');
 }
 
+// Phase 5E workspace/module descriptors. Visibility is resolved by the backend
+// from effective authorization and feature flags; the frontend renders only
+// what this authenticated contract returns and never infers permissions from
+// responsibility presets or navigation visibility.
+
+export interface WorkspaceModuleDescriptor {
+  key: string;
+  label: string;
+  description: string;
+  href: string;
+  workspace: string | null;
+}
+
+export interface WorkspaceDescriptor {
+  key: string;
+  label: string;
+  description: string;
+  href: string;
+  scope: 'personal' | 'team' | 'company';
+  modules: WorkspaceModuleDescriptor[];
+}
+
+export interface WorkspaceContextResponse {
+  enabled: boolean;
+  default_route: string;
+  primary_workspace_key: string | null;
+  workspaces: WorkspaceDescriptor[];
+  personal_modules: WorkspaceModuleDescriptor[];
+}
+
+export async function apiGetWorkspaceContext(options?: { signal?: AbortSignal }): Promise<WorkspaceContextResponse> {
+  return get('/api/workspaces/context', options);
+}
+
 export async function apiGetAnalyticsRegistry(): Promise<{
   categories: { key: string; label: string }[];
   metrics: MetricValue[];
@@ -6840,21 +6927,24 @@ export async function apiListDeals(params: {
   page?: number;
   per_page?: number;
   stage?: string;
-} = {}): Promise<DealsListResponse> {
+  scope?: string;
+  responsibility?: string;
+} = {}, options?: { signal?: AbortSignal }): Promise<DealsListResponse> {
   return get(`/api/deals${phase4Query({
     page: params.page, per_page: params.per_page ?? 50, stage: params.stage,
-  })}`);
+    scope: params.scope, responsibility: params.responsibility,
+  })}`, options);
 }
 
-export async function apiGetDealByLead(leadId: string): Promise<DealDetailResponse> {
-  return get(`/api/deals/by-lead/${encodeURIComponent(leadId)}`);
+export async function apiGetDealByLead(leadId: string, options?: { signal?: AbortSignal }): Promise<DealDetailResponse> {
+  return get(`/api/deals/by-lead/${encodeURIComponent(leadId)}`, options);
 }
 
 export async function apiUpdateDeal(leadId: string, payload: DealUpdatePayload): Promise<DealDetailResponse> {
   return patch(`/api/deals/by-lead/${encodeURIComponent(leadId)}`, payload);
 }
 
-export async function apiSearchDealBuyers(search = ''): Promise<{
+export async function apiSearchDealBuyers(search = '', options?: { signal?: AbortSignal }): Promise<{
   items: {
     id: string;
     full_name: string | null;
@@ -6865,7 +6955,7 @@ export async function apiSearchDealBuyers(search = ''): Promise<{
     relationship_status: string | null;
   }[];
 }> {
-  return get(`/api/deals/buyers${phase4Query({ search })}`);
+  return get(`/api/deals/buyers${phase4Query({ search })}`, options);
 }
 
 export async function apiCreateBuyerEngagement(leadId: string, payload: {
@@ -7406,6 +7496,83 @@ export async function apiGetDealWorkflowEligibleOperators(department: DealDepart
   const qs = new URLSearchParams({ department });
   if (q) qs.set('q', q);
   return get(`/api/deal-workflow/eligible-operators?${qs.toString()}`);
+}
+
+export interface DealWorkflowTask {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  task_type: string;
+  title: string;
+  description: string | null;
+  responsible_department: string | null;
+  responsible_operator_id: string | null;
+  responsible_operator_name: string | null;
+  effective_responsible_operator_id: string | null;
+  effective_responsible_operator_name: string | null;
+  due_at: string | null;
+  status: string;
+  is_overdue: boolean;
+  completion_evidence: string | null;
+  completion_notes: string | null;
+  completed_at: string | null;
+  completed_by_operator_id: string | null;
+  waived_at: string | null;
+  waived_by_operator_id: string | null;
+  waiver_reason: string | null;
+  failed_at: string | null;
+  canceled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deal_stage: string | null;
+  transaction_type: string | null;
+  lead_address: string | null;
+  lead_city: string | null;
+  lead_state: string | null;
+  is_responsible: boolean;
+  href: string;
+}
+
+export interface DealWorkflowTaskListResponse {
+  tasks: DealWorkflowTask[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+  scope: string;
+  status: string;
+  department: string | null;
+  organization_timezone: string;
+  server_time: string;
+  counts: {
+    all: number;
+    pending: number;
+    completed: number;
+    waived: number;
+    failed: number;
+    canceled: number;
+    overdue: number;
+    due_today: number;
+    upcoming: number;
+    [key: string]: number;
+  };
+}
+
+export async function apiGetDealWorkflowTasks(params: {
+  status?: string;
+  department?: string | null;
+  scope?: 'mine' | 'team' | 'company';
+  page?: number;
+  per_page?: number;
+} = {}, options?: { signal?: AbortSignal }): Promise<DealWorkflowTaskListResponse> {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set('status', params.status);
+  if (params.department) qs.set('department', params.department);
+  if (params.scope) qs.set('scope', params.scope);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.per_page) qs.set('per_page', String(params.per_page));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return get(`/api/deal-workflow/tasks${suffix}`, options);
 }
 
 export async function apiGetInactiveDealResponsibilities(): Promise<{ items: DealInactiveResponsibilityRow[] }> {

@@ -174,6 +174,11 @@ export function commitmentTypeLabel(type: string): string {
     sms_commitment: 'SMS commitment',
     relationship_check_in: 'Relationship check-in',
     parked_review: 'Parked review',
+    handoff: 'Opportunity handoff',
+    opportunity_handoff: 'Opportunity handoff',
+    deal_handoff: 'Deal handoff',
+    transaction_task: 'Transaction task',
+    assignment_execution: 'Assignment agreement',
   };
   return labels[type] || type.replace(/_/g, ' ');
 }
@@ -182,9 +187,83 @@ export function isSafeInternalHref(href: string | null | undefined): href is str
   return typeof href === 'string' && href.startsWith('/') && !href.startsWith('//');
 }
 
+export interface CommitmentHrefPermissions {
+  prospects: boolean;
+  agents: boolean;
+  buyers: boolean;
+  dealContext?: boolean;
+}
+
+function isAuthorizedDealContextHref(href: string): boolean {
+  try {
+    const url = new URL(href, 'http://internal.local');
+    if (url.pathname !== '/leads' && !url.pathname.startsWith('/leads/')) return false;
+    const params = url.searchParams;
+    return Boolean(
+      params.get('deal')
+      || params.get('task')
+      || params.get('dealHandoff')
+      || params.get('handoff'),
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function commitmentTargetHref(
+  item: CommitmentItem,
+  permissions: CommitmentHrefPermissions,
+): string | null {
+  const href = item.action_url || item.detail_href || item.contact_href || null;
+  if (!isSafeInternalHref(href)) return null;
+  if (href === '/leads' || href.startsWith('/leads?') || href.startsWith('/leads/')
+    || href === '/prospects' || href.startsWith('/prospects/') || href.startsWith('/prospects?')) {
+    if (permissions.prospects) return href;
+    if (permissions.dealContext && isAuthorizedDealContextHref(href)) return href;
+    return null;
+  }
+  if (href === '/agents' || href.startsWith('/agents/') || href.startsWith('/agents?')) {
+    return permissions.agents ? href : null;
+  }
+  if (href === '/buyers' || href.startsWith('/buyers/') || href.startsWith('/buyers?')) {
+    return permissions.buyers ? href : null;
+  }
+  if (href === '/deals' || href.startsWith('/deals/') || href.startsWith('/deals?')) {
+    return permissions.prospects || permissions.buyers || permissions.dealContext ? href : null;
+  }
+  return href;
+}
+
+export function formatCommitmentDue(
+  value: string | null | undefined,
+  timezone: string | undefined,
+  immediate?: boolean,
+): string {
+  if (!value) return immediate ? 'Immediate' : 'No deadline';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return immediate ? 'Immediate' : value;
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: timezone || undefined,
+      timeZoneName: 'short',
+    }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
 export function timelineActorLabel(actor?: TimelineActor | null): string {
   if (!actor) return 'Unknown';
   return actor.legacy ? `${actor.name} (legacy)` : actor.name;
+}
+
+export interface CommitmentSourceError {
+  source: string;
+  message: string;
 }
 
 export interface CommitmentSummaryDomainCounts {
@@ -202,6 +281,9 @@ export interface CommitmentSummary {
   total_open: number;
   by_domain: Record<string, CommitmentSummaryDomainCounts>;
   domains: string[];
+  includes_deal_commitments?: boolean;
+  preview?: CommitmentItem[];
+  errors?: CommitmentSourceError[];
 }
 
 export interface CommitmentItem {
@@ -240,4 +322,8 @@ export interface CommitmentListResponse {
   page: number;
   per_page: number;
   pages: number;
+  timezone?: string;
+  domains?: string[];
+  includes_deal_commitments?: boolean;
+  errors?: CommitmentSourceError[];
 }

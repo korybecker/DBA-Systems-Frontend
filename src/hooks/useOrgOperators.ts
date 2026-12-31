@@ -16,10 +16,10 @@ export interface UseOrgOperatorsResult {
   operatorsError: string | null;
 }
 
-export function useOrgOperators(): UseOrgOperatorsResult {
+export function useOrgOperators(options?: { refreshSignal?: number }): UseOrgOperatorsResult {
   const { data, isLoading, error } = useApiData<OrgOperator[]>(
     () => apiGetOrgOperators(),
-    [],
+    [options?.refreshSignal ?? 0],
   );
   return {
     operators: data ?? [],

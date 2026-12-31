@@ -7,7 +7,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 
 const apiMocks = vi.hoisted(() => {
   class APIError extends Error {
@@ -67,6 +67,15 @@ vi.mock('../../api/client', () => apiMocks);
 import { DealWorkflowPanel } from './DealWorkflowPanel';
 import { DealHandoffInbox } from './DealHandoffInbox';
 import { authState } from '../../lib/auth';
+import {
+  markWorkspaceContextLoading,
+  nextWorkspaceContextRequestId,
+  resetWorkspaceContext,
+  setWorkspaceContextData,
+  workspaceContextScopeKey,
+  workspaceContextState,
+} from '../../lib/workspaceContext';
+import type { WorkspaceContextResponse } from '../../api/client';
 
 const READINESS_BLOCKED = {
   deal_id: 'deal-1',
@@ -285,6 +294,33 @@ describe('DealWorkflowPanel (Phase 5D.2)', () => {
     const { container } = render(<DealWorkflowPanel dealId="deal-1" />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
+  it('renders linked handoff identity and hides marketing when unauthorized', async () => {
+    apiMocks.apiGetDealReadiness.mockResolvedValue(READINESS_READY);
+    apiMocks.apiGetDealWorkflow.mockResolvedValue({
+      ...WORKFLOW,
+      pending_handoff: PENDING_TO_ME,
+      handoffs: [PENDING_TO_ME],
+    });
+    render(
+      <DealWorkflowPanel
+        dealId="deal-1"
+        canViewMarketing={false}
+        focusHandoffId="handoff-1"
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('deal-focused-handoff')).toBeTruthy());
+    expect(screen.getByTestId('deal-focused-handoff').textContent).toContain('handoff-1');
+    expect(apiMocks.apiGetDealMarketingOverview).not.toHaveBeenCalled();
+  });
+
+  it('makes an unavailable linked handoff explicit', async () => {
+    apiMocks.apiGetDealReadiness.mockResolvedValue(READINESS_READY);
+    apiMocks.apiGetDealWorkflow.mockResolvedValue({ ...WORKFLOW, handoffs: [] });
+    render(<DealWorkflowPanel dealId="deal-1" focusHandoffId="missing-handoff" />);
+    await waitFor(() => expect(screen.getByTestId('deal-focused-handoff')).toBeTruthy());
+    expect(screen.getByTestId('deal-focused-handoff').textContent)
+      .toContain('unavailable or is not part of this deal');
+  });
 });
 
 describe('DealHandoffInbox (Phase 5D.2)', () => {
@@ -325,5 +361,190 @@ describe('DealHandoffInbox (Phase 5D.2)', () => {
     );
     const { container } = render(<DealHandoffInbox />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+});
+
+const WORKSPACE_CONTEXT: WorkspaceContextResponse = {
+  enabled: true,
+  default_route: '/deals',
+  primary_workspace_key: 'personal',
+  workspaces: [],
+  personal_modules: [],
+};
+
+function seedPanelWorkspaceContext() {
+  const scopeKey = workspaceContextScopeKey(authState.value.profile as any, 't', false);
+  const requestId = nextWorkspaceContextRequestId();
+  markWorkspaceContextLoading(scopeKey, requestId, false);
+  setWorkspaceContextData(scopeKey, requestId, WORKSPACE_CONTEXT);
+}
+
+function revalidatePanelWorkspaceContext() {
+  const state = workspaceContextState.value;
+  const previous = state.lastSucceededAt ?? 0;
+  const requestId = nextWorkspaceContextRequestId();
+  markWorkspaceContextLoading(state.scopeKey!, requestId, true);
+  setWorkspaceContextData(state.scopeKey!, requestId, WORKSPACE_CONTEXT);
+  const latest = workspaceContextState.value;
+  if (latest.lastSucceededAt === previous) {
+    workspaceContextState.value = { ...latest, lastSucceededAt: previous + 1 };
+  }
+}
+
+function checklistItem(key: string, status: string, label = key) {
+  return {
+    item_key: key,
+    label,
+    status,
+    notes: null,
+    updated_by_operator_id: null,
+    updated_at: null,
+    is_default: true,
+    actionable: true,
+  };
+}
+
+function readinessWith(
+  checklist: any[],
+  permissions: Record<string, boolean> = { can_record_evidence: true, can_release: false, can_update_readiness: true },
+  dealId = 'deal-1',
+) {
+  return { ...READINESS_BLOCKED, deal_id: dealId, checklist, warnings: [], permissions };
+}
+
+describe('DealWorkflowPanel checklist draft reconciliation (Phase 5E.8)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetWorkspaceContext();
+    localStorage.clear();
+    authState.value = {
+      isAuthenticated: true,
+      token: 't',
+      username: 'rep-a',
+      profile: { id: 'op-rep-a', role: 'employee', username: 'rep-a' } as any,
+    };
+    seedPanelWorkspaceContext();
+    apiMocks.apiGetDealWorkflowEligibleOperators.mockResolvedValue({ items: [] });
+    apiMocks.apiGetInactiveDealResponsibilities.mockResolvedValue({ items: [] });
+    apiMocks.apiGetDealWorkflow.mockResolvedValue(WORKFLOW);
+    apiMocks.apiGetDealMarketingOverview.mockResolvedValue({
+      lead_id: 'lead-1',
+      distribution: null,
+      blast: null,
+      preview: null,
+      permissions: { can_prepare: false, can_approve: false, can_view: false },
+    });
+    apiMocks.apiGetDealAssignmentOverview.mockRejectedValue(new apiMocks.APIError('Phase 5D not enabled', 404));
+    apiMocks.apiGetDealTasks.mockRejectedValue(new apiMocks.APIError('Phase 5D not enabled', 404));
+    apiMocks.apiGetDealClosingReadiness.mockRejectedValue(new apiMocks.APIError('Phase 5D not enabled', 404));
+  });
+
+  it('preserves an authorized dirty checklist draft across a same-record refresh and adopts clean authoritative updates', async () => {
+    const initial = readinessWith([
+      checklistItem('photographs', 'incomplete', 'Photographs / property media'),
+      checklistItem('utilities', 'incomplete', 'Utilities'),
+    ]);
+    const refreshed = readinessWith([
+      checklistItem('photographs', 'complete', 'Photographs / property media'),
+      checklistItem('utilities', 'complete', 'Utilities'),
+    ]);
+    apiMocks.apiGetDealReadiness.mockResolvedValueOnce(initial).mockResolvedValueOnce(refreshed);
+
+    render(<DealWorkflowPanel dealId="deal-1" />);
+    await waitFor(() => expect(screen.getByTestId('readiness-item-photographs')).toBeTruthy());
+
+    const photoRow = () => screen.getByTestId('readiness-item-photographs');
+    const utilitiesRow = () => screen.getByTestId('readiness-item-utilities');
+    const photoSelect = () => photoRow().querySelector('select') as HTMLSelectElement;
+    const utilitiesSelect = () => utilitiesRow().querySelector('select') as HTMLSelectElement;
+
+    fireEvent.change(photoSelect(), { target: { value: 'not_applicable' } });
+    await waitFor(() => expect(within(photoRow()).getByText('Save')).toBeTruthy());
+
+    await act(async () => {
+      revalidatePanelWorkspaceContext();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(apiMocks.apiGetDealReadiness).toHaveBeenCalledTimes(2));
+
+    await waitFor(() => {
+      expect(photoSelect().value).toBe('not_applicable');
+      expect(utilitiesSelect().value).toBe('complete');
+    });
+    expect(within(photoRow()).getByText('Save')).toBeTruthy();
+    expect(within(utilitiesRow()).queryByText('Save')).toBeNull();
+  });
+
+  it('reconciles a successful checklist mutation with the refreshed authoritative status', async () => {
+    const initial = readinessWith([checklistItem('photographs', 'incomplete', 'Photographs / property media')]);
+    const afterSave = readinessWith([checklistItem('photographs', 'not_applicable', 'Photographs / property media')]);
+    apiMocks.apiGetDealReadiness
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(afterSave);
+    apiMocks.apiUpdateDealReadiness.mockResolvedValue(afterSave);
+
+    render(<DealWorkflowPanel dealId="deal-1" />);
+    await waitFor(() => expect(screen.getByTestId('readiness-item-photographs')).toBeTruthy());
+    const row = screen.getByTestId('readiness-item-photographs');
+    const select = row.querySelector('select') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'not_applicable' } });
+    await waitFor(() => expect(within(row).getByText('Save')).toBeTruthy());
+
+    fireEvent.click(within(row).getByText('Save'));
+    await waitFor(() => expect(apiMocks.apiUpdateDealReadiness).toHaveBeenCalledWith(
+      'deal-1',
+      [{ item_key: 'photographs', status: 'not_applicable', notes: null }],
+    ));
+    await waitFor(() => expect(select.value).toBe('not_applicable'));
+    await waitFor(() => expect(within(row).queryByText('Save')).toBeNull());
+  });
+
+  it('clears checklist drafts when update permission is revoked on refresh', async () => {
+    const initial = readinessWith([checklistItem('photographs', 'incomplete', 'Photographs / property media')]);
+    const revoked = readinessWith(
+      [checklistItem('photographs', 'incomplete', 'Photographs / property media')],
+      { can_record_evidence: true, can_release: false, can_update_readiness: false },
+    );
+    apiMocks.apiGetDealReadiness.mockResolvedValueOnce(initial).mockResolvedValueOnce(revoked);
+
+    render(<DealWorkflowPanel dealId="deal-1" />);
+    await waitFor(() => expect(screen.getByTestId('readiness-item-photographs')).toBeTruthy());
+    const row = screen.getByTestId('readiness-item-photographs');
+    fireEvent.change(row.querySelector('select')!, { target: { value: 'complete' } });
+    await waitFor(() => expect(within(row).getByText('Save')).toBeTruthy());
+
+    await act(async () => {
+      revalidatePanelWorkspaceContext();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(apiMocks.apiGetDealReadiness).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const select = row.querySelector('select') as HTMLSelectElement;
+      expect(select.value).toBe('incomplete');
+      expect(select.disabled).toBe(true);
+    });
+    expect(within(row).queryByText('Save')).toBeNull();
+  });
+
+  it('clears checklist drafts when the record context changes', async () => {
+    apiMocks.apiGetDealReadiness.mockImplementation(async (dealId: string) => (
+      dealId === 'deal-2'
+        ? readinessWith([checklistItem('photographs', 'complete', 'Photographs / property media')], undefined, 'deal-2')
+        : readinessWith([checklistItem('photographs', 'incomplete', 'Photographs / property media')], undefined, 'deal-1')
+    ));
+
+    const view = render(<DealWorkflowPanel dealId="deal-1" />);
+    await waitFor(() => expect(screen.getByTestId('readiness-item-photographs')).toBeTruthy());
+    const row = () => screen.getByTestId('readiness-item-photographs');
+    fireEvent.change(row().querySelector('select')!, { target: { value: 'not_applicable' } });
+    await waitFor(() => expect(within(row()).getByText('Save')).toBeTruthy());
+
+    view.rerender(<DealWorkflowPanel dealId="deal-2" />);
+    await waitFor(() => expect(apiMocks.apiGetDealReadiness).toHaveBeenCalledWith('deal-2'));
+    await waitFor(() => {
+      const select = row().querySelector('select') as HTMLSelectElement;
+      expect(select.value).toBe('complete');
+    });
+    expect(within(row()).queryByText('Save')).toBeNull();
   });
 });

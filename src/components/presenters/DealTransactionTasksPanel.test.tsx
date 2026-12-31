@@ -200,6 +200,21 @@ describe('DealTransactionTasksPanel (Phase 5D.5)', () => {
     expect(screen.getByTestId('task-history').textContent).toContain('task-1');
   });
 
+  it('highlights a linked task and makes an unavailable linked task explicit', async () => {
+    apiMocks.apiGetDealTasks.mockResolvedValue(tasksResponse());
+    apiMocks.apiGetDealClosingReadiness.mockResolvedValue(readinessResponse());
+    const { rerender } = render(
+      <DealTransactionTasksPanel dealId="deal-1" focusTaskId="task-1" />,
+    );
+    await waitFor(() => expect(screen.getByTestId('deal-focused-task')).toBeTruthy());
+    expect(screen.getByTestId('deal-focused-task').textContent).toContain('Coordinate closing signing');
+    expect(screen.getByTestId('task-task-1').getAttribute('data-focused')).toBe('true');
+
+    rerender(<DealTransactionTasksPanel dealId="deal-1" focusTaskId="missing-task" />);
+    await waitFor(() => expect(screen.getByTestId('deal-focused-task').textContent)
+      .toContain('unavailable or is not accessible for this deal'));
+  });
+
   it('hides create and exception controls when server permissions are absent', async () => {
     const lockedTask = { ...TASK_PENDING, permissions: { can_update: false, can_complete: false, can_reassign: false, can_correct: false } };
     apiMocks.apiGetDealTasks.mockResolvedValue(tasksResponse({
