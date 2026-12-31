@@ -28,19 +28,27 @@ const EMPTY_SUMMARY: CallbackSummary = {
   open_total: 0,
 };
 
-export function useCallsNavBadge(): CallbackSummary {
+export function useCallsNavBadge(enabled = true): CallbackSummary {
   const [summary, setSummary] = useState<CallbackSummary>(EMPTY_SUMMARY);
 
   const load = useCallback(async () => {
+    if (!enabled) {
+      setSummary(EMPTY_SUMMARY);
+      return;
+    }
     try {
       const next = await apiGetCallbackSummary();
       setSummary({ ...EMPTY_SUMMARY, ...next });
     } catch {
       // Badge is cosmetic; 401 handling lives in the API client.
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) {
+      setSummary(EMPTY_SUMMARY);
+      return;
+    }
     load();
     const interval = window.setInterval(load, CALLBACK_NAV_POLL_MS);
     const onChanged = () => load();
@@ -49,7 +57,7 @@ export function useCallsNavBadge(): CallbackSummary {
       window.clearInterval(interval);
       window.removeEventListener('callbacks-changed', onChanged);
     };
-  }, [load]);
+  }, [load, enabled]);
 
   useWindowFocusSync(load);
 

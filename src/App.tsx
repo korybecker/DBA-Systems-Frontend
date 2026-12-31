@@ -63,6 +63,7 @@ import { TrainingAdmin } from './pages/TrainingAdmin';
 import { TrainingPreviewLesson, TrainingPreviewProgram } from './pages/TrainingPreview';
 import { NotFound } from './pages/NotFound';
 import { Layout } from './components/Layout';
+import { WorkspaceHubRoute } from './components/containers/WorkspaceHubRoute';
 import { loadSmsTemplates } from './hooks/useSmsTemplates';
 import { loadPhase4Config, phase4Config } from './hooks/usePhase4Config';
 
@@ -155,6 +156,12 @@ export function App() {
       <Layout>
         <Switch>
           <Route path="/dashboard"><Dashboard /></Route>
+          {/* Phase 5E departmental workspace hubs. Visibility is resolved from
+              the canonical workspace context; disabled context redirects to
+              the existing dashboard behavior. */}
+          <Route path="/workspaces/:slug">
+            {(params) => <WorkspaceHubRoute slug={params!.slug} />}
+          </Route>
           {/* Logged-in operators have no business on the login page — send
               them to the dashboard instead of the 404 catch-all. */}
           <Route path="/login"><Redirect to="/dashboard" /></Route>

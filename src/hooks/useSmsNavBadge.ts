@@ -13,19 +13,27 @@ import { useWindowFocusSync } from './useWindowFocusSync';
 
 export const SMS_NAV_POLL_MS = 30_000;
 
-export function useSmsNavBadge(): number {
+export function useSmsNavBadge(enabled = true): number {
   const [total, setTotal] = useState(0);
 
   const load = useCallback(async () => {
+    if (!enabled) {
+      setTotal(0);
+      return;
+    }
     try {
       const summary = await apiGetSmsWorkspaceSummary();
       setTotal(summary.counts?.badge ?? 0);
     } catch {
-      // Silent — the badge is cosmetic; a 401 redirects via handleResponse.
+      // Silent - the badge is cosmetic; a 401 redirects via handleResponse.
     }
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
+    if (!enabled) {
+      setTotal(0);
+      return;
+    }
     load();
     const interval = window.setInterval(load, SMS_NAV_POLL_MS);
     const onChanged = () => { void load(); };
@@ -34,7 +42,7 @@ export function useSmsNavBadge(): number {
       window.clearInterval(interval);
       window.removeEventListener('messages-changed', onChanged);
     };
-  }, [load]);
+  }, [load, enabled]);
 
   useWindowFocusSync(load);
 

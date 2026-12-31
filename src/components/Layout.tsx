@@ -17,75 +17,9 @@ import { useCallsNavBadge } from '../hooks/useCallsNavBadge';
 import { PostCallHost } from './common/PostCallHost';
 import { ActiveCallBar } from './ActiveCallBar';
 import { useDropdownMenu } from '../hooks/useDropdownMenu';
-import { usePhase4Config, phase4Config } from '../hooks/usePhase4Config';
-
-type NavItem = { href: string; label: string; isActive: (loc: string) => boolean; show?: () => boolean };
-type NavGroup = { id: string; label: string; items: NavItem[]; show?: () => boolean };
-
-const NAV_GROUPS: NavGroup[] = [
-  {
-    id: 'pipeline',
-    label: 'Pipeline',
-    items: [
-      { href: '/leads', label: 'Leads', isActive: (loc) => loc.startsWith('/leads'), show: () => canAccessProspects.value },
-      { href: '/prospects', label: 'Prospects', isActive: (loc) => loc.startsWith('/prospects'), show: () => canAccessProspects.value },
-      { href: '/buyers', label: 'Buyers', isActive: (loc) => loc.startsWith('/buyers'), show: () => canAccessBuyers.value },
-      { href: '/work', label: 'My Work', isActive: (loc) => loc.startsWith('/work'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
-      { href: '/workload', label: 'Workload', isActive: (loc) => loc.startsWith('/workload'), show: () => isAdmin.value || authState.value.profile?.role === 'manager' },
-      { href: '/agents', label: 'Agents', isActive: (loc) => loc.startsWith('/agents'), show: () => canAccessAgents.value },
-      { href: '/inventory', label: 'Shared Inventory', isActive: (loc) => loc.startsWith('/inventory'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
-    ],
-  },
-  {
-    id: 'execution',
-    label: 'Execution',
-    items: [
-      { href: '/calendar', label: 'Calendar', isActive: (loc) => loc.startsWith('/calendar') },
-      { href: '/calls', label: 'Calls', isActive: (loc) => loc.startsWith('/calls'), show: () => canAccessCalls.value },
-      { href: '/messages', label: 'Messages', isActive: (loc) => loc.startsWith('/messages'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
-      { href: '/deals', label: 'Deals', isActive: (loc) => loc.startsWith('/deals'), show: () => canAccessProspects.value || canAccessBuyers.value },
-      { href: '/documents', label: 'Documents', isActive: (loc) => loc.startsWith('/documents') },
-      { href: '/marketing', label: 'Marketing', isActive: (loc) => loc.startsWith('/marketing'), show: () => isAdmin.value },
-    ],
-  },
-  {
-    id: 'intelligence',
-    label: 'Intelligence',
-    items: [
-      { href: '/dashboard', label: 'Dashboard', isActive: (loc) => loc === '/' || loc === '/dashboard' },
-      { href: '/analytics', label: 'Performance', isActive: (loc) => loc.startsWith('/analytics') || loc.startsWith('/performance') },
-    ],
-  },
-  {
-    id: 'system',
-    label: 'System',
-    items: [
-      { href: '/trash', label: 'Trash', isActive: (loc) => loc.startsWith('/trash'), show: () => canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value },
-      { href: '/admin/team', label: 'Team', isActive: (loc) => loc.startsWith('/admin/team'), show: () => isAdmin.value },
-      { href: '/admin/billing', label: 'Billing', isActive: (loc) => loc.startsWith('/admin/billing'), show: () => isAdmin.value },
-    ],
-  },
-];
-
-function visibleItems(items: NavItem[]): NavItem[] {
-  return items
-    .filter((item) => {
-      if (item.href === '/deals' && !phase4Config.value.enabled) return false;
-      return item.show ? item.show() : true;
-    })
-    .map((item) => item.href === '/analytics'
-      ? { ...item, label: phase4Config.value.enabled ? 'Performance' : 'Analytics' }
-      : item);
-}
-
-function visibleGroups(): NavGroup[] {
-  return NAV_GROUPS.map((group) => ({ ...group, items: visibleItems(group.items) }))
-    .filter((group) => group.items.length > 0 && (group.show ? group.show() : true));
-}
-
-function groupIsActive(group: NavGroup, loc: string): boolean {
-  return group.items.some((item) => item.isActive(loc));
-}
+import { usePhase4Config } from '../hooks/usePhase4Config';
+import { useWorkspaceContext } from '../hooks/useWorkspaceContext';
+import { buildNavigationGroups, type NavItem } from '../lib/workspaceNavigation';
 
 function NavLabel({
   item,
@@ -213,11 +147,15 @@ function TrainingShell({ children }: { children: preact.ComponentChildren }) {
 }
 
 function FullLayout({ children }: { children: preact.ComponentChildren }) {
-  usePhase4Config();
+  const phase4 = usePhase4Config();
+  const workspaceState = useWorkspaceContext();
   const [location] = useLocation();
-  // Unread SMS dot on the Messages nav item (20s poll + focus sync).
-  const smsUnread = useSmsNavBadge();
-  const callsNavSummary = useCallsNavBadge();
+  // Shell-only badges/widgets are scoped to the surfaces the operator can
+  // access so capability-only or domain-less roles do not call hidden module
+  // endpoints (messages/calls/post-call).
+  const anyDomainAccess = canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value;
+  const smsUnread = useSmsNavBadge(anyDomainAccess);
+  const callsNavSummary = useCallsNavBadge(canAccessCalls.value);
   const callsBadge = callsNavSummary.badge ?? 0;
   const mobileMenu = useDropdownMenu();
   const accountMenu = useDropdownMenu();
@@ -240,7 +178,19 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
     return () => document.removeEventListener('click', handleDocumentClick);
   }, []);
 
-  const groups = visibleGroups();
+  const groups = buildNavigationGroups(
+    workspaceState.loaded && workspaceState.data.enabled ? workspaceState.data : null,
+    {
+      phase4Enabled: phase4.enabled,
+      canAccessProspects: canAccessProspects.value,
+      canAccessAgents: canAccessAgents.value,
+      canAccessBuyers: canAccessBuyers.value,
+      canAccessCalls: canAccessCalls.value,
+      isAdmin: isAdmin.value,
+      canViewTeamMetrics: isAdmin.value || authState.value.profile?.role === 'manager',
+    },
+    location,
+  );
 
   const profile = authState.value.profile;
   const displayName = operatorDisplayName.value;
@@ -279,24 +229,45 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
             </button>
             <ul class="menu menu-sm dropdown-content mt-3 z-[1] p-2 shadow bg-base-100 rounded-box w-64">
               {groups.map((group) => (
-                <li key={group.id}>
-                  <details open>
-                    <summary class="font-semibold text-base-content/70">{group.label}</summary>
-                    <ul>
-                      {group.items.map((item) => (
-                        <li key={item.href}>
-                          <Link
-                            href={item.href}
-                            class={item.isActive(location) ? 'active' : ''}
-                            onClick={mobileMenu.close}
-                          >
-                            <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </li>
+                group.display === 'link' ? (
+                  group.items.map((item) => (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        class={item.isActive(location) ? 'active' : ''}
+                        onClick={mobileMenu.close}
+                        data-testid={item.testId ? `mobile-${item.testId}` : undefined}
+                      >
+                        <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
+                      </Link>
+                    </li>
+                  ))
+                ) : (
+                  <li key={group.id}>
+                    <details open>
+                      <summary
+                        class="font-semibold text-base-content/70"
+                        data-testid={group.testId ? `mobile-${group.testId}` : undefined}
+                      >
+                        {group.mobileLabel || group.label}
+                      </summary>
+                      <ul>
+                        {group.items.map((item) => (
+                          <li key={item.href}>
+                            <Link
+                              href={item.href}
+                              class={item.isActive(location) ? 'active' : ''}
+                              onClick={mobileMenu.close}
+                              data-testid={item.testId ? `mobile-${item.testId}` : undefined}
+                            >
+                              <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  </li>
+                )
               ))}
             </ul>
           </div>
@@ -308,30 +279,48 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
         <div class="navbar-center hidden lg:flex">
           <ul class="menu menu-horizontal px-1 gap-1">
             {groups.map((group) => (
-              <li key={group.id}>
-                <details>
-                  <summary class={groupIsActive(group, location) ? 'active bg-base-200 font-semibold' : ''}>
-                    {group.label}
-                  </summary>
-                  <ul class="p-2 bg-base-100 rounded-box shadow-lg border border-base-300 min-w-44">
-                    {group.items.map((item) => (
-                      <li key={item.href}>
-                        <Link 
-                          href={item.href} 
-                          class={item.isActive(location) ? 'active' : ''}
-                          onClick={(e) => {
-                            // Find the parent details element and close it
-                            const details = (e.target as HTMLElement).closest('details');
-                            if (details) details.removeAttribute('open');
-                          }}
-                        >
-                          <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              </li>
+              group.display === 'link' ? (
+                group.items.map((item) => (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      class={item.isActive(location) ? 'active bg-base-200 font-semibold' : ''}
+                      data-testid={item.testId}
+                    >
+                      <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
+                    </Link>
+                  </li>
+                ))
+              ) : (
+                <li key={group.id}>
+                  <details>
+                    <summary
+                      class={group.items.some((item) => item.isActive(location)) ? 'active bg-base-200 font-semibold' : ''}
+                      data-testid={group.testId}
+                    >
+                      {group.label}
+                    </summary>
+                    <ul class="p-2 bg-base-100 rounded-box shadow-lg border border-base-300 min-w-44">
+                      {group.items.map((item) => (
+                        <li key={item.href}>
+                          <Link
+                            href={item.href}
+                            class={item.isActive(location) ? 'active' : ''}
+                            data-testid={item.testId}
+                            onClick={(e) => {
+                              // Find the parent details element and close it
+                              const details = (e.target as HTMLElement).closest('details');
+                              if (details) details.removeAttribute('open');
+                            }}
+                          >
+                            <NavLabel item={item} smsUnread={smsUnread} callsBadge={callsBadge} />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </li>
+              )
             ))}
           </ul>
         </div>
@@ -429,7 +418,7 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
         {children}
       </main>
       <ActiveCallBar />
-      <PostCallHost />
+      {canAccessCalls.value && <PostCallHost />}
     </div>
   );
 }

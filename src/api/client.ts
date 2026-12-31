@@ -6391,6 +6391,40 @@ export async function apiGetPhase4Config(): Promise<{
   return get('/api/analytics/phase4-config');
 }
 
+// Phase 5E workspace/module descriptors. Visibility is resolved by the backend
+// from effective authorization and feature flags; the frontend renders only
+// what this authenticated contract returns and never infers permissions from
+// responsibility presets or navigation visibility.
+
+export interface WorkspaceModuleDescriptor {
+  key: string;
+  label: string;
+  description: string;
+  href: string;
+  workspace: string | null;
+}
+
+export interface WorkspaceDescriptor {
+  key: string;
+  label: string;
+  description: string;
+  href: string;
+  scope: 'personal' | 'team' | 'company';
+  modules: WorkspaceModuleDescriptor[];
+}
+
+export interface WorkspaceContextResponse {
+  enabled: boolean;
+  default_route: string;
+  primary_workspace_key: string | null;
+  workspaces: WorkspaceDescriptor[];
+  personal_modules: WorkspaceModuleDescriptor[];
+}
+
+export async function apiGetWorkspaceContext(options?: { signal?: AbortSignal }): Promise<WorkspaceContextResponse> {
+  return get('/api/workspaces/context', options);
+}
+
 export async function apiGetAnalyticsRegistry(): Promise<{
   categories: { key: string; label: string }[];
   metrics: MetricValue[];

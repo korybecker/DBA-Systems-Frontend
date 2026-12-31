@@ -9,6 +9,7 @@ import { signal, computed } from '@preact/signals';
 import { apiGetMe, apiLogin, APIError } from '../api/client';
 import { clearAnalyticsQueryCache } from './analyticsQueryCache';
 import { performanceScopeKey } from './performanceQueries';
+import { resetWorkspaceContext } from './workspaceContext';
 
 // Constants
 const ACCESS_TOKEN_KEY = 'access_token';
@@ -235,9 +236,10 @@ export const operatorDisplayName = computed(() => {
  */
 export function saveToken(token: string): void {
   localStorage.setItem(ACCESS_TOKEN_KEY, token);
-  // A new authenticated session must never reuse analytics cached for a prior
-  // login, organization, role or effective permission scope.
+  // A new authenticated session must never reuse analytics or workspace
+  // navigation cached for a prior login, organization, role or scope.
   clearAnalyticsQueryCache();
+  resetWorkspaceContext();
   authState.value = {
     ...authState.value,
     token,
@@ -274,6 +276,7 @@ export function getOperatorUsername(): string | null {
 export function removeToken(): void {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   clearAnalyticsQueryCache();
+  resetWorkspaceContext();
   authState.value = {
     isAuthenticated: false,
     token: null,

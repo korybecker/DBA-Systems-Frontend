@@ -12,12 +12,15 @@ import { DashboardPerformancePresenter } from '../presenters/DashboardPerformanc
 import { RecentDocuments } from '../presenters/RecentDocuments';
 import { LiveCallMonitor } from '../presenters/LiveCallMonitor';
 import { LegacyDashboardContainer } from './LegacyDashboardContainer';
+import { OperationalHomeContainer } from './OperationalHomeContainer';
 import { useDashboardSnapshot } from '../../hooks/useDashboardSnapshot';
 import { useRecentDocuments } from '../../hooks/useRecentDocuments';
 import { useLiveCallMonitor } from '../../hooks/useLiveCallMonitor';
 import { usePhase4Config } from '../../hooks/usePhase4Config';
+import { useWorkspaceContext } from '../../hooks/useWorkspaceContext';
 import { useCommitmentSummary } from '../../hooks/useCommitmentSummary';
 import { canViewTeamMetrics } from '../../lib/auth';
+import { LoadingBlock } from '../ui';
 import { useCallback } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import type { CalendarDayItem } from '../../lib/types';
@@ -58,6 +61,23 @@ function Phase4DashboardContainer() {
 
 export function DashboardContainer() {
   const config = usePhase4Config();
+  const workspaceState = useWorkspaceContext();
+
+  // Resolve the canonical workspace context before mounting any dashboard
+  // data hooks: the legacy/Phase 4 dashboard must not fire scorecard or seller
+  // requests for capability-only or agent-only operators while the flag is
+  // still unknown. When Phase 5E is disabled this settles immediately to the
+  // existing dashboard behavior.
+  if (!workspaceState.loaded) {
+    return (
+      <div class="py-8">
+        <LoadingBlock height="h-40" message="Loading workspace..." />
+      </div>
+    );
+  }
+  if (workspaceState.data.enabled) {
+    return <OperationalHomeContainer context={workspaceState.data} />;
+  }
   if (!config.loaded) {
     // Legacy dashboard is safe to render while availability resolves; it does
     // not call Phase 4 endpoints.
