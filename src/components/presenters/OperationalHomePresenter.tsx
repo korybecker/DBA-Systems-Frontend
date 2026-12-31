@@ -333,7 +333,11 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
                     })}
                   </ul>
                 ) : (
-                  <EmptyState>No due-today or overdue commitments.</EmptyState>
+                  <EmptyState>
+                    {partialErrors.length > 0
+                      ? 'No actionable commitments were returned by the sources that loaded.'
+                      : 'No due-today or overdue commitments.'}
+                  </EmptyState>
                 )}
               </CardBody>
             </Card>

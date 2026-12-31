@@ -5,7 +5,7 @@
  * Pending handoffs are shown separately from confirmed appointment commitments.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import {
   apiAcceptHandoff,
@@ -16,6 +16,8 @@ import {
   apiWithdrawHandoff,
 } from '../../api/client';
 import { authState } from '../../lib/auth';
+import { trainingContextActive } from '../../lib/academy';
+import { workspaceContextScopeKey } from '../../lib/workspaceContext';
 import { formatDateTime } from '../../lib/format';
 import type { EligibleHandoffRecipient, OpportunityHandoff } from '../../lib/types';
 import {
@@ -47,8 +49,15 @@ function badgeFor(status: string) {
   return <Badge variant={map[status] || 'neutral'} size="sm">{status}</Badge>;
 }
 
-export function HandoffInbox() {
+export function HandoffInbox({ refreshSignal }: { refreshSignal?: number } = {}) {
   const profile = authState.value.profile;
+  const token = authState.value.token || '';
+  const scopeKey = profile
+    ? workspaceContextScopeKey(profile, token, trainingContextActive.value)
+    : '';
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+  const requestSeqRef = useRef(0);
   const myId = profile?.id || null;
   const isManagerOrAdmin = profile?.role === 'admin' || profile?.role === 'manager';
   const [box, setBox] = useState<Box>('incoming');
@@ -68,6 +77,15 @@ export function HandoffInbox() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
+    const requestScope = scopeRef.current;
+    if (!requestScope) {
+      setItems([]);
+      setTotal(0);
+      setPages(0);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
@@ -77,19 +95,33 @@ export function HandoffInbox() {
         page,
         per_page: 20,
       });
+      if (requestSeqRef.current !== seq || scopeRef.current !== requestScope) return;
       setItems(res.items || []);
       setTotal(res.total);
       setPages(res.pages);
     } catch (err) {
+      if (requestSeqRef.current !== seq || scopeRef.current !== requestScope) return;
       setError(err instanceof Error ? err.message : 'Failed to load handoffs');
     } finally {
-      setIsLoading(false);
+      if (requestSeqRef.current === seq && scopeRef.current === requestScope) {
+        setIsLoading(false);
+      }
     }
-  }, [box, statusFilter, page]);
+  }, [box, statusFilter, page, scopeKey]);
 
   useEffect(() => {
+    setItems([]);
+    setError(null);
     void load();
   }, [load]);
+
+  const lastRefreshSignalRef = useRef(refreshSignal);
+  useEffect(() => {
+    if (refreshSignal === undefined) return;
+    if (lastRefreshSignalRef.current === refreshSignal) return;
+    lastRefreshSignalRef.current = refreshSignal;
+    void load();
+  }, [refreshSignal, load]);
 
   const openModal = async (
     action: 'decline' | 'withdraw' | 'reassign',

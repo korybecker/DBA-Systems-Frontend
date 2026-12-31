@@ -189,4 +189,45 @@ describe('authentication refresh lifecycle', () => {
     await refresh;
     expect(authState.value.profile).toBeNull();
   });
+
+  it('aborts an outstanding profile refresh when the session is invalidated', async () => {
+    saveToken('token-a');
+    const pending = deferred<OperatorProfile>();
+    let capturedSignal: AbortSignal | undefined;
+    apiGetMe.mockImplementationOnce((options?: { signal?: AbortSignal }) => {
+      capturedSignal = options?.signal;
+      return pending.promise;
+    });
+    const refresh = fetchMe();
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    removeToken();
+    expect(capturedSignal?.aborted).toBe(true);
+    pending.resolve(profile('account-a'));
+    await refresh;
+    expect(authState.value.profile).toBeNull();
+  });
+
+  it('aborts an older in-flight refresh when a newer refresh supersedes it', async () => {
+    saveToken('token-a');
+    const older = deferred<OperatorProfile>();
+    const newer = deferred<OperatorProfile>();
+    let olderSignal: AbortSignal | undefined;
+    apiGetMe
+      .mockImplementationOnce((options?: { signal?: AbortSignal }) => {
+        olderSignal = options?.signal;
+        return older.promise;
+      })
+      .mockReturnValueOnce(newer.promise);
+    const first = fetchMe();
+    const second = fetchMe();
+    expect(olderSignal?.aborted).toBe(true);
+    newer.resolve(profile('account-a'));
+    await second;
+    expect(authState.value.profile?.username).toBe('account-a');
+    older.resolve(profile('account-a'));
+    await first;
+    expect(authState.value.profile?.username).toBe('account-a');
+  });
 });

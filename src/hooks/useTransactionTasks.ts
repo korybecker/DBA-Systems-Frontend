@@ -29,6 +29,7 @@ export interface TransactionTasksParams {
   status: string;
   department: string;
   page: number;
+  refreshSignal?: number;
 }
 
 export function useTransactionTasks(params: TransactionTasksParams) {
@@ -113,7 +114,7 @@ export function useTransactionTasks(params: TransactionTasksParams) {
         }
       });
     return () => controller.abort();
-  }, [authenticated, profile, scopeKey, params.status, params.department, params.page, reloadToken]);
+  }, [authenticated, profile, scopeKey, params.status, params.department, params.page, params.refreshSignal, reloadToken]);
 
   return {
     tasks,

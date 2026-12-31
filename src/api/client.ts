@@ -284,7 +284,7 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
       err instanceof TypeError &&
       /AbortSignal|Expected signal/i.test(err.message)
     ) {
-      response = await apiFetch(url, { headers });
+      response = await apiFetch(url, { headers: authHeaders() });
     } else {
       throw err;
     }
@@ -312,7 +312,7 @@ async function getNoStore<T>(
       err instanceof TypeError &&
       /AbortSignal|Expected signal/i.test(err.message)
     ) {
-      response = await apiFetch(url, { headers, cache: 'no-store' });
+      response = await apiFetch(url, { headers: authHeaders(), cache: 'no-store' });
     } else {
       throw err;
     }

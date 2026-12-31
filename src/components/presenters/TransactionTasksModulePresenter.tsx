@@ -38,6 +38,7 @@ export const TASK_STATUS_OPTIONS = [
 
 export const TASK_DEPARTMENT_OPTIONS = [
   { value: '', label: 'All departments' },
+  { value: 'acquisitions', label: 'Acquisitions' },
   { value: 'dispositions', label: 'Dispositions' },
   { value: 'transaction_coordination', label: 'Transaction Coordination' },
 ];

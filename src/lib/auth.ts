@@ -239,10 +239,13 @@ export const operatorDisplayName = computed(() => {
 // request sequence so overlapping refreshes can never apply out of order.
 let sessionGeneration = 0;
 let profileRequestSeq = 0;
+let activeProfileController: AbortController | null = null;
 
 function invalidateSessionRequests(): void {
   sessionGeneration += 1;
   profileRequestSeq += 1;
+  activeProfileController?.abort();
+  activeProfileController = null;
 }
 
 /**
@@ -318,13 +321,19 @@ export async function fetchMe(): Promise<OperatorProfile | null> {
   const generation = sessionGeneration;
   const trainingContext = trainingContextActive.value;
   const requestSeq = ++profileRequestSeq;
+  // A newer refresh supersedes any in-flight one; abort it so it cannot
+  // resolve after logout/login or training-context transitions.
+  activeProfileController?.abort();
+  const controller = new AbortController();
+  activeProfileController = controller;
   const isCurrent = () =>
     generation === sessionGeneration
     && getToken() === token
     && requestSeq === profileRequestSeq
-    && trainingContextActive.value === trainingContext;
+    && trainingContextActive.value === trainingContext
+    && !controller.signal.aborted;
   try {
-    const profile = await apiGetMe();
+    const profile = await apiGetMe({ signal: controller.signal });
     if (!isCurrent()) return null;
     const previousProfile = authState.value.profile;
     if (
@@ -346,6 +355,10 @@ export async function fetchMe(): Promise<OperatorProfile | null> {
       console.error('Failed to load operator profile:', err);
     }
     return null;
+  } finally {
+    if (activeProfileController === controller) {
+      activeProfileController = null;
+    }
   }
 }
 

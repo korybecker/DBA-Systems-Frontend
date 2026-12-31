@@ -44,6 +44,8 @@ export const COMMITMENT_TYPE_OPTIONS = [
   { value: 'appointment', label: 'Appointments' },
   { value: 'sms_commitment', label: 'SMS commitments' },
   { value: 'sms_response', label: 'SMS responses' },
+  { value: 'relationship_check_in', label: 'Relationship check-ins' },
+  { value: 'parked_review', label: 'Parked reviews' },
   { value: 'handoff', label: 'Opportunity handoffs' },
   { value: 'deal_handoff', label: 'Deal handoffs' },
   { value: 'transaction_task', label: 'Transaction tasks' },
@@ -153,7 +155,11 @@ export function CommitmentsModulePresenter(props: CommitmentsModulePresenterProp
         {isLoading && items.length === 0 ? (
           <LoadingBlock message="Loading commitments..." />
         ) : error ? null : items.length === 0 ? (
-          <EmptyState>No commitments match this view.</EmptyState>
+          <EmptyState>
+            {partialErrors.length > 0
+              ? 'No commitments were returned by the sources that loaded.'
+              : 'No commitments match this view.'}
+          </EmptyState>
         ) : (
           <>
             <ul class="space-y-2">

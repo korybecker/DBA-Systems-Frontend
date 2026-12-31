@@ -32,7 +32,13 @@ function initialPage(search: string): number {
   return Number.isFinite(value) && value >= 1 ? Math.floor(value) : 1;
 }
 
-export function TransactionTasksModule({ search }: { search: string }) {
+export function TransactionTasksModule({
+  search,
+  refreshSignal,
+}: {
+  search: string;
+  refreshSignal?: number;
+}) {
   const initial = useMemo(() => ({
     status: initialStatus(search),
     department: initialDepartment(search),
@@ -41,7 +47,13 @@ export function TransactionTasksModule({ search }: { search: string }) {
   const [status, setStatus] = useState(initial.status);
   const [department, setDepartment] = useState(initial.department);
   const [page, setPage] = useState(initial.page);
-  const tasks = useTransactionTasks({ status, department, page });
+  const tasks = useTransactionTasks({ status, department, page, refreshSignal });
+
+  useEffect(() => {
+    setStatus(initialStatus(search));
+    setDepartment(initialDepartment(search));
+    setPage(initialPage(search));
+  }, [search]);
 
   useEffect(() => {
     const params = new URLSearchParams();

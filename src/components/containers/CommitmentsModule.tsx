@@ -32,7 +32,13 @@ function initialPage(search: string): number {
   return Number.isFinite(value) && value >= 1 ? Math.floor(value) : 1;
 }
 
-export function CommitmentsModule({ search }: { search: string }) {
+export function CommitmentsModule({
+  search,
+  refreshSignal,
+}: {
+  search: string;
+  refreshSignal?: number;
+}) {
   const initial = useMemo(() => ({
     status: initialStatus(search),
     type: initialType(search),
@@ -41,7 +47,17 @@ export function CommitmentsModule({ search }: { search: string }) {
   const [status, setStatus] = useState(initial.status);
   const [type, setType] = useState(initial.type);
   const [page, setPage] = useState(initial.page);
-  const commitments = usePersonalCommitments({ status, type, page });
+  const commitments = usePersonalCommitments({ status, type, page, refreshSignal });
+
+  // External URL navigation within the same module (e.g. a deep link or
+  // browser history entry for commitments with different filters) updates the
+  // local filter state. Local filter changes use replaceState and do not alter
+  // the wouter search prop, so this never overwrites in-progress filters.
+  useEffect(() => {
+    setStatus(initialStatus(search));
+    setType(initialType(search));
+    setPage(initialPage(search));
+  }, [search]);
 
   useEffect(() => {
     const params = new URLSearchParams();

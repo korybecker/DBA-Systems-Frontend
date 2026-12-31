@@ -31,6 +31,7 @@ export interface PersonalCommitmentsParams {
   type: string;
   page: number;
   perPage?: number;
+  refreshSignal?: number;
 }
 
 export function usePersonalCommitments(params: PersonalCommitmentsParams) {
@@ -119,7 +120,7 @@ export function usePersonalCommitments(params: PersonalCommitmentsParams) {
         }
       });
     return () => controller.abort();
-  }, [authenticated, profile, scopeKey, params.status, params.type, params.page, params.perPage, reloadToken]);
+  }, [authenticated, profile, scopeKey, params.status, params.type, params.page, params.perPage, params.refreshSignal, reloadToken]);
 
   return {
     items,

@@ -28,14 +28,20 @@ const BOXES: Array<{ id: DealHandoffBox; label: string }> = [
 export function DealHandoffInbox({
   initialBox,
   initialDepartment,
+  refreshSignal,
 }: {
   initialBox?: DealHandoffBox;
   initialDepartment?: DealDepartment | '';
+  refreshSignal?: number;
 } = {}) {
   const profile = authState.value.profile;
   const myId = profile?.id || null;
   const canManage = profile?.role === 'admin' || profile?.role === 'manager';
-  const inbox = useDealHandoffInbox(undefined, { initialBox, initialDepartment });
+  const inbox = useDealHandoffInbox(undefined, {
+    initialBox,
+    initialDepartment,
+    refreshSignal,
+  });
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [targets, setTargets] = useState<Record<string, string>>({});
 
@@ -165,7 +171,14 @@ export function DealHandoffInbox({
             </div>
           </Alert>
         )}
-        {inbox.error && <Alert variant="error">{inbox.error}</Alert>}
+        {inbox.error && (
+          <div class="space-y-2" data-testid="deal-handoff-inbox-error">
+            <Alert variant="error">{inbox.error}</Alert>
+            <Button size="xs" variant="ghost" outline onClick={() => void inbox.refresh()} data-testid="deal-handoff-inbox-retry">
+              Retry
+            </Button>
+          </div>
+        )}
         {inbox.isLoading ? (
           <LoadingBlock message="Loading departmental handoffs..." />
         ) : inbox.items.length === 0 ? (

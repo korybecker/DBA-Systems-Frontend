@@ -5,7 +5,7 @@
  * Filters are applied server-side and encoded into Power Dialer queue scope.
  */
 
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import {
   apiClearWorkCallAgain,
@@ -140,9 +140,11 @@ function isUntouchedItem(item: WorkItem): boolean {
 export function WorkContainer({
   moduleMode = false,
   fixedDomain,
+  refreshSignal,
 }: {
   moduleMode?: boolean;
   fixedDomain?: InventoryDomain;
+  refreshSignal?: number;
 } = {}) {
   const [, navigate] = useLocation();
   const { isLoading, error: configError, workQueuesEnabled, phase3, refetch: refetchConfig } = usePhase3Config();
@@ -262,24 +264,33 @@ export function WorkContainer({
       .catch(() => setReps([]));
   }, [isManager, workQueuesEnabled]);
 
+  const summaryReqRef = useRef(0);
+  const listReqRef = useRef(0);
+
   async function loadSummary() {
     if (!workQueuesEnabled) return;
+    const seq = ++summaryReqRef.current;
     setSummaryLoading(true);
     setSummaryError(null);
     try {
       const next = await apiGetWorkSummary(domain);
+      if (summaryReqRef.current !== seq) return;
       setSummary(next);
       const keys = queueGroups(domain).flatMap((g) => g.queues.map((q) => q.key));
       if (!keys.includes(queue)) setQueue(keys[0]);
     } catch (err) {
+      if (summaryReqRef.current !== seq) return;
       setSummaryError((err as Error).message || 'Could not load queue counts.');
     } finally {
-      setSummaryLoading(false);
+      if (summaryReqRef.current === seq) {
+        setSummaryLoading(false);
+      }
     }
   }
 
   async function loadList() {
     if (!workQueuesEnabled) return;
+    const seq = ++listReqRef.current;
     setListLoading(true);
     setListError(null);
     try {
@@ -289,12 +300,16 @@ export function WorkContainer({
         status: status || undefined, outcome: outcome || undefined, sort: sort || undefined,
         direction: sort ? direction : undefined,
       });
+      if (listReqRef.current !== seq) return;
       setList(res);
     } catch (err) {
+      if (listReqRef.current !== seq) return;
       setListError((err as Error).message || 'Could not load this queue.');
       setList(null);
     } finally {
-      setListLoading(false);
+      if (listReqRef.current === seq) {
+        setListLoading(false);
+      }
     }
   }
 
@@ -307,6 +322,15 @@ export function WorkContainer({
     void loadList();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain, queue, page, search, market, campaignId, source, method, status, outcome, sort, direction, workQueuesEnabled]);
+
+  const lastRefreshSignalRef = useRef(refreshSignal);
+  useEffect(() => {
+    if (refreshSignal === undefined) return;
+    if (lastRefreshSignalRef.current === refreshSignal) return;
+    lastRefreshSignalRef.current = refreshSignal;
+    void refreshAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshSignal]);
 
   async function refreshAll() {
     await loadSummary();

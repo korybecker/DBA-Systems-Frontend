@@ -11,6 +11,9 @@ import { useEffect, useMemo } from 'preact/hooks';
 import { useLocation, useSearch } from 'wouter-preact';
 import type { WorkspaceContextResponse } from '../../api/client';
 import { useWorkspaceContext } from '../../hooks/useWorkspaceContext';
+import { authState, fetchMe } from '../../lib/auth';
+import { trainingContextActive } from '../../lib/academy';
+import { workspaceContextScopeKey } from '../../lib/workspaceContext';
 import {
   myWorkModuleHref,
   resolveMyWorkModules,
@@ -62,6 +65,10 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
   const selection = useMemo(() => resolveMyWorkSelection(search, modules), [search, modules]);
   const active = selection.module;
   const signature = useMemo(() => accessSignature(context), [context]);
+  // Bounded workspace revalidation advances lastSucceededAt; passing it as a
+  // refresh signal lets the mounted module re-fetch live responsibility changes
+  // (new tasks/handoffs, revoked assignments) without a reload or extra state.
+  const refreshSignal = workspaceState.lastSucceededAt ?? undefined;
 
   useEffect(() => {
     if (!active) return;
@@ -73,7 +80,20 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
         window.history.replaceState(null, '', nextUrl);
       }
     }
-  }, [active, selection.explicit]);
+  }, [active, selection.explicit, search]);
+
+  const handleRefreshAccess = async () => {
+    const beforeKey = workspaceState.scopeKey;
+    await fetchMe();
+    const after = authState.value;
+    const afterKey = after.profile && after.token
+      ? workspaceContextScopeKey(after.profile, after.token, trainingContextActive.value)
+      : null;
+    // A profile scope change triggers the hook's scope effect automatically;
+    // revalidating the stale scope here would fire a redundant old-scope load.
+    if (afterKey !== beforeKey) return;
+    await workspaceState.revalidate({ force: true });
+  };
 
   if (!active) return null;
 
@@ -83,25 +103,27 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
   const renderModule = (module: MyWorkModule) => {
     switch (module.kind) {
       case 'commitments':
-        return <CommitmentsModule search={search} />;
+        return <CommitmentsModule search={search} refreshSignal={refreshSignal} />;
       case 'work_queue':
         return (
           <WorkContainer
             moduleMode
             fixedDomain={module.domain}
+            refreshSignal={refreshSignal}
           />
         );
       case 'acquisition_handoffs':
-        return <HandoffInbox />;
+        return <HandoffInbox refreshSignal={refreshSignal} />;
       case 'deal_handoffs':
         return (
           <DealHandoffInbox
             initialDepartment={dealParams.department}
             initialBox={dealParams.box}
+            refreshSignal={refreshSignal}
           />
         );
       case 'transaction_tasks':
-        return <TransactionTasksModule search={search} />;
+        return <TransactionTasksModule search={search} refreshSignal={refreshSignal} />;
       default:
         return null;
     }
@@ -116,7 +138,7 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => { void workspaceState.revalidate({ force: true }); }}
+            onClick={() => { void handleRefreshAccess(); }}
             loading={workspaceState.loading}
             data-testid="my-work-refresh"
           >

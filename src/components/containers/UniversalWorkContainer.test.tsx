@@ -75,12 +75,22 @@ vi.mock('wouter-preact', () => ({
   useLocation: () => ['/work', navigateMock],
 }));
 
-const { revalidateMock } = vi.hoisted(() => ({
-  revalidateMock: vi.fn().mockResolvedValue(undefined),
+const { workspaceStateMock } = vi.hoisted(() => ({
+  workspaceStateMock: {
+    revalidate: vi.fn().mockResolvedValue(undefined),
+    loading: false,
+    scopeKey: 'scope-a',
+    lastSucceededAt: null as number | null,
+  },
 }));
 
 vi.mock('../../hooks/useWorkspaceContext', () => ({
-  useWorkspaceContext: () => ({ revalidate: revalidateMock, loading: false }),
+  useWorkspaceContext: () => ({
+    revalidate: workspaceStateMock.revalidate,
+    loading: workspaceStateMock.loading,
+    scopeKey: workspaceStateMock.scopeKey,
+    lastSucceededAt: workspaceStateMock.lastSucceededAt,
+  }),
 }));
 
 import { authState } from '../../lib/auth';
@@ -129,6 +139,8 @@ describe('UniversalWorkContainer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.search = '';
+    workspaceStateMock.lastSucceededAt = null;
+    workspaceStateMock.scopeKey = 'scope-a';
     setUser();
     apiGetCommitments.mockResolvedValue({
       items: [],
@@ -188,6 +200,35 @@ describe('UniversalWorkContainer', () => {
     );
     expect(screen.getByTestId('deal-handoff-inbox')).toBeInTheDocument();
     expect(screen.queryByTestId('my-work-commitments')).toBeNull();
+  });
+
+  it('applies external same-module URL filter changes (deep links/history)', async () => {
+    state.search = '?view=commitments';
+    const { rerender } = render(<UniversalWorkContainer context={CONTEXT} />);
+    await waitFor(() => expect(apiGetCommitments).toHaveBeenCalledTimes(1));
+    expect(apiGetCommitments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'open', type: undefined, page: 1 }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+
+    state.search = '?view=commitments&status=overdue&page=2';
+    rerender(<UniversalWorkContainer context={CONTEXT} />);
+    await waitFor(() => expect(apiGetCommitments).toHaveBeenCalledTimes(2));
+    expect(apiGetCommitments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'overdue', type: undefined, page: 2 }),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('refreshes the selected module after workspace revalidation completes', async () => {
+    state.search = '?view=commitments';
+    workspaceStateMock.lastSucceededAt = 1000;
+    const { rerender } = render(<UniversalWorkContainer context={CONTEXT} />);
+    await waitFor(() => expect(apiGetCommitments).toHaveBeenCalledTimes(1));
+
+    workspaceStateMock.lastSucceededAt = 2000;
+    rerender(<UniversalWorkContainer context={CONTEXT} />);
+    await waitFor(() => expect(apiGetCommitments).toHaveBeenCalledTimes(2));
   });
 
   it('removes a module after a live permission change and falls back safely', async () => {
