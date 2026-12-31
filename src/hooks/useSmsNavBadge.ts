@@ -7,7 +7,7 @@
  * workspace summary endpoint with focus sync + immediate custom-event refresh.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { apiGetSmsWorkspaceSummary } from '../api/client';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
@@ -15,14 +15,19 @@ export const SMS_NAV_POLL_MS = 30_000;
 
 export function useSmsNavBadge(enabled = true): number {
   const [total, setTotal] = useState(0);
+  const enabledRef = useRef(enabled);
+  const requestSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    enabledRef.current = enabled;
+    const seq = ++requestSeqRef.current;
     if (!enabled) {
       setTotal(0);
       return;
     }
     try {
       const summary = await apiGetSmsWorkspaceSummary();
+      if (!enabledRef.current || requestSeqRef.current !== seq) return;
       setTotal(summary.counts?.badge ?? 0);
     } catch {
       // Silent - the badge is cosmetic; a 401 redirects via handleResponse.
@@ -30,6 +35,8 @@ export function useSmsNavBadge(enabled = true): number {
   }, [enabled]);
 
   useEffect(() => {
+    enabledRef.current = enabled;
+    requestSeqRef.current += 1;
     if (!enabled) {
       setTotal(0);
       return;
@@ -41,6 +48,7 @@ export function useSmsNavBadge(enabled = true): number {
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('messages-changed', onChanged);
+      requestSeqRef.current += 1;
     };
   }, [load, enabled]);
 

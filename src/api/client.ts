@@ -272,11 +272,30 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
 }
 
 /** GET that parses a JSON response, with no-store cache semantics. */
-async function getNoStore<T>(path: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
-    headers: authHeaders(),
-    cache: 'no-store',
-  });
+async function getNoStore<T>(
+  path: string,
+  options?: { signal?: AbortSignal },
+): Promise<T> {
+  const url = `${BASE_URL}${path}`;
+  const headers = authHeaders();
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers,
+      cache: 'no-store',
+      signal: options?.signal,
+    });
+  } catch (err) {
+    if (
+      options?.signal &&
+      err instanceof TypeError &&
+      /AbortSignal|Expected signal/i.test(err.message)
+    ) {
+      response = await fetch(url, { headers, cache: 'no-store' });
+    } else {
+      throw err;
+    }
+  }
   return handleResponse<T>(response);
 }
 
@@ -522,8 +541,10 @@ export async function apiGetLeadsFiltered(params: {
   /** Phase 5C opportunity responsibility filter: mine | unassigned | operator id. */
   opportunity_owner?: string;
   acquisition_method?: string;
-}): Promise<LeadListResponse> {
-  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`);
+  /** Phase 5E.3 Operational Home personal seller projection (canonical owner). */
+  personal_seller?: boolean;
+}, options?: { signal?: AbortSignal }): Promise<LeadListResponse> {
+  return getNoStore<LeadListResponse>(`/api/leads${toQuery(params)}`, options);
 }
 
 /**

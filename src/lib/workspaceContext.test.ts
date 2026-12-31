@@ -89,5 +89,6 @@ describe('workspace context helpers', () => {
     expect(workspaceContextScopeKey({ ...profile, can_view_deal_financials: true }, 'token-a')).not.toBe(base);
     expect(workspaceContextScopeKey({ ...profile, organization_id: 'org-2' }, 'token-a')).not.toBe(base);
     expect(workspaceContextScopeKey(profile, 'token-b')).not.toBe(base);
+    expect(workspaceContextScopeKey(profile, 'token-a', true)).not.toBe(base);
   });
 });

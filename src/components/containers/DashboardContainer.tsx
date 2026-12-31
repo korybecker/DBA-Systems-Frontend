@@ -13,6 +13,7 @@ import { RecentDocuments } from '../presenters/RecentDocuments';
 import { LiveCallMonitor } from '../presenters/LiveCallMonitor';
 import { LegacyDashboardContainer } from './LegacyDashboardContainer';
 import { OperationalHomeContainer } from './OperationalHomeContainer';
+import { WorkspaceContextErrorState } from '../presenters/WorkspaceContextErrorState';
 import { useDashboardSnapshot } from '../../hooks/useDashboardSnapshot';
 import { useRecentDocuments } from '../../hooks/useRecentDocuments';
 import { useLiveCallMonitor } from '../../hooks/useLiveCallMonitor';
@@ -66,8 +67,20 @@ export function DashboardContainer() {
   // Resolve the canonical workspace context before mounting any dashboard
   // data hooks: the legacy/Phase 4 dashboard must not fire scorecard or seller
   // requests for capability-only or agent-only operators while the flag is
-  // still unknown. When Phase 5E is disabled this settles immediately to the
-  // existing dashboard behavior.
+  // still unknown. A failed context request is a recoverable error state, not
+  // an authoritative disabled response; only a genuine disabled feature (or an
+  // isolated training shell) falls back to the legacy dashboard.
+  if (workspaceState.status === 'error' && !workspaceState.hasData) {
+    return (
+      <div class="py-6">
+        <WorkspaceContextErrorState
+          error={workspaceState.error}
+          onRetry={() => { void workspaceState.retry(); }}
+          retrying={workspaceState.loading}
+        />
+      </div>
+    );
+  }
   if (!workspaceState.loaded) {
     return (
       <div class="py-8">
@@ -75,7 +88,7 @@ export function DashboardContainer() {
       </div>
     );
   }
-  if (workspaceState.data.enabled) {
+  if (workspaceState.hasData && workspaceState.data.enabled) {
     return <OperationalHomeContainer context={workspaceState.data} />;
   }
   if (!config.loaded) {

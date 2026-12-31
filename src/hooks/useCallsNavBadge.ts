@@ -9,7 +9,7 @@
  * an independent surface.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { apiGetCallbackSummary } from '../api/client';
 import type { CallbackSummary } from '../lib/calls';
 import { useWindowFocusSync } from './useWindowFocusSync';
@@ -30,14 +30,19 @@ const EMPTY_SUMMARY: CallbackSummary = {
 
 export function useCallsNavBadge(enabled = true): CallbackSummary {
   const [summary, setSummary] = useState<CallbackSummary>(EMPTY_SUMMARY);
+  const enabledRef = useRef(enabled);
+  const requestSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    enabledRef.current = enabled;
+    const seq = ++requestSeqRef.current;
     if (!enabled) {
       setSummary(EMPTY_SUMMARY);
       return;
     }
     try {
       const next = await apiGetCallbackSummary();
+      if (!enabledRef.current || requestSeqRef.current !== seq) return;
       setSummary({ ...EMPTY_SUMMARY, ...next });
     } catch {
       // Badge is cosmetic; 401 handling lives in the API client.
@@ -45,6 +50,8 @@ export function useCallsNavBadge(enabled = true): CallbackSummary {
   }, [enabled]);
 
   useEffect(() => {
+    enabledRef.current = enabled;
+    requestSeqRef.current += 1;
     if (!enabled) {
       setSummary(EMPTY_SUMMARY);
       return;
@@ -56,6 +63,7 @@ export function useCallsNavBadge(enabled = true): CallbackSummary {
     return () => {
       window.clearInterval(interval);
       window.removeEventListener('callbacks-changed', onChanged);
+      requestSeqRef.current += 1;
     };
   }, [load, enabled]);
 

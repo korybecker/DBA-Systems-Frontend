@@ -11,7 +11,7 @@ import { useEffect } from 'preact/hooks';
 import { authState, logout, isAdmin, isDemo, canAccessProspects, canAccessAgents, canAccessBuyers, canAccessCalls, operatorDisplayName } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
 import { NotificationBell } from './common/NotificationBell';
-import { Badge, ThemeMenuList } from './ui';
+import { Badge, Button, ThemeMenuList } from './ui';
 import { useSmsNavBadge } from '../hooks/useSmsNavBadge';
 import { useCallsNavBadge } from '../hooks/useCallsNavBadge';
 import { PostCallHost } from './common/PostCallHost';
@@ -148,7 +148,7 @@ function TrainingShell({ children }: { children: preact.ComponentChildren }) {
 
 function FullLayout({ children }: { children: preact.ComponentChildren }) {
   const phase4 = usePhase4Config();
-  const workspaceState = useWorkspaceContext();
+  const workspaceState = useWorkspaceContext({ revalidate: true });
   const [location] = useLocation();
   // Shell-only badges/widgets are scoped to the surfaces the operator can
   // access so capability-only or domain-less roles do not call hidden module
@@ -179,7 +179,7 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
   }, []);
 
   const groups = buildNavigationGroups(
-    workspaceState.loaded && workspaceState.data.enabled ? workspaceState.data : null,
+    workspaceState.hasData && workspaceState.data.enabled ? workspaceState.data : null,
     {
       phase4Enabled: phase4.enabled,
       canAccessProspects: canAccessProspects.value,
@@ -402,6 +402,32 @@ function FullLayout({ children }: { children: preact.ComponentChildren }) {
           data-testid="training-mode-banner"
         >
           Training Mode — isolated practice environment. Actions only affect your dummy training data.
+        </div>
+      )}
+
+      {/* Recoverable workspace-context failure/revalidation warning. An initial
+          failure also renders a full error state on dashboard/workspace routes;
+          this banner keeps retry available from any authenticated page. */}
+      {workspaceState.error && !workspaceState.isolated && (
+        <div
+          class="bg-error/10 border-b border-error/30 px-4 py-2 text-sm"
+          role="alert"
+          data-testid="workspace-context-error-banner"
+        >
+          <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <span>
+              Workspace navigation could not be refreshed: {workspaceState.error}
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => { void workspaceState.retry(); }}
+              disabled={workspaceState.loading}
+              data-testid="workspace-context-banner-retry"
+            >
+              {workspaceState.loading ? 'Retrying...' : 'Retry'}
+            </Button>
+          </div>
         </div>
       )}
 

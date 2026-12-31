@@ -1,8 +1,9 @@
 /**
  * frontend/src/components/containers/OperationalHomeContainer.tsx
  *
- * Wires the Phase 5E operational Home hook to its presenter. Used by
- * DashboardContainer when the canonical workspace context is enabled.
+ * Wires the Phase 5E.3 operational Home hook to its presenter. Home Refresh
+ * revalidates the canonical workspace context as well as the authorized daily
+ * card data so live capability/responsibility/task-only changes are picked up.
  */
 
 import { useCallback } from 'preact/hooks';
@@ -11,11 +12,18 @@ import type { WorkspaceContextResponse } from '../../api/client';
 import { operatorDisplayName } from '../../lib/auth';
 import type { CalendarDayItem } from '../../lib/types';
 import { useOperationalHome } from '../../hooks/useOperationalHome';
+import { useWorkspaceContext } from '../../hooks/useWorkspaceContext';
 import { OperationalHomePresenter } from '../presenters/OperationalHomePresenter';
 
 export function OperationalHomeContainer({ context }: { context: WorkspaceContextResponse }) {
   const [, navigate] = useLocation();
   const home = useOperationalHome(context);
+  const workspaceState = useWorkspaceContext();
+
+  const handleRefresh = useCallback(() => {
+    void workspaceState.revalidate({ force: true });
+    home.refresh();
+  }, [workspaceState, home]);
 
   const handleViewDetails = useCallback((event: CalendarDayItem) => {
     if (event.buyer_id != null) {
@@ -32,15 +40,14 @@ export function OperationalHomeContainer({ context }: { context: WorkspaceContex
       context={context}
       displayName={operatorDisplayName.value}
       todaysFollowUps={home.todaysFollowUps}
+      calendarCommitments={home.calendarCommitments}
+      commitmentsError={home.commitmentsError}
       calendarLoading={home.calendarLoading}
       calendarError={home.calendarError}
-      commitmentSummary={home.commitmentSummary}
-      commitmentLoading={home.commitmentLoading}
-      commitmentError={home.commitmentError}
       recentLeads={home.recentLeads}
       leadsLoading={home.leadsLoading}
       leadsError={home.leadsError}
-      onRefresh={home.refresh}
+      onRefresh={handleRefresh}
       onViewDetails={handleViewDetails}
     />
   );

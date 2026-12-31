@@ -5,7 +5,13 @@
  * GET /api/workspaces/context response is the single source of truth for
  * workspace and module visibility; this module only holds the session-scoped
  * snapshot and the scope key used to invalidate it when identity, role,
- * domain access, capabilities, or training state change.
+ * domain access, capabilities, training state, or the active isolated training
+ * context change.
+ *
+ * An authoritative disabled response (feature flag off, mandatory training
+ * restriction, or isolated training context) is deliberately distinct from a
+ * failed request: failures keep an error state and a retry/revalidation path
+ * instead of silently downgrading into legacy Dashboard data hooks.
  */
 
 import { signal } from '@preact/signals';
@@ -23,23 +29,42 @@ export const EMPTY_WORKSPACE_CONTEXT: WorkspaceContextResponse = {
   personal_modules: [],
 };
 
+export type WorkspaceContextStatus = 'idle' | 'loading' | 'ready' | 'error' | 'isolated';
+
 export interface WorkspaceContextState {
+  status: WorkspaceContextStatus;
   loaded: boolean;
   loading: boolean;
   scopeKey: string | null;
+  requestId: number | null;
   data: WorkspaceContextResponse;
+  hasData: boolean;
   error: string | null;
+  lastAttemptAt: number | null;
+  lastSucceededAt: number | null;
 }
 
 const INITIAL_STATE: WorkspaceContextState = {
+  status: 'idle',
   loaded: false,
   loading: false,
   scopeKey: null,
+  requestId: null,
   data: EMPTY_WORKSPACE_CONTEXT,
+  hasData: false,
   error: null,
+  lastAttemptAt: null,
+  lastSucceededAt: null,
 };
 
 export const workspaceContextState = signal<WorkspaceContextState>({ ...INITIAL_STATE });
+
+let requestSequence = 0;
+
+export function nextWorkspaceContextRequestId(): number {
+  requestSequence += 1;
+  return requestSequence;
+}
 
 export interface WorkspaceScopeProfileLike {
   id?: string;
@@ -74,9 +99,11 @@ export interface WorkspaceScopeProfileLike {
 export function workspaceContextScopeKey(
   profile: WorkspaceScopeProfileLike | null | undefined,
   token: string | null | undefined,
+  trainingContextActive = false,
 ): string {
   return JSON.stringify([
     token ?? '',
+    trainingContextActive ? 'training' : 'production',
     profile?.organization?.id ?? profile?.organization_id ?? '',
     profile?.organization?.is_demo === true || profile?.is_demo === true,
     profile?.id ?? '',
@@ -107,38 +134,116 @@ export function workspaceContextScopeKey(
 }
 
 export function resetWorkspaceContext(): void {
-  workspaceContextState.value = { ...INITIAL_STATE, data: EMPTY_WORKSPACE_CONTEXT };
-}
-
-export function markWorkspaceContextLoading(scopeKey: string): void {
   workspaceContextState.value = {
-    loaded: false,
-    loading: true,
-    scopeKey,
+    ...INITIAL_STATE,
     data: EMPTY_WORKSPACE_CONTEXT,
-    error: null,
   };
 }
 
-export function setWorkspaceContextData(scopeKey: string, data: WorkspaceContextResponse): void {
-  if (workspaceContextState.value.scopeKey !== scopeKey) return;
+export function markWorkspaceContextLoading(
+  scopeKey: string,
+  requestId: number,
+  preserveExisting: boolean,
+): void {
+  const current = workspaceContextState.value;
+  const preserve =
+    preserveExisting &&
+    current.scopeKey === scopeKey &&
+    current.hasData &&
+    current.status === 'ready';
+  workspaceContextState.value = preserve
+    ? {
+        ...current,
+        loading: true,
+        requestId,
+        error: null,
+        lastAttemptAt: Date.now(),
+      }
+    : {
+        status: 'loading',
+        loaded: false,
+        loading: true,
+        scopeKey,
+        requestId,
+        data: EMPTY_WORKSPACE_CONTEXT,
+        hasData: false,
+        error: null,
+        lastAttemptAt: Date.now(),
+        lastSucceededAt: null,
+      };
+}
+
+export function setWorkspaceContextData(
+  scopeKey: string,
+  requestId: number,
+  data: WorkspaceContextResponse,
+): void {
+  const current = workspaceContextState.value;
+  if (current.scopeKey !== scopeKey || current.requestId !== requestId) return;
   workspaceContextState.value = {
+    status: 'ready',
     loaded: true,
     loading: false,
     scopeKey,
+    requestId,
     data,
+    hasData: true,
     error: null,
+    lastAttemptAt: current.lastAttemptAt,
+    lastSucceededAt: Date.now(),
   };
 }
 
-export function setWorkspaceContextError(scopeKey: string, message: string): void {
-  if (workspaceContextState.value.scopeKey !== scopeKey) return;
+export function setWorkspaceContextError(
+  scopeKey: string,
+  requestId: number,
+  message: string,
+): void {
+  const current = workspaceContextState.value;
+  if (current.scopeKey !== scopeKey || current.requestId !== requestId) return;
+  if (current.hasData && current.status === 'ready') {
+    // A background revalidation failed; keep the last authoritative snapshot
+    // usable and surface a recoverable warning/retry rather than discarding it.
+    workspaceContextState.value = {
+      ...current,
+      loading: false,
+      error: message,
+    };
+    return;
+  }
   workspaceContextState.value = {
+    status: 'error',
+    loaded: false,
+    loading: false,
+    scopeKey,
+    requestId,
+    data: EMPTY_WORKSPACE_CONTEXT,
+    hasData: false,
+    error: message,
+    lastAttemptAt: current.lastAttemptAt,
+    lastSucceededAt: null,
+  };
+}
+
+/**
+ * Enter an isolated training-context shell without requesting production
+ * workspace context. The caller's production snapshot is invalidated by the
+ * new request id/scope key so a late production response cannot leak into the
+ * training exercise, and exiting the exercise starts from a fresh production
+ * fetch (no sandbox state can contaminate the production shell).
+ */
+export function setWorkspaceContextIsolated(scopeKey: string): void {
+  workspaceContextState.value = {
+    status: 'isolated',
     loaded: true,
     loading: false,
     scopeKey,
+    requestId: nextWorkspaceContextRequestId(),
     data: EMPTY_WORKSPACE_CONTEXT,
-    error: message,
+    hasData: true,
+    error: null,
+    lastAttemptAt: null,
+    lastSucceededAt: null,
   };
 }
 
