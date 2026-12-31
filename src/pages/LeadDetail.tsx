@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from 'preact/hooks';
+import { useSearch } from 'wouter-preact';
 import { formatPrice, formatDateTime } from '../lib/format';
 import { leadDisplayTitle } from '../lib/leads';
 import { usableAgentEmail } from '../lib/email';
@@ -249,6 +250,11 @@ function EditLeadModal({
 }
 
 export function LeadDetail({ params }: LeadDetailProps) {
+  const search = useSearch();
+  const searchParams = new URLSearchParams(search || '');
+  const focusDealId = searchParams.get('deal');
+  const focusTaskId = searchParams.get('task');
+  const focusHandoffId = searchParams.get('dealHandoff') || searchParams.get('handoff');
   const {
     lead,
     agent,
@@ -501,7 +507,13 @@ export function LeadDetail({ params }: LeadDetailProps) {
         <LeadHandoffCard lead={lead} onLeadChanged={refreshLead} />
 
         {/* Phase 5D: acquisition release/readiness and independent departmental responsibilities. */}
-        <LeadDealWorkflowPanel leadId={lead.id} onChanged={refreshLead} />
+        <LeadDealWorkflowPanel
+          leadId={lead.id}
+          onChanged={refreshLead}
+          focusDealId={focusDealId}
+          focusTaskId={focusTaskId}
+          focusHandoffId={focusHandoffId}
+        />
 
         {/* Operator/AI notes — where acquisitions read the ingested Meta form
             answers (Condition:/Timeline:/Occupancy:) and any duplicate-ad

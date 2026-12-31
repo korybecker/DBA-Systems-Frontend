@@ -37,4 +37,37 @@ describe('commitmentTargetHref', () => {
     expect(commitmentTargetHref({ ...base, action_url: 'https://evil.example/x' }, { prospects: true, agents: true, buyers: true })).toBeNull();
     expect(commitmentTargetHref({ ...base, action_url: '//evil.example/x' }, { prospects: true, agents: true, buyers: true })).toBeNull();
   });
+
+  it('exposes authorized deal-context task and handoff deep links without directory access', () => {
+    const dealContextOnly = {
+      prospects: false,
+      agents: false,
+      buyers: false,
+      dealContext: true,
+    };
+    expect(commitmentTargetHref(base, dealContextOnly))
+      .toBe('/leads/lead-1?deal=d1&task=t1');
+    expect(commitmentTargetHref(
+      { ...base, action_url: '/leads/lead-1?deal=d1&dealHandoff=h1' },
+      dealContextOnly,
+    )).toBe('/leads/lead-1?deal=d1&dealHandoff=h1');
+    expect(commitmentTargetHref(
+      { ...base, action_url: '/leads/lead-1' },
+      dealContextOnly,
+    )).toBeNull();
+    expect(commitmentTargetHref(
+      { ...base, action_url: '/prospects/lead-1?deal=d1' },
+      dealContextOnly,
+    )).toBeNull();
+    expect(commitmentTargetHref(
+      { ...base, action_url: '/deals?scope=mine&responsibility=transaction_coordination' },
+      dealContextOnly,
+    )).toBe('/deals?scope=mine&responsibility=transaction_coordination');
+    expect(commitmentTargetHref(base, {
+      prospects: false,
+      agents: false,
+      buyers: false,
+      dealContext: false,
+    })).toBeNull();
+  });
 });

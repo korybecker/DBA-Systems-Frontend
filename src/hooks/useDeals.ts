@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { apiListDeals, type DealsListResponse } from '../api/client';
 import { useDealDetail, type DealBuyerOption } from './useDealDetail';
 import { useUrlFilters } from './useUrlFilters';
+import { useWorkspaceRevalidationTick } from './useWorkspaceRevalidation';
 
 export type { DealBuyerOption };
 
@@ -52,6 +53,7 @@ export function useDeals() {
     onChanged: () => loadListRef.current(),
   });
   const scopeKey = detailHook.scopeKey;
+  const { tick: workspaceRevalidationTick } = useWorkspaceRevalidationTick();
   const scopeRef = useRef(scopeKey);
   scopeRef.current = scopeKey;
 
@@ -134,7 +136,7 @@ export function useDeals() {
       return;
     }
     void loadList(page);
-  }, [scopeKey, page, stageFilter, scopeFilter, responsibilityFilter, loadList]);
+  }, [scopeKey, page, stageFilter, scopeFilter, responsibilityFilter, loadList, workspaceRevalidationTick]);
 
   useEffect(() => () => {
     listSeqRef.current += 1;

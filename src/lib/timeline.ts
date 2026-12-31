@@ -191,6 +191,23 @@ export interface CommitmentHrefPermissions {
   prospects: boolean;
   agents: boolean;
   buyers: boolean;
+  dealContext?: boolean;
+}
+
+function isAuthorizedDealContextHref(href: string): boolean {
+  try {
+    const url = new URL(href, 'http://internal.local');
+    if (url.pathname !== '/leads' && !url.pathname.startsWith('/leads/')) return false;
+    const params = url.searchParams;
+    return Boolean(
+      params.get('deal')
+      || params.get('task')
+      || params.get('dealHandoff')
+      || params.get('handoff'),
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function commitmentTargetHref(
@@ -199,8 +216,11 @@ export function commitmentTargetHref(
 ): string | null {
   const href = item.action_url || item.detail_href || item.contact_href || null;
   if (!isSafeInternalHref(href)) return null;
-  if (href === '/leads' || href.startsWith('/leads?') || href.startsWith('/leads/') || href === '/prospects' || href.startsWith('/prospects/') || href.startsWith('/prospects?')) {
-    return permissions.prospects ? href : null;
+  if (href === '/leads' || href.startsWith('/leads?') || href.startsWith('/leads/')
+    || href === '/prospects' || href.startsWith('/prospects/') || href.startsWith('/prospects?')) {
+    if (permissions.prospects) return href;
+    if (permissions.dealContext && isAuthorizedDealContextHref(href)) return href;
+    return null;
   }
   if (href === '/agents' || href.startsWith('/agents/') || href.startsWith('/agents?')) {
     return permissions.agents ? href : null;
@@ -209,7 +229,7 @@ export function commitmentTargetHref(
     return permissions.buyers ? href : null;
   }
   if (href === '/deals' || href.startsWith('/deals/') || href.startsWith('/deals?')) {
-    return permissions.prospects || permissions.buyers ? href : null;
+    return permissions.prospects || permissions.buyers || permissions.dealContext ? href : null;
   }
   return href;
 }

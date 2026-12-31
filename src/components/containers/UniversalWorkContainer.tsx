@@ -24,6 +24,7 @@ import type { DealDepartment } from '../../api/client';
 import { Button, PageHeader } from '../ui';
 import { HandoffInbox } from './HandoffInbox';
 import { DealHandoffInbox } from '../presenters/DealHandoffInbox';
+import { hasDealContextAccess } from '../../lib/dealAccess';
 import { WorkContainer } from './WorkContainer';
 import { CommitmentsModule } from './CommitmentsModule';
 import { TransactionTasksModule } from './TransactionTasksModule';
@@ -69,6 +70,7 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
   // refresh signal lets the mounted module re-fetch live responsibility changes
   // (new tasks/handoffs, revoked assignments) without a reload or extra state.
   const refreshSignal = workspaceState.lastSucceededAt ?? undefined;
+  const dealContextAccess = hasDealContextAccess(context);
 
   useEffect(() => {
     if (!active) return;
@@ -103,7 +105,13 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
   const renderModule = (module: MyWorkModule) => {
     switch (module.kind) {
       case 'commitments':
-        return <CommitmentsModule search={search} refreshSignal={refreshSignal} />;
+        return (
+          <CommitmentsModule
+            search={search}
+            refreshSignal={refreshSignal}
+            dealContextAccess={dealContextAccess}
+          />
+        );
       case 'work_queue':
         return (
           <WorkContainer
@@ -123,7 +131,13 @@ export function UniversalWorkContainer({ context }: { context: WorkspaceContextR
           />
         );
       case 'transaction_tasks':
-        return <TransactionTasksModule search={search} refreshSignal={refreshSignal} />;
+        return (
+          <TransactionTasksModule
+            search={search}
+            refreshSignal={refreshSignal}
+            dealContextAccess={dealContextAccess}
+          />
+        );
       default:
         return null;
     }

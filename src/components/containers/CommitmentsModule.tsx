@@ -35,9 +35,11 @@ function initialPage(search: string): number {
 export function CommitmentsModule({
   search,
   refreshSignal,
+  dealContextAccess = false,
 }: {
   search: string;
   refreshSignal?: number;
+  dealContextAccess?: boolean;
 }) {
   const initial = useMemo(() => ({
     status: initialStatus(search),
@@ -84,6 +86,7 @@ export function CommitmentsModule({
       onTypeChange={(value) => { setType(value); setPage(1); }}
       onPageChange={setPage}
       onRefresh={commitments.refresh}
+      dealContextAccess={dealContextAccess}
     />
   );
 }

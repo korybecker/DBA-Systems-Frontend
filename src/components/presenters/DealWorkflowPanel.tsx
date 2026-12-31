@@ -7,11 +7,11 @@
  * resolution. Server enforces authorization; this panel only reflects flags.
  */
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { authState } from '../../lib/auth';
 import { formatDateTime } from '../../lib/format';
 import { useDealWorkflow } from '../../hooks/useDealWorkflow';
-import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
+import { apiGetDealHandoff, type DealDepartment, type DealWorkflowHandoff } from '../../api/client';
 import { DealMarketingPanel } from './DealMarketingPanel';
 import { DealAssignmentLifecyclePanel } from './DealAssignmentLifecyclePanel';
 import { DealTransactionTasksPanel } from './DealTransactionTasksPanel';
@@ -69,6 +69,8 @@ export function DealWorkflowPanel({
   const [reference, setReference] = useState('');
   const [executedAt, setExecutedAt] = useState('');
   const [transactionType, setTransactionType] = useState('assignment');
+  const [extraFocusedHandoff, setExtraFocusedHandoff] = useState<DealWorkflowHandoff | null>(null);
+  const focusHandoffSeqRef = useRef(0);
   const [evidenceNotes, setEvidenceNotes] = useState('');
   const [releaseNote, setReleaseNote] = useState('');
   const [releaseToQueue, setReleaseToQueue] = useState(true);
@@ -93,6 +95,25 @@ export function DealWorkflowPanel({
     if (!wf.workflow?.transaction_type) return;
     setTransactionType(wf.workflow.transaction_type);
   }, [wf.workflow?.transaction_type]);
+
+  useEffect(() => {
+    const seq = ++focusHandoffSeqRef.current;
+    setExtraFocusedHandoff(null);
+    if (!focusHandoffId || !dealId || wf.isLoading || !wf.workflow) return;
+    if (wf.workflow.handoffs.some((item) => item.id === focusHandoffId)) return;
+    let active = true;
+    void apiGetDealHandoff(focusHandoffId)
+      .then((res) => {
+        if (!active || seq !== focusHandoffSeqRef.current) return;
+        const handoff = res?.handoff || null;
+        setExtraFocusedHandoff(handoff && handoff.deal_id === dealId ? handoff : null);
+      })
+      .catch(() => {
+        if (!active || seq !== focusHandoffSeqRef.current) return;
+        setExtraFocusedHandoff(null);
+      });
+    return () => { active = false; };
+  }, [focusHandoffId, dealId, wf.isLoading, wf.workflow]);
 
   useEffect(() => {
     const next: Record<string, string> = {};
@@ -124,7 +145,10 @@ export function DealWorkflowPanel({
     canManage || readiness.permissions.can_update_readiness || canManageCollaborators
   );
   const focusedHandoff = focusHandoffId
-    ? workflow.handoffs.find((h) => h.id === focusHandoffId) || null
+    ? workflow.handoffs.find((h) => h.id === focusHandoffId)
+      || (extraFocusedHandoff?.id === focusHandoffId && extraFocusedHandoff.deal_id === dealId
+        ? extraFocusedHandoff
+        : null)
     : null;
 
   const departmentAvailable = (department: DealDepartment) =>

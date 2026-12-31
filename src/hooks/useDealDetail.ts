@@ -1,12 +1,13 @@
 /**
  * frontend/src/hooks/useDealDetail.ts
  *
- * Phase 5E.6 shared deal-detail/engagement/receipt state with request-sequence,
- * cancellation and live scope guards. Used by the Deals page (useDeals) and the
- * authorized deal-context route so stale list/detail/filter responses or
- * previous-session requests can never overwrite current state, and buyer
- * options/restricted detail are cleared or revalidated when live access
- * changes.
+ * Phase 5E.6/5E.7 shared deal-detail/engagement/receipt state with
+ * request-sequence, cancellation, live-scope and workspace-revalidation
+ * guards. Used by the Deals page (useDeals) and the authorized deal-context
+ * route so stale list/detail/filter responses, outdated mutation UI responses
+ * or previous-session requests can never overwrite current state, and buyer
+ * options/restricted detail are cleared or revalidated when live access or
+ * responsibility changes.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
@@ -26,9 +27,8 @@ import {
   type DealUpdatePayload,
   type OrgOperator,
 } from '../api/client';
-import { authState, canAccessBuyers } from '../lib/auth';
-import { trainingContextActive } from '../lib/academy';
-import { workspaceContextScopeKey } from '../lib/workspaceContext';
+import { canAccessBuyers } from '../lib/auth';
+import { useWorkspaceRevalidationTick } from './useWorkspaceRevalidation';
 
 export interface DealBuyerOption {
   id: string;
@@ -53,6 +53,13 @@ export interface UseDealDetailOptions {
   onChanged?: () => void | Promise<void>;
   loadOperators?: boolean;
   loadBuyers?: boolean;
+}
+
+interface MutationContext {
+  seq: number;
+  epoch: number;
+  requestScope: string | null;
+  leadId: string | null;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -89,13 +96,8 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
   const onChangedRef = useRef(options.onChanged);
   onChangedRef.current = options.onChanged;
 
-  const profile = authState.value.profile;
-  const token = authState.value.token;
-  const training = trainingContextActive.value;
-  const scopeKey = profile && token
-    ? workspaceContextScopeKey(profile, token, training)
-    : null;
-  const scopeRef = useRef(scopeKey);
+  const { scopeKey, tick: workspaceRevalidationTick } = useWorkspaceRevalidationTick();
+  const scopeRef = useRef<string | null>(scopeKey);
   scopeRef.current = scopeKey;
   const buyerAccess = canAccessBuyers.value;
 
@@ -118,6 +120,8 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
   const operatorSeqRef = useRef(0);
   const operatorAbortRef = useRef<AbortController | null>(null);
   const mutationSeqRef = useRef(0);
+  const selectionEpochRef = useRef(0);
+  const mountedRef = useRef(true);
 
   // ── Buyer options (directory access required; cleared on live revocation) ──
   useEffect(() => {
@@ -146,7 +150,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     return () => controller.abort();
   }, [scopeKey, buyerAccess, loadBuyers]);
 
-  // ── Organization operators (coordinator/contributor selectors) ─────────────
+  // ── Organization operators (coordinator/contributor selectors) ────────────
   useEffect(() => {
     operatorSeqRef.current += 1;
     const seq = operatorSeqRef.current;
@@ -184,6 +188,8 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     detailAbortRef.current = controller;
     const requestScope = scopeRef.current;
     const sameSelected = selectedLeadIdRef.current === leadId;
+    selectionEpochRef.current += 1;
+    mutationSeqRef.current += 1;
     selectedLeadIdRef.current = leadId;
     setSelectedLeadId(leadId);
     if (!sameSelected) setDetail(null);
@@ -192,6 +198,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     setDetailError(null);
     setError(null);
     setSuccess(null);
+    setSaving(false);
     try {
       const res = await apiGetDealByLead(leadId, { signal: controller.signal });
       if (
@@ -224,6 +231,8 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
   const clearDetail = useCallback(() => {
     detailSeqRef.current += 1;
     detailAbortRef.current?.abort();
+    selectionEpochRef.current += 1;
+    mutationSeqRef.current += 1;
     selectedLeadIdRef.current = null;
     setSelectedLeadId(null);
     setDetail(null);
@@ -232,6 +241,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     setDetailError(null);
     setError(null);
     setSuccess(null);
+    setSaving(false);
   }, []);
 
   // ── Live scope/session changes: cancel in-flight loads, clear and revalidate
@@ -241,6 +251,7 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     previousScopeRef.current = scopeKey;
     detailSeqRef.current += 1;
     detailAbortRef.current?.abort();
+    selectionEpochRef.current += 1;
     mutationSeqRef.current += 1;
     setSaving(false);
     setSuccess(null);
@@ -263,17 +274,35 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     }
   }, [scopeKey, loadDetail]);
 
+  // ── Bounded live responsibility/collaboration/team revalidation ───────────
+  // A new authoritative workspace context snapshot can follow responsibility
+  // transfers, collaborator removal, task reassignment, manager reporting
+  // changes or access revocation without changing the scope key. Revalidate
+  // the mounted detail and invalidate any outdated mutation UI ownership.
+  const previousRevalidationTickRef = useRef(workspaceRevalidationTick);
+  useEffect(() => {
+    if (previousRevalidationTickRef.current === workspaceRevalidationTick) return;
+    previousRevalidationTickRef.current = workspaceRevalidationTick;
+    if (!scopeKey || !selectedLeadIdRef.current) return;
+    void loadDetail(selectedLeadIdRef.current);
+  }, [workspaceRevalidationTick, scopeKey, loadDetail]);
+
   // Unmount cleanup: abort every in-flight request so late responses cannot
   // update state or leak into a later session.
-  useEffect(() => () => {
-    detailSeqRef.current += 1;
-    mutationSeqRef.current += 1;
-    detailAbortRef.current?.abort();
-    buyerAbortRef.current?.abort();
-    operatorAbortRef.current?.abort();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      detailSeqRef.current += 1;
+      selectionEpochRef.current += 1;
+      mutationSeqRef.current += 1;
+      detailAbortRef.current?.abort();
+      buyerAbortRef.current?.abort();
+      operatorAbortRef.current?.abort();
+    };
   }, []);
 
-  const beginMutation = () => {
+  const beginMutation = (): MutationContext => {
     mutationSeqRef.current += 1;
     const seq = mutationSeqRef.current;
     const requestScope = scopeRef.current;
@@ -281,27 +310,38 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     setSaving(true);
     setError(null);
     setSuccess(null);
-    return { seq, requestScope, leadId };
+    return {
+      seq,
+      epoch: selectionEpochRef.current,
+      requestScope,
+      leadId,
+    };
   };
 
-  const finishMutation = (seq: number, requestScope: string | null) => {
-    if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
+  const isCurrentMutation = (ctx: MutationContext): boolean =>
+    mountedRef.current
+    && ctx.seq === mutationSeqRef.current
+    && ctx.epoch === selectionEpochRef.current
+    && ctx.requestScope === scopeRef.current
+    && selectedLeadIdRef.current === ctx.leadId;
+
+  const finishMutation = (ctx: MutationContext) => {
+    if (
+      mountedRef.current
+      && ctx.seq === mutationSeqRef.current
+      && ctx.epoch === selectionEpochRef.current
+      && ctx.requestScope === scopeRef.current
+    ) {
       setSaving(false);
     }
   };
 
   const applyMutation = (
     res: DealDetailResponse,
-    seq: number,
-    requestScope: string | null,
-    leadId: string | null,
+    ctx: MutationContext,
     message: string,
   ): boolean => {
-    if (
-      seq !== mutationSeqRef.current ||
-      requestScope !== scopeRef.current ||
-      selectedLeadIdRef.current !== leadId
-    ) return false;
+    if (!isCurrentMutation(ctx)) return false;
     setDetail(res);
     setDetailStatus('ready');
     setDetailError(null);
@@ -309,22 +349,51 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     return true;
   };
 
-  const saveDeal = useCallback(async (payload: DealUpdatePayload) => {
-    const leadId = selectedLeadIdRef.current;
-    if (!leadId) return;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiUpdateDeal(leadId, payload);
-      const applied = applyMutation(res, seq, requestScope, leadId, 'Deal updated.');
-      if (applied) await onChangedRef.current?.();
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not update the deal.');
-      }
-    } finally {
-      finishMutation(seq, requestScope);
+  // A completed server mutation is durable even when its client response is
+  // stale because of a newer selection, refresh or session/permission change.
+  // Never apply its return payload to the current view; reconcile instead.
+  const reconcileStaleSuccess = (ctx: MutationContext) => {
+    if (!mountedRef.current) return;
+    if (!ctx.requestScope || ctx.requestScope !== scopeRef.current) return;
+    if (!ctx.leadId) return;
+    void Promise.resolve(onChangedRef.current?.()).catch(() => undefined);
+    if (selectedLeadIdRef.current === ctx.leadId) {
+      void loadDetail(ctx.leadId);
     }
-  }, []);
+  };
+
+  const runMutation = useCallback(async (
+    fn: () => Promise<DealDetailResponse>,
+    successMessage: string,
+    failureMessage: string,
+  ): Promise<boolean> => {
+    const ctx = beginMutation();
+    try {
+      const res = await fn();
+      if (applyMutation(res, ctx, successMessage)) {
+        await onChangedRef.current?.();
+        return true;
+      }
+      reconcileStaleSuccess(ctx);
+      return false;
+    } catch (err) {
+      if (isCurrentMutation(ctx)) {
+        setError(err instanceof Error ? err.message : failureMessage);
+      }
+      return false;
+    } finally {
+      finishMutation(ctx);
+    }
+  }, [loadDetail]);
+
+  const saveDeal = useCallback(async (payload: DealUpdatePayload) => {
+    if (!selectedLeadIdRef.current) return;
+    await runMutation(
+      () => apiUpdateDeal(selectedLeadIdRef.current!, payload),
+      'Deal updated.',
+      'Could not update the deal.',
+    );
+  }, [runMutation]);
 
   const addEngagement = useCallback(async (payload: {
     buyer_id: string;
@@ -334,21 +403,13 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     notes?: string | null;
     next_follow_up_at?: string | null;
   }) => {
-    const leadId = selectedLeadIdRef.current;
-    if (!leadId) return;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiCreateBuyerEngagement(leadId, payload);
-      const applied = applyMutation(res, seq, requestScope, leadId, 'Buyer engagement added.');
-      if (applied) await onChangedRef.current?.();
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not add buyer engagement.');
-      }
-    } finally {
-      finishMutation(seq, requestScope);
-    }
-  }, []);
+    if (!selectedLeadIdRef.current) return;
+    await runMutation(
+      () => apiCreateBuyerEngagement(selectedLeadIdRef.current!, payload),
+      'Buyer engagement added.',
+      'Could not add buyer engagement.',
+    );
+  }, [runMutation]);
 
   const updateEngagement = useCallback(async (engagementId: string, payload: {
     status?: string;
@@ -357,20 +418,12 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     notes?: string | null;
     next_follow_up_at?: string | null;
   }) => {
-    const leadId = selectedLeadIdRef.current;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiUpdateBuyerEngagement(engagementId, payload);
-      const applied = applyMutation(res, seq, requestScope, leadId, 'Buyer engagement updated.');
-      if (applied) await onChangedRef.current?.();
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not update buyer engagement.');
-      }
-    } finally {
-      finishMutation(seq, requestScope);
-    }
-  }, []);
+    await runMutation(
+      () => apiUpdateBuyerEngagement(engagementId, payload),
+      'Buyer engagement updated.',
+      'Could not update buyer engagement.',
+    );
+  }, [runMutation]);
 
   const recordEmailReply = useCallback(async (payload: {
     engagement_id?: string | null;
@@ -380,20 +433,13 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     received_at?: string | null;
     evidence_note: string;
   }) => {
-    const leadId = selectedLeadIdRef.current;
-    if (!leadId) return;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiRecordDealEmailReply(leadId, payload);
-      applyMutation(res, seq, requestScope, leadId, 'Verified email reply recorded.');
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not record email reply.');
-      }
-    } finally {
-      finishMutation(seq, requestScope);
-    }
-  }, []);
+    if (!selectedLeadIdRef.current) return;
+    await runMutation(
+      () => apiRecordDealEmailReply(selectedLeadIdRef.current!, payload),
+      'Verified email reply recorded.',
+      'Could not record email reply.',
+    );
+  }, [runMutation]);
 
   const createReceipt = useCallback(async (payload: {
     amount: number;
@@ -402,22 +448,13 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     evidence_reference?: string | null;
     idempotency_key?: string | null;
   }): Promise<boolean> => {
-    const leadId = selectedLeadIdRef.current;
-    if (!leadId) return false;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiCreateDealReceipt(leadId, payload);
-      applyMutation(res, seq, requestScope, leadId, 'Receipt recorded.');
-      return seq === mutationSeqRef.current && requestScope === scopeRef.current;
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not record receipt.');
-      }
-      return false;
-    } finally {
-      finishMutation(seq, requestScope);
-    }
-  }, []);
+    if (!selectedLeadIdRef.current) return false;
+    return runMutation(
+      () => apiCreateDealReceipt(selectedLeadIdRef.current!, payload),
+      'Receipt recorded.',
+      'Could not record receipt.',
+    );
+  }, [runMutation]);
 
   const updateReceipt = useCallback(async (receiptId: string, payload: {
     amount?: number;
@@ -427,41 +464,25 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
     correction_reason: string;
     idempotency_key?: string | null;
   }): Promise<boolean> => {
-    const leadId = selectedLeadIdRef.current;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiUpdateDealReceipt(receiptId, payload);
-      applyMutation(res, seq, requestScope, leadId, 'Receipt corrected.');
-      return seq === mutationSeqRef.current && requestScope === scopeRef.current;
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not correct receipt.');
-      }
-      return false;
-    } finally {
-      finishMutation(seq, requestScope);
-    }
-  }, []);
+    if (!selectedLeadIdRef.current) return false;
+    return runMutation(
+      () => apiUpdateDealReceipt(receiptId, payload),
+      'Receipt corrected.',
+      'Could not correct receipt.',
+    );
+  }, [runMutation]);
 
   const voidReceipt = useCallback(async (receiptId: string, payload: {
     correction_reason: string;
     idempotency_key?: string | null;
   }): Promise<boolean> => {
-    const leadId = selectedLeadIdRef.current;
-    const { seq, requestScope } = beginMutation();
-    try {
-      const res = await apiVoidDealReceipt(receiptId, payload);
-      applyMutation(res, seq, requestScope, leadId, 'Receipt voided.');
-      return seq === mutationSeqRef.current && requestScope === scopeRef.current;
-    } catch (err) {
-      if (seq === mutationSeqRef.current && requestScope === scopeRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not void receipt.');
-      }
-      return false;
-    } finally {
-      finishMutation(seq, requestScope);
-    }
-  }, []);
+    if (!selectedLeadIdRef.current) return false;
+    return runMutation(
+      () => apiVoidDealReceipt(receiptId, payload),
+      'Receipt voided.',
+      'Could not void receipt.',
+    );
+  }, [runMutation]);
 
   const reloadDetail = useCallback(async () => {
     if (selectedLeadIdRef.current) await loadDetail(selectedLeadIdRef.current);

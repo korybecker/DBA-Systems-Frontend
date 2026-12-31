@@ -67,13 +67,15 @@ export interface CommitmentsModulePresenterProps {
   onTypeChange: (value: string) => void;
   onPageChange: (page: number) => void;
   onRefresh: () => void;
+  dealContextAccess?: boolean;
 }
 
-function targetHref(item: CommitmentItem): string | null {
+function targetHref(item: CommitmentItem, dealContextAccess: boolean): string | null {
   return commitmentTargetHref(item, {
     prospects: canAccessProspects.value,
     agents: canAccessAgents.value,
     buyers: canAccessBuyers.value,
+    dealContext: dealContextAccess,
   });
 }
 
@@ -93,6 +95,7 @@ export function CommitmentsModulePresenter(props: CommitmentsModulePresenterProp
     onTypeChange,
     onPageChange,
     onRefresh,
+    dealContextAccess = false,
   } = props;
 
   return (
@@ -164,7 +167,7 @@ export function CommitmentsModulePresenter(props: CommitmentsModulePresenterProp
           <>
             <ul class="space-y-2">
               {items.map((item) => {
-                const href = targetHref(item);
+                const href = targetHref(item, dealContextAccess);
                 return (
                   <li
                     key={item.commitment_id}

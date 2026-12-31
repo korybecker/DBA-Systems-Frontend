@@ -22,6 +22,7 @@ import {
   type CommitmentSummary,
 } from '../../lib/timeline';
 import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../../lib/auth';
+import { hasDealContextAccess } from '../../lib/dealAccess';
 import { formatTime } from '../../lib/format';
 import {
   Alert,
@@ -56,11 +57,15 @@ function eventTitle(event: CalendarDayItem): string {
   return event.address || 'Follow-up';
 }
 
-function commitmentTargetHrefForHome(commitment: CommitmentItem): string | null {
+function commitmentTargetHrefForHome(
+  commitment: CommitmentItem,
+  dealContext: boolean,
+): string | null {
   return commitmentTargetHref(commitment, {
     prospects: canAccessProspects.value,
     agents: canAccessAgents.value,
     buyers: canAccessBuyers.value,
+    dealContext,
   });
 }
 
@@ -289,7 +294,10 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
                 ) : commitmentSummaryError ? null : preview.length > 0 ? (
                   <ul class="space-y-2">
                     {preview.map((commitment) => {
-                      const href = commitmentTargetHrefForHome(commitment);
+                      const href = commitmentTargetHrefForHome(
+                        commitment,
+                        hasDealContextAccess(context),
+                      );
                       return (
                         <li
                           key={commitment.commitment_id}

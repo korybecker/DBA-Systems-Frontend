@@ -35,9 +35,11 @@ function initialPage(search: string): number {
 export function TransactionTasksModule({
   search,
   refreshSignal,
+  dealContextAccess,
 }: {
   search: string;
   refreshSignal?: number;
+  dealContextAccess?: boolean;
 }) {
   const initial = useMemo(() => ({
     status: initialStatus(search),
@@ -76,7 +78,7 @@ export function TransactionTasksModule({
       timezone={tasks.timezone}
       status={status}
       department={department}
-      canOpenDeal={canAccessProspects.value}
+      canOpenDeal={dealContextAccess ?? canAccessProspects.value}
       onStatusChange={(value) => { setStatus(value); setPage(1); }}
       onDepartmentChange={(value) => { setDepartment(value); setPage(1); }}
       onPageChange={setPage}

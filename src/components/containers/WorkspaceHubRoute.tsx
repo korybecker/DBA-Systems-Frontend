@@ -14,6 +14,7 @@ import { useWorkspaceContext } from '../../hooks/useWorkspaceContext';
 import { findWorkspaceBySlug } from '../../lib/workspaceContext';
 import { AcquisitionsWorkspaceContainer } from './AcquisitionsWorkspaceContainer';
 import { DispositionsWorkspaceContainer } from './DispositionsWorkspaceContainer';
+import { TransactionCoordinationWorkspaceContainer } from './TransactionCoordinationWorkspaceContainer';
 import { WorkspaceHubPresenter } from '../presenters/WorkspaceHubPresenter';
 import { WorkspaceContextErrorState } from '../presenters/WorkspaceContextErrorState';
 
@@ -63,6 +64,17 @@ export function WorkspaceHubRoute({ slug }: { slug: string }) {
   if (workspace.key === 'dispositions') {
     return (
       <DispositionsWorkspaceContainer
+        workspace={workspace}
+        workspaces={workspaceState.data.workspaces}
+        primaryWorkspaceKey={workspaceState.data.primary_workspace_key}
+        context={workspaceState.data}
+      />
+    );
+  }
+
+  if (workspace.key === 'transaction_coordination') {
+    return (
+      <TransactionCoordinationWorkspaceContainer
         workspace={workspace}
         workspaces={workspaceState.data.workspaces}
         primaryWorkspaceKey={workspaceState.data.primary_workspace_key}
