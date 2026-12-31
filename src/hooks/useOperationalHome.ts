@@ -1,19 +1,22 @@
 /**
  * frontend/src/hooks/useOperationalHome.ts
  *
- * Operational Home data loading for Phase 5E.3. Calendar and personal
- * seller-lead cards load independently and only when the canonical workspace
- * context grants those modules. Calendar's canonical commitments projection
- * (including transaction tasks/handoffs and commitments_error) is consumed from
- * the same Calendar response instead of issuing a redundant commitment-summary
- * request; appointment and commitment data stay distinct. Hidden or
- * inaccessible module data is never requested, and generation guards prevent
- * stale responses from applying after scope transitions or logout/login.
+ * Operational Home data loading for Phase 5E.4. Calendar appointments,
+ * canonical personal commitments, and personally scoped seller leads load
+ * independently and only when the canonical workspace context grants those
+ * modules. Home consumes the complete canonical commitment summary (all
+ * permitted domains plus authorized capability-only deal/task commitments,
+ * prior-month overdue obligations, immediate callbacks, organization-timezone
+ * due-today/overdue classification and partial-failure reporting) rather than
+ * Calendar's narrower monthly projection. Hidden or inaccessible module data is
+ * never requested, and generation guards prevent stale responses from applying
+ * after scope transitions or logout/login.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import {
   apiGetCalendar,
+  apiGetCommitmentSummary,
   apiGetLeadsFiltered,
   type WorkspaceContextResponse,
 } from '../api/client';
@@ -23,11 +26,8 @@ import {
   hasPersonalModule,
   workspaceContextScopeKey,
 } from '../lib/workspaceContext';
-import type {
-  CalendarCommitment,
-  CalendarDayItem,
-  Lead,
-} from '../lib/types';
+import type { CommitmentSummary } from '../lib/timeline';
+import type { CalendarDayItem, Lead } from '../lib/types';
 
 function isAbortError(err: unknown): boolean {
   return (
@@ -57,6 +57,9 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
   const calendarEnabled = Boolean(
     context?.enabled && hasPersonalModule(context, 'personal.calendar'),
   );
+  const commitmentsEnabled = Boolean(
+    context?.enabled && hasPersonalModule(context, 'personal.commitments'),
+  );
   const leadsEnabled = Boolean(
     context?.enabled &&
       (hasPersonalModule(context, 'acquisitions.direct_to_seller') ||
@@ -67,12 +70,16 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
   const refresh = useCallback(() => setReloadToken((n) => n + 1), []);
 
   const [todaysFollowUps, setTodaysFollowUps] = useState<CalendarDayItem[] | null>(null);
-  const [calendarCommitments, setCalendarCommitments] = useState<CalendarCommitment[] | null>(null);
-  const [commitmentsError, setCommitmentsError] = useState<string | null>(null);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const calendarScopeRef = useRef<string | null>(null);
   const calendarReqRef = useRef(0);
+
+  const [commitmentSummary, setCommitmentSummary] = useState<CommitmentSummary | null>(null);
+  const [commitmentSummaryLoading, setCommitmentSummaryLoading] = useState(false);
+  const [commitmentSummaryError, setCommitmentSummaryError] = useState<string | null>(null);
+  const commitmentScopeRef = useRef<string | null>(null);
+  const commitmentReqRef = useRef(0);
 
   const [recentLeads, setRecentLeads] = useState<Lead[] | null>(null);
   const [leadsLoading, setLeadsLoading] = useState(false);
@@ -84,8 +91,6 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
     const reqId = ++calendarReqRef.current;
     if (!scopeKey || !calendarEnabled) {
       setTodaysFollowUps(null);
-      setCalendarCommitments(null);
-      setCommitmentsError(null);
       setCalendarLoading(false);
       setCalendarError(null);
       calendarScopeRef.current = null;
@@ -94,20 +99,15 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
     const controller = new AbortController();
     if (calendarScopeRef.current !== scopeKey) {
       setTodaysFollowUps(null);
-      setCalendarCommitments(null);
-      setCommitmentsError(null);
       calendarScopeRef.current = scopeKey;
     }
     setCalendarLoading(true);
     setCalendarError(null);
-    setCommitmentsError(null);
     const now = new Date();
     apiGetCalendar(now.getFullYear(), now.getMonth() + 1, { signal: controller.signal })
       .then((res) => {
         if (calendarReqRef.current !== reqId || controller.signal.aborted) return;
         setTodaysFollowUps(res.days?.[localDateKey(now)] ?? []);
-        setCalendarCommitments(Array.isArray(res.commitments) ? res.commitments : []);
-        setCommitmentsError(res.commitments_error ?? null);
       })
       .catch((err) => {
         if (
@@ -118,8 +118,6 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
           return;
         }
         setTodaysFollowUps([]);
-        setCalendarCommitments([]);
-        setCommitmentsError(null);
         setCalendarError(loadErrorMessage(err, 'Calendar unavailable.'));
       })
       .finally(() => {
@@ -131,6 +129,50 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
       controller.abort();
     };
   }, [scopeKey, calendarEnabled, reloadToken]);
+
+  useEffect(() => {
+    const reqId = ++commitmentReqRef.current;
+    if (!scopeKey || !commitmentsEnabled) {
+      setCommitmentSummary(null);
+      setCommitmentSummaryLoading(false);
+      setCommitmentSummaryError(null);
+      commitmentScopeRef.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    if (commitmentScopeRef.current !== scopeKey) {
+      setCommitmentSummary(null);
+      commitmentScopeRef.current = scopeKey;
+    }
+    setCommitmentSummaryLoading(true);
+    setCommitmentSummaryError(null);
+    apiGetCommitmentSummary({ signal: controller.signal })
+      .then((res) => {
+        if (commitmentReqRef.current !== reqId || controller.signal.aborted) return;
+        setCommitmentSummary(res);
+      })
+      .catch((err) => {
+        if (
+          commitmentReqRef.current !== reqId ||
+          controller.signal.aborted ||
+          isAbortError(err)
+        ) {
+          return;
+        }
+        setCommitmentSummary(null);
+        setCommitmentSummaryError(
+          loadErrorMessage(err, 'Commitments could not be loaded.'),
+        );
+      })
+      .finally(() => {
+        if (commitmentReqRef.current === reqId && !controller.signal.aborted) {
+          setCommitmentSummaryLoading(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [scopeKey, commitmentsEnabled, reloadToken]);
 
   useEffect(() => {
     const reqId = ++leadsReqRef.current;
@@ -184,10 +226,11 @@ export function useOperationalHome(context: WorkspaceContextResponse | null) {
 
   return {
     todaysFollowUps,
-    calendarCommitments,
-    commitmentsError,
     calendarLoading,
     calendarError,
+    commitmentSummary,
+    commitmentSummaryLoading,
+    commitmentSummaryError,
     recentLeads,
     leadsLoading,
     leadsError,

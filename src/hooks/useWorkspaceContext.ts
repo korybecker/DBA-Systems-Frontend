@@ -176,12 +176,14 @@ export function useWorkspaceContext(options?: { revalidate?: boolean }) {
       // above, so skip the redundant revalidation in that case.
       await fetchMe();
       if (cancelled) return;
+      const afterState = authState.value;
+      if (!afterState.isAuthenticated || !afterState.profile || !afterState.token) return;
       const afterKey = workspaceContextScopeKey(
-        authState.value.profile,
-        authState.value.token,
+        afterState.profile,
+        afterState.token,
         trainingContextActive.value,
       );
-      if (afterKey !== beforeKey) return;
+      if (afterKey !== beforeKey || afterKey !== scopeKey) return;
       await revalidateWorkspaceContext(scopeKey, {
         minIntervalMs: WORKSPACE_CONTEXT_FOCUS_MIN_INTERVAL_MS,
       });

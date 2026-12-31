@@ -206,10 +206,31 @@ export class APIError extends Error {
  *
  * Only call this for a NON-OK response: it always throws (`never`).
  */
+// Every authenticated response is associated with the token used to issue it.
+// A delayed 401 from an earlier session must not log out a newer login.
+const responseAuthTokens = new WeakMap<Response, string | null>();
+
+async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const token = getToken();
+  const response = await fetch(input, init);
+  try {
+    responseAuthTokens.set(response, token);
+  } catch {
+    // Some synthetic Response-like test doubles may not be WeakMap keys.
+  }
+  return response;
+}
+
 async function handleProblemDetail(res: Response, fallback?: string): Promise<never> {
   if (res.status === 401) {
-    logout();
-    window.location.href = '/login';
+    const currentToken = getToken();
+    const requestToken = responseAuthTokens.has(res)
+      ? responseAuthTokens.get(res)
+      : currentToken;
+    if (requestToken === currentToken) {
+      logout();
+      window.location.href = '/login';
+    }
     throw new APIError('Unauthorized', 401);
   }
   const fallbackMessage = fallback || `Request failed: ${res.status}`;
@@ -249,7 +270,7 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
   const headers = authHeaders();
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await apiFetch(url, {
       headers,
       signal: options?.signal,
     });
@@ -263,7 +284,7 @@ async function get<T>(path: string, options?: { signal?: AbortSignal }): Promise
       err instanceof TypeError &&
       /AbortSignal|Expected signal/i.test(err.message)
     ) {
-      response = await fetch(url, { headers });
+      response = await apiFetch(url, { headers });
     } else {
       throw err;
     }
@@ -280,7 +301,7 @@ async function getNoStore<T>(
   const headers = authHeaders();
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await apiFetch(url, {
       headers,
       cache: 'no-store',
       signal: options?.signal,
@@ -291,7 +312,7 @@ async function getNoStore<T>(
       err instanceof TypeError &&
       /AbortSignal|Expected signal/i.test(err.message)
     ) {
-      response = await fetch(url, { headers, cache: 'no-store' });
+      response = await apiFetch(url, { headers, cache: 'no-store' });
     } else {
       throw err;
     }
@@ -305,7 +326,7 @@ async function post<T>(
   body?: unknown,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: {
       ...authHeaders(),
@@ -319,7 +340,7 @@ async function post<T>(
 
 /** POST with a JSON body and no response body expected. */
 async function postVoid(path: string, body?: unknown): Promise<void> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -329,7 +350,7 @@ async function postVoid(path: string, body?: unknown): Promise<void> {
 
 /** PATCH with a JSON body that parses a JSON response. */
 async function patch<T>(path: string, body: unknown): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -344,7 +365,7 @@ async function patch<T>(path: string, body: unknown): Promise<T> {
  * postOffer (known drift) — new endpoints use this instead of a new copy.
  */
 async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -357,7 +378,7 @@ async function patchWithProblemDetail<T>(path: string, body: unknown, fallback: 
 
 /** PUT helper preserving RFC 7807 problem detail (same contract as PATCH/POST). */
 async function putWithProblemDetail<T>(path: string, body: unknown, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'PUT',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -370,7 +391,7 @@ async function putWithProblemDetail<T>(path: string, body: unknown, fallback: st
 
 /** DELETE with no response body expected. */
 async function del(path: string): Promise<void> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });
@@ -382,7 +403,7 @@ async function del(path: string): Promise<void> {
  * with a JSON response body (mirrors postWithProblemDetail / patchWithProblemDetail).
  */
 async function deleteWithProblemDetail<T>(path: string, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'DELETE',
     headers: authHeaders(),
   });
@@ -428,7 +449,7 @@ export function unwrapItems<T>(d: unknown): T[] {
  * Login.tsx can feed it to extractAuthError for the ORG_PENDING branch.
  */
 export async function apiLogin(username: string, password: string): Promise<TokenResponse> {
-  const response = await fetch(`${BASE_URL}/api/auth/login`, {
+  const response = await apiFetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
@@ -445,8 +466,8 @@ export async function apiLogin(username: string, password: string): Promise<Toke
  * Bearer token. GET /api/auth/me. Throws APIError on failure; a 401 is turned
  * into logout() + redirect by handleResponse (the session is dead).
  */
-export async function apiGetMe(): Promise<OperatorProfile> {
-  return get<OperatorProfile>('/api/auth/me');
+export async function apiGetMe(options?: { signal?: AbortSignal }): Promise<OperatorProfile> {
+  return get<OperatorProfile>('/api/auth/me', options);
 }
 
 /**
@@ -489,7 +510,7 @@ export async function apiGetLead(id: string): Promise<Lead> {
  * callers treat it as "no media" rather than an error.
  */
 export async function apiCreateLeadAdCreativeUrl(leadId: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/leads/${encodeURIComponent(leadId)}/ad-creative`, {
+  const response = await apiFetch(`${BASE_URL}/api/leads/${encodeURIComponent(leadId)}/ad-creative`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -777,7 +798,7 @@ async function postWithProblemDetail<T>(
   fallback?: string,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json', ...(extraHeaders || {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -828,7 +849,7 @@ export interface OrgSignupResponse {
  * POST /api/organizations/signup
  */
 export async function apiSignupOrganization(body: OrgSignupRequest): Promise<OrgSignupResponse> {
-  const response = await fetch(`${BASE_URL}/api/organizations/signup`, {
+  const response = await apiFetch(`${BASE_URL}/api/organizations/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -1013,7 +1034,7 @@ export async function apiGetTeam(): Promise<TeamEmployee[]> {
  * POST /api/admin/team
  */
 export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise<TeamEmployee> {
-  const response = await fetch(`${BASE_URL}/api/admin/team`, {
+  const response = await apiFetch(`${BASE_URL}/api/admin/team`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -1031,7 +1052,7 @@ export async function apiCreateEmployee(payload: EmployeeCreatePayload): Promise
  * Preserves the backend's RFC 7807 detail message on failure.
  */
 export async function apiUpdateEmployee(employeeId: string, updates: EmployeeUpdatePayload): Promise<TeamEmployee> {
-  const response = await fetch(`${BASE_URL}/api/admin/team/${employeeId}`, {
+  const response = await apiFetch(`${BASE_URL}/api/admin/team/${employeeId}`, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
@@ -1477,7 +1498,7 @@ export async function apiCreateAgent(data: {
   license_number?: string | null;
   list_id?: string | null;
 }): Promise<Agent> {
-  const response = await fetch(`${BASE_URL}/api/agents`, {
+  const response = await apiFetch(`${BASE_URL}/api/agents`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
@@ -2364,7 +2385,7 @@ export async function apiLookupCaller(phone: string): Promise<CallerDetails> {
  * URL.revokeObjectURL() when the player unmounts.
  */
 export async function apiCreateRecordingAudioUrl(recordingSid: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/twilio/recordings/${encodeURIComponent(recordingSid)}/audio`, {
+  const response = await apiFetch(`${BASE_URL}/api/twilio/recordings/${encodeURIComponent(recordingSid)}/audio`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -2670,7 +2691,7 @@ async function extractOfferError(res: Response, fallback: string): Promise<strin
 }
 
 async function postOffer<T>(path: string, body: OfferRequest, fallback: string): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await apiFetch(`${BASE_URL}${path}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -2718,7 +2739,7 @@ export interface PreviewOfferRequest extends OfferRequest {
  * and MUST revoke it with URL.revokeObjectURL() once the viewer has loaded.
  */
 export async function apiPreviewOffer(body: PreviewOfferRequest): Promise<Blob> {
-  const response = await fetch(`${BASE_URL}/api/documenso/preview-offer`, {
+  const response = await apiFetch(`${BASE_URL}/api/documenso/preview-offer`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -2753,7 +2774,7 @@ export interface OfferTemplateSourceResponse {
 export async function apiGetOfferTemplateSource(
   body: OfferTemplateSourceRequest,
 ): Promise<OfferTemplateSourceResponse> {
-  const response = await fetch(`${BASE_URL}/api/documenso/template-source`, {
+  const response = await apiFetch(`${BASE_URL}/api/documenso/template-source`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -3394,7 +3415,7 @@ function _attachmentFilename(header: string | null, fallback: string): string {
  * apiCreateLeadAdCreativeUrl. Returns when the download has been initiated.
  */
 export async function apiDownloadExpenseReport(): Promise<void> {
-  const response = await fetch(`${BASE_URL}/api/billing/report?format=csv`, {
+  const response = await apiFetch(`${BASE_URL}/api/billing/report?format=csv`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -3539,7 +3560,7 @@ export async function apiGetDocument(documentId: string): Promise<DocumentTimeli
  * Returns null when the backend cannot serve the contract yet (404 not found).
  */
 export async function apiGetDocumentPdfUrl(documentId: string): Promise<string | null> {
-  const response = await fetch(`${BASE_URL}/api/documents/${encodeURIComponent(documentId)}/pdf`, {
+  const response = await apiFetch(`${BASE_URL}/api/documents/${encodeURIComponent(documentId)}/pdf`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -3636,7 +3657,7 @@ export async function apiUpdateReportSetting(
  * Throws APIError with the server's RFC 7807 detail on failure (409 dup email).
  */
 export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
-  const response = await fetch(`${BASE_URL}/api/buyers/signup`, {
+  const response = await apiFetch(`${BASE_URL}/api/buyers/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -3981,7 +4002,7 @@ export async function apiGetDealMarketingOverview(
  * POST /api/buyers/blasts/{leadId}
  */
 export async function apiTriggerBlast(leadId: string, force = false): Promise<BlastResponse> {
-  const response = await fetch(`${BASE_URL}/api/buyers/blasts/${encodeURIComponent(leadId)}`, {
+  const response = await apiFetch(`${BASE_URL}/api/buyers/blasts/${encodeURIComponent(leadId)}`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ force }),
@@ -4413,7 +4434,7 @@ export async function apiSendSms(
   body: string,
   mediaIds: string[] = [],
 ): Promise<SmsMessage> {
-  const response = await fetch(`${BASE_URL}/api/sms`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -4437,7 +4458,7 @@ export async function apiSendSms(
 export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(`${BASE_URL}/api/sms/media`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms/media`, {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -4458,7 +4479,7 @@ export async function apiUploadSmsMedia(file: File): Promise<SmsMediaUpload> {
  * image unmounts (see useSmsMediaUrl, which owns that lifecycle).
  */
 export async function apiGetSmsMediaBlobUrl(mediaId: string): Promise<string> {
-  const response = await fetch(`${BASE_URL}/api/sms/media/${encodeURIComponent(mediaId)}`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms/media/${encodeURIComponent(mediaId)}`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -4484,7 +4505,7 @@ export async function apiSendSmsBatch(
   body?: string,
   listIds?: string[],
 ): Promise<SmsBatchResult> {
-  const response = await fetch(`${BASE_URL}/api/sms/batch`, {
+  const response = await apiFetch(`${BASE_URL}/api/sms/batch`, {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -5259,7 +5280,7 @@ export async function apiDeleteMarketingEntry(entryId: string): Promise<void> {
 export async function apiUploadMarketingDocument(entryId: string, file: File): Promise<MarketingEntry> {
   const form = new FormData();
   form.append('file', file);
-  const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
+  const response = await apiFetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
     method: 'POST',
     headers: authHeaders(),
     body: form,
@@ -5275,7 +5296,7 @@ export async function apiUploadMarketingDocument(entryId: string, file: File): P
  * viewer has loaded it. Returns null when no document is attached (404).
  */
 export async function apiGetMarketingDocumentUrl(entryId: string): Promise<string | null> {
-  const response = await fetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
+  const response = await apiFetch(`${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/document`, {
     headers: authHeaders(),
   });
   if (response.status === 401) {
@@ -5374,7 +5395,7 @@ export async function apiGetMarketingEntryDocumentUrl(
   entryId: string,
   documentId: string,
 ): Promise<string | null> {
-  const response = await fetch(
+  const response = await apiFetch(
     `${BASE_URL}/api/marketing/entries/${encodeURIComponent(entryId)}/documents/${encodeURIComponent(documentId)}/pdf`,
     { headers: authHeaders() },
   );
@@ -7461,6 +7482,83 @@ export async function apiGetDealWorkflowEligibleOperators(department: DealDepart
   const qs = new URLSearchParams({ department });
   if (q) qs.set('q', q);
   return get(`/api/deal-workflow/eligible-operators?${qs.toString()}`);
+}
+
+export interface DealWorkflowTask {
+  id: string;
+  deal_id: string;
+  lead_id: string;
+  task_type: string;
+  title: string;
+  description: string | null;
+  responsible_department: string | null;
+  responsible_operator_id: string | null;
+  responsible_operator_name: string | null;
+  effective_responsible_operator_id: string | null;
+  effective_responsible_operator_name: string | null;
+  due_at: string | null;
+  status: string;
+  is_overdue: boolean;
+  completion_evidence: string | null;
+  completion_notes: string | null;
+  completed_at: string | null;
+  completed_by_operator_id: string | null;
+  waived_at: string | null;
+  waived_by_operator_id: string | null;
+  waiver_reason: string | null;
+  failed_at: string | null;
+  canceled_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deal_stage: string | null;
+  transaction_type: string | null;
+  lead_address: string | null;
+  lead_city: string | null;
+  lead_state: string | null;
+  is_responsible: boolean;
+  href: string;
+}
+
+export interface DealWorkflowTaskListResponse {
+  tasks: DealWorkflowTask[];
+  total: number;
+  page: number;
+  per_page: number;
+  pages: number;
+  scope: string;
+  status: string;
+  department: string | null;
+  organization_timezone: string;
+  server_time: string;
+  counts: {
+    all: number;
+    pending: number;
+    completed: number;
+    waived: number;
+    failed: number;
+    canceled: number;
+    overdue: number;
+    due_today: number;
+    upcoming: number;
+    [key: string]: number;
+  };
+}
+
+export async function apiGetDealWorkflowTasks(params: {
+  status?: string;
+  department?: string | null;
+  scope?: 'mine' | 'team' | 'company';
+  page?: number;
+  per_page?: number;
+} = {}, options?: { signal?: AbortSignal }): Promise<DealWorkflowTaskListResponse> {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set('status', params.status);
+  if (params.department) qs.set('department', params.department);
+  if (params.scope) qs.set('scope', params.scope);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.per_page) qs.set('per_page', String(params.per_page));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return get(`/api/deal-workflow/tasks${suffix}`, options);
 }
 
 export async function apiGetInactiveDealResponsibilities(): Promise<{ items: DealInactiveResponsibilityRow[] }> {

@@ -1,23 +1,28 @@
 /**
  * frontend/src/components/presenters/OperationalHomePresenter.tsx
  *
- * Phase 5E.3 operational Home (/dashboard): concise daily landing for
+ * Phase 5E.4 operational Home (/dashboard): concise daily landing for
  * unrestricted authenticated users. Shows workspace shortcuts, personal module
- * shortcuts, today's appointments, the Calendar canonical commitments
- * projection (appointments and commitments remain distinct; partial commitment
- * failures are surfaced), and personally scoped recent seller leads only when
- * the canonical context grants those modules. No historical performance
- * scorecards and no duplicated tables/queues.
+ * shortcuts, today's appointments, the canonical personal commitments summary
+ * (authorized domains plus capability-only deal/task commitments, due-today and
+ * overdue distinctions, prior-month obligations, immediate callbacks, partial
+ * failure reporting) and personally scoped recent seller leads only when the
+ * canonical context grants those modules. No historical performance scorecards
+ * and no duplicated tables/queues.
  */
 
 import { Link } from 'wouter-preact';
 import type { WorkspaceContextResponse } from '../../api/client';
-import type {
-  CalendarCommitment,
-  CalendarDayItem,
-  Lead,
-} from '../../lib/types';
-import { formatDateTime, formatTime } from '../../lib/format';
+import type { CalendarDayItem, Lead } from '../../lib/types';
+import {
+  commitmentTargetHref,
+  commitmentTypeLabel,
+  formatCommitmentDue,
+  type CommitmentItem,
+  type CommitmentSummary,
+} from '../../lib/timeline';
+import { canAccessAgents, canAccessBuyers, canAccessProspects } from '../../lib/auth';
+import { formatTime } from '../../lib/format';
 import {
   Alert,
   Badge,
@@ -33,8 +38,9 @@ export interface OperationalHomePresenterProps {
   context: WorkspaceContextResponse;
   displayName: string;
   todaysFollowUps: CalendarDayItem[] | null;
-  calendarCommitments: CalendarCommitment[] | null;
-  commitmentsError: string | null;
+  commitmentSummary: CommitmentSummary | null;
+  commitmentSummaryLoading: boolean;
+  commitmentSummaryError: string | null;
   calendarLoading: boolean;
   calendarError: string | null;
   recentLeads: Lead[] | null;
@@ -50,9 +56,12 @@ function eventTitle(event: CalendarDayItem): string {
   return event.address || 'Follow-up';
 }
 
-function commitmentTypeLabel(commitment: CalendarCommitment): string {
-  if (commitment.is_shared_opportunity) return 'shared opportunity';
-  return commitment.canonical_type;
+function commitmentTargetHrefForHome(commitment: CommitmentItem): string | null {
+  return commitmentTargetHref(commitment, {
+    prospects: canAccessProspects.value,
+    agents: canAccessAgents.value,
+    buyers: canAccessBuyers.value,
+  });
 }
 
 export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
@@ -60,8 +69,9 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
     context,
     displayName,
     todaysFollowUps,
-    calendarCommitments,
-    commitmentsError,
+    commitmentSummary,
+    commitmentSummaryLoading,
+    commitmentSummaryError,
     calendarLoading,
     calendarError,
     recentLeads,
@@ -73,10 +83,16 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
 
   const personalKeys = new Set(context.personal_modules.map((module) => module.key));
   const showCalendar = personalKeys.has('personal.calendar');
-  const showCommitmentsCard = showCalendar && !calendarError;
+  const showCommitments = personalKeys.has('personal.commitments');
   const showLeads =
     personalKeys.has('acquisitions.direct_to_seller') ||
     personalKeys.has('personal.seller_work');
+  const preview = Array.isArray(commitmentSummary?.preview)
+    ? commitmentSummary!.preview
+    : [];
+  const partialErrors = Array.isArray(commitmentSummary?.errors)
+    ? commitmentSummary!.errors
+    : [];
 
   return (
     <div class="space-y-6" data-testid="operational-home">
@@ -161,7 +177,7 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
         </section>
       )}
 
-      {(showCalendar || showLeads) && (
+      {(showCalendar || showCommitments || showLeads) && (
         <section class="grid gap-6 lg:grid-cols-2">
           {showCalendar && (
             <Card testId="home-calendar-card">
@@ -209,49 +225,104 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
             </Card>
           )}
 
-          {showCommitmentsCard && (
+          {showCommitments && (
             <Card testId="home-commitments-card">
               <CardBody class="gap-3">
                 <div class="flex items-center justify-between gap-2">
                   <CardTitle className="text-base">
-                    Commitments due this month
-                    {calendarCommitments ? ` (${calendarCommitments.length})` : ''}
+                    Your commitments
+                    {commitmentSummary ? ` (${commitmentSummary.total_open} open)` : ''}
                   </CardTitle>
-                  <Link href="/calendar" class="btn btn-ghost btn-xs">Open Calendar</Link>
+                  <Link
+                    href="/work?view=commitments"
+                    class="btn btn-ghost btn-xs"
+                    data-testid="home-commitments-open-work"
+                  >
+                    Open My Work
+                  </Link>
                 </div>
-                {commitmentsError && (
-                  <div data-testid="home-commitments-error">
-                    <Alert variant="error">
-                      Transaction commitments could not be loaded: {commitmentsError}
+                {commitmentSummary && (
+                  <div class="flex flex-wrap items-center gap-2 text-sm">
+                    <Link
+                      href="/work?view=commitments&status=due_today"
+                      class="inline-flex items-center gap-1 link link-hover"
+                      data-testid="home-commitment-due-today"
+                    >
+                      <span class="text-base-content/70">Due today</span>
+                      <Badge variant={commitmentSummary.due_today > 0 ? 'warning' : 'ghost'} size="sm">
+                        {commitmentSummary.due_today}
+                      </Badge>
+                    </Link>
+                    <Link
+                      href="/work?view=commitments&status=overdue"
+                      class="inline-flex items-center gap-1 link link-hover"
+                      data-testid="home-commitment-overdue"
+                    >
+                      <span class="text-base-content/70">Overdue</span>
+                      <Badge variant={commitmentSummary.overdue > 0 ? 'error' : 'ghost'} size="sm">
+                        {commitmentSummary.overdue}
+                      </Badge>
+                    </Link>
+                    <span class="text-xs text-base-content/50">
+                      {commitmentSummary.timezone}
+                    </span>
+                  </div>
+                )}
+                {commitmentSummaryError && (
+                  <div data-testid="home-commitments-error" class="space-y-2">
+                    <Alert variant="error">{commitmentSummaryError}</Alert>
+                    <Button size="xs" variant="ghost" outline onClick={onRefresh}>Retry</Button>
+                  </div>
+                )}
+                {partialErrors.length > 0 && (
+                  <div data-testid="home-commitments-partial-error">
+                    <Alert variant="warning">
+                      Some commitments could not be loaded:{' '}
+                      {partialErrors.map((error) => error.message).join(' ')}
                     </Alert>
                   </div>
                 )}
-                {calendarLoading && calendarCommitments === null ? (
+                {commitmentSummaryLoading && commitmentSummary === null ? (
                   <div class="text-xs text-base-content/60" data-testid="home-commitments-loading">
                     Loading commitments...
                   </div>
-                ) : calendarCommitments && calendarCommitments.length > 0 ? (
+                ) : commitmentSummaryError ? null : preview.length > 0 ? (
                   <ul class="space-y-2">
-                    {calendarCommitments.map((commitment) => {
-                      const href = commitment.action_url || commitment.detail_href || null;
+                    {preview.map((commitment) => {
+                      const href = commitmentTargetHrefForHome(commitment);
                       return (
                         <li
-                          key={commitment.canonical_id}
+                          key={commitment.commitment_id}
                           class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-box bg-base-200/40"
-                          data-testid={`home-commitment-${commitment.canonical_id}`}
+                          data-testid={`home-commitment-${commitment.commitment_id}`}
                         >
                           <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
                               <Badge
-                                variant={commitment.overdue ? 'error' : commitment.is_shared_opportunity ? 'info' : 'warning'}
+                                variant={commitment.overdue ? 'error' : 'warning'}
                                 size="sm"
                               >
-                                {commitmentTypeLabel(commitment)}
+                                {commitment.overdue
+                                  ? 'Overdue'
+                                  : commitment.immediate
+                                    ? 'Immediate'
+                                    : 'Due today'}
+                              </Badge>
+                              <Badge variant="ghost" size="sm">
+                                {commitmentTypeLabel(commitment.type)}
                               </Badge>
                               <span class="font-medium">{commitment.label}</span>
                             </div>
                             <div class="text-xs text-base-content/60">
-                              {formatDateTime(commitment.due_at)}
+                              {commitment.contact_name
+                                || commitment.metadata?.address
+                                || commitment.contact_id}
+                              {' · '}
+                              {formatCommitmentDue(
+                                commitment.due_at || commitment.deadline,
+                                commitmentSummary?.timezone,
+                                commitment.immediate,
+                              )}
                             </div>
                           </div>
                           {href && (
@@ -261,8 +332,8 @@ export function OperationalHomePresenter(props: OperationalHomePresenterProps) {
                       );
                     })}
                   </ul>
-                ) : commitmentsError ? null : (
-                  <EmptyState>No commitments due this month.</EmptyState>
+                ) : (
+                  <EmptyState>No due-today or overdue commitments.</EmptyState>
                 )}
               </CardBody>
             </Card>

@@ -10,6 +10,7 @@
  */
 
 import type { WorkspaceContextResponse } from '../api/client';
+import { resolveMyWorkModules } from './myWork';
 
 export interface NavItem {
   href: string;
@@ -175,7 +176,7 @@ function enabledGroups(
   ];
 
   const workspaceItems: NavItem[] = [];
-  if (hasAnyDomain(permissions)) {
+  if (hasAnyDomain(permissions) || resolveMyWorkModules(context).length > 0) {
     workspaceItems.push({
       href: '/work',
       label: 'My Work',

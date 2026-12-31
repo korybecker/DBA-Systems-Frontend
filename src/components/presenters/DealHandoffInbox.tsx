@@ -5,30 +5,52 @@
  * departmental handoff offers, incoming/outgoing history, and reassignment.
  */
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { authState } from '../../lib/auth';
 import { formatDateTime } from '../../lib/format';
-import { useDealHandoffInbox } from '../../hooks/useDealHandoffInbox';
+import {
+  useDealHandoffInbox,
+  type DealHandoffBox,
+} from '../../hooks/useDealHandoffInbox';
 import type { DealDepartment, DealWorkflowHandoff } from '../../api/client';
 import {
   Alert, Badge, Button, Card, CardBody, CardTitle, EmptyState, FormField,
   LoadingBlock, SelectInput, TextInput,
 } from '../ui';
 
-const BOXES: Array<{ id: 'queue' | 'incoming' | 'outgoing' | 'all'; label: string }> = [
+const BOXES: Array<{ id: DealHandoffBox; label: string }> = [
   { id: 'queue', label: 'Department queues' },
   { id: 'incoming', label: 'Incoming offers' },
   { id: 'outgoing', label: 'Outgoing' },
   { id: 'all', label: 'All (management)' },
 ];
 
-export function DealHandoffInbox() {
+export function DealHandoffInbox({
+  initialBox,
+  initialDepartment,
+}: {
+  initialBox?: DealHandoffBox;
+  initialDepartment?: DealDepartment | '';
+} = {}) {
   const profile = authState.value.profile;
   const myId = profile?.id || null;
   const canManage = profile?.role === 'admin' || profile?.role === 'manager';
-  const inbox = useDealHandoffInbox();
+  const inbox = useDealHandoffInbox(undefined, { initialBox, initialDepartment });
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [targets, setTargets] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('view') !== 'deal_handoffs') return;
+    const next = new URLSearchParams(params);
+    if (inbox.box && inbox.box !== 'incoming') next.set('box', inbox.box);
+    else next.delete('box');
+    if (inbox.department) next.set('department', inbox.department);
+    else next.delete('department');
+    const query = next.toString();
+    window.history.replaceState(null, '', `/work${query ? `?${query}` : ''}`);
+  }, [inbox.box, inbox.department]);
 
   if (inbox.disabled) return null;
 

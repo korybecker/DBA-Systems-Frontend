@@ -2,19 +2,27 @@
  * frontend/src/hooks/useOperationalHome.test.tsx
  *
  * Operational Home only requests data for personal modules present in the
- * canonical context: calendar (with its canonical commitments projection and
- * commitments_error) when granted, and personally scoped seller leads only for
+ * canonical context: calendar appointments when granted, the complete
+ * canonical commitment summary (not Calendar's monthly projection) when
+ * commitments are granted, and personally scoped seller leads only for
  * seller/acquisition work. Capability-only, agent-only and task-only contracts
- * never request hidden module data. Generation guards prevent stale calendar
- * or lead responses from applying after scope A -> B -> A transitions.
+ * never request hidden module data. Generation guards prevent stale responses
+ * from applying after scope transitions.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/preact';
 import type { WorkspaceContextResponse, WorkspaceModuleDescriptor } from '../api/client';
 
-const { apiGetCalendar, apiGetLeadsFiltered, apiGetMe, apiLogin } = vi.hoisted(() => ({
+const {
+  apiGetCalendar,
+  apiGetCommitmentSummary,
+  apiGetLeadsFiltered,
+  apiGetMe,
+  apiLogin,
+} = vi.hoisted(() => ({
   apiGetCalendar: vi.fn(),
+  apiGetCommitmentSummary: vi.fn(),
   apiGetLeadsFiltered: vi.fn(),
   apiGetMe: vi.fn(),
   apiLogin: vi.fn(),
@@ -22,6 +30,7 @@ const { apiGetCalendar, apiGetLeadsFiltered, apiGetMe, apiLogin } = vi.hoisted((
 
 vi.mock('../api/client', () => ({
   apiGetCalendar,
+  apiGetCommitmentSummary,
   apiGetLeadsFiltered,
   apiGetMe,
   apiLogin,
@@ -90,6 +99,24 @@ const EMPTY_CALENDAR = {
   commitments_error: null,
 };
 
+function summary(overrides: Record<string, unknown> = {}) {
+  return {
+    operator_id: 'op-1',
+    generated_at: '2026-12-31T12:00:00+00:00',
+    timezone: 'America/Chicago',
+    definitions: {},
+    due_today: 0,
+    overdue: 0,
+    total_open: 0,
+    by_domain: {},
+    domains: ['lead'],
+    includes_deal_commitments: false,
+    preview: [],
+    errors: [],
+    ...overrides,
+  };
+}
+
 function setUser(overrides: Record<string, unknown> = {}, token = 'token-a') {
   authState.value = {
     isAuthenticated: true,
@@ -120,6 +147,7 @@ describe('useOperationalHome module-scoped requests', () => {
     localStorage.clear();
     setUser();
     apiGetCalendar.mockResolvedValue(EMPTY_CALENDAR);
+    apiGetCommitmentSummary.mockResolvedValue(summary());
     apiGetLeadsFiltered.mockResolvedValue({ items: [], total: 0, page: 1, per_page: 5, pages: 0 });
   });
 
@@ -128,37 +156,61 @@ describe('useOperationalHome module-scoped requests', () => {
     const { result } = renderHook(() => useOperationalHome(ctx));
     await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(result.current.calendarLoading).toBe(false));
+    expect(apiGetCommitmentSummary).not.toHaveBeenCalled();
     expect(apiGetLeadsFiltered).not.toHaveBeenCalled();
-    expect(result.current.calendarCommitments).toEqual([]);
-    expect(result.current.commitmentsError).toBeNull();
+    expect(result.current.commitmentSummary).toBeNull();
+    expect(result.current.commitmentSummaryError).toBeNull();
   });
 
-  it('requests only calendar for an agent-only contract (no seller leads)', async () => {
+  it('requests calendar and canonical commitments for an agent-only contract', async () => {
     const ctx = context([CALENDAR, COMMITMENTS, AGENT_WORK]);
     const { result } = renderHook(() => useOperationalHome(ctx));
     await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(result.current.calendarLoading).toBe(false));
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.commitmentSummaryLoading).toBe(false));
     expect(apiGetLeadsFiltered).not.toHaveBeenCalled();
+    expect(result.current.commitmentSummary?.timezone).toBe('America/Chicago');
   });
 
-  it('requests personally scoped seller leads and consumes calendar commitments', async () => {
+  it('uses canonical commitments rather than the calendar monthly projection', async () => {
     apiGetCalendar.mockResolvedValue({
       ...EMPTY_CALENDAR,
       commitments: [
         {
-          canonical_id: 'deal_handoff:deal-1',
-          canonical_type: 'deal_handoff',
-          label: 'Send purchase agreement',
-          due_at: '2026-12-31T15:00:00+00:00',
-          overdue: false,
-          action_url: '/deals/1',
+          canonical_id: 'stale-calendar-only',
+          canonical_type: 'follow_up',
+          label: 'Calendar projection only',
         },
       ],
       commitments_count: 1,
     });
+    apiGetCommitmentSummary.mockResolvedValue(summary({
+      due_today: 1,
+      overdue: 1,
+      total_open: 3,
+      preview: [
+        {
+          commitment_id: 'transaction_task:task-1',
+          type: 'transaction_task',
+          commitment_type: 'transaction_task',
+          label: 'Order title search',
+          status: 'open',
+          contact_type: 'lead',
+          contact_id: 'lead-1',
+          due_at: '2026-11-15T18:00:00+00:00',
+          deadline: '2026-11-15T18:00:00+00:00',
+          overdue: true,
+          due_today: false,
+          source_entity: 'lead',
+          source_record_id: 'task-1',
+        },
+      ],
+    }));
     const ctx = context([CALENDAR, COMMITMENTS, SELLER_WORK], [ACQ_SELLER]);
     const { result } = renderHook(() => useOperationalHome(ctx));
     await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.commitmentSummary?.total_open).toBe(3));
     await waitFor(() =>
       expect(apiGetLeadsFiltered).toHaveBeenCalledWith(
         {
@@ -170,78 +222,83 @@ describe('useOperationalHome module-scoped requests', () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       ),
     );
-    await waitFor(() => expect(result.current.leadsLoading).toBe(false));
-    await waitFor(() => expect(result.current.calendarCommitments).toHaveLength(1));
-    expect(result.current.commitmentsError).toBeNull();
+    expect(result.current.commitmentSummary?.preview?.map((c) => c.commitment_id))
+      .toEqual(['transaction_task:task-1']);
+    expect(result.current.commitmentSummaryError).toBeNull();
     expect(result.current.calendarError).toBeNull();
-    expect(result.current.leadsError).toBeNull();
   });
 
-  it('keeps the authorized transaction commitment projection for task-only users', async () => {
-    apiGetCalendar.mockResolvedValue({
-      ...EMPTY_CALENDAR,
-      commitments: [
+  it('keeps authorized transaction commitments for task-only users', async () => {
+    apiGetCommitmentSummary.mockResolvedValue(summary({
+      domains: [],
+      includes_deal_commitments: true,
+      by_domain: { deal: { due_today: 0, overdue: 1 } },
+      overdue: 1,
+      total_open: 1,
+      preview: [
         {
-          canonical_id: 'transaction_task:task-1',
-          canonical_type: 'transaction_task',
+          commitment_id: 'transaction_task:task-1',
+          type: 'transaction_task',
+          commitment_type: 'transaction_task',
           label: 'Order title search',
-          due_at: '2026-12-31T18:00:00+00:00',
+          status: 'open',
+          contact_type: 'lead',
+          contact_id: 'lead-1',
+          due_at: '2026-12-30T18:00:00+00:00',
+          deadline: '2026-12-30T18:00:00+00:00',
           overdue: true,
-          action_url: '/deals/1?tab=tasks',
+          due_today: false,
+          source_entity: 'lead',
+          source_record_id: 'task-1',
         },
       ],
-      commitments_count: 1,
-    });
-    const ctx = context([CALENDAR, TC_TASKS], [TC_TASKS]);
+    }));
+    const ctx = context([CALENDAR, COMMITMENTS, TC_TASKS], [TC_TASKS]);
     const { result } = renderHook(() => useOperationalHome(ctx));
-    await waitFor(() => expect(result.current.calendarCommitments).toHaveLength(1));
-    expect(result.current.commitmentsError).toBeNull();
+    await waitFor(() => expect(result.current.commitmentSummary?.overdue).toBe(1));
+    expect(result.current.commitmentSummary?.preview?.[0].type).toBe('transaction_task');
     expect(apiGetLeadsFiltered).not.toHaveBeenCalled();
   });
 
-  it('surfaces a partial calendar commitments failure instead of concealing it', async () => {
-    apiGetCalendar.mockResolvedValue({
-      ...EMPTY_CALENDAR,
-      days: {
-        '2026-12-31': [
-          {
-            id: 'evt-1',
-            event_time: '2026-12-31T15:00:00Z',
-            event_purpose: 'appointment',
-            lead_id: 'lead-1',
-            address: '123 Main St',
-          },
-        ],
-      },
-      commitments: [],
-      commitments_count: 0,
-      commitments_error: 'Transaction commitments are temporarily unavailable. Please try again.',
-    });
-    const ctx = context([CALENDAR, COMMITMENTS, SELLER_WORK], [ACQ_SELLER]);
+  it('surfaces partial commitment failures from the canonical summary', async () => {
+    apiGetCommitmentSummary.mockResolvedValue(summary({
+      errors: [{ source: 'lead', message: 'The lead commitments could not be loaded.' }],
+    }));
+    const ctx = context([CALENDAR, COMMITMENTS]);
     const { result } = renderHook(() => useOperationalHome(ctx));
-    await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(result.current.calendarLoading).toBe(false));
-    expect(result.current.commitmentsError).toBe(
-      'Transaction commitments are temporarily unavailable. Please try again.',
-    );
+    await waitFor(() => expect(result.current.commitmentSummaryLoading).toBe(false));
+    expect(result.current.commitmentSummary?.errors).toEqual([
+      { source: 'lead', message: 'The lead commitments could not be loaded.' },
+    ]);
+    expect(result.current.commitmentSummaryError).toBeNull();
+  });
+
+  it('surfaces a full commitment failure without pretending there are zero commitments', async () => {
+    apiGetCommitmentSummary.mockRejectedValue(new Error('Commitments service down.'));
+    const ctx = context([CALENDAR, COMMITMENTS]);
+    const { result } = renderHook(() => useOperationalHome(ctx));
+    await waitFor(() => expect(result.current.commitmentSummaryLoading).toBe(false));
+    expect(result.current.commitmentSummary).toBeNull();
+    expect(result.current.commitmentSummaryError).toBe('Commitments service down.');
     expect(result.current.calendarError).toBeNull();
-    expect(result.current.calendarCommitments).toEqual([]);
   });
 
   it('refreshes only the authorized sections on demand', async () => {
-    const ctx = context([CALENDAR, SELLER_WORK], [ACQ_SELLER]);
+    const ctx = context([CALENDAR, COMMITMENTS, SELLER_WORK], [ACQ_SELLER]);
     const { result } = renderHook(() => useOperationalHome(ctx));
     await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(apiGetLeadsFiltered).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(result.current.leadsLoading).toBe(false));
     await waitFor(() => expect(result.current.calendarLoading).toBe(false));
+    await waitFor(() => expect(result.current.commitmentSummaryLoading).toBe(false));
+    await waitFor(() => expect(result.current.leadsLoading).toBe(false));
 
     act(() => {
       result.current.refresh();
     });
     await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(apiGetLeadsFiltered).toHaveBeenCalledTimes(2));
-    expect(apiGetCalendar).toHaveBeenCalledTimes(2);
   });
 
   it('ignores stale calendar responses across scope A -> B -> A transitions', async () => {
@@ -265,38 +322,59 @@ describe('useOperationalHome module-scoped requests', () => {
     rerender();
     await waitFor(() => expect(apiGetCalendar).toHaveBeenCalledTimes(3));
 
+    const now = new Date();
+    const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     await act(async () => {
       callA2.resolve({
         ...EMPTY_CALENDAR,
-        commitments: [
-          {
-            canonical_id: 'fresh-a',
-            canonical_type: 'deal_handoff',
-            label: 'Fresh A',
-            due_at: '2026-12-31T15:00:00+00:00',
-          },
-        ],
+        days: { [key]: [{ id: 'fresh-a', event_time: '2026-12-31T15:00:00Z', event_purpose: 'appointment' }] },
       });
     });
     await waitFor(() =>
-      expect(result.current.calendarCommitments?.map((c) => c.canonical_id)).toEqual(['fresh-a']),
+      expect(result.current.todaysFollowUps?.map((e) => e.id)).toEqual(['fresh-a']),
     );
 
     await act(async () => {
       callA1.resolve({
         ...EMPTY_CALENDAR,
-        commitments: [
-          {
-            canonical_id: 'stale-a',
-            canonical_type: 'deal_handoff',
-            label: 'Stale A',
-            due_at: '2026-12-31T14:00:00+00:00',
-          },
-        ],
+        days: { [key]: [{ id: 'stale-a', event_time: '2026-12-31T14:00:00Z', event_purpose: 'appointment' }] },
       });
       await Promise.resolve();
     });
-    expect(result.current.calendarCommitments?.map((c) => c.canonical_id)).toEqual(['fresh-a']);
+    expect(result.current.todaysFollowUps?.map((e) => e.id)).toEqual(['fresh-a']);
+  });
+
+  it('ignores stale commitment summary responses across scope transitions', async () => {
+    const summaryA1 = deferred<any>();
+    const summaryB = deferred<any>();
+    const summaryA2 = deferred<any>();
+    apiGetCommitmentSummary
+      .mockReturnValueOnce(summaryA1.promise)
+      .mockReturnValueOnce(summaryB.promise)
+      .mockReturnValueOnce(summaryA2.promise);
+
+    const ctx = context([CALENDAR, COMMITMENTS]);
+    const { result, rerender } = renderHook(() => useOperationalHome(ctx));
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(1));
+
+    setUser({}, 'token-b');
+    rerender();
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(2));
+
+    setUser({}, 'token-a');
+    rerender();
+    await waitFor(() => expect(apiGetCommitmentSummary).toHaveBeenCalledTimes(3));
+
+    await act(async () => {
+      summaryA2.resolve(summary({ total_open: 1, preview: [{ commitment_id: 'fresh-a' }] }));
+    });
+    await waitFor(() => expect(result.current.commitmentSummary?.preview?.[0]?.commitment_id).toBe('fresh-a'));
+
+    await act(async () => {
+      summaryA1.resolve(summary({ total_open: 1, preview: [{ commitment_id: 'stale-a' }] }));
+      await Promise.resolve();
+    });
+    expect(result.current.commitmentSummary?.preview?.[0]?.commitment_id).toBe('fresh-a');
   });
 
   it('ignores stale personal seller lead responses across scope transitions', async () => {

@@ -27,6 +27,7 @@ import {
   CardTitle,
   EmptyState,
   FormField,
+  LoadingBlock,
   Modal,
   SelectInput,
   TextArea,
@@ -199,11 +200,18 @@ export function HandoffInbox() {
         </div>
 
         {notice && <Alert variant="success">{notice}</Alert>}
-        {error && <Alert variant="error">{error}</Alert>}
+        {error && (
+          <div class="space-y-2" data-testid="handoff-inbox-error">
+            <Alert variant="error">{error}</Alert>
+            <Button size="xs" variant="ghost" outline onClick={() => void load()} data-testid="handoff-inbox-retry">
+              Retry
+            </Button>
+          </div>
+        )}
 
         {isLoading ? (
-          <div class="text-sm text-base-content/60 py-4">Loading handoffs…</div>
-        ) : items.length === 0 ? (
+          <LoadingBlock height="h-20" message="Loading handoffs..." />
+        ) : error && items.length === 0 ? null : items.length === 0 ? (
           <EmptyState>
             <div class="text-sm text-base-content/60" data-testid="handoff-inbox-empty">
               No handoffs in this view.

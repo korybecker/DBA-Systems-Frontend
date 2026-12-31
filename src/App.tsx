@@ -198,9 +198,7 @@ export function App() {
               : <Redirect to="/dashboard" />}
           </Route>
           <Route path="/work">
-            {canAccessProspects.value || canAccessAgents.value || canAccessBuyers.value
-              ? <Work />
-              : <Redirect to="/dashboard" />}
+            <Work />
           </Route>
           <Route path="/workload">
             {isAdmin.value || authState.value.profile?.role === 'manager'

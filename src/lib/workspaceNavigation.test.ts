@@ -196,8 +196,11 @@ describe('workspace navigation shell', () => {
       NO_PERMS,
       '/dashboard',
     );
-    expect(taskOnly.find((group) => group.id === 'workspaces')?.items.map((item) => item.href)).toEqual(['/workspaces/transaction-coordination']);
-    expect(allItems(taskOnly).some((item) => item.href === '/work')).toBe(false);
+    expect(taskOnly.find((group) => group.id === 'workspaces')?.items.map((item) => item.href)).toEqual([
+      '/work',
+      '/workspaces/transaction-coordination',
+    ]);
+    expect(allItems(taskOnly).some((item) => item.href === '/work')).toBe(true);
     expect(allItems(taskOnly).some((item) => item.href === '/messages')).toBe(false);
   });
 
@@ -210,6 +213,7 @@ describe('workspace navigation shell', () => {
     const groups = buildNavigationGroups(ctx, NO_PERMS, '/dashboard');
     const workspaceItems = groups.find((group) => group.id === 'workspaces')?.items ?? [];
     expect(workspaceItems.map((item) => item.href)).toEqual([
+      '/work',
       '/workspaces/acquisitions',
       '/workspaces/dispositions',
       '/workspaces/transaction-coordination',

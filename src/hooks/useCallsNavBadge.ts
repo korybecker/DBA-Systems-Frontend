@@ -11,6 +11,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { apiGetCallbackSummary } from '../api/client';
+import { authState } from '../lib/auth';
+import { trainingContextActive } from '../lib/academy';
 import type { CallbackSummary } from '../lib/calls';
 import { useWindowFocusSync } from './useWindowFocusSync';
 
@@ -28,21 +30,48 @@ const EMPTY_SUMMARY: CallbackSummary = {
   open_total: 0,
 };
 
+function callsBadgeScopeKey(enabled: boolean): string {
+  const state = authState.value;
+  return JSON.stringify([
+    enabled,
+    state.token ?? '',
+    state.profile?.id ?? '',
+    state.profile?.username ?? '',
+    state.profile?.role ?? '',
+    state.profile?.organization?.id ?? '',
+    state.profile?.prospect_dialer_access === true,
+    state.profile?.agent_dialer_access === true,
+    state.profile?.buyer_dialer_access === true,
+    state.profile?.receives_inbound_calls === true,
+    trainingContextActive.value,
+  ]);
+}
+
 export function useCallsNavBadge(enabled = true): CallbackSummary {
-  const [summary, setSummary] = useState<CallbackSummary>(EMPTY_SUMMARY);
+  const [summary, setSummary] = useState(EMPTY_SUMMARY);
   const enabledRef = useRef(enabled);
   const requestSeqRef = useRef(0);
+  const scopeKey = callsBadgeScopeKey(enabled);
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
 
   const load = useCallback(async () => {
     enabledRef.current = enabled;
     const seq = ++requestSeqRef.current;
+    const requestScope = scopeRef.current;
     if (!enabled) {
       setSummary(EMPTY_SUMMARY);
       return;
     }
     try {
       const next = await apiGetCallbackSummary();
-      if (!enabledRef.current || requestSeqRef.current !== seq) return;
+      if (
+        !enabledRef.current ||
+        requestSeqRef.current !== seq ||
+        scopeRef.current !== requestScope
+      ) {
+        return;
+      }
       setSummary({ ...EMPTY_SUMMARY, ...next });
     } catch {
       // Badge is cosmetic; 401 handling lives in the API client.
@@ -65,7 +94,7 @@ export function useCallsNavBadge(enabled = true): CallbackSummary {
       window.removeEventListener('callbacks-changed', onChanged);
       requestSeqRef.current += 1;
     };
-  }, [load, enabled]);
+  }, [load, enabled, scopeKey]);
 
   useWindowFocusSync(load);
 

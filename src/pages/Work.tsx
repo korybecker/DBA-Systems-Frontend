@@ -1,11 +1,13 @@
 /**
  * frontend/src/pages/Work.tsx
  *
- * Route entry for Phase 3 My Work (/work).
+ * Route entry for My Work (/work). Phase 5E.4 resolves the canonical workspace
+ * context and renders the universal personal execution surface; authoritative
+ * disabled contexts preserve the legacy Phase 3 domain-gated page.
  */
 
-import { WorkContainer } from '../components/containers/WorkContainer';
+import { WorkRoute } from '../components/containers/WorkRoute';
 
 export function Work() {
-  return <WorkContainer />;
+  return <WorkRoute />;
 }

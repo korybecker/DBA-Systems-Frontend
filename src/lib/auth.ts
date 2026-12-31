@@ -10,6 +10,7 @@ import { apiGetMe, apiLogin, APIError } from '../api/client';
 import { clearAnalyticsQueryCache } from './analyticsQueryCache';
 import { performanceScopeKey } from './performanceQueries';
 import { resetWorkspaceContext } from './workspaceContext';
+import { trainingContextActive } from './academy';
 
 // Constants
 const ACCESS_TOKEN_KEY = 'access_token';
@@ -231,11 +232,25 @@ export const operatorDisplayName = computed(() => {
   return full || profile.username;
 });
 
+// Session/request generations protecting authentication state mutations from
+// delayed responses belonging to a prior login, logout, or training context.
+// Any token change increments the session generation and invalidates every
+// outstanding profile refresh; profile refreshes also carry a monotonic
+// request sequence so overlapping refreshes can never apply out of order.
+let sessionGeneration = 0;
+let profileRequestSeq = 0;
+
+function invalidateSessionRequests(): void {
+  sessionGeneration += 1;
+  profileRequestSeq += 1;
+}
+
 /**
  * Save JWT token to localStorage and update auth state
  */
 export function saveToken(token: string): void {
   localStorage.setItem(ACCESS_TOKEN_KEY, token);
+  invalidateSessionRequests();
   // A new authenticated session must never reuse analytics or workspace
   // navigation cached for a prior login, organization, role or scope.
   clearAnalyticsQueryCache();
@@ -244,6 +259,8 @@ export function saveToken(token: string): void {
     ...authState.value,
     token,
     isAuthenticated: true,
+    username: null,
+    profile: null,
   };
 }
 
@@ -275,6 +292,7 @@ export function getOperatorUsername(): string | null {
  */
 export function removeToken(): void {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
+  invalidateSessionRequests();
   clearAnalyticsQueryCache();
   resetWorkspaceContext();
   authState.value = {
@@ -288,12 +306,26 @@ export function removeToken(): void {
 /**
  * Fetch the current operator profile (role, scopes, organization) and store
  * it in the auth state. Keeps UI gating in sync with live backend state.
+ *
+ * A delayed response is only applied when the session token, session
+ * generation, latest request sequence, and training context still match the
+ * request that produced it. A stale 401 can only log out the session that
+ * issued it, never a newer login.
  */
 export async function fetchMe(): Promise<OperatorProfile | null> {
   const token = getToken();
   if (!token) return null;
+  const generation = sessionGeneration;
+  const trainingContext = trainingContextActive.value;
+  const requestSeq = ++profileRequestSeq;
+  const isCurrent = () =>
+    generation === sessionGeneration
+    && getToken() === token
+    && requestSeq === profileRequestSeq
+    && trainingContextActive.value === trainingContext;
   try {
     const profile = await apiGetMe();
+    if (!isCurrent()) return null;
     const previousProfile = authState.value.profile;
     if (
       previousProfile
@@ -308,13 +340,9 @@ export async function fetchMe(): Promise<OperatorProfile | null> {
     };
     return profile;
   } catch (err) {
-    // Distinguish a dead session from a transient failure instead of
-    // swallowing everything: a 401 means the stored token is invalid, so
-    // clear it (logout()); anything else (network/5xx) is logged so a real
-    // outage is not silently treated as "no profile".
     if (err instanceof APIError && err.status === 401) {
-      logout();
-    } else {
+      if (isCurrent()) logout();
+    } else if (!(err as { name?: string })?.name?.includes('Abort')) {
       console.error('Failed to load operator profile:', err);
     }
     return null;

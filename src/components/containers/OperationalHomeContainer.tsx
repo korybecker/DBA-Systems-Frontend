@@ -40,8 +40,9 @@ export function OperationalHomeContainer({ context }: { context: WorkspaceContex
       context={context}
       displayName={operatorDisplayName.value}
       todaysFollowUps={home.todaysFollowUps}
-      calendarCommitments={home.calendarCommitments}
-      commitmentsError={home.commitmentsError}
+      commitmentSummary={home.commitmentSummary}
+      commitmentSummaryLoading={home.commitmentSummaryLoading}
+      commitmentSummaryError={home.commitmentSummaryError}
       calendarLoading={home.calendarLoading}
       calendarError={home.calendarError}
       recentLeads={home.recentLeads}

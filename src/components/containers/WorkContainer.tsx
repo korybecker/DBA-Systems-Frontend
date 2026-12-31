@@ -137,23 +137,34 @@ function isUntouchedItem(item: WorkItem): boolean {
   );
 }
 
-export function WorkContainer() {
+export function WorkContainer({
+  moduleMode = false,
+  fixedDomain,
+}: {
+  moduleMode?: boolean;
+  fixedDomain?: InventoryDomain;
+} = {}) {
   const [, navigate] = useLocation();
-  const { isLoading, error: configError, workQueuesEnabled, phase3 } = usePhase3Config();
+  const { isLoading, error: configError, workQueuesEnabled, phase3, refetch: refetchConfig } = usePhase3Config();
   const profile = authState.value.profile;
   const isManager = isAdmin.value || profile?.role === 'manager';
   const initialParams = new URLSearchParams(window.location.search);
   const availableDomains = useMemo<InventoryDomain[]>(() => {
+    if (moduleMode && fixedDomain) return [fixedDomain];
     const domains: InventoryDomain[] = [];
     if (canAccessAgents.value) domains.push('agent');
     if (canAccessBuyers.value) domains.push('buyer');
     if (canAccessProspects.value) domains.push('lead');
     return domains;
-  }, [canAccessAgents.value, canAccessBuyers.value, canAccessProspects.value]);
+  }, [moduleMode, fixedDomain, canAccessAgents.value, canAccessBuyers.value, canAccessProspects.value]);
 
   const requestedDomain = initialParams.get('domain') as InventoryDomain | null;
   const [domain, setDomain] = useState<InventoryDomain>(
-    requestedDomain && availableDomains.includes(requestedDomain) ? requestedDomain : (availableDomains[0] || 'agent'),
+    moduleMode && fixedDomain
+      ? fixedDomain
+      : requestedDomain && availableDomains.includes(requestedDomain)
+        ? requestedDomain
+        : (availableDomains[0] || 'agent'),
   );
   const [queue, setQueue] = useState<string>(initialParams.get('queue') || 'work_queue');
   const [search, setSearch] = useState(initialParams.get('search') || '');
@@ -422,7 +433,16 @@ export function WorkContainer() {
   }
 
   if (isLoading) return <LoadingBlock message="Loading My Work..." />;
-  if (configError) return <div class="p-4"><Alert variant="error">{configError}</Alert></div>;
+  if (configError) {
+    return (
+      <div class={moduleMode ? 'space-y-2' : 'p-4 space-y-2'}>
+        <Alert variant="error">{configError}</Alert>
+        <Button size="xs" variant="ghost" outline onClick={() => void refetchConfig()} data-testid="work-config-retry">
+          Retry
+        </Button>
+      </div>
+    );
+  }
   if (!workQueuesEnabled) {
     return (
       <div class="p-4">
@@ -456,47 +476,61 @@ export function WorkContainer() {
         : (summary?.counts.work_queue_ready ?? 0);
 
   return (
-    <div class="p-4 space-y-4 max-w-[1800px] mx-auto" data-testid="work-page">
-      <PageHeader
-        title="My Work"
-        subtitle="Manage your assigned contacts, retries and follow-ups."
-        actions={
-          <div class="flex flex-wrap items-center gap-2">
-            {workQueuesEnabled ? (
-              <Button outline size="sm" onClick={() => navigate('/inventory')}>Shared Inventory</Button>
-            ) : null}
-            <Button variant="ghost" size="sm" onClick={() => void refreshAll()} loading={summaryLoading}>Refresh</Button>
-          </div>
-        }
-      />
+    <div class={moduleMode ? 'space-y-4' : 'p-4 space-y-4 max-w-[1800px] mx-auto'} data-testid="work-page">
+      {!moduleMode && (
+        <PageHeader
+          title="My Work"
+          subtitle="Manage your assigned contacts, retries and follow-ups."
+          actions={
+            <div class="flex flex-wrap items-center gap-2">
+              {workQueuesEnabled ? (
+                <Button outline size="sm" onClick={() => navigate('/inventory')}>Shared Inventory</Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={() => void refreshAll()} loading={summaryLoading}>Refresh</Button>
+            </div>
+          }
+        />
+      )}
 
-      {canAccessProspects.value && <HandoffInbox />}
+      {!moduleMode && canAccessProspects.value && <HandoffInbox />}
 
-      <DealHandoffInbox />
+      {!moduleMode && <DealHandoffInbox />}
 
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" class="tabs tabs-boxed w-fit">
-          {availableDomains.map((d) => (
-            <button
-              key={d}
-              type="button"
-              role="tab"
-              class={`tab ${domain === d ? 'tab-active' : ''}`}
-              onClick={() => { setDomain(d); setQueue('work_queue'); clearFilters(); }}
-              data-testid={`work-domain-${d}`}
-            >
-              {DOMAIN_META[d].label}
-            </button>
-          ))}
-        </div>
+        {!moduleMode && (
+          <div role="tablist" class="tabs tabs-boxed w-fit">
+            {availableDomains.map((d) => (
+              <button
+                key={d}
+                type="button"
+                role="tab"
+                class={`tab ${domain === d ? 'tab-active' : ''}`}
+                onClick={() => { setDomain(d); setQueue('work_queue'); clearFilters(); }}
+                data-testid={`work-domain-${d}`}
+              >
+                {DOMAIN_META[d].label}
+              </button>
+            ))}
+          </div>
+        )}
         <div class="text-xs text-base-content/60">
-          Retries unlock after {formatRetryWindow(phase3.config.retry_interval_minutes)} · {phase3.config.no_contact_attempt_cap} attempts before follow-up review
+          Retries unlock after {formatRetryWindow(phase3.config.retry_interval_minutes)} Â· {phase3.config.no_contact_attempt_cap} attempts before follow-up review
         </div>
+        {moduleMode && (
+          <Button variant="ghost" size="xs" onClick={() => void refreshAll()} loading={summaryLoading}>
+            Refresh
+          </Button>
+        )}
       </div>
 
       {notice ? <Alert variant="success" class="alert-soft">{notice}</Alert> : null}
       {actionError ? <Alert variant="error">{actionError}</Alert> : null}
-      {summaryError ? <Alert variant="error">{summaryError}</Alert> : null}
+      {summaryError ? (
+        <div class="flex items-center justify-between gap-2">
+          <Alert variant="error">{summaryError}</Alert>
+          <Button size="xs" variant="ghost" outline onClick={() => void refreshAll()}>Retry</Button>
+        </div>
+      ) : null}
 
       <details class="collapse collapse-arrow border border-base-300 bg-base-100 rounded-box" open={continuousConfigured}>
         <summary class="collapse-title text-sm font-medium py-2 min-h-0">
@@ -739,7 +773,12 @@ export function WorkContainer() {
                 </div>
               ) : null}
 
-              {listError ? <Alert variant="error">{listError}</Alert> : null}
+              {listError ? (
+                <div class="flex items-center justify-between gap-2">
+                  <Alert variant="error">{listError}</Alert>
+                  <Button size="xs" variant="ghost" outline onClick={() => void refreshAll()}>Retry</Button>
+                </div>
+              ) : null}
               {listLoading ? (
                 <LoadingBlock message="Loading contacts..." />
               ) : !list || list.items.length === 0 ? (

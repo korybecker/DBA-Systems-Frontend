@@ -21,8 +21,9 @@ vi.mock('../../hooks/useWorkspaceContext', () => ({
 vi.mock('../../hooks/useOperationalHome', () => ({
   useOperationalHome: () => ({
     todaysFollowUps: [],
-    calendarCommitments: [],
-    commitmentsError: null,
+    commitmentSummary: null,
+    commitmentSummaryLoading: false,
+    commitmentSummaryError: null,
     calendarLoading: false,
     calendarError: null,
     recentLeads: [],

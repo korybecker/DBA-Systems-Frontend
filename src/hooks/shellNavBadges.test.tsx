@@ -21,6 +21,30 @@ vi.mock('../api/client', () => ({
 
 import { useSmsNavBadge } from './useSmsNavBadge';
 import { useCallsNavBadge } from './useCallsNavBadge';
+import { authState } from '../lib/auth';
+
+function setSession(token: string, username: string) {
+  localStorage.setItem('access_token', token);
+  authState.value = {
+    isAuthenticated: true,
+    token,
+    username,
+    profile: {
+      id: `op-${username}`,
+      username,
+      email: null,
+      first_name: null,
+      last_name: null,
+      role: 'employee',
+      manager_id: null,
+      manager_name: null,
+      prospect_dialer_access: true,
+      agent_dialer_access: true,
+      buyer_dialer_access: false,
+      organization: { id: 'org-1', name: 'Org', is_approved: true },
+    },
+  } as never;
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -35,6 +59,8 @@ function deferred<T>() {
 describe('shell navigation badge hooks', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    setSession('token-1', 'rep');
     apiGetSmsWorkspaceSummary.mockResolvedValue({ counts: { badge: 3 } });
     apiGetCallbackSummary.mockResolvedValue({ badge: 2 });
   });
@@ -122,5 +148,45 @@ describe('shell navigation badge hooks', () => {
       await Promise.resolve();
     });
     expect(result.current).toBe(4);
+  });
+
+  it('ignores stale SMS badge responses from a prior session when access is retained', async () => {
+    const pending = deferred<{ counts: { badge: number } }>();
+    apiGetSmsWorkspaceSummary
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ counts: { badge: 5 } });
+    const { result, rerender } = renderHook(() => useSmsNavBadge(true));
+    await waitFor(() => expect(apiGetSmsWorkspaceSummary).toHaveBeenCalledTimes(1));
+
+    setSession('token-2', 'other-rep');
+    rerender();
+    await waitFor(() => expect(apiGetSmsWorkspaceSummary).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current).toBe(5));
+
+    await act(async () => {
+      pending.resolve({ counts: { badge: 77 } });
+      await Promise.resolve();
+    });
+    expect(result.current).toBe(5);
+  });
+
+  it('ignores stale calls badge responses from a prior session when access is retained', async () => {
+    const pending = deferred<{ badge: number }>();
+    apiGetCallbackSummary
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ badge: 4 });
+    const { result, rerender } = renderHook(() => useCallsNavBadge(true));
+    await waitFor(() => expect(apiGetCallbackSummary).toHaveBeenCalledTimes(1));
+
+    setSession('token-2', 'other-rep');
+    rerender();
+    await waitFor(() => expect(apiGetCallbackSummary).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.badge).toBe(4));
+
+    await act(async () => {
+      pending.resolve({ badge: 88 });
+      await Promise.resolve();
+    });
+    expect(result.current.badge).toBe(4);
   });
 });

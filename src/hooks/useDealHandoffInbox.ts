@@ -23,9 +23,19 @@ import {
 
 export type DealHandoffBox = 'queue' | 'incoming' | 'outgoing' | 'all';
 
-export function useDealHandoffInbox(onChanged?: () => void | Promise<void>) {
-  const [box, setBox] = useState<DealHandoffBox>('incoming');
-  const [department, setDepartment] = useState<DealDepartment | ''>('');
+export interface DealHandoffInboxOptions {
+  initialBox?: DealHandoffBox;
+  initialDepartment?: DealDepartment | '';
+}
+
+export function useDealHandoffInbox(
+  onChanged?: () => void | Promise<void>,
+  options?: DealHandoffInboxOptions,
+) {
+  const [box, setBox] = useState<DealHandoffBox>(options?.initialBox || 'incoming');
+  const [department, setDepartment] = useState<DealDepartment | ''>(
+    options?.initialDepartment || '',
+  );
   const [items, setItems] = useState<DealWorkflowHandoff[]>([]);
   const [eligible, setEligible] = useState<DealWorkflowEligibleOperator[]>([]);
   const [isLoading, setIsLoading] = useState(true);
