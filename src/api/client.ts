@@ -498,8 +498,8 @@ export interface OrgOperator {
  * Fetch active operators in the caller's organization.
  * GET /api/auth/operators
  */
-export async function apiGetOrgOperators(): Promise<OrgOperator[]> {
-  return get<OrgOperator[]>('/api/auth/operators');
+export async function apiGetOrgOperators(options?: { signal?: AbortSignal }): Promise<OrgOperator[]> {
+  return get<OrgOperator[]>('/api/auth/operators', options);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -6929,22 +6929,22 @@ export async function apiListDeals(params: {
   stage?: string;
   scope?: string;
   responsibility?: string;
-} = {}): Promise<DealsListResponse> {
+} = {}, options?: { signal?: AbortSignal }): Promise<DealsListResponse> {
   return get(`/api/deals${phase4Query({
     page: params.page, per_page: params.per_page ?? 50, stage: params.stage,
     scope: params.scope, responsibility: params.responsibility,
-  })}`);
+  })}`, options);
 }
 
-export async function apiGetDealByLead(leadId: string): Promise<DealDetailResponse> {
-  return get(`/api/deals/by-lead/${encodeURIComponent(leadId)}`);
+export async function apiGetDealByLead(leadId: string, options?: { signal?: AbortSignal }): Promise<DealDetailResponse> {
+  return get(`/api/deals/by-lead/${encodeURIComponent(leadId)}`, options);
 }
 
 export async function apiUpdateDeal(leadId: string, payload: DealUpdatePayload): Promise<DealDetailResponse> {
   return patch(`/api/deals/by-lead/${encodeURIComponent(leadId)}`, payload);
 }
 
-export async function apiSearchDealBuyers(search = ''): Promise<{
+export async function apiSearchDealBuyers(search = '', options?: { signal?: AbortSignal }): Promise<{
   items: {
     id: string;
     full_name: string | null;
@@ -6955,7 +6955,7 @@ export async function apiSearchDealBuyers(search = ''): Promise<{
     relationship_status: string | null;
   }[];
 }> {
-  return get(`/api/deals/buyers${phase4Query({ search })}`);
+  return get(`/api/deals/buyers${phase4Query({ search })}`, options);
 }
 
 export async function apiCreateBuyerEngagement(leadId: string, payload: {

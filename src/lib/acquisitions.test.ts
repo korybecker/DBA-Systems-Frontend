@@ -77,8 +77,8 @@ describe('Acquisitions tracks', () => {
       'acquisitions.offers',
       'acquisitions.release',
     ]);
-    expect(sellerModules[0].href).toBe('/leads?view=list&opportunity_owner=mine');
-    expect(sellerModules[1].href).toBe('/leads?view=list&opportunity_owner=mine');
+    expect(sellerModules[0].href).toBe('/leads?view=list&personal_seller=true');
+    expect(sellerModules[1].href).toBe('/leads?view=list&personal_seller=true');
     // Handoffs are not rendered unless the server grants acquisitions.handoffs.
     expect(sellerModules.some((item) => item.module.key === 'acquisitions.handoffs'))
       .toBe(false);
@@ -88,7 +88,7 @@ describe('Acquisitions tracks', () => {
     expect(acquisitionModuleHref('acquisitions.contracts', '/leads', 'agent'))
       .toBe('/agents?owner=mine');
     expect(acquisitionModuleHref('acquisitions.contracts', '/leads', 'seller'))
-      .toBe('/leads?view=list&opportunity_owner=mine');
+      .toBe('/leads?view=list&personal_seller=true');
     expect(acquisitionModuleHref('acquisitions.handoffs', '/work?view=acquisition_handoffs', 'seller'))
       .toBe('/work?view=acquisition_handoffs');
   });

@@ -455,6 +455,8 @@ export function Leads() {
     setFilterSource,
     filterOpportunityOwner,
     setFilterOpportunityOwner,
+    filterPersonalSeller,
+    clearPersonalSeller,
     listPage,
     setListPage,
     handleSort,
@@ -565,6 +567,19 @@ export function Leads() {
                 )}
               </SelectInput>
             </div>
+            {filterPersonalSeller && (
+              <div class="form-control justify-center">
+                <div
+                  class="flex items-center gap-2 rounded-box border border-primary/40 bg-primary/10 px-2 py-1"
+                  data-testid="leads-personal-seller-filter"
+                >
+                  <span class="text-xs font-medium">Direct-to-Seller opportunities</span>
+                  <Button size="xs" variant="ghost" onClick={clearPersonalSeller}>
+                    Clear
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Table */}

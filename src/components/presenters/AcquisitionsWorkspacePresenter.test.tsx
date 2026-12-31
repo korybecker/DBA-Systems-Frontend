@@ -99,7 +99,7 @@ describe('AcquisitionsWorkspaceContainer', () => {
     expect(screen.queryByTestId('acquisition-module-acquisitions.direct_to_agent'))
       .not.toBeInTheDocument();
     expect(screen.getByTestId('acquisition-directory-seller').getAttribute('href'))
-      .toBe('/leads?view=list&opportunity_owner=mine');
+      .toBe('/leads?view=list&personal_seller=true');
     expect(screen.getByTestId('acquisition-module-open-acquisitions.handoffs').getAttribute('href'))
       .toBe('/work?view=acquisition_handoffs');
     expect(screen.getByTestId('acquisition-work-queue-seller').getAttribute('href'))

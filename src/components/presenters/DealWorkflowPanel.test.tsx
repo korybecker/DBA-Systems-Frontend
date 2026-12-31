@@ -285,6 +285,33 @@ describe('DealWorkflowPanel (Phase 5D.2)', () => {
     const { container } = render(<DealWorkflowPanel dealId="deal-1" />);
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
+  it('renders linked handoff identity and hides marketing when unauthorized', async () => {
+    apiMocks.apiGetDealReadiness.mockResolvedValue(READINESS_READY);
+    apiMocks.apiGetDealWorkflow.mockResolvedValue({
+      ...WORKFLOW,
+      pending_handoff: PENDING_TO_ME,
+      handoffs: [PENDING_TO_ME],
+    });
+    render(
+      <DealWorkflowPanel
+        dealId="deal-1"
+        canViewMarketing={false}
+        focusHandoffId="handoff-1"
+      />,
+    );
+    await waitFor(() => expect(screen.getByTestId('deal-focused-handoff')).toBeTruthy());
+    expect(screen.getByTestId('deal-focused-handoff').textContent).toContain('handoff-1');
+    expect(apiMocks.apiGetDealMarketingOverview).not.toHaveBeenCalled();
+  });
+
+  it('makes an unavailable linked handoff explicit', async () => {
+    apiMocks.apiGetDealReadiness.mockResolvedValue(READINESS_READY);
+    apiMocks.apiGetDealWorkflow.mockResolvedValue({ ...WORKFLOW, handoffs: [] });
+    render(<DealWorkflowPanel dealId="deal-1" focusHandoffId="missing-handoff" />);
+    await waitFor(() => expect(screen.getByTestId('deal-focused-handoff')).toBeTruthy());
+    expect(screen.getByTestId('deal-focused-handoff').textContent)
+      .toContain('unavailable or is not part of this deal');
+  });
 });
 
 describe('DealHandoffInbox (Phase 5D.2)', () => {

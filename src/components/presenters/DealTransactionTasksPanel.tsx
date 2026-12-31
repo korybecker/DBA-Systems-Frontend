@@ -67,9 +67,14 @@ function statusVariant(status: string): 'success' | 'info' | 'error' | 'neutral'
 interface DealTransactionTasksPanelProps {
   dealId: string | null;
   onChanged?: () => void | Promise<void>;
+  focusTaskId?: string | null;
 }
 
-export function DealTransactionTasksPanel({ dealId, onChanged }: DealTransactionTasksPanelProps) {
+export function DealTransactionTasksPanel({
+  dealId,
+  onChanged,
+  focusTaskId = null,
+}: DealTransactionTasksPanelProps) {
   const tt = useDealTransactionTasks(dealId, onChanged);
 
   const [taskType, setTaskType] = useState('earnest_money');
@@ -94,6 +99,9 @@ export function DealTransactionTasksPanel({ dealId, onChanged }: DealTransaction
 
   const perms = data.permissions;
   const operators = data.eligible_operators || [];
+  const focusedTask = focusTaskId
+    ? data.tasks.find((task) => task.id === focusTaskId) || null
+    : null;
   const draftFor = (id: string) => actionDrafts[id] || {
     evidence: '', notes: '', reason: '', dueAt: '', department: '', operatorId: '', performedBy: '', status: '',
   };
@@ -194,6 +202,22 @@ export function DealTransactionTasksPanel({ dealId, onChanged }: DealTransaction
         )}
         {tt.notice && (
           <div data-testid="tasks-notice"><Alert variant="success">{tt.notice}</Alert></div>
+        )}
+
+        {focusTaskId && (
+          <div data-testid="deal-focused-task">
+            {focusedTask ? (
+              <Alert variant="info">
+                <span class="text-xs">
+                  Linked task <span class="font-mono">{focusedTask.id}</span> · {focusedTask.title} · status {focusedTask.status.replace(/_/g, ' ')}
+                </span>
+              </Alert>
+            ) : (
+              <Alert variant="warning">
+                The linked task is unavailable or is not accessible for this deal.
+              </Alert>
+            )}
+          </div>
         )}
 
         <div class="rounded-box border border-base-300 p-3" data-testid="closing-readiness">
@@ -340,7 +364,12 @@ export function DealTransactionTasksPanel({ dealId, onChanged }: DealTransaction
                 const tp = task.permissions || { can_update: false, can_complete: false, can_reassign: false, can_correct: false };
                 const terminal = ['completed', 'waived', 'failed', 'canceled'].includes(task.status);
                 return (
-                  <li key={task.id} class="rounded-box border border-base-300 p-3" data-testid={`task-${task.id}`}>
+                  <li
+                    key={task.id}
+                    class={`rounded-box border p-3 ${task.id === focusTaskId ? 'border-primary ring-1 ring-primary/40' : 'border-base-300'}`}
+                    data-testid={`task-${task.id}`}
+                    data-focused={task.id === focusTaskId ? 'true' : undefined}
+                  >
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <div class="flex flex-wrap items-center gap-2">
                         <Badge variant={statusVariant(task.status)} size="sm">{task.status.replace(/_/g, ' ')}</Badge>

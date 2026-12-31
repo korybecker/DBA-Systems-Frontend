@@ -18,13 +18,25 @@ export function DealsContainer() {
   const search = useSearch();
   const handledLeadRef = useRef<string | null>(null);
   const role = authState.value.profile?.role;
-  const availableScopes = ['mine', ...(role === 'manager' || role === 'admin' ? ['team'] : []),
-    ...(role === 'admin' ? ['company'] : [])];
+  // Mirrors backend scope authorization: admins have company oversight (the
+  // backend rejects scope=team for admins), managers have personal + team.
+  const availableScopes = role === 'admin'
+    ? ['mine', 'company']
+    : role === 'manager'
+      ? ['mine', 'team']
+      : ['mine'];
 
   useEffect(() => {
     const params = new URLSearchParams(search || '');
     const leadId = params.get('lead');
-    if (!leadId || handledLeadRef.current === leadId) return;
+    if (!leadId) {
+      if (handledLeadRef.current !== null) {
+        handledLeadRef.current = null;
+        if (deals.selectedLeadId) deals.clearDetail();
+      }
+      return;
+    }
+    if (handledLeadRef.current === leadId) return;
     handledLeadRef.current = leadId;
     void deals.loadDetail(leadId);
   }, [search, deals]);

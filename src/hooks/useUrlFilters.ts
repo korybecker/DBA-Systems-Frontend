@@ -1,12 +1,15 @@
 /**
  * frontend/src/hooks/useUrlFilters.ts
  *
- * Phase 5E.5 URL-backed workspace filter state. Reads initial values from the
- * query string, writes user changes back to history, and restores state on
- * back/forward navigation (popstate). Unrelated query params are preserved.
+ * Phase 5E.5/5E.6 URL-backed workspace filter state. Reads initial values from
+ * the query string, writes user changes back to history, and stays synchronized
+ * with the canonical wouter location for same-route query navigation,
+ * direct loads and back/forward navigation. Unrelated query params are
+ * preserved.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useSearch } from 'wouter-preact';
 
 export type UrlFilterValues = Record<string, string>;
 
@@ -55,20 +58,29 @@ export function useUrlFilters<T extends UrlFilterValues>(
     [],
   );
 
+  const routerSearch = useSearch();
   const [filters, setFiltersState] = useState<T>(readCurrent);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
 
+  const sameFilters = useCallback((a: T, b: T) => {
+    for (const key of Object.keys(defaultsRef.current)) {
+      if (String(a[key] ?? '') !== String(b[key] ?? '')) return false;
+    }
+    return true;
+  }, []);
+
+  // Canonical router synchronization: wouter subscribes to pushState,
+  // replaceState and popstate, so same-route query navigation updates filter
+  // state without requiring a full page reload. Comparing before writing avoids
+  // a redundant state update after our own history write.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onPopState = () => {
-      const next = readCurrent();
-      filtersRef.current = next;
-      setFiltersState(next);
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, [readCurrent]);
+    const next = readUrlFilters(routerSearch || '', defaultsRef.current);
+    if (sameFilters(next, filtersRef.current)) return;
+    filtersRef.current = next;
+    setFiltersState(next);
+  }, [routerSearch, sameFilters]);
 
   const setFilters = useCallback(
     (patch: Partial<T> | ((prev: T) => T), options?: UrlFiltersOptions) => {

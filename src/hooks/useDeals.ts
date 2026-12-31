@@ -1,40 +1,25 @@
 /**
  * frontend/src/hooks/useDeals.ts
  *
- * Phase 4D deal lifecycle data hook: paginated deal list, lead deal detail,
- * buyer engagement workflow, verified email reply logging and coordinator
- * options. All requests go through api/client.ts.
+ * Phase 4D/5E deals data hook: paginated deal list with cancellation,
+ * request-sequence and live-scope guards, plus the shared deal-detail hook.
+ * All requests go through api/client.ts.
  */
 
-import { useCallback, useEffect, useState } from 'preact/hooks';
-import {
-  apiGetDealByLead,
-  apiListDeals,
-  apiUpdateDeal,
-  apiCreateBuyerEngagement,
-  apiUpdateBuyerEngagement,
-  apiRecordDealEmailReply,
-  apiCreateDealReceipt,
-  apiUpdateDealReceipt,
-  apiVoidDealReceipt,
-  apiSearchDealBuyers,
-  apiGetOrgOperators,
-  type DealDetailResponse,
-  type DealUpdatePayload,
-  type DealsListResponse,
-  type OrgOperator,
-} from '../api/client';
-import { canAccessBuyers } from '../lib/auth';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { apiListDeals, type DealsListResponse } from '../api/client';
+import { useDealDetail, type DealBuyerOption } from './useDealDetail';
 import { useUrlFilters } from './useUrlFilters';
 
-export interface DealBuyerOption {
-  id: string;
-  full_name: string | null;
-  email: string | null;
-  phone: string | null;
-  qualification_status: string | null;
-  purchasing_availability: string | null;
-  relationship_status: string | null;
+export type { DealBuyerOption };
+
+function isAbortError(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'name' in err &&
+    (err as { name?: string }).name === 'AbortError'
+  );
 }
 
 export function useDeals() {
@@ -60,19 +45,38 @@ export function useDeals() {
     (value: string) => setUrlFilters({ responsibility: value }),
     [setUrlFilters],
   );
-  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<DealDetailResponse | null>(null);
-  const [buyers, setBuyers] = useState<DealBuyerOption[]>([]);
-  const [operators, setOperators] = useState<OrgOperator[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const detailHook = useDealDetail({
+    onChanged: () => loadListRef.current(),
+  });
+  const scopeKey = detailHook.scopeKey;
+  const scopeRef = useRef(scopeKey);
+  scopeRef.current = scopeKey;
+
+  const filterSignature = JSON.stringify([
+    scopeKey,
+    stageFilter,
+    scopeFilter,
+    responsibilityFilter,
+  ]);
+  const filterSignatureRef = useRef(filterSignature);
+  filterSignatureRef.current = filterSignature;
+
+  const listSeqRef = useRef(0);
+  const listAbortRef = useRef<AbortController | null>(null);
+  const loadListRef = useRef<() => Promise<void>>(async () => {});
 
   const loadList = useCallback(async (nextPage = page) => {
+    const seq = ++listSeqRef.current;
+    listAbortRef.current?.abort();
+    const controller = new AbortController();
+    listAbortRef.current = controller;
+    const requestScope = scopeRef.current;
+    const requestSignature = filterSignatureRef.current;
     setIsLoading(true);
-    setError(null);
+    setListError(null);
     try {
       const res = await apiListDeals({
         page: nextPage,
@@ -80,208 +84,72 @@ export function useDeals() {
         stage: stageFilter || undefined,
         scope: scopeFilter || undefined,
         responsibility: responsibilityFilter || undefined,
-      });
+      }, { signal: controller.signal });
+      if (
+        seq !== listSeqRef.current ||
+        requestScope !== scopeRef.current ||
+        requestSignature !== filterSignatureRef.current ||
+        controller.signal.aborted
+      ) return;
       setList(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load deals.');
+      if (isAbortError(err)) return;
+      if (
+        seq !== listSeqRef.current ||
+        requestScope !== scopeRef.current ||
+        requestSignature !== filterSignatureRef.current
+      ) return;
+      setListError(err instanceof Error ? err.message : 'Could not load deals.');
     } finally {
-      setIsLoading(false);
+      if (
+        seq === listSeqRef.current &&
+        requestScope === scopeRef.current &&
+        requestSignature === filterSignatureRef.current &&
+        !controller.signal.aborted
+      ) {
+        setIsLoading(false);
+      }
     }
   }, [page, stageFilter, scopeFilter, responsibilityFilter]);
 
-  useEffect(() => {
-    void loadList(page);
-  }, [page, stageFilter, scopeFilter, responsibilityFilter, loadList]);
+  loadListRef.current = () => loadList(page);
+
+  const previousScopeRef = useRef<string | null>(scopeKey);
+  const previousFilterKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setPage(1);
-  }, [stageFilter, scopeFilter, responsibilityFilter]);
-
-  useEffect(() => {
-    void apiGetOrgOperators().then(setOperators).catch(() => setOperators([]));
-    if (canAccessBuyers.value) {
-      void apiSearchDealBuyers('').then((res) => setBuyers(res.items)).catch(() => setBuyers([]));
-    } else {
-      setBuyers([]);
+    const filterKey = JSON.stringify([stageFilter, scopeFilter, responsibilityFilter]);
+    const scopeChanged = previousScopeRef.current !== scopeKey;
+    const filterKeyChanged = previousFilterKeyRef.current !== filterKey;
+    previousScopeRef.current = scopeKey;
+    previousFilterKeyRef.current = filterKey;
+    if (scopeChanged) {
+      setList(null);
+      setListError(null);
     }
+    // Reset to page 1 before fetching so a filter/scope change never issues a
+    // stale request for the previous page/filter combination.
+    if (filterKeyChanged && page !== 1) {
+      setPage(1);
+      return;
+    }
+    void loadList(page);
+  }, [scopeKey, page, stageFilter, scopeFilter, responsibilityFilter, loadList]);
+
+  useEffect(() => () => {
+    listSeqRef.current += 1;
+    listAbortRef.current?.abort();
   }, []);
 
   const loadDetail = useCallback(async (leadId: string) => {
-    setDetailLoading(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiGetDealByLead(leadId);
-      setDetail(res);
-      setSelectedLeadId(leadId);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load deal details.');
-      setDetail(null);
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
+    setListError(null);
+    await detailHook.loadDetail(leadId);
+  }, [detailHook.loadDetail]);
 
   const clearDetail = useCallback(() => {
-    setDetail(null);
-    setSelectedLeadId(null);
-    setError(null);
-    setSuccess(null);
-  }, []);
-
-  const saveDeal = useCallback(async (payload: DealUpdatePayload) => {
-    if (!selectedLeadId) return;
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiUpdateDeal(selectedLeadId, payload);
-      setDetail(res);
-      setSuccess('Deal updated.');
-      await loadList(page);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the deal.');
-    } finally {
-      setSaving(false);
-    }
-  }, [selectedLeadId, page, stageFilter, loadList]);
-
-  const addEngagement = useCallback(async (payload: {
-    buyer_id: string;
-    status?: string;
-    channel?: string;
-    offer_amount?: number | null;
-    notes?: string | null;
-    next_follow_up_at?: string | null;
-  }) => {
-    if (!selectedLeadId) return;
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiCreateBuyerEngagement(selectedLeadId, payload);
-      setDetail(res);
-      setSuccess('Buyer engagement added.');
-      await loadList(page);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not add buyer engagement.');
-    } finally {
-      setSaving(false);
-    }
-  }, [selectedLeadId, page, stageFilter, loadList]);
-
-  const updateEngagement = useCallback(async (engagementId: string, payload: {
-    status?: string;
-    channel?: string;
-    offer_amount?: number | null;
-    notes?: string | null;
-    next_follow_up_at?: string | null;
-  }) => {
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiUpdateBuyerEngagement(engagementId, payload);
-      setDetail(res);
-      setSuccess('Buyer engagement updated.');
-      await loadList(page);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update buyer engagement.');
-    } finally {
-      setSaving(false);
-    }
-  }, [page, stageFilter, loadList]);
-
-  const recordEmailReply = useCallback(async (payload: {
-    engagement_id?: string | null;
-    buyer_id?: string | null;
-    from_email?: string | null;
-    subject?: string | null;
-    received_at?: string | null;
-    evidence_note: string;
-  }) => {
-    if (!selectedLeadId) return;
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiRecordDealEmailReply(selectedLeadId, payload);
-      setDetail(res);
-      setSuccess('Verified email reply recorded.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not record email reply.');
-    } finally {
-      setSaving(false);
-    }
-  }, [selectedLeadId]);
-
-  const createReceipt = useCallback(async (payload: {
-    amount: number;
-    received_at?: string | null;
-    evidence_note?: string | null;
-    evidence_reference?: string | null;
-    idempotency_key?: string | null;
-  }): Promise<boolean> => {
-    if (!selectedLeadId) return false;
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiCreateDealReceipt(selectedLeadId, payload);
-      setDetail(res);
-      setSuccess('Receipt recorded.');
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not record receipt.');
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, [selectedLeadId]);
-
-  const updateReceipt = useCallback(async (receiptId: string, payload: {
-    amount?: number;
-    received_at?: string | null;
-    evidence_note?: string | null;
-    evidence_reference?: string | null;
-    correction_reason: string;
-    idempotency_key?: string | null;
-  }): Promise<boolean> => {
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiUpdateDealReceipt(receiptId, payload);
-      setDetail(res);
-      setSuccess('Receipt corrected.');
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not correct receipt.');
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, []);
-
-  const voidReceipt = useCallback(async (receiptId: string, payload: {
-    correction_reason: string;
-    idempotency_key?: string | null;
-  }): Promise<boolean> => {
-    setSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const res = await apiVoidDealReceipt(receiptId, payload);
-      setDetail(res);
-      setSuccess('Receipt voided.');
-      return true;
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not void receipt.');
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, []);
+    setListError(null);
+    detailHook.clearDetail();
+  }, [detailHook.clearDetail]);
 
   return {
     list,
@@ -293,24 +161,26 @@ export function useDeals() {
     setScopeFilter,
     responsibilityFilter,
     setResponsibilityFilter,
-    selectedLeadId,
-    detail,
-    buyers,
-    operators,
+    scopeKey,
+    selectedLeadId: detailHook.selectedLeadId,
+    detail: detailHook.detail,
+    buyers: detailHook.buyers,
+    operators: detailHook.operators,
     isLoading,
-    detailLoading,
-    saving,
-    error,
-    success,
+    detailLoading: detailHook.detailLoading,
+    detailStatus: detailHook.detailStatus,
+    saving: detailHook.saving,
+    error: detailHook.error || listError,
+    success: detailHook.success,
     loadList,
     loadDetail,
     clearDetail,
-    saveDeal,
-    addEngagement,
-    updateEngagement,
-    recordEmailReply,
-    createReceipt,
-    updateReceipt,
-    voidReceipt,
+    saveDeal: detailHook.saveDeal,
+    addEngagement: detailHook.addEngagement,
+    updateEngagement: detailHook.updateEngagement,
+    recordEmailReply: detailHook.recordEmailReply,
+    createReceipt: detailHook.createReceipt,
+    updateReceipt: detailHook.updateReceipt,
+    voidReceipt: detailHook.voidReceipt,
   };
 }

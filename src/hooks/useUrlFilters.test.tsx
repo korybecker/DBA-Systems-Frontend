@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { buildUrlFiltersHref, readUrlFilters, useUrlFilters } from './useUrlFilters';
 
 function Harness() {
@@ -70,5 +70,29 @@ describe('useUrlFilters', () => {
     });
     expect(screen.getByTestId('owner')).toHaveTextContent('unassigned');
     expect(screen.getByTestId('market')).toHaveTextContent('');
+  });
+
+  it('synchronizes same-route query navigation through canonical history events', async () => {
+    window.history.replaceState(null, '', '/deals?stage=negotiating&lead=lead-1');
+    render(<Harness />);
+    expect(screen.getByTestId('owner')).toHaveTextContent('');
+
+    act(() => {
+      window.history.pushState(null, '', '/deals?lead=lead-1&owner=mine&market=Dallas');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('owner')).toHaveTextContent('mine');
+      expect(screen.getByTestId('market')).toHaveTextContent('Dallas');
+    });
+    expect(window.location.search).toContain('lead=lead-1');
+
+    act(() => {
+      window.history.pushState(null, '', '/deals?lead=lead-1');
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('owner')).toHaveTextContent('');
+      expect(screen.getByTestId('market')).toHaveTextContent('');
+    });
+    expect(window.location.search).toContain('lead=lead-1');
   });
 });

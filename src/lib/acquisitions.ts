@@ -38,7 +38,7 @@ export const ACQUISITION_TRACKS: AcquisitionTrackDefinition[] = [
     key: 'seller',
     label: 'Direct to Seller',
     moduleKey: 'acquisitions.direct_to_seller',
-    directoryHref: '/leads?view=list&opportunity_owner=mine',
+    directoryHref: '/leads?view=list&personal_seller=true',
     workQueueModuleKey: 'personal.seller_work',
     workQueueHref: '/work?domain=lead',
   },
@@ -94,12 +94,12 @@ export function acquisitionModuleHref(
 ): string {
   if (moduleKey === 'acquisitions.direct_to_agent') return '/agents?owner=mine';
   if (moduleKey === 'acquisitions.direct_to_seller') {
-    return '/leads?view=list&opportunity_owner=mine';
+    return '/leads?view=list&personal_seller=true';
   }
   if (moduleKey === 'acquisitions.offers' || moduleKey === 'acquisitions.contracts') {
     return track === 'agent'
       ? '/agents?owner=mine'
-      : '/leads?view=list&opportunity_owner=mine';
+      : '/leads?view=list&personal_seller=true';
   }
   if (moduleKey === 'acquisitions.release') {
     return '/deals?scope=mine&responsibility=acquisitions';

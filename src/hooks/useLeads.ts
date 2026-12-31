@@ -140,6 +140,7 @@ export function useLeads() {
     stage: '',
     source: '',
     opportunity_owner: '',
+    personal_seller: '',
     search: '',
   });
   const viewMode: 'board' | 'list' = urlFilters.view === 'list' ? 'list' : 'board';
@@ -147,6 +148,7 @@ export function useLeads() {
   const filterStage = urlFilters.stage;
   const filterSource = urlFilters.source;
   const filterOpportunityOwner = urlFilters.opportunity_owner;
+  const filterPersonalSeller = ['true', '1', 'mine'].includes(urlFilters.personal_seller);
   const [sortKey, setSortKey] = useState<SortKey>('created_at');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [listPage, setListPage] = useState(1);
@@ -185,6 +187,7 @@ export function useLeads() {
         search: debouncedSearch || undefined,
         lead_source: filterSource || undefined,
         opportunity_owner: filterOpportunityOwner || undefined,
+        personal_seller: filterPersonalSeller || undefined,
         sort_by: sortKey,
         sort_dir: sortDir,
       });
@@ -198,7 +201,7 @@ export function useLeads() {
     } finally {
       if (seq === listSeq.current) setListLoaded(true);
     }
-  }, [listPage, filterStage, debouncedSearch, filterSource, filterOpportunityOwner, sortKey, sortDir]);
+  }, [listPage, filterStage, debouncedSearch, filterSource, filterOpportunityOwner, filterPersonalSeller, sortKey, sortDir]);
 
   // Load whichever view is active. Re-runs when the active view's data inputs
   // change (fetchList's identity changes with page/filter/sort).
@@ -254,7 +257,7 @@ export function useLeads() {
   // issues exactly one paginated request instead of fetching the stale page.
   useEffect(() => {
     setListPage(1);
-  }, [filterStage, filterSource, filterOpportunityOwner, viewMode]);
+  }, [filterStage, filterSource, filterOpportunityOwner, filterPersonalSeller, viewMode]);
 
   const changeSearch = useCallback((v: string) => {
     setUrlFilters({ search: v }, { replace: true });
@@ -269,7 +272,11 @@ export function useLeads() {
     setListPage(1);
   }, [setUrlFilters]);
   const changeOpportunityOwner = useCallback((v: string) => {
-    setUrlFilters({ opportunity_owner: v });
+    setUrlFilters({ opportunity_owner: v, personal_seller: '' });
+    setListPage(1);
+  }, [setUrlFilters]);
+  const clearPersonalSeller = useCallback(() => {
+    setUrlFilters({ personal_seller: '' });
     setListPage(1);
   }, [setUrlFilters]);
 
@@ -314,6 +321,8 @@ export function useLeads() {
     setFilterSource: changeSource,
     filterOpportunityOwner,
     setFilterOpportunityOwner: changeOpportunityOwner,
+    filterPersonalSeller,
+    clearPersonalSeller,
     sortKey,
     listPage,
     setListPage,
