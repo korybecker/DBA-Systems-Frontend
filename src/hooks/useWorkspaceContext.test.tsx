@@ -1,4 +1,4 @@
-/**
+﻿/**
  * frontend/src/hooks/useWorkspaceContext.test.tsx
  *
  * Phase 5E.3 context lifecycle contracts: authoritative disabled vs request
@@ -37,6 +37,7 @@ import {
 import { useWorkspaceContext } from './useWorkspaceContext';
 
 function setUser(overrides: Record<string, unknown> = {}, token = 'token-1') {
+  localStorage.setItem('access_token', token);
   authState.value = {
     isAuthenticated: true,
     token,
@@ -111,6 +112,7 @@ describe('useWorkspaceContext', () => {
     trainingContextActive.value = false;
     localStorage.clear();
     setUser();
+    apiGetMe.mockImplementation(async () => authState.value.profile);
   });
 
   it('loads the canonical context once across concurrent consumers', async () => {
@@ -233,6 +235,38 @@ describe('useWorkspaceContext', () => {
         await Promise.resolve();
       });
       expect(apiGetWorkspaceContext).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes live profile permissions during bounded revalidation', async () => {
+    vi.useFakeTimers();
+    try {
+      apiGetWorkspaceContext
+        .mockResolvedValueOnce(ENABLED_CONTEXT)
+        .mockResolvedValueOnce(makeContext('dispositions', 'dispositions', 'Dispositions'));
+      apiGetMe.mockImplementationOnce(async () => ({
+        ...((authState.value.profile as unknown) as Record<string, unknown>),
+        can_view_deal_financials: true,
+      }));
+      const { result } = renderHook(() => useWorkspaceContext({ revalidate: true }));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.data.primary_workspace_key).toBe('acquisitions');
+      expect(apiGetMe).not.toHaveBeenCalled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+      vi.useRealTimers();
+      await waitFor(() => expect(apiGetMe).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(apiGetWorkspaceContext).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(result.current.data.primary_workspace_key).toBe('dispositions'),
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -370,3 +404,4 @@ describe('useWorkspaceContext', () => {
     expect(apiGetWorkspaceContext).toHaveBeenCalledTimes(2);
   });
 });
+

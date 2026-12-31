@@ -10,9 +10,9 @@
  * disabled snapshot instead of reusing production workspace state.
  */
 
-import { useCallback, useEffect } from 'preact/hooks';
+import { useCallback, useEffect, useRef } from 'preact/hooks';
 import { apiGetWorkspaceContext } from '../api/client';
-import { authState, isTrainingRestricted } from '../lib/auth';
+import { authState, fetchMe, isTrainingRestricted } from '../lib/auth';
 import { trainingContextActive } from '../lib/academy';
 import {
   workspaceContextScopeKey,
@@ -157,12 +157,42 @@ export function useWorkspaceContext(options?: { revalidate?: boolean }) {
     void loadWorkspaceContext(scopeKey);
   }, [scopeKey, trainingIsolated]);
 
+  const lastTickRef = useRef(0);
+
   useEffect(() => {
     if (!revalidate || !scopeKey || trainingIsolated) return;
-    const tick = () => {
-      void revalidateWorkspaceContext(scopeKey, {
+    lastTickRef.current = Date.now();
+    let cancelled = false;
+    const runTick = async () => {
+      const beforeKey = workspaceContextScopeKey(
+        authState.value.profile,
+        authState.value.token,
+        trainingContextActive.value,
+      );
+      // Refresh live operator permissions/training state so capability/scope
+      // changes made by another session update both the workspace context and
+      // the profile-gated canonical navigation/route guards. A real scope
+      // change automatically triggers a fresh context load via the scope effect
+      // above, so skip the redundant revalidation in that case.
+      await fetchMe();
+      if (cancelled) return;
+      const afterKey = workspaceContextScopeKey(
+        authState.value.profile,
+        authState.value.token,
+        trainingContextActive.value,
+      );
+      if (afterKey !== beforeKey) return;
+      await revalidateWorkspaceContext(scopeKey, {
         minIntervalMs: WORKSPACE_CONTEXT_FOCUS_MIN_INTERVAL_MS,
       });
+    };
+    const tick = () => {
+      const now = Date.now();
+      if (now - lastTickRef.current < WORKSPACE_CONTEXT_FOCUS_MIN_INTERVAL_MS) {
+        return;
+      }
+      lastTickRef.current = now;
+      void runTick();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') tick();
@@ -171,6 +201,7 @@ export function useWorkspaceContext(options?: { revalidate?: boolean }) {
     document.addEventListener('visibilitychange', onVisibility);
     const interval = window.setInterval(tick, WORKSPACE_CONTEXT_REVALIDATE_INTERVAL_MS);
     return () => {
+      cancelled = true;
       window.removeEventListener('focus', tick);
       document.removeEventListener('visibilitychange', onVisibility);
       window.clearInterval(interval);
