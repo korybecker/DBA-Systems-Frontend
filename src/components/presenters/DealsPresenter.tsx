@@ -353,6 +353,11 @@ export interface DealsPresenterProps {
   setPage: (p: number) => void;
   stageFilter: string;
   setStageFilter: (s: string) => void;
+  scopeFilter?: string;
+  setScopeFilter?: (s: string) => void;
+  responsibilityFilter?: string;
+  setResponsibilityFilter?: (s: string) => void;
+  availableScopes?: string[];
   selectedLeadId: string | null;
   detail: DealDetailResponse | null;
   buyers: DealBuyerOption[];
@@ -626,6 +631,42 @@ export function DealsPresenter(props: DealsPresenterProps) {
                 {Object.entries(STAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </SelectInput>
             </FormField>
+            {props.setScopeFilter && (
+              <FormField label="Scope" className="min-w-36">
+                <SelectInput
+                  value={props.scopeFilter || ''}
+                  onChange={(e) => {
+                    props.setScopeFilter?.((e.currentTarget as HTMLSelectElement).value);
+                    props.setPage(1);
+                  }}
+                  data-testid="deals-scope-filter"
+                >
+                  <option value="">Default scope</option>
+                  {(props.availableScopes || []).map((scope) => (
+                    <option key={scope} value={scope}>
+                      {scope === 'mine' ? 'My deals' : scope === 'team' ? 'Team deals' : 'Company deals'}
+                    </option>
+                  ))}
+                </SelectInput>
+              </FormField>
+            )}
+            {props.setResponsibilityFilter && (
+              <FormField label="Department" className="min-w-44">
+                <SelectInput
+                  value={props.responsibilityFilter || ''}
+                  onChange={(e) => {
+                    props.setResponsibilityFilter?.((e.currentTarget as HTMLSelectElement).value);
+                    props.setPage(1);
+                  }}
+                  data-testid="deals-responsibility-filter"
+                >
+                  <option value="">All departments</option>
+                  <option value="acquisitions">Acquisitions</option>
+                  <option value="dispositions">Dispositions</option>
+                  <option value="transaction_coordination">Transaction Coordination</option>
+                </SelectInput>
+              </FormField>
+            )}
             <Button size="sm" variant="ghost" onClick={() => props.loadList()}>Refresh</Button>
           </div>
         }

@@ -229,7 +229,7 @@ export function App() {
           <Route path="/deals">
             {!phase4.loaded
               ? <div class="p-8 flex justify-center"><span class="loading loading-spinner loading-lg text-primary"></span></div>
-              : phase4.enabled && (canAccessProspects.value || canAccessBuyers.value)
+              : phase4.enabled && (canAccessProspects.value || canAccessBuyers.value || canAccessAgents.value)
                 ? <Deals />
                 : <Redirect to="/dashboard" />}
           </Route>

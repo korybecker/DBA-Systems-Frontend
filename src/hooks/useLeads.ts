@@ -22,6 +22,7 @@ import { apiGetLeadsBoard, apiGetLeadsFiltered, apiDeleteLead } from '../api/cli
 import type { Lead, BoardLead } from '../lib/types';
 import { useDebounce } from './useDebounce';
 import { useWindowFocusSync } from './useWindowFocusSync';
+import { useUrlFilters } from './useUrlFilters';
 
 // Mirrors backend STAGE_ORDER / VALID_KANBAN_STAGES / the leads.kanban_stage
 // CHECK constraint. 'Offer Generated' was removed (migration 010): an offer
@@ -132,13 +133,20 @@ export function useLeads() {
   // FIRST load of each view — filter/sort/page changes never blank the page.
   const [boardLoaded, setBoardLoaded] = useState(false);
   const [listLoaded, setListLoaded] = useState(false);
-  const [viewMode, setViewMode] = useState<'board' | 'list'>('board');
   const [showAddModal, setShowAddModal] = useState(false);
 
-  const [filterSearch, setFilterSearch] = useState('');
-  const [filterStage, setFilterStage] = useState('');
-  const [filterSource, setFilterSource] = useState('');
-  const [filterOpportunityOwner, setFilterOpportunityOwner] = useState('');
+  const [urlFilters, setUrlFilters] = useUrlFilters({
+    view: 'board',
+    stage: '',
+    source: '',
+    opportunity_owner: '',
+    search: '',
+  });
+  const viewMode: 'board' | 'list' = urlFilters.view === 'list' ? 'list' : 'board';
+  const filterSearch = urlFilters.search;
+  const filterStage = urlFilters.stage;
+  const filterSource = urlFilters.source;
+  const filterOpportunityOwner = urlFilters.opportunity_owner;
   const [sortKey, setSortKey] = useState<SortKey>('created_at');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [listPage, setListPage] = useState(1);
@@ -244,22 +252,26 @@ export function useLeads() {
 
   // Filter setters reset to page 1 in the same commit, so a filter change
   // issues exactly one paginated request instead of fetching the stale page.
+  useEffect(() => {
+    setListPage(1);
+  }, [filterStage, filterSource, filterOpportunityOwner, viewMode]);
+
   const changeSearch = useCallback((v: string) => {
-    setFilterSearch(v);
+    setUrlFilters({ search: v }, { replace: true });
     setListPage(1);
-  }, []);
+  }, [setUrlFilters]);
   const changeStage = useCallback((v: string) => {
-    setFilterStage(v);
+    setUrlFilters({ stage: v });
     setListPage(1);
-  }, []);
+  }, [setUrlFilters]);
   const changeSource = useCallback((v: string) => {
-    setFilterSource(v);
+    setUrlFilters({ source: v });
     setListPage(1);
-  }, []);
+  }, [setUrlFilters]);
   const changeOpportunityOwner = useCallback((v: string) => {
-    setFilterOpportunityOwner(v);
+    setUrlFilters({ opportunity_owner: v });
     setListPage(1);
-  }, []);
+  }, [setUrlFilters]);
 
   const totalPages = Math.max(1, Math.ceil(listTotal / PER_PAGE));
 
@@ -271,8 +283,11 @@ export function useLeads() {
   }, {} as Record<string, BoardAgentGroup[]>);
 
   const toggleViewMode = useCallback(() => {
-    setViewMode((prev) => (prev === 'board' ? 'list' : 'board'));
-  }, []);
+    setUrlFilters((prev) => ({
+      ...prev,
+      view: prev.view === 'board' ? 'list' : 'board',
+    }));
+  }, [setUrlFilters]);
 
   const isLoading = viewMode === 'board' ? !boardLoaded : !listLoaded;
 

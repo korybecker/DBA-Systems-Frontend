@@ -12,6 +12,7 @@ import { Redirect } from 'wouter-preact';
 import { LoadingBlock } from '../ui';
 import { useWorkspaceContext } from '../../hooks/useWorkspaceContext';
 import { findWorkspaceBySlug } from '../../lib/workspaceContext';
+import { AcquisitionsWorkspaceContainer } from './AcquisitionsWorkspaceContainer';
 import { WorkspaceHubPresenter } from '../presenters/WorkspaceHubPresenter';
 import { WorkspaceContextErrorState } from '../presenters/WorkspaceContextErrorState';
 
@@ -45,6 +46,17 @@ export function WorkspaceHubRoute({ slug }: { slug: string }) {
   const workspace = findWorkspaceBySlug(workspaceState.data.workspaces, slug);
   if (!workspace) {
     return <Redirect to="/dashboard" />;
+  }
+
+  if (workspace.key === 'acquisitions') {
+    return (
+      <AcquisitionsWorkspaceContainer
+        workspace={workspace}
+        workspaces={workspaceState.data.workspaces}
+        primaryWorkspaceKey={workspaceState.data.primary_workspace_key}
+        context={workspaceState.data}
+      />
+    );
   }
 
   return (

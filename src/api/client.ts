@@ -6927,9 +6927,12 @@ export async function apiListDeals(params: {
   page?: number;
   per_page?: number;
   stage?: string;
+  scope?: string;
+  responsibility?: string;
 } = {}): Promise<DealsListResponse> {
   return get(`/api/deals${phase4Query({
     page: params.page, per_page: params.per_page ?? 50, stage: params.stage,
+    scope: params.scope, responsibility: params.responsibility,
   })}`);
 }
 

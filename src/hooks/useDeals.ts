@@ -24,6 +24,8 @@ import {
   type DealsListResponse,
   type OrgOperator,
 } from '../api/client';
+import { canAccessBuyers } from '../lib/auth';
+import { useUrlFilters } from './useUrlFilters';
 
 export interface DealBuyerOption {
   id: string;
@@ -38,7 +40,26 @@ export interface DealBuyerOption {
 export function useDeals() {
   const [list, setList] = useState<DealsListResponse | null>(null);
   const [page, setPage] = useState(1);
-  const [stageFilter, setStageFilter] = useState('');
+  const [urlFilters, setUrlFilters] = useUrlFilters({
+    stage: '',
+    scope: '',
+    responsibility: '',
+  });
+  const stageFilter = urlFilters.stage;
+  const scopeFilter = urlFilters.scope;
+  const responsibilityFilter = urlFilters.responsibility;
+  const setStageFilter = useCallback(
+    (value: string) => setUrlFilters({ stage: value }),
+    [setUrlFilters],
+  );
+  const setScopeFilter = useCallback(
+    (value: string) => setUrlFilters({ scope: value }),
+    [setUrlFilters],
+  );
+  const setResponsibilityFilter = useCallback(
+    (value: string) => setUrlFilters({ responsibility: value }),
+    [setUrlFilters],
+  );
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<DealDetailResponse | null>(null);
   const [buyers, setBuyers] = useState<DealBuyerOption[]>([]);
@@ -49,26 +70,40 @@ export function useDeals() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const loadList = useCallback(async (nextPage = page, stage = stageFilter) => {
+  const loadList = useCallback(async (nextPage = page) => {
     setIsLoading(true);
     setError(null);
     try {
-      const res = await apiListDeals({ page: nextPage, per_page: 25, stage: stage || undefined });
+      const res = await apiListDeals({
+        page: nextPage,
+        per_page: 25,
+        stage: stageFilter || undefined,
+        scope: scopeFilter || undefined,
+        responsibility: responsibilityFilter || undefined,
+      });
       setList(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load deals.');
     } finally {
       setIsLoading(false);
     }
-  }, [page, stageFilter]);
+  }, [page, stageFilter, scopeFilter, responsibilityFilter]);
 
   useEffect(() => {
-    loadList(page, stageFilter);
-  }, [page, stageFilter, loadList]);
+    void loadList(page);
+  }, [page, stageFilter, scopeFilter, responsibilityFilter, loadList]);
 
   useEffect(() => {
-    apiGetOrgOperators().then(setOperators).catch(() => setOperators([]));
-    apiSearchDealBuyers('').then((res) => setBuyers(res.items)).catch(() => setBuyers([]));
+    setPage(1);
+  }, [stageFilter, scopeFilter, responsibilityFilter]);
+
+  useEffect(() => {
+    void apiGetOrgOperators().then(setOperators).catch(() => setOperators([]));
+    if (canAccessBuyers.value) {
+      void apiSearchDealBuyers('').then((res) => setBuyers(res.items)).catch(() => setBuyers([]));
+    } else {
+      setBuyers([]);
+    }
   }, []);
 
   const loadDetail = useCallback(async (leadId: string) => {
@@ -103,7 +138,7 @@ export function useDeals() {
       const res = await apiUpdateDeal(selectedLeadId, payload);
       setDetail(res);
       setSuccess('Deal updated.');
-      await loadList(page, stageFilter);
+      await loadList(page);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update the deal.');
     } finally {
@@ -127,7 +162,7 @@ export function useDeals() {
       const res = await apiCreateBuyerEngagement(selectedLeadId, payload);
       setDetail(res);
       setSuccess('Buyer engagement added.');
-      await loadList(page, stageFilter);
+      await loadList(page);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add buyer engagement.');
     } finally {
@@ -149,7 +184,7 @@ export function useDeals() {
       const res = await apiUpdateBuyerEngagement(engagementId, payload);
       setDetail(res);
       setSuccess('Buyer engagement updated.');
-      await loadList(page, stageFilter);
+      await loadList(page);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not update buyer engagement.');
     } finally {
@@ -254,6 +289,10 @@ export function useDeals() {
     setPage,
     stageFilter,
     setStageFilter,
+    scopeFilter,
+    setScopeFilter,
+    responsibilityFilter,
+    setResponsibilityFilter,
     selectedLeadId,
     detail,
     buyers,

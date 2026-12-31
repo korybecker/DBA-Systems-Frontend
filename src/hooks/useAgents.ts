@@ -48,6 +48,7 @@ import { useApiData } from './useApiData';
 import { useListPage } from './useListPage';
 import { useAgentSearch } from './useAgentSearch';
 import { AGENT_LISTING_STAGE } from './useLeads';
+import { useUrlFilters } from './useUrlFilters';
 import type { NewAgentData } from '../components/presenters/AddAgentModal';
 
 export function useAgents() {
@@ -56,12 +57,18 @@ export function useAgents() {
   // so their membership stays the sole filter (product decision — filtering a
   // campaign list by market must not change its rows). Declared before
   // useListPage so the page fetch and its deps can close over it.
-  const [selectedMarket, setSelectedMarket] = useState<string | null>(null);
+  const [urlFilters, setUrlFilters] = useUrlFilters({
+    owner: '',
+    relationship: '',
+    acquisition: '',
+    market: '',
+  });
+  const selectedMarket = urlFilters.market || null;
   // Relationship-ownership filter ('' = all, 'mine', 'unassigned', 'inactive', or op id)
-  const [ownerFilter, setOwnerFilter] = useState<string>('');
+  const ownerFilter = urlFilters.owner;
   // Phase 1 relationship/acquisition filters (system views).
-  const [relationshipFilter, setRelationshipFilter] = useState<string>('');
-  const [acquisitionFilter, setAcquisitionFilter] = useState<string>('');
+  const relationshipFilter = urlFilters.relationship;
+  const acquisitionFilter = urlFilters.acquisition;
   const [durableCampaigns, setDurableCampaigns] = useState<CampaignList[]>([]);
   const [selectedAgentIds, setSelectedAgentIds] = useState<Set<string>>(() => new Set());
 
@@ -230,19 +237,19 @@ export function useAgents() {
   // the top of the result set (mirrors selectList's page reset).
   const handleMarketChange = useCallback(
     (market: string | null) => {
-      setSelectedMarket(market);
+      setUrlFilters({ market: market || '' });
       list.onPageChange(1);
     },
-    [list.onPageChange],
+    [list.onPageChange, setUrlFilters],
   );
 
   const handleOwnerFilterChange = useCallback(
     (value: string) => {
-      setOwnerFilter(value);
+      setUrlFilters({ owner: value });
       setSelectedAgentIds(new Set());
       list.onPageChange(1);
     },
-    [list.onPageChange],
+    [list.onPageChange, setUrlFilters],
   );
 
   const toggleAgentSelection = useCallback((agentId: string, checked: boolean) => {
@@ -736,13 +743,13 @@ export function useAgents() {
     onOwnerFilterChange: handleOwnerFilterChange,
     relationshipFilter,
     onRelationshipFilterChange: (value: string) => {
-      setRelationshipFilter(value);
+      setUrlFilters({ relationship: value });
       setSelectedAgentIds(new Set());
       list.onPageChange(1);
     },
     acquisitionFilter,
     onAcquisitionFilterChange: (value: string) => {
-      setAcquisitionFilter(value);
+      setUrlFilters({ acquisition: value });
       setSelectedAgentIds(new Set());
       list.onPageChange(1);
     },

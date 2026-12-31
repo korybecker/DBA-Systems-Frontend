@@ -11,11 +11,15 @@ import { useSearch } from 'wouter-preact';
 
 import { DealsPresenter } from '../presenters/DealsPresenter';
 import { useDeals } from '../../hooks/useDeals';
+import { authState } from '../../lib/auth';
 
 export function DealsContainer() {
   const deals = useDeals();
   const search = useSearch();
   const handledLeadRef = useRef<string | null>(null);
+  const role = authState.value.profile?.role;
+  const availableScopes = ['mine', ...(role === 'manager' || role === 'admin' ? ['team'] : []),
+    ...(role === 'admin' ? ['company'] : [])];
 
   useEffect(() => {
     const params = new URLSearchParams(search || '');
@@ -25,5 +29,5 @@ export function DealsContainer() {
     void deals.loadDetail(leadId);
   }, [search, deals]);
 
-  return <DealsPresenter {...deals} />;
+  return <DealsPresenter {...deals} availableScopes={availableScopes} />;
 }
