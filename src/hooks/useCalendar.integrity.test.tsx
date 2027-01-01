@@ -701,4 +701,196 @@ describe('useCalendar stale reload and detail integrity', () => {
     expect(freshErr).toBeNull();
     await waitFor(() => expect(updateEventMock).toHaveBeenCalledTimes(1));
   });
+
+  it('keeps an authorized reschedule form usable and preserves its prefilled draft across ordinary refreshes', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    let current = calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] });
+    calendarMock.mockImplementation(() => Promise.resolve(current));
+    updateEventMock.mockResolvedValue({ id: 'evt-self' } as any);
+
+    const { result } = renderHook(() => useCalendar());
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+    expect(result.current.followUpInitialDate).toBe(DAY_KEY);
+    expect(result.current.followUpInitialTime).toBe('10:00');
+    expect(result.current.followUpInitialNotes).toBe('Event notes');
+
+    current = calendarFor(YEAR, MONTH, {
+      [DAY_KEY]: [{ ...selfEvent, assigned_operator_name: 'Mona Manager' }],
+    });
+    const callsBeforeRefresh = calendarMock.mock.calls.length;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(calendarMock.mock.calls.length).toBeGreaterThan(callsBeforeRefresh));
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+
+    expect(result.current.followUpEventId).toBe('evt-self');
+    expect(result.current.followUpInitialDate).toBe(DAY_KEY);
+    expect(result.current.followUpInitialTime).toBe('10:00');
+    expect(result.current.followUpInitialNotes).toBe('Event notes');
+
+    await act(async () => {
+      await result.current.handleFollowUpSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T11:30:00`,
+        'Rescheduled after ordinary refresh',
+      );
+    });
+    expect(updateEventMock).toHaveBeenCalledTimes(1);
+    expect(updateEventMock).toHaveBeenCalledWith('evt-self', {
+      event_time: `${DAY_KEY}T11:30:00`,
+      notes: 'Rescheduled after ordinary refresh',
+    });
+    await waitFor(() => expect(result.current.followUpEventId).toBeNull());
+  });
+
+  it('reconciles a pending reschedule across an ordinary background refresh on success', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    calendarMock.mockImplementation(() => Promise.resolve(
+      calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] }),
+    ));
+    const update = deferred<any>();
+    updateEventMock.mockReturnValueOnce(update.promise);
+
+    const { result } = renderHook(() => useCalendar());
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+
+    let schedulePromise!: Promise<void>;
+    act(() => {
+      schedulePromise = result.current.handleFollowUpSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T11:45:00`,
+        'Pending move during refresh',
+      );
+    });
+    await waitFor(() => expect(updateEventMock).toHaveBeenCalledTimes(1));
+
+    const callsBeforeRefresh = calendarMock.mock.calls.length;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(calendarMock.mock.calls.length).toBeGreaterThan(callsBeforeRefresh));
+    expect(result.current.followUpEventId).toBe('evt-self');
+
+    const callsBeforeResolve = calendarMock.mock.calls.length;
+    await act(async () => {
+      update.resolve({ id: 'evt-self' });
+      await schedulePromise;
+    });
+    await waitFor(() => expect(calendarMock.mock.calls.length).toBeGreaterThan(callsBeforeResolve));
+    await waitFor(() => expect(result.current.followUpEventId).toBeNull());
+  });
+
+  it('surfaces a failed pending reschedule across an ordinary background refresh', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    calendarMock.mockImplementation(() => Promise.resolve(
+      calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] }),
+    ));
+    const update = deferred<any>();
+    updateEventMock.mockReturnValueOnce(update.promise);
+
+    const { result } = renderHook(() => useCalendar());
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+
+    let schedulePromise!: Promise<void>;
+    act(() => {
+      schedulePromise = result.current.handleFollowUpSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T11:50:00`,
+        'Pending move that fails',
+      );
+    });
+    await waitFor(() => expect(updateEventMock).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.followUpEventId).toBe('evt-self');
+
+    const reload = deferred<any>();
+    calendarMock.mockReturnValueOnce(reload.promise);
+    const callsBeforeFailure = calendarMock.mock.calls.length;
+    await act(async () => {
+      update.reject(new Error('Reschedule failed'));
+      await schedulePromise;
+    });
+    expect(result.current.error).toBe('Reschedule failed');
+    await waitFor(() => expect(calendarMock.mock.calls.length).toBe(callsBeforeFailure + 1));
+    await act(async () => {
+      reload.resolve(calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] }));
+      await Promise.resolve();
+    });
+  });
+
+  it('keeps an authorized reschedule form usable when an unrelated event is removed and rejects its stale callback after re-addition', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    const otherEvent = eventFor('evt-other', 'op-mgr');
+    let includeOther = true;
+    calendarMock.mockImplementation(() => Promise.resolve(
+      calendarFor(YEAR, MONTH, {
+        [DAY_KEY]: includeOther ? [selfEvent, otherEvent] : [selfEvent],
+      }),
+    ));
+    updateEventMock.mockResolvedValue({ id: 'evt-self' } as any);
+
+    const { result } = renderHook(() => useCalendar());
+    await waitFor(() => expect(result.current.data?.total_count).toBe(2));
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+    const staleCompleteOther = result.current.handleCompleteEvent;
+
+    includeOther = false;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+    expect(result.current.followUpEventId).toBe('evt-self');
+
+    await act(async () => {
+      await result.current.handleFollowUpSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T12:15:00`,
+        'Still authorized after unrelated removal',
+      );
+    });
+    expect(updateEventMock).toHaveBeenCalledTimes(1);
+
+    includeOther = true;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.data?.total_count).toBe(2));
+
+    await act(async () => {
+      await staleCompleteOther('evt-other', 'Completed', {
+        notes: 'Stale completion of re-added event',
+        conducted_by_operator_id: 'op-mgr',
+        completion_evidence_type: null,
+        completion_evidence_id: null,
+      });
+    });
+    expect(updateEventMock).toHaveBeenCalledTimes(1);
+  });
 });

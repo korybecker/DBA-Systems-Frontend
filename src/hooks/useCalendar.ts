@@ -191,6 +191,13 @@ export function useCalendar() {
     contextGenerationRef.current = next;
     setContextGeneration(next);
   }, []);
+  // Per-event continuity tokens distinguish ordinary same-context refreshes
+  // from an authoritative removal/re-addition of a specific event. Tokens stay
+  // stable while an event remains continuously authorized and are replaced
+  // when it disappears or the authorization context is reset.
+  const eventEpochsRef = useRef<Map<string, number>>(new Map());
+  const eventEpochCounterRef = useRef(0);
+  const [eventEpochs, setEventEpochs] = useState<Map<string, number>>(() => new Map());
   const memberIds = useMemo(() => new Set(
     calendarViewOptions
       .filter((option) => option.value.startsWith('member:'))
@@ -239,6 +246,46 @@ export function useCalendar() {
     memberIds: Array.from(memberIds),
   });
 
+  const resetEventEpochs = useCallback(() => {
+    eventEpochsRef.current = new Map();
+    setEventEpochs(new Map());
+  }, []);
+
+  const syncEventEpochs = useCallback((res: CalendarResponse) => {
+    const previous = eventEpochsRef.current;
+    const next = new Map<string, number>();
+    const seen = new Set<string>();
+    for (const items of Object.values(res.days || {})) {
+      for (const item of items || []) {
+        if (!item?.id || seen.has(item.id)) continue;
+        if (!isCalendarItemAuthorized(item, authorizationScopeRef.current)) continue;
+        seen.add(item.id);
+        let token = previous.get(item.id);
+        if (token == null) {
+          eventEpochCounterRef.current += 1;
+          token = eventEpochCounterRef.current;
+        }
+        next.set(item.id, token);
+      }
+    }
+    let changed = next.size !== previous.size;
+    if (!changed) {
+      for (const [id, token] of previous) {
+        if (next.get(id) !== token) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    eventEpochsRef.current = next;
+    if (changed) setEventEpochs(next);
+  }, []);
+
+  const isEventContinuous = useCallback((eventId: string): boolean => {
+    const captured = eventEpochs.get(eventId);
+    return captured != null && eventEpochsRef.current.get(eventId) === captured;
+  }, [eventEpochs]);
+
   const clearFollowUpDetail = useCallback(() => {
     setFollowUpEventId(null);
     setFollowUpContextGeneration(null);
@@ -273,10 +320,11 @@ export function useCalendar() {
     if (!authChanged && !(reportingChanged && revokedMembers)) return;
     requestSeqRef.current += 1;
     bumpContextGeneration();
+    resetEventEpochs();
     setData(null);
     setError(null);
     clearRestrictedDetail();
-  }, [requestContextKey, reportingScopeKey, memberIds, clearRestrictedDetail, bumpContextGeneration]);
+  }, [requestContextKey, reportingScopeKey, memberIds, clearRestrictedDetail, bumpContextGeneration, resetEventEpochs]);
 
   const resolveCalendarRequest = useCallback(() => {
     const requestedView = safeViewValueRef.current;
@@ -347,10 +395,10 @@ export function useCalendar() {
     return fetchPromise
       .then((res) => {
         if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
+        syncEventEpochs(res);
         setData(res);
         setError(null);
         reconcileCalendarDetail(res);
-        bumpContextGeneration();
       })
       .catch((err) => {
         if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
@@ -358,10 +406,11 @@ export function useCalendar() {
           setData(null);
           clearRestrictedDetail();
           bumpContextGeneration();
+          resetEventEpochs();
         }
         setError(err instanceof Error ? err.message : 'Failed to load the calendar');
       });
-  }, [resolveCalendarRequest, reconcileCalendarDetail, clearRestrictedDetail, bumpContextGeneration]);
+  }, [resolveCalendarRequest, reconcileCalendarDetail, clearRestrictedDetail, bumpContextGeneration, syncEventEpochs, resetEventEpochs]);
 
   const safeSetViewValue = useCallback((value: string) => {
     setViewValue(isViewAuthorized(value) ? value : 'mine');
@@ -509,6 +558,7 @@ export function useCalendar() {
   const handleReschedule = useCallback((eventItem: any) => {
     if (contextGeneration !== contextGenerationRef.current) return;
     if (!eventItem || !eventItem.id) return;
+    if (!isEventContinuous(String(eventItem.id))) return;
     const authoritative = findAuthorizedEvent(String(eventItem.id));
     if (!authoritative) return;
     // Local getters: event_time is a timezone-naive wall-clock string
@@ -528,7 +578,7 @@ export function useCalendar() {
     setFollowUpBuyerId(authoritative.buyer_id ? String(authoritative.buyer_id) : null);
     setFollowUpAssignedOperatorId(authoritative.assigned_operator_id ?? null);
     setFollowUpAssignedOperatorName(authoritative.assigned_operator_name ?? null);
-  }, [contextGeneration, findAuthorizedEvent]);
+  }, [contextGeneration, findAuthorizedEvent, isEventContinuous]);
 
   const handleFollowUpSchedule = useCallback(
     async (
@@ -548,6 +598,7 @@ export function useCalendar() {
         && (
           followUpContextGeneration !== generationBefore
           || followUpEventIdRef.current !== targetEventId
+          || !isEventContinuous(targetEventId)
         )
       ) {
         return;
@@ -557,6 +608,12 @@ export function useCalendar() {
         return;
       }
       const scopeBefore = scopeIdentityRef.current;
+      const eventTokenBefore = targetEventId ? eventEpochsRef.current.get(targetEventId) : null;
+      const eventContinuityPreserved = () => !targetEventId
+        || (
+          eventTokenBefore != null
+          && eventEpochsRef.current.get(targetEventId) === eventTokenBefore
+        );
       try {
         if (targetEventId) {
           // Assignee is immutable after creation; rescheduling only moves the
@@ -567,6 +624,7 @@ export function useCalendar() {
         if (
           scopeIdentityRef.current === scopeBefore
           && contextGenerationRef.current === generationBefore
+          && eventContinuityPreserved()
         ) {
           setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
         }
@@ -576,6 +634,7 @@ export function useCalendar() {
         || (
           followUpEventIdRef.current === targetEventId
           && contextGenerationRef.current === generationBefore
+          && eventContinuityPreserved()
         )
       ) {
         clearFollowUpDetail();
@@ -587,9 +646,10 @@ export function useCalendar() {
       followUpContextGeneration,
       contextGeneration,
       findAuthorizedEvent,
+      isEventContinuous,
       reloadCalendar,
       clearFollowUpDetail,
-    ],
+    ]
   );
 
   const handleFollowUpClose = useCallback(() => {
@@ -599,6 +659,7 @@ export function useCalendar() {
   const handleDeleteEvent = useCallback(
     async (eventId: string) => {
       if (contextGeneration !== contextGenerationRef.current) return;
+      if (!isEventContinuous(eventId)) return;
       if (!findAuthorizedEvent(eventId)) return;
       if (!confirm('Move this event to trash?')) return;
       try {
@@ -609,7 +670,7 @@ export function useCalendar() {
         setError(err instanceof Error ? err.message : 'Failed to delete the event.');
       }
     },
-    [contextGeneration, findAuthorizedEvent, reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, isEventContinuous, reloadCalendar],
   );
 
   // Explicit lifecycle transition (DIAGRAMS.md 6c): mark a finished meeting
@@ -618,6 +679,7 @@ export function useCalendar() {
   const handleSetEventStatus = useCallback(
     async (eventId: string, status: EventStatus) => {
       if (contextGeneration !== contextGenerationRef.current) return;
+      if (!isEventContinuous(eventId)) return;
       if (!findAuthorizedEvent(eventId)) return;
       try {
         await apiUpdateEvent(eventId, { status });
@@ -626,7 +688,7 @@ export function useCalendar() {
         setError(err instanceof Error ? err.message : 'Failed to update the event status.');
       }
     },
-    [contextGeneration, findAuthorizedEvent, reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, isEventContinuous, reloadCalendar],
   );
 
   // Phase 4C: appointment completion/no-show requires a brief outcome note or
@@ -643,7 +705,10 @@ export function useCalendar() {
         completion_evidence_id?: string | null;
       },
     ): Promise<string | null> => {
-      if (contextGeneration !== contextGenerationRef.current) {
+      if (
+        contextGeneration !== contextGenerationRef.current
+        || !isEventContinuous(eventId)
+      ) {
         return 'This appointment changed in a newer calendar context.';
       }
       if (!findAuthorizedEvent(eventId)) {
@@ -663,7 +728,7 @@ export function useCalendar() {
         return err instanceof Error ? err.message : 'Failed to update the appointment.';
       }
     },
-    [contextGeneration, findAuthorizedEvent, reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, isEventContinuous, reloadCalendar],
   );
 
   const handleOfferSuccess = useCallback((message?: string) => {

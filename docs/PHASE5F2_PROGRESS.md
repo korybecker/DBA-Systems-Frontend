@@ -255,6 +255,63 @@ reproduced with failing focused tests before source changes.
 - `.env.test`, local `testdb`, QA datasets, feature flags, mocked integrations
   and running dev services were preserved.
 
+## Calendar ordinary-refresh regression correction
+
+Baseline for this pass: frontend PR #120 branch
+`feat/phase5f-deal-calendar-integrity` at
+`8928c68799e06e395a63b78f7a097185fec6b50c`; backend PR #119 unchanged at
+`75b483eee1c2e0f94b26819b0122a4b9cd64489c`; migration head 119. The defects
+were reproduced with 4 failing focused tests before source changes.
+
+### Finding — confirmed, corrected
+
+- Confirmed every successful Calendar retrieval incremented
+  `contextGeneration`, so an open reschedule form retained an older
+  `followUpContextGeneration` and ordinary same-context background refreshes
+  blocked authorized submission; a refresh during an already-dispatched
+  reschedule also suppressed its failure error and interfered with completion
+  reconciliation.
+- `useCalendar.ts`: successful authoritative loads no longer bump
+  `contextGeneration`; it now bumps only on auth/session/view changes, reporting
+  roster revocations, and accepted 401/403 authorization failures. Per-event
+  continuity tokens stay stable while an authorized event remains continuously
+  present and are replaced on authoritative removal/re-addition or context
+  reset. Reschedule opening/submission and mutation reconciliation validate both
+  the authorization-context generation and target-event continuity, and
+  reschedule/delete/status/completion callbacks check event continuity plus
+  current authoritative authorization. Pending reschedule success/failure
+  handling only suppresses errors or preserves detail when scope, context
+  generation, and target continuity remain valid. Current-data authorization
+  checks and stale-response request-identity isolation are unchanged.
+- Regressions cover ordinary refresh preserving an open form/draft and allowing
+  submission; pending reschedule success and failure across a background
+  refresh; unrelated event removal leaving the form usable while stale callbacks
+  for the removed-and-readded event are rejected; and the existing stale
+  context, roster revocation, A→B→A, removal/re-addition, and stale-response
+  protections remain intact.
+- Changed files in this pass:
+  - `frontend/src/hooks/useCalendar.ts`
+  - `frontend/src/hooks/useCalendar.integrity.test.tsx`
+  - `frontend/docs/PHASE5F2_PROGRESS.md` (this document)
+
+### Targeted verification
+
+- Directly affected Calendar suites: **4 files / 24 tests passed**
+  (`useCalendar.integrity` 12 including 4 new regressions,
+  `useCalendar.lifecycle` 6, `useCalendar.assignee` 4,
+  `CalendarCommitments` 2).
+- TypeScript: `npx tsc --noEmit --pretty false` — passed.
+- Focused Semgrep MCP scan on `useCalendar.ts`: **0 findings, 0 parse errors**.
+- Headed Playwright script
+  `outputs/phase5f2/verify-calendar-refresh-reschedule.cjs`; results
+  `outputs/phase5f2/verify-calendar-refresh-reschedule-results.json` —
+  **3 checks, 0 failures**: ordinary background refresh kept the open reschedule
+  form and edited draft intact; the refreshed form submitted the preserved draft
+  to `/api/events/evt-refresh-self`; successful submission closed the form.
+- No backend, migration, deal-correction, test-environment, or running-service
+  changes; no merges, deployments, production access, or external
+  communications.
+
 ## Remaining limitations / boundaries
 
 - No Phase 5F.1B provisioning/schema cleanup and no other refactoring.
