@@ -26,7 +26,7 @@ export interface UseReportSettingsResult {
   savingReportType: string | null;
   saveSubscription: (
     reportType: string,
-    patch: { recipients: string[]; schedule: string; enabled: boolean },
+    patch: { recipients: string[]; enabled: boolean },
   ) => Promise<void>;
 }
 
@@ -43,7 +43,7 @@ export function useReportSettings(): UseReportSettingsResult {
   const saveSubscription = useCallback(
     async (
       reportType: string,
-      patch: { recipients: string[]; schedule: string; enabled: boolean },
+      patch: { recipients: string[]; enabled: boolean },
     ) => {
       setIsSaving(true);
       setSavingReportType(reportType);

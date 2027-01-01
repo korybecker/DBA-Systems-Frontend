@@ -1,8 +1,8 @@
 /**
  * frontend/src/pages/PendingApproval.tsx
  *
- * PoC Global Lock screen shown after organization signup, and when a login
- * attempt is rejected with 403 "Organization pending activation".
+ * PoC Global Lock screen shown when a login attempt is rejected with 403
+ * "Organization pending activation".
  */
 
 import { Button, Card, CardBody, ThemeSelector } from '../components/ui';
@@ -35,13 +35,12 @@ export function PendingApproval({ organizationName, onBack }: PendingApprovalPro
           </div>
 
           <h1 class="card-title text-2xl font-bold mb-2">
-            Organization Registration Submitted!
+            Organization Pending Approval
           </h1>
 
           <p class="text-base-content/70">
-            Your organization{organizationName ? ` (${organizationName})` : ''} has been registered.
-            Because we are currently in private preview, an administrator must activate your
-            account before you can log in.
+            Your organization{organizationName ? ` (${organizationName})` : ''} is pending activation.
+            An administrator must activate your account before you can log in.
           </p>
 
           <div class="alert alert-info mt-4 text-sm text-left">

@@ -2,17 +2,13 @@
  * frontend/src/pages/Landing.tsx
  *
  * Public landing page for app.drivenbyassets.com.
- * Hero with two primary actions — Sign In and Create Organization — plus a
- * short feature overview. Organization signup runs through OrgSignupModal
- * and ends at the PoC-locked PendingApproval screen.
+ * Hero with the Sign In action plus a short feature overview. Organization
+ * accounts are provisioned internally; public self-registration is not
+ * offered.
  */
 
-import { useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
 import { Button } from '../components/ui';
-import { OrgSignupModal } from '../components/OrgSignupModal';
-import { useDisclosure } from '../hooks/useDisclosure';
-import { PendingApproval } from './PendingApproval';
 
 const FEATURES = [
   {
@@ -34,18 +30,6 @@ const FEATURES = [
 
 export function Landing() {
   const [, setLocation] = useLocation();
-  const signupModal = useDisclosure();
-  const [pendingOrgName, setPendingOrgName] = useState<string | null>(null);
-
-  // PoC global lock screen after a successful registration.
-  if (pendingOrgName) {
-    return (
-      <PendingApproval
-        organizationName={pendingOrgName}
-        onBack={() => setPendingOrgName(null)}
-      />
-    );
-  }
 
   return (
     <div class="min-h-screen bg-base-200 flex flex-col">
@@ -62,9 +46,6 @@ export function Landing() {
               campaign lists, power dialing, and offer generation in one workspace.
             </p>
             <div class="flex flex-col sm:flex-row gap-3 justify-center">
-              <Button size="lg" onClick={signupModal.open}>
-                Create Organization
-              </Button>
               <Button size="lg" variant="neutral" outline onClick={() => setLocation('/login')}>
                 Sign In
               </Button>
@@ -94,15 +75,6 @@ export function Landing() {
           <p>© {new Date().getFullYear()} Driven By Assets. All rights reserved.</p>
         </aside>
       </footer>
-
-      <OrgSignupModal
-        open={signupModal.isOpen}
-        onClose={signupModal.close}
-        onSuccess={(orgName) => {
-          signupModal.close();
-          setPendingOrgName(orgName);
-        }}
-      />
     </div>
   );
 }

@@ -837,41 +837,6 @@ export async function apiUnclaimList(listId: string): Promise<ClaimState> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ORGANIZATION ONBOARDING (PUBLIC)
-// ─────────────────────────────────────────────────────────────────────────────
-
-export interface OrgSignupRequest {
-  organization_name: string;
-  first_name: string;
-  last_name: string;
-  email: string;
-  password: string;
-}
-
-export interface OrgSignupResponse {
-  organization_id: string;
-  organization_name: string;
-  is_approved: boolean;
-  message: string;
-}
-
-/**
- * Register a new organization (public — no auth token required).
- * POST /api/organizations/signup
- */
-export async function apiSignupOrganization(body: OrgSignupRequest): Promise<OrgSignupResponse> {
-  const response = await apiFetch(`${BASE_URL}/api/organizations/signup`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  if (!response.ok) {
-    await handleProblemDetail(response, 'Registration failed');
-  }
-  return response.json() as Promise<OrgSignupResponse>;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // ADMIN TEAM MANAGEMENT
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -3625,8 +3590,11 @@ export interface ReportSubscription {
   description: string;
   default_schedule: string;
   allowed_schedules: string[];
+  schedule_description?: string;
   recipients: string[];
   schedule: string;
+  stored_schedule?: string | null;
+  schedule_incompatible?: boolean;
   enabled: boolean;
   is_org_override: boolean;
   last_sent_at: string | null;
@@ -3645,12 +3613,13 @@ export async function apiGetReportSettings(): Promise<ReportSubscription[]> {
 }
 
 /**
- * Set report recipients, schedule, and enabled flag (ADMIN only).
+ * Set report recipients and enabled flag (ADMIN only). Schedules are fixed
+ * per report type by the backend catalog and are not client-configurable.
  * PATCH /api/admin/report-settings/{reportType}
  */
 export async function apiUpdateReportSetting(
   reportType: string,
-  body: { recipients: string[]; schedule: string; enabled: boolean },
+  body: { recipients: string[]; enabled: boolean },
 ): Promise<ReportSubscription> {
   return patch<ReportSubscription>(
     `/api/admin/report-settings/${encodeURIComponent(reportType)}`,
@@ -3664,7 +3633,7 @@ export async function apiUpdateReportSetting(
 
 /**
  * Public buyer self-registration from the main website form.
- * POST /api/buyers/signup — no auth token (mirrors apiSignupOrganization).
+ * POST /api/buyers/signup — no auth token required.
  * Throws APIError with the server's RFC 7807 detail on failure (409 dup email).
  */
 export async function apiBuyerSignup(body: BuyerPayload): Promise<Buyer> {
