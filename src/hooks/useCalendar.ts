@@ -26,6 +26,51 @@ export interface CalendarViewOption {
   label: string;
 }
 
+interface CalendarAuthorizationScope {
+  view: string;
+  role: string;
+  currentOperatorId: string | null;
+  currentUsername: string | null;
+  memberIds: Set<string>;
+}
+
+// Mirrors the server's assignee/scope predicate so open detail can be
+// revalidated locally against the live reporting roster without waiting for a
+// new response, and so stale pre-change data cannot display unauthorized rows.
+function isCalendarItemAuthorized(item: CalendarDayItem, scope: CalendarAuthorizationScope): boolean {
+  if (scope.view === 'mine') {
+    const assigned = item.assigned_operator_id ?? null;
+    if (assigned == null) return true;
+    if (scope.currentOperatorId && assigned === scope.currentOperatorId) return true;
+    if (item.operator_id && scope.currentUsername && item.operator_id === scope.currentUsername) {
+      return true;
+    }
+    const handoffTo = (item as CalendarDayItem & { pending_handoff_to_operator_id?: string | null })
+      .pending_handoff_to_operator_id ?? null;
+    return handoffTo != null
+      && scope.currentOperatorId != null
+      && handoffTo === scope.currentOperatorId;
+  }
+  if (scope.view.startsWith('member:')) {
+    const memberId = scope.view.slice('member:'.length);
+    if (!scope.memberIds.has(memberId)) return false;
+    const assigned = item.assigned_operator_id ?? null;
+    return assigned == null || assigned === memberId;
+  }
+  if (scope.view === 'all') {
+    if (scope.role === 'admin') return true;
+    if (scope.role !== 'manager') return false;
+    const assigned = item.assigned_operator_id ?? null;
+    if (assigned == null) return true;
+    if (scope.currentOperatorId && assigned === scope.currentOperatorId) return true;
+    if (scope.memberIds.has(assigned)) return true;
+    const handoffTo = (item as CalendarDayItem & { pending_handoff_to_operator_id?: string | null })
+      .pending_handoff_to_operator_id ?? null;
+    return handoffTo != null && (handoffTo === scope.currentOperatorId || scope.memberIds.has(handoffTo));
+  }
+  return false;
+}
+
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
@@ -98,6 +143,10 @@ export function useCalendar() {
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
 
   const [followUpEventId, setFollowUpEventId] = useState<string | null>(null);
+  // Context generation captured when the reschedule detail opened; a matching
+  // generation proves the open detail belongs to the current authorized context
+  // even after A -> B -> A view/session/roster changes.
+  const [followUpContextGeneration, setFollowUpContextGeneration] = useState<number | null>(null);
   // Agent/buyer owners of the event being rescheduled. Scheduling/rescheduling
   // a follow-up parks that owner in Nurture, matching profiles and dialer.
   const [followUpAgentId, setFollowUpAgentId] = useState<string | null>(null);
@@ -135,15 +184,111 @@ export function useCalendar() {
   }, [actionError]);
 
   const requestSeqRef = useRef(0);
-  const requestContextKey = `${sessionKey}|${safeViewValue}`;
-  const requestContextKeyRef = useRef(requestContextKey);
-  requestContextKeyRef.current = requestContextKey;
-  const previousContextKeyRef = useRef(requestContextKey);
+  const contextGenerationRef = useRef(0);
+  const [contextGeneration, setContextGeneration] = useState(0);
+  const bumpContextGeneration = useCallback(() => {
+    const next = contextGenerationRef.current + 1;
+    contextGenerationRef.current = next;
+    setContextGeneration(next);
+  }, []);
+  // Per-event continuity tokens distinguish ordinary same-context refreshes
+  // from an authoritative removal/re-addition of a specific event. Tokens stay
+  // stable while an event remains continuously authorized and are replaced
+  // when it disappears or the authorization context is reset.
+  const eventEpochsRef = useRef<Map<string, number>>(new Map());
+  const eventEpochCounterRef = useRef(0);
+  const [eventEpochs, setEventEpochs] = useState<Map<string, number>>(() => new Map());
+  const memberIds = useMemo(() => new Set(
+    calendarViewOptions
+      .filter((option) => option.value.startsWith('member:'))
+      .map((option) => option.value.slice('member:'.length)),
+  ), [calendarViewOptions]);
+  const authorizationScope: CalendarAuthorizationScope = {
+    view: safeViewValue,
+    role: profile?.role ?? '',
+    currentOperatorId,
+    currentUsername,
+    memberIds,
+  };
+  const authorizationScopeRef = useRef(authorizationScope);
+  authorizationScopeRef.current = authorizationScope;
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const yearRef = useRef(year);
+  yearRef.current = year;
+  const monthRef = useRef(month);
+  monthRef.current = month;
+  const safeViewValueRef = useRef(safeViewValue);
+  safeViewValueRef.current = safeViewValue;
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const reportingScopeKeyRef = useRef(reportingScopeKey);
+  reportingScopeKeyRef.current = reportingScopeKey;
+  const isViewAuthorizedRef = useRef(isViewAuthorized);
+  isViewAuthorizedRef.current = isViewAuthorized;
+  const selectedDayDateRef = useRef(selectedDayDate);
+  selectedDayDateRef.current = selectedDayDate;
+  const offerTargetRef = useRef(offerTarget);
+  offerTargetRef.current = offerTarget;
+  const followUpEventIdRef = useRef(followUpEventId);
+  followUpEventIdRef.current = followUpEventId;
 
-  const clearRestrictedDetail = useCallback(() => {
-    setSelectedDayDate(null);
-    setOfferTarget(null);
+  const requestContextKey = `${sessionKey}|${safeViewValue}`;
+  const requestIdentity = JSON.stringify([sessionKey, safeViewValue, year, month, reportingScopeKey]);
+  const requestIdentityRef = useRef(requestIdentity);
+  requestIdentityRef.current = requestIdentity;
+  const scopeIdentity = JSON.stringify([requestContextKey, reportingScopeKey]);
+  const scopeIdentityRef = useRef(scopeIdentity);
+  scopeIdentityRef.current = scopeIdentity;
+  const previousContextKeyRef = useRef({
+    auth: requestContextKey,
+    reporting: reportingScopeKey,
+    memberIds: Array.from(memberIds),
+  });
+
+  const resetEventEpochs = useCallback(() => {
+    eventEpochsRef.current = new Map();
+    setEventEpochs(new Map());
+  }, []);
+
+  const syncEventEpochs = useCallback((res: CalendarResponse) => {
+    const previous = eventEpochsRef.current;
+    const next = new Map<string, number>();
+    const seen = new Set<string>();
+    for (const items of Object.values(res.days || {})) {
+      for (const item of items || []) {
+        if (!item?.id || seen.has(item.id)) continue;
+        if (!isCalendarItemAuthorized(item, authorizationScopeRef.current)) continue;
+        seen.add(item.id);
+        let token = previous.get(item.id);
+        if (token == null) {
+          eventEpochCounterRef.current += 1;
+          token = eventEpochCounterRef.current;
+        }
+        next.set(item.id, token);
+      }
+    }
+    let changed = next.size !== previous.size;
+    if (!changed) {
+      for (const [id, token] of previous) {
+        if (next.get(id) !== token) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    eventEpochsRef.current = next;
+    if (changed) setEventEpochs(next);
+  }, []);
+
+  const isEventContinuous = useCallback((eventId: string): boolean => {
+    const captured = eventEpochs.get(eventId);
+    return captured != null && eventEpochsRef.current.get(eventId) === captured;
+  }, [eventEpochs]);
+
+  const clearFollowUpDetail = useCallback(() => {
     setFollowUpEventId(null);
+    setFollowUpContextGeneration(null);
     setFollowUpAgentId(null);
     setFollowUpBuyerId(null);
     setFollowUpInitialDate('');
@@ -153,42 +298,119 @@ export function useCalendar() {
     setFollowUpAssignedOperatorName(null);
   }, []);
 
-  // Session/scope changes and demotion/view fallbacks immediately discard
+  const clearRestrictedDetail = useCallback(() => {
+    setSelectedDayDate(null);
+    setOfferTarget(null);
+    clearFollowUpDetail();
+  }, [clearFollowUpDetail]);
+
+  // Session/view changes and reporting-roster revocations immediately discard
   // restricted calendar data and any open restricted detail before refetching.
+  // Pure roster additions preserve authorized detail while the refetch runs.
   useEffect(() => {
-    if (previousContextKeyRef.current === requestContextKey) return;
-    previousContextKeyRef.current = requestContextKey;
+    const previous = previousContextKeyRef.current;
+    const authChanged = previous.auth !== requestContextKey;
+    const reportingChanged = previous.reporting !== reportingScopeKey;
+    const revokedMembers = previous.memberIds.some((id) => !memberIds.has(id));
+    previousContextKeyRef.current = {
+      auth: requestContextKey,
+      reporting: reportingScopeKey,
+      memberIds: Array.from(memberIds),
+    };
+    if (!authChanged && !(reportingChanged && revokedMembers)) return;
     requestSeqRef.current += 1;
+    bumpContextGeneration();
+    resetEventEpochs();
     setData(null);
     setError(null);
     clearRestrictedDetail();
-  }, [requestContextKey, clearRestrictedDetail]);
+  }, [requestContextKey, reportingScopeKey, memberIds, clearRestrictedDetail, bumpContextGeneration, resetEventEpochs]);
+
+  const resolveCalendarRequest = useCallback(() => {
+    const requestedView = safeViewValueRef.current;
+    const authorizedView = isViewAuthorizedRef.current(requestedView) ? requestedView : 'mine';
+    const reqYear = yearRef.current;
+    const reqMonth = monthRef.current;
+    const reqSession = sessionKeyRef.current;
+    const reqReporting = reportingScopeKeyRef.current;
+    return {
+      year: reqYear,
+      month: reqMonth,
+      view: authorizedView,
+      identity: JSON.stringify([reqSession, authorizedView, reqYear, reqMonth, reqReporting]),
+    };
+  }, []);
+
+  const reconcileCalendarDetail = useCallback((res: CalendarResponse) => {
+    const eventMap = new Map<string, CalendarDayItem>();
+    for (const items of Object.values(res.days || {})) {
+      for (const item of items || []) eventMap.set(item.id, item);
+    }
+    const authorized = (item: CalendarDayItem | null | undefined): boolean => (
+      item ? isCalendarItemAuthorized(item, authorizationScopeRef.current) : false
+    );
+    const selectedDate = selectedDayDateRef.current;
+    if (selectedDate) {
+      const items = res.days?.[selectedDate] ?? [];
+      if (!items.some(authorized)) setSelectedDayDate(null);
+    }
+    const offer = offerTargetRef.current;
+    if (offer && !authorized(eventMap.get(offer.id))) setOfferTarget(null);
+    const followUpId = followUpEventIdRef.current;
+    if (followUpId && !authorized(eventMap.get(followUpId))) {
+      clearFollowUpDetail();
+    }
+  }, [clearFollowUpDetail]);
+
+  // Resolve a target against the current authoritative calendar data and live
+  // authorization scope so retained callbacks cannot mutate stale/redacted rows.
+  const findAuthorizedEvent = useCallback((eventId: string): CalendarDayItem | null => {
+    const currentData = dataRef.current;
+    if (!currentData || !eventId) return null;
+    for (const items of Object.values(currentData.days || {})) {
+      for (const item of items || []) {
+        if (item.id === eventId) {
+          return isCalendarItemAuthorized(item, authorizationScopeRef.current) ? item : null;
+        }
+      }
+    }
+    return null;
+  }, []);
 
   // Fetch calendar data whenever year/month/visibility/scope changes or the
   // existing bounded workspace revalidation succeeds (role/reporting scope).
+  // Request identity is resolved at execution time so mutation-completed
+  // reloads always target the current month/scope/session.
   const loadCalendar = useCallback(() => {
+    const request = resolveCalendarRequest();
+    if (request.view !== safeViewValueRef.current) {
+      setViewValue(request.view);
+    }
     const seq = ++requestSeqRef.current;
-    const requestContext = `${sessionKey}|${safeViewValue}`;
-    const fetchPromise = safeViewValue === 'all'
-      ? apiGetCalendar(year, month, { scope: 'all' })
-      : safeViewValue.startsWith('member:')
-        ? apiGetCalendar(year, month, { assigneeId: safeViewValue.slice('member:'.length) })
-        : apiGetCalendar(year, month);
+    const fetchPromise = request.view === 'all'
+      ? apiGetCalendar(request.year, request.month, { scope: 'all' })
+      : request.view.startsWith('member:')
+        ? apiGetCalendar(request.year, request.month, { assigneeId: request.view.slice('member:'.length) })
+        : apiGetCalendar(request.year, request.month);
     return fetchPromise
       .then((res) => {
-        if (seq !== requestSeqRef.current || requestContext !== requestContextKeyRef.current) return;
+        if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
+        syncEventEpochs(res);
         setData(res);
         setError(null);
+        reconcileCalendarDetail(res);
       })
       .catch((err) => {
-        if (seq !== requestSeqRef.current || requestContext !== requestContextKeyRef.current) return;
+        if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
         if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
           setData(null);
           clearRestrictedDetail();
+          bumpContextGeneration();
+          resetEventEpochs();
         }
         setError(err instanceof Error ? err.message : 'Failed to load the calendar');
       });
-  }, [year, month, safeViewValue, sessionKey, reportingScopeKey, clearRestrictedDetail]);
+  }, [resolveCalendarRequest, reconcileCalendarDetail, clearRestrictedDetail, bumpContextGeneration, syncEventEpochs, resetEventEpochs]);
 
   const safeSetViewValue = useCallback((value: string) => {
     setViewValue(isViewAuthorized(value) ? value : 'mine');
@@ -196,7 +418,7 @@ export function useCalendar() {
 
   useEffect(() => {
     void loadCalendar();
-  }, [loadCalendar, workspaceRevalidationTick]);
+  }, [loadCalendar, year, month, safeViewValue, sessionKey, reportingScopeKey, workspaceRevalidationTick]);
 
   useEffect(() => () => {
     requestSeqRef.current += 1;
@@ -334,23 +556,29 @@ export function useCalendar() {
   );
 
   const handleReschedule = useCallback((eventItem: any) => {
+    if (contextGeneration !== contextGenerationRef.current) return;
+    if (!eventItem || !eventItem.id) return;
+    if (!isEventContinuous(String(eventItem.id))) return;
+    const authoritative = findAuthorizedEvent(String(eventItem.id));
+    if (!authoritative) return;
     // Local getters: event_time is a timezone-naive wall-clock string
     // ("YYYY-MM-DDTHH:MM:00") that the browser parses as local. Prefilling
     // with UTC getters would shift the hour (and sometimes the day) in the
     // reschedule form, then rewrite the event when saved.
-    const dt = new Date(eventItem.event_time);
+    const dt = new Date(authoritative.event_time);
     const dateStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
     const timeStr = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
 
     setFollowUpInitialDate(dateStr);
     setFollowUpInitialTime(timeStr);
-    setFollowUpInitialNotes(eventItem.lead_notes || ''); // Extract notes from the event!
-    setFollowUpEventId(eventItem.id);
-    setFollowUpAgentId(eventItem.agent_id ? String(eventItem.agent_id) : null);
-    setFollowUpBuyerId(eventItem.buyer_id ? String(eventItem.buyer_id) : null);
-    setFollowUpAssignedOperatorId(eventItem.assigned_operator_id ?? null);
-    setFollowUpAssignedOperatorName(eventItem.assigned_operator_name ?? null);
-  }, []);
+    setFollowUpInitialNotes(authoritative.lead_notes || ''); // Extract notes from the event!
+    setFollowUpEventId(authoritative.id);
+    setFollowUpContextGeneration(contextGenerationRef.current);
+    setFollowUpAgentId(authoritative.agent_id ? String(authoritative.agent_id) : null);
+    setFollowUpBuyerId(authoritative.buyer_id ? String(authoritative.buyer_id) : null);
+    setFollowUpAssignedOperatorId(authoritative.assigned_operator_id ?? null);
+    setFollowUpAssignedOperatorName(authoritative.assigned_operator_name ?? null);
+  }, [contextGeneration, findAuthorizedEvent, isEventContinuous]);
 
   const handleFollowUpSchedule = useCallback(
     async (
@@ -362,35 +590,77 @@ export function useCalendar() {
       _recurrence: RecurrenceConfig | null = null,
       _assignedOperatorId: string | null = null,
     ) => {
+      const generationBefore = contextGenerationRef.current;
+      if (contextGeneration !== generationBefore) return;
+      const targetEventId = followUpEventId;
+      if (
+        targetEventId
+        && (
+          followUpContextGeneration !== generationBefore
+          || followUpEventIdRef.current !== targetEventId
+          || !isEventContinuous(targetEventId)
+        )
+      ) {
+        return;
+      }
+      if (targetEventId && !findAuthorizedEvent(targetEventId)) {
+        if (followUpEventIdRef.current === targetEventId) clearFollowUpDetail();
+        return;
+      }
+      const scopeBefore = scopeIdentityRef.current;
+      const eventTokenBefore = targetEventId ? eventEpochsRef.current.get(targetEventId) : null;
+      const eventContinuityPreserved = () => !targetEventId
+        || (
+          eventTokenBefore != null
+          && eventEpochsRef.current.get(targetEventId) === eventTokenBefore
+        );
       try {
-        if (followUpEventId) {
+        if (targetEventId) {
           // Assignee is immutable after creation; rescheduling only moves the
           // time and notes.
-          await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
+          await apiUpdateEvent(targetEventId, { event_time: followUpAt, notes });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
+        if (
+          scopeIdentityRef.current === scopeBefore
+          && contextGenerationRef.current === generationBefore
+          && eventContinuityPreserved()
+        ) {
+          setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
+        }
       }
-      setFollowUpEventId(null);
-      setFollowUpAgentId(null);
-      setFollowUpBuyerId(null);
-      setFollowUpAssignedOperatorId(null);
-      setFollowUpAssignedOperatorName(null);
+      if (
+        !targetEventId
+        || (
+          followUpEventIdRef.current === targetEventId
+          && contextGenerationRef.current === generationBefore
+          && eventContinuityPreserved()
+        )
+      ) {
+        clearFollowUpDetail();
+      }
       reloadCalendar();
     },
-    [followUpEventId, reloadCalendar],
+    [
+      followUpEventId,
+      followUpContextGeneration,
+      contextGeneration,
+      findAuthorizedEvent,
+      isEventContinuous,
+      reloadCalendar,
+      clearFollowUpDetail,
+    ]
   );
 
   const handleFollowUpClose = useCallback(() => {
-    setFollowUpEventId(null);
-    setFollowUpAgentId(null);
-    setFollowUpBuyerId(null);
-    setFollowUpAssignedOperatorId(null);
-    setFollowUpAssignedOperatorName(null);
-  }, []);
+    clearFollowUpDetail();
+  }, [clearFollowUpDetail]);
 
   const handleDeleteEvent = useCallback(
     async (eventId: string) => {
+      if (contextGeneration !== contextGenerationRef.current) return;
+      if (!isEventContinuous(eventId)) return;
+      if (!findAuthorizedEvent(eventId)) return;
       if (!confirm('Move this event to trash?')) return;
       try {
         await apiDeleteEvent(eventId);
@@ -400,7 +670,7 @@ export function useCalendar() {
         setError(err instanceof Error ? err.message : 'Failed to delete the event.');
       }
     },
-    [reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, isEventContinuous, reloadCalendar],
   );
 
   // Explicit lifecycle transition (DIAGRAMS.md 6c): mark a finished meeting
@@ -408,6 +678,9 @@ export function useCalendar() {
   // The event stays on the calendar — only its status styling changes.
   const handleSetEventStatus = useCallback(
     async (eventId: string, status: EventStatus) => {
+      if (contextGeneration !== contextGenerationRef.current) return;
+      if (!isEventContinuous(eventId)) return;
+      if (!findAuthorizedEvent(eventId)) return;
       try {
         await apiUpdateEvent(eventId, { status });
         reloadCalendar();
@@ -415,7 +688,7 @@ export function useCalendar() {
         setError(err instanceof Error ? err.message : 'Failed to update the event status.');
       }
     },
-    [reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, isEventContinuous, reloadCalendar],
   );
 
   // Phase 4C: appointment completion/no-show requires a brief outcome note or
@@ -432,6 +705,15 @@ export function useCalendar() {
         completion_evidence_id?: string | null;
       },
     ): Promise<string | null> => {
+      if (
+        contextGeneration !== contextGenerationRef.current
+        || !isEventContinuous(eventId)
+      ) {
+        return 'This appointment changed in a newer calendar context.';
+      }
+      if (!findAuthorizedEvent(eventId)) {
+        return 'This appointment is no longer available in the current calendar view.';
+      }
       try {
         await apiUpdateEvent(eventId, {
           status,
@@ -446,7 +728,7 @@ export function useCalendar() {
         return err instanceof Error ? err.message : 'Failed to update the appointment.';
       }
     },
-    [reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, isEventContinuous, reloadCalendar],
   );
 
   const handleOfferSuccess = useCallback((message?: string) => {
@@ -454,10 +736,12 @@ export function useCalendar() {
     setOfferSuccessMessage(message || 'Offer sent!');
   }, []);
 
-  // Derive the leads for the selected day
+  // Derive the leads for the selected day, filtered against the current live
+  // authorization scope as a defensive guard over stale pre-refresh data.
   let selectedDayLeads: CalendarDayItem[] = [];
   if (selectedDayDate && data?.days[selectedDayDate]) {
-    selectedDayLeads = data.days[selectedDayDate];
+    selectedDayLeads = data.days[selectedDayDate]
+      .filter((item) => isCalendarItemAuthorized(item, authorizationScope));
   }
 
   return {
