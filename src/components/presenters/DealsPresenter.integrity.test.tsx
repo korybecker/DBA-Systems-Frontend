@@ -158,6 +158,38 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+function nonexistentDetail(permissionOverrides: Record<string, boolean> = {}): DealDetailResponse {
+  const deal = baseDeal({
+    deal_id: null,
+    lead_id: 'lead-new',
+    deal_exists: false,
+    stage: 'not_started',
+    stage_label: 'Not Started',
+    transaction_type: 'assignment',
+    assignment_buyer_id: null,
+    assignment_buyer_name: null,
+    acquisition_purchase_price: null,
+    buyer_assignment_price: null,
+    expected_assignment_fee: null,
+    actual_assignment_fee: null,
+    actual_assignment_costs: null,
+    funds_received: null,
+    funds_received_at: null,
+    outstanding_receivables: null,
+    deal_gross_profit: null,
+    assignment_signed_at: null,
+    closed_at: null,
+    fell_through_at: null,
+    fell_through_reason: null,
+    closing_coordinator_operator_id: null,
+    closing_coordinator_name: null,
+    closing_target_date: null,
+    financing_structure: null,
+    notes: null,
+  });
+  return detailFor(deal, permissionOverrides);
+}
+
 describe('Phase 5F.2 deal mutation and dirty-field integrity', () => {
   it('never reconciles a late A response into deal B or clears B’s drafts and pending submission', async () => {
     const saveA = deferred<any>();
@@ -336,6 +368,252 @@ describe('Phase 5F.2 deal mutation and dirty-field integrity', () => {
       expect((screen.getByTestId('deal-notes') as HTMLTextAreaElement).value).toBe('Edited while pending');
       expect(controlByLabel('Closing target date').value).toBe('2027-03-03');
       expect(controlByLabel('Expected assignment fee ($)').value).toBe('12345');
+    });
+  });
+});
+
+describe('Phase 5F.2 deal creation and granular save authorization', () => {
+  it('creates a deal with the authorized default stage when Start deal tracking is clicked', async () => {
+    const detail = nonexistentDetail();
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    const save = screen.getByTestId('deal-save');
+    expect(save.textContent).toContain('Start deal tracking');
+    fireEvent.click(save);
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    const payload = vi.mocked(props.saveDeal).mock.calls[0][0];
+    expect(payload).toEqual({ stage: 'buyer_interest' });
+  });
+
+  it('creates a deal with only authorized edited creation fields', async () => {
+    const detail = nonexistentDetail();
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    fireEvent.change(screen.getByTestId('deal-transaction-type'), { target: { value: 'double_close' } });
+    fireEvent.input(screen.getByTestId('deal-buyer-assignment-price'), { target: { value: '135000' } });
+    fireEvent.input(screen.getByTestId('deal-notes'), { target: { value: 'Create with notes' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    const payload = vi.mocked(props.saveDeal).mock.calls[0][0];
+    expect(payload).toEqual({
+      stage: 'buyer_interest',
+      transaction_type: 'double_close',
+      buyer_assignment_price: 135000,
+      notes: 'Create with notes',
+    });
+  });
+
+  it('does not create a deal without write permission', async () => {
+    const props = makeProps(nonexistentDetail({ can_write: false }));
+    render(<DealsPresenter {...props} />);
+
+    const save = screen.getByTestId('deal-save') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    await waitFor(() => expect(props.saveDeal).not.toHaveBeenCalled());
+  });
+
+  it('does not submit a no-op update for an existing deal', async () => {
+    const props = makeProps(detailFor(baseDeal()));
+    render(<DealsPresenter {...props} />);
+
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).not.toHaveBeenCalled());
+    expect(screen.queryByText(/requires Phase 5D disposition management permission/)).toBeNull();
+  });
+
+  it('allows closing-only employees to perform authorized closing transitions', async () => {
+    const detail = detailFor(
+      baseDeal({
+        stage: 'assignment_signed',
+        stage_label: 'Assignment Signed',
+        assignment_signed_at: new Date(Date.now() - 86400000).toISOString(),
+        closed_at: null,
+      }),
+      {
+        can_manage_engagements: false,
+        can_close: true,
+        can_correct: false,
+      },
+    );
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    const stage = screen.getByTestId('deal-stage') as HTMLSelectElement;
+    const options = Array.from(stage.options).map((option) => option.value);
+    expect(options).toEqual(expect.arrayContaining(['pending_closing', 'closed', 'fell_through']));
+    fireEvent.change(stage, { target: { value: 'pending_closing' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    expect(vi.mocked(props.saveDeal).mock.calls[0][0]).toEqual({ stage: 'pending_closing' });
+    expect(
+      screen.queryByText('Advancing or changing disposition stages requires Phase 5D disposition management permission.'),
+    ).toBeNull();
+  });
+
+  it('allows buyer-restricted employees to submit legitimate unrelated updates', async () => {
+    const detail = detailFor(
+      baseDeal({
+        stage: 'pending_closing',
+        stage_label: 'Pending Closing',
+        assignment_buyer_id: null,
+        assignment_buyer_name: null,
+        buyer_details_restricted: true,
+        notes: 'Original notes',
+      }),
+      {
+        can_view_buyer_details: false,
+        can_manage_engagements: false,
+        can_close: false,
+        can_correct: false,
+        can_manage_financials: false,
+      },
+    );
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    fireEvent.input(screen.getByTestId('deal-notes'), { target: { value: 'Restricted buyer note update' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    expect(vi.mocked(props.saveDeal).mock.calls[0][0]).toEqual({
+      notes: 'Restricted buyer note update',
+    });
+    expect(screen.queryByText(/Select the assignment buyer/)).toBeNull();
+  });
+
+  it('still blocks closing-stage updates when a genuinely missing buyer is visible', async () => {
+    const detail = detailFor(
+      baseDeal({
+        stage: 'pending_closing',
+        stage_label: 'Pending Closing',
+        assignment_buyer_id: null,
+        assignment_buyer_name: null,
+        buyer_details_restricted: false,
+        notes: 'Original notes',
+      }),
+      {
+        can_view_buyer_details: true,
+        can_manage_engagements: true,
+        can_close: true,
+      },
+    );
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    fireEvent.input(screen.getByTestId('deal-notes'), { target: { value: 'Should not save' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() =>
+      expect(screen.getByText(/Select the assignment buyer before signing the assignment or closing\./)).toBeTruthy(),
+    );
+    expect(props.saveDeal).not.toHaveBeenCalled();
+  });
+
+  it('allows financial-only employees to save only changed financial fields', async () => {
+    const detail = detailFor(baseDeal(), {
+      can_manage_engagements: false,
+      can_close: false,
+      can_correct: false,
+      can_manage_financials: true,
+    });
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    expect((screen.getByTestId('deal-stage') as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.input(screen.getByTestId('deal-buyer-assignment-price'), { target: { value: '135000' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    expect(vi.mocked(props.saveDeal).mock.calls[0][0]).toEqual({
+      buyer_assignment_price: 135000,
+    });
+  });
+
+  it('includes explicitly selected contribution attribution in sparse updates', async () => {
+    const detail = detailFor(baseDeal(), {
+      can_manage_engagements: false,
+      can_close: false,
+      can_correct: false,
+      can_manage_financials: false,
+    });
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    fireEvent.change(controlByLabel('Performed by (contribution credit)'), { target: { value: 'op1' } });
+    fireEvent.input(screen.getByTestId('deal-notes'), { target: { value: 'Contribution note' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    expect(vi.mocked(props.saveDeal).mock.calls[0][0]).toEqual({
+      performed_by_operator_id: 'op1',
+      notes: 'Contribution note',
+    });
+  });
+
+  it('allows disposition-authorized employees to advance active disposition stages', async () => {
+    const detail = detailFor(
+      baseDeal({
+        stage: 'buyer_interest',
+        stage_label: 'Buyer Interest',
+        assignment_buyer_id: null,
+        assignment_buyer_name: null,
+        assignment_signed_at: null,
+        closed_at: null,
+      }),
+      {
+        can_manage_engagements: true,
+        can_close: false,
+        can_correct: false,
+        can_manage_financials: false,
+      },
+    );
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    const stage = screen.getByTestId('deal-stage') as HTMLSelectElement;
+    const options = Array.from(stage.options).map((option) => option.value);
+    expect(options).toEqual(expect.arrayContaining(['negotiating', 'assignment_pending']));
+    expect(options).not.toContain('pending_closing');
+    fireEvent.change(stage, { target: { value: 'negotiating' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    expect(vi.mocked(props.saveDeal).mock.calls[0][0]).toEqual({ stage: 'negotiating' });
+  });
+
+  it('allows correction-authorized employees to reopen terminal deals with an audited reason', async () => {
+    const detail = detailFor(
+      baseDeal({
+        stage: 'closed',
+        stage_label: 'Closed',
+        assignment_signed_at: new Date(Date.now() - 86400000 * 3).toISOString(),
+        closed_at: new Date(Date.now() - 86400000 * 2).toISOString(),
+      }),
+      {
+        can_manage_engagements: false,
+        can_close: false,
+        can_correct: true,
+        can_manage_financials: false,
+      },
+    );
+    const props = makeProps(detail);
+    render(<DealsPresenter {...props} />);
+
+    fireEvent.click(screen.getByTestId('deal-open-correction'));
+    await waitFor(() => expect(screen.getByTestId('deal-correction-reason')).toBeTruthy());
+    fireEvent.input(screen.getByTestId('deal-correction-reason'), { target: { value: 'Reopen audit reason' } });
+    fireEvent.change(screen.getByTestId('deal-stage'), { target: { value: 'buyer_interest' } });
+    fireEvent.click(screen.getByTestId('deal-save'));
+    await waitFor(() => expect(props.saveDeal).toHaveBeenCalledTimes(1));
+
+    expect(vi.mocked(props.saveDeal).mock.calls[0][0]).toEqual({
+      stage: 'buyer_interest',
+      correction_reason: 'Reopen audit reason',
     });
   });
 });

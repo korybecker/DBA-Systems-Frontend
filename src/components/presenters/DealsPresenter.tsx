@@ -69,6 +69,106 @@ function stageOptionsFor(transactionType: string): string[] {
   return ['buyer_interest', 'negotiating', 'pending_closing', 'closed', 'fell_through'];
 }
 
+const ACTIVE_DEAL_STAGES = [
+  'buyer_interest',
+  'negotiating',
+  'assignment_pending',
+  'assignment_signed',
+  'pending_closing',
+];
+const TERMINAL_DEAL_STAGES = ['closed', 'fell_through'];
+
+function dealStageOrder(transactionType: string): Record<string, number> {
+  if (transactionType === 'assignment') {
+    return {
+      buyer_interest: 0,
+      negotiating: 1,
+      assignment_pending: 2,
+      assignment_signed: 3,
+      pending_closing: 4,
+      closed: 5,
+    };
+  }
+  return { buyer_interest: 0, negotiating: 1, pending_closing: 2, closed: 3 };
+}
+
+// Mirrors the backend's backward/reopen predicate so rendered stage options
+// and save validation agree with server authorization.
+function isBackwardOrReopenStage(
+  fromStage: string,
+  toStage: string,
+  transactionType: string,
+): boolean {
+  if (fromStage === toStage) return false;
+  if (TERMINAL_DEAL_STAGES.includes(fromStage)) return true;
+  const fromActive = ACTIVE_DEAL_STAGES.includes(fromStage);
+  const toActive = ACTIVE_DEAL_STAGES.includes(toStage);
+  if (!fromActive || !toActive) return false;
+  const order = dealStageOrder(transactionType);
+  return (order[toStage] ?? 99) < (order[fromStage] ?? 99);
+}
+
+function phase5dCreationStageError(
+  stage: string,
+  perms: Record<string, boolean>,
+): string | null {
+  if (stage === 'assignment_signed') {
+    return 'Assignment Signed requires verified canonical assignment execution evidence.';
+  }
+  if (stage === 'pending_closing' || stage === 'closed') {
+    if (!perms.can_close) return 'Closing progression requires explicit Phase 5D closing permission.';
+    return null;
+  }
+  if (stage === 'fell_through') {
+    if (!(perms.can_close || perms.can_correct)) {
+      return 'Terminating the underlying acquisition contract requires Phase 5D closing or correction permission.';
+    }
+    return null;
+  }
+  if ((stage === 'negotiating' || stage === 'assignment_pending') && !perms.can_manage_engagements) {
+    return 'Advancing or changing disposition stages requires Phase 5D disposition management permission.';
+  }
+  return null;
+}
+
+function phase5dStageTransitionError(
+  fromStage: string,
+  toStage: string,
+  transactionType: string,
+  correctionReason: string,
+  perms: Record<string, boolean>,
+): string | null {
+  if (fromStage === toStage) return null;
+  if (toStage === 'assignment_signed') {
+    return 'Assignment Signed requires verified canonical assignment execution evidence.';
+  }
+  const backwardOrReopen = isBackwardOrReopenStage(fromStage, toStage, transactionType);
+  if (backwardOrReopen) {
+    if (!perms.can_correct) {
+      return 'Correcting or reopening a deal stage requires Phase 5D correction permission.';
+    }
+    if (!correctionReason.trim()) {
+      return 'An audited correction/reopen reason is required when correcting or reopening a deal stage.';
+    }
+  }
+  if (toStage === 'pending_closing' || toStage === 'closed') {
+    if (!perms.can_close) return 'Closing progression requires explicit Phase 5D closing permission.';
+    return null;
+  }
+  if (toStage === 'fell_through') {
+    if (!(perms.can_close || perms.can_correct)) {
+      return 'Terminating the underlying acquisition contract requires Phase 5D closing or correction permission.';
+    }
+    return null;
+  }
+  if (['buyer_interest', 'negotiating', 'assignment_pending'].includes(toStage)) {
+    if (!backwardOrReopen && !perms.can_manage_engagements) {
+      return 'Advancing or changing disposition stages requires Phase 5D disposition management permission.';
+    }
+  }
+  return null;
+}
+
 function phase5dStageOptionsFor(
   transactionType: string,
   currentStage: string,
@@ -92,7 +192,11 @@ function phase5dStageOptionsFor(
   // assignment_signed is recorded only through verified canonical execution evidence.
   allowed.delete('assignment_signed');
   allowed.add(currentStage);
-  return stageOptionsFor(transactionType).filter((s) => allowed.has(s));
+  const ordered = stageOptionsFor(transactionType).filter((s) => allowed.has(s));
+  if (canCorrect) return ordered;
+  return ordered.filter(
+    (s) => s === currentStage || !isBackwardOrReopenStage(currentStage, s, transactionType),
+  );
 }
 
 const CONTRIBUTION_LABELS: Record<string, string> = {
@@ -390,6 +494,30 @@ function dirtyAuthorizedDealPayload(
   }
   if (authority.fields.notes && current.notes !== previous.notes) {
     payload.notes = current.notes;
+  }
+  return payload;
+}
+
+// A nonexistent deal's authoritative stage is not_started; the form's
+// buyer_interest value is only a display default and must not be mistaken for
+// an unchanged persisted baseline when explicitly starting deal tracking.
+function creationBaselineForm(detail: DealDetailResponse): DealFormState {
+  const baseline = emptyForm(detail);
+  baseline.stage = detail.deal.stage || 'not_started';
+  return baseline;
+}
+
+function creationAuthorizedDealPayload(
+  form: DealFormState,
+  baseline: DealFormState,
+  authority: DealFormAuthority,
+): DealUpdatePayload {
+  const payload = dirtyAuthorizedDealPayload(form, baseline, authority);
+  const stage = dealFormPayload(form).stage;
+  // Starting deal tracking persists the default Buyer Interest stage even for
+  // phase-5D writers whose existing-deal lifecycle stage edits are restricted.
+  if (payload.stage === undefined && authority.canWrite && stage === 'buyer_interest') {
+    payload.stage = stage;
   }
   return payload;
 }
@@ -772,33 +900,70 @@ export function DealsPresenter(props: DealsPresenterProps) {
     if (!form || !detail) return;
     setLocalError(null);
     const phase5d = Boolean(detail.permissions?.phase5d);
+    const creating = !detail.deal.deal_exists;
     const terminal = ['closed', 'fell_through'].includes(detail.deal.stage);
-    const baseline = baselineFormRef.current ?? emptyForm(detail);
+    const baseline = creating
+      ? creationBaselineForm(detail)
+      : (baselineFormRef.current ?? emptyForm(detail));
     const authority = formAuthorityRef.current ?? dealFormAuthority(detail);
     const currentPayload = dealFormPayload(form);
     const baselinePayload = dealFormPayload(baseline);
     const stageChanged = currentPayload.stage !== baselinePayload.stage;
-    if (phase5d && !detail.permissions?.can_manage_engagements && stageChanged && form.stage !== 'assignment_signed') {
-      setLocalError('Advancing or changing disposition stages requires Phase 5D disposition management permission.');
+    if (!authority.canWrite) {
+      setLocalError('You do not have permission to update this deal.');
       return;
     }
-    if (phase5d && (form.stage === 'pending_closing' || form.stage === 'closed') && stageChanged && !detail.permissions?.can_close) {
-      setLocalError('Closing progression requires explicit Phase 5D closing permission.');
+    if (phase5d) {
+      if (creating) {
+        const stageError = phase5dCreationStageError(
+          currentPayload.stage,
+          detail.permissions || {},
+        );
+        if (stageError) {
+          setLocalError(stageError);
+          return;
+        }
+      } else if (stageChanged) {
+        const stageError = phase5dStageTransitionError(
+          baselinePayload.stage,
+          currentPayload.stage,
+          currentPayload.transaction_type,
+          form.correction_reason,
+          detail.permissions || {},
+        );
+        if (stageError) {
+          setLocalError(stageError);
+          return;
+        }
+      }
+    }
+    if (
+      creating
+      && currentPayload.transaction_type !== baselinePayload.transaction_type
+      && !authority.fields.transaction_type
+    ) {
+      setLocalError('Changing the transaction structure requires disposition management or correction permission.');
       return;
     }
     if (terminal && !form.correction_reason.trim()) {
       setLocalError('An audited correction/reopen reason is required when editing a terminal deal.');
       return;
     }
+    // Buyer details may be authoritatively redacted for restricted participants;
+    // an unknown/redacted buyer must not be treated as a genuinely missing one.
+    const buyerUnknown = authority.buyerDetailsRestricted;
     if (
       form.transaction_type === 'assignment'
       && ['assignment_signed', 'pending_closing', 'closed'].includes(form.stage)
       && !form.assignment_buyer_id
+      && !buyerUnknown
     ) {
       setLocalError('Select the assignment buyer before signing the assignment or closing.');
       return;
     }
-    const payload = dirtyAuthorizedDealPayload(form, baseline, authority);
+    const payload = creating
+      ? creationAuthorizedDealPayload(form, baseline, authority)
+      : dirtyAuthorizedDealPayload(form, baseline, authority);
     if (Object.keys(payload).length === 0) {
       setLocalError(null);
       return;

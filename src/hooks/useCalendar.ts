@@ -30,6 +30,7 @@ interface CalendarAuthorizationScope {
   view: string;
   role: string;
   currentOperatorId: string | null;
+  currentUsername: string | null;
   memberIds: Set<string>;
 }
 
@@ -37,9 +38,24 @@ interface CalendarAuthorizationScope {
 // revalidated locally against the live reporting roster without waiting for a
 // new response, and so stale pre-change data cannot display unauthorized rows.
 function isCalendarItemAuthorized(item: CalendarDayItem, scope: CalendarAuthorizationScope): boolean {
-  if (scope.view === 'mine') return true;
+  if (scope.view === 'mine') {
+    const assigned = item.assigned_operator_id ?? null;
+    if (assigned == null) return true;
+    if (scope.currentOperatorId && assigned === scope.currentOperatorId) return true;
+    if (item.operator_id && scope.currentUsername && item.operator_id === scope.currentUsername) {
+      return true;
+    }
+    const handoffTo = (item as CalendarDayItem & { pending_handoff_to_operator_id?: string | null })
+      .pending_handoff_to_operator_id ?? null;
+    return handoffTo != null
+      && scope.currentOperatorId != null
+      && handoffTo === scope.currentOperatorId;
+  }
   if (scope.view.startsWith('member:')) {
-    return scope.memberIds.has(scope.view.slice('member:'.length));
+    const memberId = scope.view.slice('member:'.length);
+    if (!scope.memberIds.has(memberId)) return false;
+    const assigned = item.assigned_operator_id ?? null;
+    return assigned == null || assigned === memberId;
   }
   if (scope.view === 'all') {
     if (scope.role === 'admin') return true;
@@ -127,6 +143,10 @@ export function useCalendar() {
   const [addEventDate, setAddEventDate] = useState<string | null>(null);
 
   const [followUpEventId, setFollowUpEventId] = useState<string | null>(null);
+  // Context generation captured when the reschedule detail opened; a matching
+  // generation proves the open detail belongs to the current authorized context
+  // even after A -> B -> A view/session/roster changes.
+  const [followUpContextGeneration, setFollowUpContextGeneration] = useState<number | null>(null);
   // Agent/buyer owners of the event being rescheduled. Scheduling/rescheduling
   // a follow-up parks that owner in Nurture, matching profiles and dialer.
   const [followUpAgentId, setFollowUpAgentId] = useState<string | null>(null);
@@ -164,6 +184,13 @@ export function useCalendar() {
   }, [actionError]);
 
   const requestSeqRef = useRef(0);
+  const contextGenerationRef = useRef(0);
+  const [contextGeneration, setContextGeneration] = useState(0);
+  const bumpContextGeneration = useCallback(() => {
+    const next = contextGenerationRef.current + 1;
+    contextGenerationRef.current = next;
+    setContextGeneration(next);
+  }, []);
   const memberIds = useMemo(() => new Set(
     calendarViewOptions
       .filter((option) => option.value.startsWith('member:'))
@@ -173,10 +200,13 @@ export function useCalendar() {
     view: safeViewValue,
     role: profile?.role ?? '',
     currentOperatorId,
+    currentUsername,
     memberIds,
   };
   const authorizationScopeRef = useRef(authorizationScope);
   authorizationScopeRef.current = authorizationScope;
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const yearRef = useRef(year);
   yearRef.current = year;
   const monthRef = useRef(month);
@@ -211,6 +241,7 @@ export function useCalendar() {
 
   const clearFollowUpDetail = useCallback(() => {
     setFollowUpEventId(null);
+    setFollowUpContextGeneration(null);
     setFollowUpAgentId(null);
     setFollowUpBuyerId(null);
     setFollowUpInitialDate('');
@@ -241,10 +272,11 @@ export function useCalendar() {
     };
     if (!authChanged && !(reportingChanged && revokedMembers)) return;
     requestSeqRef.current += 1;
+    bumpContextGeneration();
     setData(null);
     setError(null);
     clearRestrictedDetail();
-  }, [requestContextKey, reportingScopeKey, memberIds, clearRestrictedDetail]);
+  }, [requestContextKey, reportingScopeKey, memberIds, clearRestrictedDetail, bumpContextGeneration]);
 
   const resolveCalendarRequest = useCallback(() => {
     const requestedView = safeViewValueRef.current;
@@ -282,6 +314,21 @@ export function useCalendar() {
     }
   }, [clearFollowUpDetail]);
 
+  // Resolve a target against the current authoritative calendar data and live
+  // authorization scope so retained callbacks cannot mutate stale/redacted rows.
+  const findAuthorizedEvent = useCallback((eventId: string): CalendarDayItem | null => {
+    const currentData = dataRef.current;
+    if (!currentData || !eventId) return null;
+    for (const items of Object.values(currentData.days || {})) {
+      for (const item of items || []) {
+        if (item.id === eventId) {
+          return isCalendarItemAuthorized(item, authorizationScopeRef.current) ? item : null;
+        }
+      }
+    }
+    return null;
+  }, []);
+
   // Fetch calendar data whenever year/month/visibility/scope changes or the
   // existing bounded workspace revalidation succeeds (role/reporting scope).
   // Request identity is resolved at execution time so mutation-completed
@@ -303,16 +350,18 @@ export function useCalendar() {
         setData(res);
         setError(null);
         reconcileCalendarDetail(res);
+        bumpContextGeneration();
       })
       .catch((err) => {
         if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
         if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
           setData(null);
           clearRestrictedDetail();
+          bumpContextGeneration();
         }
         setError(err instanceof Error ? err.message : 'Failed to load the calendar');
       });
-  }, [resolveCalendarRequest, reconcileCalendarDetail, clearRestrictedDetail]);
+  }, [resolveCalendarRequest, reconcileCalendarDetail, clearRestrictedDetail, bumpContextGeneration]);
 
   const safeSetViewValue = useCallback((value: string) => {
     setViewValue(isViewAuthorized(value) ? value : 'mine');
@@ -458,26 +507,28 @@ export function useCalendar() {
   );
 
   const handleReschedule = useCallback((eventItem: any) => {
-    if (!eventItem || !isCalendarItemAuthorized(eventItem as CalendarDayItem, authorizationScopeRef.current)) {
-      return;
-    }
+    if (contextGeneration !== contextGenerationRef.current) return;
+    if (!eventItem || !eventItem.id) return;
+    const authoritative = findAuthorizedEvent(String(eventItem.id));
+    if (!authoritative) return;
     // Local getters: event_time is a timezone-naive wall-clock string
     // ("YYYY-MM-DDTHH:MM:00") that the browser parses as local. Prefilling
     // with UTC getters would shift the hour (and sometimes the day) in the
     // reschedule form, then rewrite the event when saved.
-    const dt = new Date(eventItem.event_time);
+    const dt = new Date(authoritative.event_time);
     const dateStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
     const timeStr = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
 
     setFollowUpInitialDate(dateStr);
     setFollowUpInitialTime(timeStr);
-    setFollowUpInitialNotes(eventItem.lead_notes || ''); // Extract notes from the event!
-    setFollowUpEventId(eventItem.id);
-    setFollowUpAgentId(eventItem.agent_id ? String(eventItem.agent_id) : null);
-    setFollowUpBuyerId(eventItem.buyer_id ? String(eventItem.buyer_id) : null);
-    setFollowUpAssignedOperatorId(eventItem.assigned_operator_id ?? null);
-    setFollowUpAssignedOperatorName(eventItem.assigned_operator_name ?? null);
-  }, []);
+    setFollowUpInitialNotes(authoritative.lead_notes || ''); // Extract notes from the event!
+    setFollowUpEventId(authoritative.id);
+    setFollowUpContextGeneration(contextGenerationRef.current);
+    setFollowUpAgentId(authoritative.agent_id ? String(authoritative.agent_id) : null);
+    setFollowUpBuyerId(authoritative.buyer_id ? String(authoritative.buyer_id) : null);
+    setFollowUpAssignedOperatorId(authoritative.assigned_operator_id ?? null);
+    setFollowUpAssignedOperatorName(authoritative.assigned_operator_name ?? null);
+  }, [contextGeneration, findAuthorizedEvent]);
 
   const handleFollowUpSchedule = useCallback(
     async (
@@ -489,7 +540,22 @@ export function useCalendar() {
       _recurrence: RecurrenceConfig | null = null,
       _assignedOperatorId: string | null = null,
     ) => {
+      const generationBefore = contextGenerationRef.current;
+      if (contextGeneration !== generationBefore) return;
       const targetEventId = followUpEventId;
+      if (
+        targetEventId
+        && (
+          followUpContextGeneration !== generationBefore
+          || followUpEventIdRef.current !== targetEventId
+        )
+      ) {
+        return;
+      }
+      if (targetEventId && !findAuthorizedEvent(targetEventId)) {
+        if (followUpEventIdRef.current === targetEventId) clearFollowUpDetail();
+        return;
+      }
       const scopeBefore = scopeIdentityRef.current;
       try {
         if (targetEventId) {
@@ -498,16 +564,32 @@ export function useCalendar() {
           await apiUpdateEvent(targetEventId, { event_time: followUpAt, notes });
         }
       } catch (err) {
-        if (scopeIdentityRef.current === scopeBefore) {
+        if (
+          scopeIdentityRef.current === scopeBefore
+          && contextGenerationRef.current === generationBefore
+        ) {
           setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
         }
       }
-      if (!targetEventId || followUpEventIdRef.current === targetEventId) {
+      if (
+        !targetEventId
+        || (
+          followUpEventIdRef.current === targetEventId
+          && contextGenerationRef.current === generationBefore
+        )
+      ) {
         clearFollowUpDetail();
       }
       reloadCalendar();
     },
-    [followUpEventId, reloadCalendar, clearFollowUpDetail],
+    [
+      followUpEventId,
+      followUpContextGeneration,
+      contextGeneration,
+      findAuthorizedEvent,
+      reloadCalendar,
+      clearFollowUpDetail,
+    ],
   );
 
   const handleFollowUpClose = useCallback(() => {
@@ -516,6 +598,8 @@ export function useCalendar() {
 
   const handleDeleteEvent = useCallback(
     async (eventId: string) => {
+      if (contextGeneration !== contextGenerationRef.current) return;
+      if (!findAuthorizedEvent(eventId)) return;
       if (!confirm('Move this event to trash?')) return;
       try {
         await apiDeleteEvent(eventId);
@@ -525,7 +609,7 @@ export function useCalendar() {
         setError(err instanceof Error ? err.message : 'Failed to delete the event.');
       }
     },
-    [reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, reloadCalendar],
   );
 
   // Explicit lifecycle transition (DIAGRAMS.md 6c): mark a finished meeting
@@ -533,6 +617,8 @@ export function useCalendar() {
   // The event stays on the calendar — only its status styling changes.
   const handleSetEventStatus = useCallback(
     async (eventId: string, status: EventStatus) => {
+      if (contextGeneration !== contextGenerationRef.current) return;
+      if (!findAuthorizedEvent(eventId)) return;
       try {
         await apiUpdateEvent(eventId, { status });
         reloadCalendar();
@@ -540,7 +626,7 @@ export function useCalendar() {
         setError(err instanceof Error ? err.message : 'Failed to update the event status.');
       }
     },
-    [reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, reloadCalendar],
   );
 
   // Phase 4C: appointment completion/no-show requires a brief outcome note or
@@ -557,6 +643,12 @@ export function useCalendar() {
         completion_evidence_id?: string | null;
       },
     ): Promise<string | null> => {
+      if (contextGeneration !== contextGenerationRef.current) {
+        return 'This appointment changed in a newer calendar context.';
+      }
+      if (!findAuthorizedEvent(eventId)) {
+        return 'This appointment is no longer available in the current calendar view.';
+      }
       try {
         await apiUpdateEvent(eventId, {
           status,
@@ -571,7 +663,7 @@ export function useCalendar() {
         return err instanceof Error ? err.message : 'Failed to update the appointment.';
       }
     },
-    [reloadCalendar],
+    [contextGeneration, findAuthorizedEvent, reloadCalendar],
   );
 
   const handleOfferSuccess = useCallback((message?: string) => {

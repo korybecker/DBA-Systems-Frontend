@@ -489,4 +489,216 @@ describe('useCalendar stale reload and detail integrity', () => {
     expect(result.current.followUpEventId).toBeNull();
     expect(result.current.offerTarget).toBeNull();
   });
+
+  it('rejects stale reschedule submission and opening after member-to-mine fallback', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const repEvent = { ...eventFor('evt-rep', 'op-rep'), operator_id: 'rep' };
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    let currentCalendar = calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] });
+    calendarMock.mockImplementation((_y: number, _m: number, options: any) => {
+      if (options?.assigneeId === 'op-rep') {
+        return Promise.resolve(calendarFor(YEAR, MONTH, { [DAY_KEY]: [repEvent] }));
+      }
+      return Promise.resolve(currentCalendar);
+    });
+
+    const { result, rerender } = renderHook(
+      ({ rev }: { rev: number }) => {
+        void rev;
+        return useCalendar();
+      },
+      { initialProps: { rev: 0 } },
+    );
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+
+    act(() => result.current.setViewValue('member:op-rep'));
+    await waitFor(() =>
+      expect(calendarMock).toHaveBeenLastCalledWith(YEAR, MONTH, { assigneeId: 'op-rep' }),
+    );
+    await waitFor(() => expect(result.current.data?.days[DAY_KEY]?.[0]?.id).toBe('evt-rep'));
+    act(() => result.current.handleReschedule(repEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-rep'));
+    const staleSchedule = result.current.handleFollowUpSchedule;
+    const staleReschedule = result.current.handleReschedule;
+
+    operatorState.operators = operatorState.operators.filter((op) => op.id !== 'op-rep');
+    currentCalendar = calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] });
+    rerender({ rev: 1 });
+    await waitFor(() => expect(result.current.viewValue).toBe('mine'));
+    await waitFor(() => expect(calendarMock).toHaveBeenLastCalledWith(YEAR, MONTH));
+    await waitFor(() => expect(result.current.data?.days[DAY_KEY]?.[0]?.id).toBe('evt-self'));
+    expect(result.current.followUpEventId).toBeNull();
+
+    await act(async () => {
+      await staleSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T11:30:00`,
+        'Stale reschedule after fallback',
+      );
+    });
+    act(() => staleReschedule(repEvent));
+    expect(updateEventMock).not.toHaveBeenCalled();
+    expect(result.current.followUpEventId).toBeNull();
+
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+  });
+
+  it('rejects stale reschedule and completion callbacks across A -> B -> A calendar contexts', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    const allEvent = eventFor('evt-all', 'op-mgr');
+    calendarMock.mockImplementation((_y: number, _m: number, options: any) => Promise.resolve(
+      options?.scope === 'all'
+        ? calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent, allEvent] })
+        : calendarFor(YEAR, MONTH, { [DAY_KEY]: [selfEvent] }),
+    ));
+    updateEventMock.mockResolvedValue({ id: 'evt-self' } as any);
+
+    const { result } = renderHook(() => useCalendar());
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+    await waitFor(() => expect(result.current.data?.days[DAY_KEY]?.[0]?.id).toBe('evt-self'));
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+    const staleSchedule = result.current.handleFollowUpSchedule;
+    const staleComplete = result.current.handleCompleteEvent;
+
+    act(() => result.current.setViewValue('all'));
+    await waitFor(() =>
+      expect(calendarMock).toHaveBeenLastCalledWith(YEAR, MONTH, { scope: 'all' }),
+    );
+    await waitFor(() =>
+      expect(result.current.data?.days[DAY_KEY]?.map((item: any) => item.id)).toEqual([
+        'evt-self',
+        'evt-all',
+      ]),
+    );
+
+    act(() => result.current.setViewValue('mine'));
+    await waitFor(() => expect(calendarMock).toHaveBeenLastCalledWith(YEAR, MONTH));
+    await waitFor(() =>
+      expect(result.current.data?.days[DAY_KEY]?.map((item: any) => item.id)).toEqual(['evt-self']),
+    );
+    expect(result.current.followUpEventId).toBeNull();
+
+    // Reopen the same authorized event in the returned A context so stale
+    // callbacks are rejected by context generation, not merely missing detail.
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+
+    await act(async () => {
+      await staleSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T11:45:00`,
+        'Stale across A B A',
+      );
+    });
+    await act(async () => {
+      await staleComplete('evt-self', 'Completed', {
+        notes: 'Stale completion across A B A',
+        conducted_by_operator_id: 'op-mgr',
+        completion_evidence_type: null,
+        completion_evidence_id: null,
+      });
+    });
+    expect(updateEventMock).not.toHaveBeenCalled();
+
+    const dataBeforeFreshSchedule = result.current.data;
+    await act(async () => {
+      await result.current.handleFollowUpSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T12:00:00`,
+        'Authorized move in current context',
+      );
+    });
+    await waitFor(() => expect(updateEventMock).toHaveBeenCalledTimes(1));
+    expect(updateEventMock.mock.calls[0][0]).toBe('evt-self');
+    expect(updateEventMock.mock.calls[0][1]).toMatchObject({
+      event_time: `${DAY_KEY}T12:00:00`,
+      notes: 'Authorized move in current context',
+    });
+    await waitFor(() => expect(result.current.data).not.toBe(dataBeforeFreshSchedule));
+
+    let freshErr: string | null = 'unset';
+    await act(async () => {
+      freshErr = await result.current.handleCompleteEvent('evt-self', 'Completed', {
+        notes: 'Completed in current context',
+        conducted_by_operator_id: 'op-mgr',
+        completion_evidence_type: null,
+        completion_evidence_id: null,
+      });
+    });
+    expect(freshErr).toBeNull();
+    expect(updateEventMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects retained reschedule and completion callbacks after authoritative removal and re-addition', async () => {
+    setProfile('manager', 'op-mgr', 'mgr');
+    seedWorkspaceContext();
+    const selfEvent = eventFor('evt-self', 'op-mgr');
+    let includeEvent = true;
+    calendarMock.mockImplementation(() => Promise.resolve(
+      calendarFor(YEAR, MONTH, includeEvent ? { [DAY_KEY]: [selfEvent] } : {}),
+    ));
+    updateEventMock.mockResolvedValue({ id: 'evt-self' } as any);
+
+    const { result } = renderHook(() => useCalendar());
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+    act(() => result.current.handleReschedule(selfEvent));
+    await waitFor(() => expect(result.current.followUpEventId).toBe('evt-self'));
+    const staleSchedule = result.current.handleFollowUpSchedule;
+    const staleComplete = result.current.handleCompleteEvent;
+
+    includeEvent = false;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.data?.total_count).toBe(0));
+    await waitFor(() => expect(result.current.followUpEventId).toBeNull());
+
+    includeEvent = true;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.data?.total_count).toBe(1));
+
+    await act(async () => {
+      await staleSchedule(
+        null,
+        null,
+        null,
+        `${DAY_KEY}T11:30:00`,
+        'Stale after authoritative removal',
+      );
+    });
+    await act(async () => {
+      await staleComplete('evt-self', 'Completed', {
+        notes: 'Stale completion after authoritative removal',
+        conducted_by_operator_id: 'op-mgr',
+        completion_evidence_type: null,
+        completion_evidence_id: null,
+      });
+    });
+    expect(updateEventMock).not.toHaveBeenCalled();
+
+    let freshErr: string | null = 'unset';
+    await act(async () => {
+      freshErr = await result.current.handleCompleteEvent('evt-self', 'Completed', {
+        notes: 'Fresh completion after authoritative reload',
+        conducted_by_operator_id: 'op-mgr',
+        completion_evidence_type: null,
+        completion_evidence_id: null,
+      });
+    });
+    expect(freshErr).toBeNull();
+    await waitFor(() => expect(updateEventMock).toHaveBeenCalledTimes(1));
+  });
 });

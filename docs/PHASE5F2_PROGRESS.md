@@ -142,6 +142,117 @@ GitHub Actions is monitored on PR #120 checks until all required checks pass at
 the exact final pushed SHA. Final status and run links are recorded in the PR
 checks page above.
 
+## Correction pass (independent source review follow-up)
+
+Baseline for this pass: frontend PR #120 branch
+`feat/phase5f-deal-calendar-integrity` at
+`8401894a3a7280898e1d8ffa9aa91f3a9b706de8`; backend PR #119 unchanged at
+`75b483eee1c2e0f94b26819b0122a4b9cd64489c`; migration head 119. The defects were
+reproduced with failing focused tests before source changes.
+
+### 1. Deal creation versus sparse updates — confirmed, corrected
+
+- Confirmed `emptyForm` mapped a nonexistent deal's authoritative `not_started`
+  stage to the display default `buyer_interest`, so the empty-payload early
+  return made default **Start deal tracking** a no-op.
+- `DealsPresenter.tsx`: initial creation now uses a creation baseline
+  (`not_started`) distinct from existing-deal updates, validates creation-stage
+  authorization against backend rules, and submits authorized necessary
+  creation fields (default `{stage: "buyer_interest"}`, plus explicitly edited
+  authorized fields only). Existing-deal updates remain sparse and authorized;
+  no-op saves still dispatch nothing.
+- Regressions cover default creation, creation with edited fields, unauthorized
+  creation, and existing-deal no-op saves.
+
+### 2. Deal save validation and granular permissions — confirmed, corrected
+
+- Confirmed `handleSaveDeal` rejected closing-only stage changes because it
+  required `can_manage_engagements` for every stage change; rejected unrelated
+  edits when a restricted participant's authoritative buyer ID was redacted;
+  and rejected correction-authorized stage changes without disposition
+  permission.
+- `DealsPresenter.tsx`: stage validation and rendered stage options now mirror
+  backend permissions, canonical non-`assignment_signed` progression, backward/
+  reopen correction rules and audited reason requirements, closing permission,
+  and terminal correction requirements. Closing-only employees can perform
+  authorized closing transitions without disposition permission. A redacted/
+  restricted buyer is treated as unknown rather than genuinely missing, while a
+  visible missing buyer still blocks signing/closing. Disposition-authorized,
+  financial-only, closing-only, buyer-restricted, contribution-attribution, and
+  correction-authorized sparse saves remain compatible with backend
+  authorization/attribution.
+- Regressions cover closing-only, buyer-restricted, genuinely missing buyer,
+  financial-only, explicit contribution attribution, disposition-authorized, and
+  correction-authorized participants.
+
+### 3. Calendar stale-action authorization — confirmed, corrected
+
+- Confirmed `isCalendarItemAuthorized` accepted any event object in the `mine`
+  view and member view only checked roster membership; follow-up submission and
+  completion dispatch did not independently validate the target against current
+  authoritative data/context generation. Retained callbacks could mutate after
+  member-to-mine fallback, A→B→A context changes, or authoritative removal/re-add.
+- `useCalendar.ts`: `mine` authorization now mirrors the server predicate
+  (unassigned, current assignee, creator username, or pending handoff to self);
+  member/all predicates also validate item assignment. Reschedule opening,
+  follow-up submission, completion, status change, and deletion resolve targets
+  against current authoritative calendar data and live authorized scope.
+  A monotonic context generation bumps on auth/view/session/roster revocation
+  and accepted authoritative responses, and reschedule detail carries its open
+  generation; stale callbacks are rejected before any mutation request.
+  Ordinary authorized rescheduling, appointment completion, same-scope detail
+  preservation, and current-context reload behavior are preserved.
+- Regressions cover member-to-mine fallback stale submit/open, A→B→A stale
+  reschedule and completion, authoritative removal/re-addition, and fresh
+  authorized completion/reschedule in the current context.
+
+### Correction-pass changed files
+
+- `frontend/src/components/presenters/DealsPresenter.tsx`
+- `frontend/src/hooks/useCalendar.ts`
+- `frontend/src/components/presenters/DealsPresenter.integrity.test.tsx`
+- `frontend/src/hooks/useCalendar.integrity.test.tsx`
+- `frontend/docs/PHASE5F2_PROGRESS.md` (this document)
+
+### Correction-pass targeted verification
+
+- New regression tests: **14 passed** (11 in
+  `DealsPresenter.integrity.test.tsx`, 3 in `useCalendar.integrity.test.tsx`).
+- New and directly affected local suites: **7 files / 47 tests passed**
+  (`DealsPresenter.integrity` 16, `DealsPresenter.reconcile` 5,
+  `DealsPresenter.corrections` 5, `DealsPresenter.context` 3,
+  `useCalendar.integrity` 8, `useCalendar.lifecycle` 6,
+  `useCalendar.assignee` 4).
+- TypeScript: `npx tsc --noEmit --pretty false` — passed.
+- Focused Semgrep via MCP on the modified production files: **0 findings**
+  (`useCalendar.ts` and an ASCII-sanitized copy of `DealsPresenter.tsx` to work
+  around the existing Windows cp1252 decode limitation on banner characters).
+- Headed Playwright reusable script (one browser session, one login):
+  `outputs/phase5f2/verify-integrity-corrections.cjs`; results
+  `outputs/phase5f2/verify-integrity-corrections-results.json` — **6 checks,
+  0 failures**: default deal creation payload `{"stage":"buyer_interest"}`;
+  closing-only pending-closing payload `{"stage":"pending_closing"}` without
+  disposition error; buyer-restricted unrelated update `{"notes":...}` without
+  missing-buyer error; member-to-mine fallback stale reschedule click and
+  A→B→A stale completion confirm made no mutation; ordinary authorized
+  appointment completion still submitted.
+
+### Correction-pass CI
+
+- PR #120 checks: https://github.com/korybecker/DBA-Systems-Frontend/pull/120/checks
+  (monitored until all required checks pass at the final pushed correction SHA).
+- PR #120: https://github.com/korybecker/DBA-Systems-Frontend/pull/120
+
+### Correction-pass remaining limitations
+
+- No new migrations, backend changes, production access, external
+  communications, merges, deployments, or subsequent Phase 5F work.
+- Browser verification continues to use route-mocked API responses over the
+  local dev stack for deterministic stale-callback checks; full-suite CI remains
+  the comprehensive verification gate.
+- `.env.test`, local `testdb`, QA datasets, feature flags, mocked integrations
+  and running dev services were preserved.
+
 ## Remaining limitations / boundaries
 
 - No Phase 5F.1B provisioning/schema cleanup and no other refactoring.
