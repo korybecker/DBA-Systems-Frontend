@@ -3590,8 +3590,11 @@ export interface ReportSubscription {
   description: string;
   default_schedule: string;
   allowed_schedules: string[];
+  schedule_description?: string;
   recipients: string[];
   schedule: string;
+  stored_schedule?: string | null;
+  schedule_incompatible?: boolean;
   enabled: boolean;
   is_org_override: boolean;
   last_sent_at: string | null;
@@ -3610,12 +3613,13 @@ export async function apiGetReportSettings(): Promise<ReportSubscription[]> {
 }
 
 /**
- * Set report recipients, schedule, and enabled flag (ADMIN only).
+ * Set report recipients and enabled flag (ADMIN only). Schedules are fixed
+ * per report type by the backend catalog and are not client-configurable.
  * PATCH /api/admin/report-settings/{reportType}
  */
 export async function apiUpdateReportSetting(
   reportType: string,
-  body: { recipients: string[]; schedule: string; enabled: boolean },
+  body: { recipients: string[]; enabled: boolean },
 ): Promise<ReportSubscription> {
   return patch<ReportSubscription>(
     `/api/admin/report-settings/${encodeURIComponent(reportType)}`,
