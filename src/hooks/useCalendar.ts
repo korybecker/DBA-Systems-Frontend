@@ -26,6 +26,35 @@ export interface CalendarViewOption {
   label: string;
 }
 
+interface CalendarAuthorizationScope {
+  view: string;
+  role: string;
+  currentOperatorId: string | null;
+  memberIds: Set<string>;
+}
+
+// Mirrors the server's assignee/scope predicate so open detail can be
+// revalidated locally against the live reporting roster without waiting for a
+// new response, and so stale pre-change data cannot display unauthorized rows.
+function isCalendarItemAuthorized(item: CalendarDayItem, scope: CalendarAuthorizationScope): boolean {
+  if (scope.view === 'mine') return true;
+  if (scope.view.startsWith('member:')) {
+    return scope.memberIds.has(scope.view.slice('member:'.length));
+  }
+  if (scope.view === 'all') {
+    if (scope.role === 'admin') return true;
+    if (scope.role !== 'manager') return false;
+    const assigned = item.assigned_operator_id ?? null;
+    if (assigned == null) return true;
+    if (scope.currentOperatorId && assigned === scope.currentOperatorId) return true;
+    if (scope.memberIds.has(assigned)) return true;
+    const handoffTo = (item as CalendarDayItem & { pending_handoff_to_operator_id?: string | null })
+      .pending_handoff_to_operator_id ?? null;
+    return handoffTo != null && (handoffTo === scope.currentOperatorId || scope.memberIds.has(handoffTo));
+  }
+  return false;
+}
+
 export function useCalendar() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth() + 1);
@@ -135,14 +164,52 @@ export function useCalendar() {
   }, [actionError]);
 
   const requestSeqRef = useRef(0);
-  const requestContextKey = `${sessionKey}|${safeViewValue}`;
-  const requestContextKeyRef = useRef(requestContextKey);
-  requestContextKeyRef.current = requestContextKey;
-  const previousContextKeyRef = useRef(requestContextKey);
+  const memberIds = useMemo(() => new Set(
+    calendarViewOptions
+      .filter((option) => option.value.startsWith('member:'))
+      .map((option) => option.value.slice('member:'.length)),
+  ), [calendarViewOptions]);
+  const authorizationScope: CalendarAuthorizationScope = {
+    view: safeViewValue,
+    role: profile?.role ?? '',
+    currentOperatorId,
+    memberIds,
+  };
+  const authorizationScopeRef = useRef(authorizationScope);
+  authorizationScopeRef.current = authorizationScope;
+  const yearRef = useRef(year);
+  yearRef.current = year;
+  const monthRef = useRef(month);
+  monthRef.current = month;
+  const safeViewValueRef = useRef(safeViewValue);
+  safeViewValueRef.current = safeViewValue;
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const reportingScopeKeyRef = useRef(reportingScopeKey);
+  reportingScopeKeyRef.current = reportingScopeKey;
+  const isViewAuthorizedRef = useRef(isViewAuthorized);
+  isViewAuthorizedRef.current = isViewAuthorized;
+  const selectedDayDateRef = useRef(selectedDayDate);
+  selectedDayDateRef.current = selectedDayDate;
+  const offerTargetRef = useRef(offerTarget);
+  offerTargetRef.current = offerTarget;
+  const followUpEventIdRef = useRef(followUpEventId);
+  followUpEventIdRef.current = followUpEventId;
 
-  const clearRestrictedDetail = useCallback(() => {
-    setSelectedDayDate(null);
-    setOfferTarget(null);
+  const requestContextKey = `${sessionKey}|${safeViewValue}`;
+  const requestIdentity = JSON.stringify([sessionKey, safeViewValue, year, month, reportingScopeKey]);
+  const requestIdentityRef = useRef(requestIdentity);
+  requestIdentityRef.current = requestIdentity;
+  const scopeIdentity = JSON.stringify([requestContextKey, reportingScopeKey]);
+  const scopeIdentityRef = useRef(scopeIdentity);
+  scopeIdentityRef.current = scopeIdentity;
+  const previousContextKeyRef = useRef({
+    auth: requestContextKey,
+    reporting: reportingScopeKey,
+    memberIds: Array.from(memberIds),
+  });
+
+  const clearFollowUpDetail = useCallback(() => {
     setFollowUpEventId(null);
     setFollowUpAgentId(null);
     setFollowUpBuyerId(null);
@@ -153,42 +220,99 @@ export function useCalendar() {
     setFollowUpAssignedOperatorName(null);
   }, []);
 
-  // Session/scope changes and demotion/view fallbacks immediately discard
+  const clearRestrictedDetail = useCallback(() => {
+    setSelectedDayDate(null);
+    setOfferTarget(null);
+    clearFollowUpDetail();
+  }, [clearFollowUpDetail]);
+
+  // Session/view changes and reporting-roster revocations immediately discard
   // restricted calendar data and any open restricted detail before refetching.
+  // Pure roster additions preserve authorized detail while the refetch runs.
   useEffect(() => {
-    if (previousContextKeyRef.current === requestContextKey) return;
-    previousContextKeyRef.current = requestContextKey;
+    const previous = previousContextKeyRef.current;
+    const authChanged = previous.auth !== requestContextKey;
+    const reportingChanged = previous.reporting !== reportingScopeKey;
+    const revokedMembers = previous.memberIds.some((id) => !memberIds.has(id));
+    previousContextKeyRef.current = {
+      auth: requestContextKey,
+      reporting: reportingScopeKey,
+      memberIds: Array.from(memberIds),
+    };
+    if (!authChanged && !(reportingChanged && revokedMembers)) return;
     requestSeqRef.current += 1;
     setData(null);
     setError(null);
     clearRestrictedDetail();
-  }, [requestContextKey, clearRestrictedDetail]);
+  }, [requestContextKey, reportingScopeKey, memberIds, clearRestrictedDetail]);
+
+  const resolveCalendarRequest = useCallback(() => {
+    const requestedView = safeViewValueRef.current;
+    const authorizedView = isViewAuthorizedRef.current(requestedView) ? requestedView : 'mine';
+    const reqYear = yearRef.current;
+    const reqMonth = monthRef.current;
+    const reqSession = sessionKeyRef.current;
+    const reqReporting = reportingScopeKeyRef.current;
+    return {
+      year: reqYear,
+      month: reqMonth,
+      view: authorizedView,
+      identity: JSON.stringify([reqSession, authorizedView, reqYear, reqMonth, reqReporting]),
+    };
+  }, []);
+
+  const reconcileCalendarDetail = useCallback((res: CalendarResponse) => {
+    const eventMap = new Map<string, CalendarDayItem>();
+    for (const items of Object.values(res.days || {})) {
+      for (const item of items || []) eventMap.set(item.id, item);
+    }
+    const authorized = (item: CalendarDayItem | null | undefined): boolean => (
+      item ? isCalendarItemAuthorized(item, authorizationScopeRef.current) : false
+    );
+    const selectedDate = selectedDayDateRef.current;
+    if (selectedDate) {
+      const items = res.days?.[selectedDate] ?? [];
+      if (!items.some(authorized)) setSelectedDayDate(null);
+    }
+    const offer = offerTargetRef.current;
+    if (offer && !authorized(eventMap.get(offer.id))) setOfferTarget(null);
+    const followUpId = followUpEventIdRef.current;
+    if (followUpId && !authorized(eventMap.get(followUpId))) {
+      clearFollowUpDetail();
+    }
+  }, [clearFollowUpDetail]);
 
   // Fetch calendar data whenever year/month/visibility/scope changes or the
   // existing bounded workspace revalidation succeeds (role/reporting scope).
+  // Request identity is resolved at execution time so mutation-completed
+  // reloads always target the current month/scope/session.
   const loadCalendar = useCallback(() => {
+    const request = resolveCalendarRequest();
+    if (request.view !== safeViewValueRef.current) {
+      setViewValue(request.view);
+    }
     const seq = ++requestSeqRef.current;
-    const requestContext = `${sessionKey}|${safeViewValue}`;
-    const fetchPromise = safeViewValue === 'all'
-      ? apiGetCalendar(year, month, { scope: 'all' })
-      : safeViewValue.startsWith('member:')
-        ? apiGetCalendar(year, month, { assigneeId: safeViewValue.slice('member:'.length) })
-        : apiGetCalendar(year, month);
+    const fetchPromise = request.view === 'all'
+      ? apiGetCalendar(request.year, request.month, { scope: 'all' })
+      : request.view.startsWith('member:')
+        ? apiGetCalendar(request.year, request.month, { assigneeId: request.view.slice('member:'.length) })
+        : apiGetCalendar(request.year, request.month);
     return fetchPromise
       .then((res) => {
-        if (seq !== requestSeqRef.current || requestContext !== requestContextKeyRef.current) return;
+        if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
         setData(res);
         setError(null);
+        reconcileCalendarDetail(res);
       })
       .catch((err) => {
-        if (seq !== requestSeqRef.current || requestContext !== requestContextKeyRef.current) return;
+        if (seq !== requestSeqRef.current || request.identity !== requestIdentityRef.current) return;
         if (err instanceof APIError && (err.status === 401 || err.status === 403)) {
           setData(null);
           clearRestrictedDetail();
         }
         setError(err instanceof Error ? err.message : 'Failed to load the calendar');
       });
-  }, [year, month, safeViewValue, sessionKey, reportingScopeKey, clearRestrictedDetail]);
+  }, [resolveCalendarRequest, reconcileCalendarDetail, clearRestrictedDetail]);
 
   const safeSetViewValue = useCallback((value: string) => {
     setViewValue(isViewAuthorized(value) ? value : 'mine');
@@ -196,7 +320,7 @@ export function useCalendar() {
 
   useEffect(() => {
     void loadCalendar();
-  }, [loadCalendar, workspaceRevalidationTick]);
+  }, [loadCalendar, year, month, safeViewValue, sessionKey, reportingScopeKey, workspaceRevalidationTick]);
 
   useEffect(() => () => {
     requestSeqRef.current += 1;
@@ -334,6 +458,9 @@ export function useCalendar() {
   );
 
   const handleReschedule = useCallback((eventItem: any) => {
+    if (!eventItem || !isCalendarItemAuthorized(eventItem as CalendarDayItem, authorizationScopeRef.current)) {
+      return;
+    }
     // Local getters: event_time is a timezone-naive wall-clock string
     // ("YYYY-MM-DDTHH:MM:00") that the browser parses as local. Prefilling
     // with UTC getters would shift the hour (and sometimes the day) in the
@@ -362,32 +489,30 @@ export function useCalendar() {
       _recurrence: RecurrenceConfig | null = null,
       _assignedOperatorId: string | null = null,
     ) => {
+      const targetEventId = followUpEventId;
+      const scopeBefore = scopeIdentityRef.current;
       try {
-        if (followUpEventId) {
+        if (targetEventId) {
           // Assignee is immutable after creation; rescheduling only moves the
           // time and notes.
-          await apiUpdateEvent(followUpEventId, { event_time: followUpAt, notes });
+          await apiUpdateEvent(targetEventId, { event_time: followUpAt, notes });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
+        if (scopeIdentityRef.current === scopeBefore) {
+          setError(err instanceof Error ? err.message : 'Failed to reschedule the follow-up.');
+        }
       }
-      setFollowUpEventId(null);
-      setFollowUpAgentId(null);
-      setFollowUpBuyerId(null);
-      setFollowUpAssignedOperatorId(null);
-      setFollowUpAssignedOperatorName(null);
+      if (!targetEventId || followUpEventIdRef.current === targetEventId) {
+        clearFollowUpDetail();
+      }
       reloadCalendar();
     },
-    [followUpEventId, reloadCalendar],
+    [followUpEventId, reloadCalendar, clearFollowUpDetail],
   );
 
   const handleFollowUpClose = useCallback(() => {
-    setFollowUpEventId(null);
-    setFollowUpAgentId(null);
-    setFollowUpBuyerId(null);
-    setFollowUpAssignedOperatorId(null);
-    setFollowUpAssignedOperatorName(null);
-  }, []);
+    clearFollowUpDetail();
+  }, [clearFollowUpDetail]);
 
   const handleDeleteEvent = useCallback(
     async (eventId: string) => {
@@ -454,10 +579,12 @@ export function useCalendar() {
     setOfferSuccessMessage(message || 'Offer sent!');
   }, []);
 
-  // Derive the leads for the selected day
+  // Derive the leads for the selected day, filtered against the current live
+  // authorization scope as a defensive guard over stale pre-refresh data.
   let selectedDayLeads: CalendarDayItem[] = [];
   if (selectedDayDate && data?.days[selectedDayDate]) {
-    selectedDayLeads = data.days[selectedDayDate];
+    selectedDayLeads = data.days[selectedDayDate]
+      .filter((item) => isCalendarItemAuthorized(item, authorizationScope));
   }
 
   return {

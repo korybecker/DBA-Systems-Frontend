@@ -281,6 +281,135 @@ function nullableText(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
+type DealFormPayload = {
+  stage: Exclude<DealStage, 'not_started'>;
+  transaction_type: 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other';
+  performed_by_operator_id: string | null;
+  correction_reason: string | null;
+  assignment_buyer_id: string | null;
+  acquisition_purchase_price: number | null;
+  buyer_assignment_price: number | null;
+  expected_assignment_fee: number | null;
+  actual_assignment_fee: number | null;
+  actual_assignment_costs: number | null;
+  assignment_signed_at: string | null;
+  closed_at: string | null;
+  fell_through_at: string | null;
+  fell_through_reason: string | null;
+  closing_coordinator_operator_id: string | null;
+  closing_target_date: string | null;
+  financing_structure: string | null;
+  notes: string | null;
+};
+
+// Normalize every editable form field to its wire value so dirty detection
+// compares semantic values (trimmed text, parsed cents-safe dollars, nulls)
+// rather than transient input formatting.
+function dealFormPayload(form: DealFormState): DealFormPayload {
+  return {
+    stage: form.stage as Exclude<DealStage, 'not_started'>,
+    transaction_type: form.transaction_type as DealFormPayload['transaction_type'],
+    performed_by_operator_id: form.performed_by_operator_id || null,
+    correction_reason: nullableText(form.correction_reason),
+    assignment_buyer_id: form.assignment_buyer_id || null,
+    acquisition_purchase_price: parseMoney(form.acquisition_purchase_price),
+    buyer_assignment_price: parseMoney(form.buyer_assignment_price),
+    expected_assignment_fee: parseMoney(form.expected_assignment_fee),
+    actual_assignment_fee: parseMoney(form.actual_assignment_fee),
+    actual_assignment_costs: parseMoney(form.actual_assignment_costs),
+    assignment_signed_at: nullableText(form.assignment_signed_at),
+    closed_at: nullableText(form.closed_at),
+    fell_through_at: nullableText(form.fell_through_at),
+    fell_through_reason: nullableText(form.fell_through_reason),
+    closing_coordinator_operator_id: form.closing_coordinator_operator_id || null,
+    closing_target_date: nullableText(form.closing_target_date),
+    financing_structure: nullableText(form.financing_structure),
+    notes: nullableText(form.notes),
+  };
+}
+
+// Only intentionally changed fields that the current authorization still
+// allows may be sent in a generic update; untouched financials, buyers and
+// other concurrently modified server values must stay omitted.
+function dirtyAuthorizedDealPayload(
+  form: DealFormState,
+  baseline: DealFormState,
+  authority: DealFormAuthority,
+): DealUpdatePayload {
+  const current = dealFormPayload(form);
+  const previous = dealFormPayload(baseline);
+  const payload: DealUpdatePayload = {};
+  if (authority.fields.stage && current.stage !== previous.stage) payload.stage = current.stage;
+  if (authority.fields.transaction_type && current.transaction_type !== previous.transaction_type) {
+    payload.transaction_type = current.transaction_type;
+  }
+  if (authority.fields.performed_by_operator_id && current.performed_by_operator_id !== previous.performed_by_operator_id) {
+    payload.performed_by_operator_id = current.performed_by_operator_id;
+  }
+  if (authority.fields.correction_reason && current.correction_reason !== previous.correction_reason) {
+    payload.correction_reason = current.correction_reason;
+  }
+  if (authority.fields.assignment_buyer_id && current.assignment_buyer_id !== previous.assignment_buyer_id) {
+    payload.assignment_buyer_id = current.assignment_buyer_id;
+  }
+  if (authority.fields.acquisition_purchase_price && current.acquisition_purchase_price !== previous.acquisition_purchase_price) {
+    payload.acquisition_purchase_price = current.acquisition_purchase_price;
+  }
+  if (authority.fields.buyer_assignment_price && current.buyer_assignment_price !== previous.buyer_assignment_price) {
+    payload.buyer_assignment_price = current.buyer_assignment_price;
+  }
+  if (authority.fields.expected_assignment_fee && current.expected_assignment_fee !== previous.expected_assignment_fee) {
+    payload.expected_assignment_fee = current.expected_assignment_fee;
+  }
+  if (authority.fields.actual_assignment_fee && current.actual_assignment_fee !== previous.actual_assignment_fee) {
+    payload.actual_assignment_fee = current.actual_assignment_fee;
+  }
+  if (authority.fields.actual_assignment_costs && current.actual_assignment_costs !== previous.actual_assignment_costs) {
+    payload.actual_assignment_costs = current.actual_assignment_costs;
+  }
+  if (authority.fields.assignment_signed_at && current.assignment_signed_at !== previous.assignment_signed_at) {
+    payload.assignment_signed_at = current.assignment_signed_at;
+  }
+  if (authority.fields.closed_at && current.closed_at !== previous.closed_at) {
+    payload.closed_at = current.closed_at;
+  }
+  if (authority.fields.fell_through_at && current.fell_through_at !== previous.fell_through_at) {
+    payload.fell_through_at = current.fell_through_at;
+  }
+  if (authority.fields.fell_through_reason && current.fell_through_reason !== previous.fell_through_reason) {
+    payload.fell_through_reason = current.fell_through_reason;
+  }
+  if (authority.fields.closing_coordinator_operator_id && current.closing_coordinator_operator_id !== previous.closing_coordinator_operator_id) {
+    payload.closing_coordinator_operator_id = current.closing_coordinator_operator_id;
+  }
+  if (authority.fields.closing_target_date && current.closing_target_date !== previous.closing_target_date) {
+    payload.closing_target_date = current.closing_target_date;
+  }
+  if (authority.fields.financing_structure && current.financing_structure !== previous.financing_structure) {
+    payload.financing_structure = current.financing_structure;
+  }
+  if (authority.fields.notes && current.notes !== previous.notes) {
+    payload.notes = current.notes;
+  }
+  return payload;
+}
+
+function intersectDealFormAuthority(a: DealFormAuthority, b: DealFormAuthority): DealFormAuthority {
+  const fields = {} as Record<DealFormKey, boolean>;
+  for (const key of Object.keys(a.fields) as DealFormKey[]) {
+    fields[key] = a.fields[key] && b.fields[key];
+  }
+  return {
+    fields,
+    canWrite: a.canWrite && b.canWrite,
+    canManageEngagements: a.canManageEngagements && b.canManageEngagements,
+    canManageFinancials: a.canManageFinancials && b.canManageFinancials,
+    financialsRestricted: a.financialsRestricted || b.financialsRestricted,
+    buyerDetailsRestricted: a.buyerDetailsRestricted || b.buyerDetailsRestricted,
+    canCorrect: a.canCorrect && b.canCorrect,
+  };
+}
+
 function stageVariant(stage: string): 'success' | 'warning' | 'error' | 'info' | 'outline' {
   if (stage === 'closed') return 'success';
   if (stage === 'fell_through') return 'error';
@@ -541,7 +670,12 @@ export function DealsPresenter(props: DealsPresenterProps) {
   const formLeadIdRef = useRef<string | null | undefined>(undefined);
   const baselineFormRef = useRef<DealFormState | null>(null);
   const formAuthorityRef = useRef<DealFormAuthority | null>(null);
-  const pendingSubmissionRef = useRef<{ leadId: string; form: DealFormState; resolved: boolean } | null>(null);
+  const pendingSubmissionRef = useRef<{ id: number; leadId: string; form: DealFormState; resolved: boolean } | null>(null);
+  const submissionIdRef = useRef(0);
+  const latestDetailRef = useRef<DealDetailResponse | null>(detail);
+  latestDetailRef.current = detail;
+  const latestSelectedLeadIdRef = useRef<string | null>(props.selectedLeadId ?? null);
+  latestSelectedLeadIdRef.current = props.selectedLeadId ?? null;
 
   const resetDealDrafts = () => {
     setSelectedBuyerId('');
@@ -639,11 +773,16 @@ export function DealsPresenter(props: DealsPresenterProps) {
     setLocalError(null);
     const phase5d = Boolean(detail.permissions?.phase5d);
     const terminal = ['closed', 'fell_through'].includes(detail.deal.stage);
-    if (phase5d && !detail.permissions?.can_manage_engagements && form.stage !== detail.deal.stage && form.stage !== 'assignment_signed') {
+    const baseline = baselineFormRef.current ?? emptyForm(detail);
+    const authority = formAuthorityRef.current ?? dealFormAuthority(detail);
+    const currentPayload = dealFormPayload(form);
+    const baselinePayload = dealFormPayload(baseline);
+    const stageChanged = currentPayload.stage !== baselinePayload.stage;
+    if (phase5d && !detail.permissions?.can_manage_engagements && stageChanged && form.stage !== 'assignment_signed') {
       setLocalError('Advancing or changing disposition stages requires Phase 5D disposition management permission.');
       return;
     }
-    if (phase5d && (form.stage === 'pending_closing' || form.stage === 'closed') && form.stage !== detail.deal.stage && !detail.permissions?.can_close) {
+    if (phase5d && (form.stage === 'pending_closing' || form.stage === 'closed') && stageChanged && !detail.permissions?.can_close) {
       setLocalError('Closing progression requires explicit Phase 5D closing permission.');
       return;
     }
@@ -659,73 +798,27 @@ export function DealsPresenter(props: DealsPresenterProps) {
       setLocalError('Select the assignment buyer before signing the assignment or closing.');
       return;
     }
-    const payload: DealUpdatePayload = {
-      stage: form.stage as Exclude<DealStage, 'not_started'>,
-      transaction_type: form.transaction_type as 'assignment' | 'double_close' | 'sub_to' | 'creative_financing' | 'other',
-      performed_by_operator_id: form.performed_by_operator_id || null,
-      correction_reason: nullableText(form.correction_reason),
-      assignment_buyer_id: form.assignment_buyer_id || null,
-      acquisition_purchase_price: parseMoney(form.acquisition_purchase_price),
-      buyer_assignment_price: parseMoney(form.buyer_assignment_price),
-      expected_assignment_fee: parseMoney(form.expected_assignment_fee),
-      actual_assignment_fee: parseMoney(form.actual_assignment_fee),
-      actual_assignment_costs: parseMoney(form.actual_assignment_costs),
-      assignment_signed_at: nullableText(form.assignment_signed_at),
-      closed_at: nullableText(form.closed_at),
-      fell_through_at: nullableText(form.fell_through_at),
-      fell_through_reason: nullableText(form.fell_through_reason),
-      closing_coordinator_operator_id: form.closing_coordinator_operator_id || null,
-      closing_target_date: nullableText(form.closing_target_date),
-      financing_structure: nullableText(form.financing_structure),
-      notes: nullableText(form.notes),
-    };
-    if (phase5d) {
-      // Never submit unchanged/protected lifecycle fields that the generic
-      // update must not mutate (execution/closing timestamps, buyer,
-      // departmental coordinator). Only changed permitted fields are sent.
-      const originalSigned = detail.deal.assignment_signed_at ? detail.deal.assignment_signed_at.slice(0, 10) : '';
-      if (!detail.permissions?.can_correct || form.assignment_signed_at === originalSigned) {
-        delete payload.assignment_signed_at;
-      }
-      const originalClosed = detail.deal.closed_at ? detail.deal.closed_at.slice(0, 10) : '';
-      if (form.closed_at === originalClosed) delete payload.closed_at;
-      const originalFell = detail.deal.fell_through_at ? detail.deal.fell_through_at.slice(0, 10) : '';
-      if (form.fell_through_at === originalFell) delete payload.fell_through_at;
-      if (form.fell_through_at === originalFell && form.fell_through_reason === (detail.deal.fell_through_reason || '')) {
-        delete payload.fell_through_reason;
-      }
-      // Departmental responsibilities always use the deal workflow endpoints.
-      delete payload.closing_coordinator_operator_id;
-      if ((detail.deal.assignment_buyer_id || '') === (form.assignment_buyer_id || '')) {
-        delete payload.assignment_buyer_id;
-      }
-      if ((detail.deal.transaction_type || 'assignment') === form.transaction_type) {
-        delete payload.transaction_type;
-      }
-      if (detail.deal.stage === form.stage) delete payload.stage;
-      if (parseMoney(form.acquisition_purchase_price) === detail.deal.acquisition_purchase_price) {
-        delete payload.acquisition_purchase_price;
-      }
-      if (parseMoney(form.buyer_assignment_price) === detail.deal.buyer_assignment_price) {
-        delete payload.buyer_assignment_price;
-      }
-      if (parseMoney(form.expected_assignment_fee) === detail.deal.expected_assignment_fee) {
-        delete payload.expected_assignment_fee;
-      }
-      if (parseMoney(form.actual_assignment_fee) === detail.deal.actual_assignment_fee) {
-        delete payload.actual_assignment_fee;
-      }
-      if (parseMoney(form.actual_assignment_costs) === detail.deal.actual_assignment_costs) {
-        delete payload.actual_assignment_costs;
-      }
+    const payload = dirtyAuthorizedDealPayload(form, baseline, authority);
+    if (Object.keys(payload).length === 0) {
+      setLocalError(null);
+      return;
     }
     const submittedForm = { ...form };
+    const submittedLeadId = detail.lead.id;
+    const submissionId = ++submissionIdRef.current;
     pendingSubmissionRef.current = {
-      leadId: detail.lead.id,
+      id: submissionId,
+      leadId: submittedLeadId,
       form: submittedForm,
       resolved: false,
     };
     const result = await props.saveDeal(payload);
+    const pending = pendingSubmissionRef.current;
+    const stillOwnsForm = pending?.id === submissionId
+      && pending.leadId === submittedLeadId
+      && latestSelectedLeadIdRef.current === submittedLeadId
+      && (latestDetailRef.current?.lead.id ?? null) === submittedLeadId;
+    if (!stillOwnsForm) return;
     setEditTerminal(false);
     if (result === false || result === null) {
       pendingSubmissionRef.current = null;
@@ -736,11 +829,23 @@ export function DealsPresenter(props: DealsPresenterProps) {
       && typeof result === 'object'
       && 'deal' in result
       && 'lead' in result
-      && result.lead?.id === detail.lead.id
+      && result.lead?.id === submittedLeadId
     ) {
       const persisted = result as DealDetailResponse;
-      const nextAuthoritative = emptyForm(persisted);
-      const nextAuthority = dealFormAuthority(persisted);
+      const persistedAuthoritative = emptyForm(persisted);
+      const persistedAuthority = dealFormAuthority(persisted);
+      const currentDetail = latestDetailRef.current;
+      const currentAuthoritative = currentDetail && currentDetail.lead.id === submittedLeadId
+        ? emptyForm(currentDetail)
+        : persistedAuthoritative;
+      const currentAuthority = currentDetail && currentDetail.lead.id === submittedLeadId
+        ? dealFormAuthority(currentDetail)
+        : persistedAuthority;
+      const nextAuthority = intersectDealFormAuthority(persistedAuthority, currentAuthority);
+      const nextAuthoritative = { ...persistedAuthoritative };
+      for (const key of Object.keys(nextAuthoritative) as DealFormKey[]) {
+        if (!nextAuthority.fields[key]) nextAuthoritative[key] = currentAuthoritative[key];
+      }
       const previousAuthoritative = baselineFormRef.current ?? nextAuthoritative;
       const previousAuthority = formAuthorityRef.current ?? nextAuthority;
       clearDraftsForRevocation(previousAuthority, nextAuthority);
@@ -754,7 +859,8 @@ export function DealsPresenter(props: DealsPresenterProps) {
       pendingSubmissionRef.current = null;
     } else {
       pendingSubmissionRef.current = {
-        leadId: detail.lead.id,
+        id: submissionId,
+        leadId: submittedLeadId,
         form: submittedForm,
         resolved: true,
       };

@@ -406,7 +406,21 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
       const res = await fn();
       if (applyMutation(res, ctx, successMessage)) {
         await onChangedRef.current?.();
-        return true;
+        // Selection, session, authorization scope or a newer mutation may
+        // have moved on while onChanged awaited. The server change is durable,
+        // but this response no longer owns the visible form: never hand it
+        // back to a caller that could reconcile it into another record.
+        if (isCurrentMutation(ctx)) return true;
+        if (
+          mountedRef.current
+          && ctx.requestScope
+          && ctx.requestScope === scopeRef.current
+          && ctx.leadId
+          && selectedLeadIdRef.current === ctx.leadId
+        ) {
+          void loadDetail(ctx.leadId);
+        }
+        return false;
       }
       reconcileStaleSuccess(ctx);
       return false;
@@ -421,11 +435,12 @@ export function useDealDetail(options: UseDealDetailOptions = {}) {
   }, [loadDetail, setCurrentDetail]);
 
   const saveDeal = useCallback(async (payload: DealUpdatePayload): Promise<DealDetailResponse | null> => {
-    if (!selectedLeadIdRef.current) return null;
+    const leadId = selectedLeadIdRef.current;
+    if (!leadId) return null;
     let persisted: DealDetailResponse | null = null;
     const ok = await runMutation(
       async () => {
-        const res = await apiUpdateDeal(selectedLeadIdRef.current!, payload);
+        const res = await apiUpdateDeal(leadId, payload);
         persisted = res;
         return res;
       },

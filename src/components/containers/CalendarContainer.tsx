@@ -17,7 +17,7 @@ import { useOfferModalTarget } from '../../hooks/useOfferModalTarget';
 import { apiCreateHandoff, apiGetEligibleHandoffRecipients, apiSearchAgents, apiSearchBuyers, apiSearchLeads } from '../../api/client';
 import { Alert } from '../ui';
 import { useLocation, useSearch } from 'wouter-preact';
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { CalendarDayItem, EligibleHandoffRecipient } from '../../lib/types';
 import type { EventStatus } from '../../lib/types';
 
@@ -114,6 +114,9 @@ export function CalendarContainer() {
   const [completionTarget, setCompletionTarget] = useState<{ item: CalendarDayItem; status: 'Completed' | 'No Show' } | null>(null);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionSaving, setCompletionSaving] = useState(false);
+  const completionTargetRef = useRef<{ item: CalendarDayItem; status: 'Completed' | 'No Show' } | null>(null);
+  completionTargetRef.current = completionTarget;
+  const completionRequestRef = useRef(0);
 
   // Timeline event deep links: /calendar?event=<id>&date=YYYY-MM-DD.
   // Managers/admins switch to their all-appointments view so a team event is
@@ -151,13 +154,26 @@ export function CalendarContainer() {
     }
   }, [search, canFilterCalendar, setViewValue]);
 
-  // Authorization failures / demotion clear the hook's calendar data; any
-  // open restricted completion detail must close as well.
+  // Authorization failures, reporting-scope revocations, or authoritative
+  // refreshes that no longer contain the appointment must close restricted
+  // completion detail and invalidate any in-flight confirmation callback.
   useEffect(() => {
-    if (data !== null) return;
+    if (!completionTarget) return;
+    let stillPresent = false;
+    if (data) {
+      for (const items of Object.values(data.days || {})) {
+        if ((items || []).some((item) => item.id === completionTarget.item.id)) {
+          stillPresent = true;
+          break;
+        }
+      }
+    }
+    if (stillPresent) return;
+    completionRequestRef.current += 1;
     setCompletionTarget(null);
     setCompletionError(null);
-  }, [data]);
+    setCompletionSaving(false);
+  }, [data, completionTarget]);
 
   const handleViewChange = useCallback((value: string) => {
     setViewValue(value);
@@ -267,16 +283,20 @@ export function CalendarContainer() {
             }
           }}
           onConfirm={async (payload) => {
-            if (!completionTarget) return;
+            const target = completionTarget;
+            if (!target) return;
+            const requestId = ++completionRequestRef.current;
             setCompletionSaving(true);
             setCompletionError(null);
             const { open_handoff_after, ...completionPayload } = payload;
-            const err = await handleCompleteEvent(completionTarget.item.id, completionTarget.status, completionPayload);
+            const err = await handleCompleteEvent(target.item.id, target.status, completionPayload);
+            if (requestId !== completionRequestRef.current) return;
+            const stillCurrent = completionTargetRef.current?.item.id === target.item.id;
             setCompletionSaving(false);
             if (err) {
-              setCompletionError(err);
-            } else {
-              const leadId = completionTarget.item.lead_id;
+              if (stillCurrent) setCompletionError(err);
+            } else if (stillCurrent) {
+              const leadId = target.item.lead_id;
               setCompletionTarget(null);
               if (open_handoff_after && leadId) {
                 navigate(`/leads/${encodeURIComponent(leadId)}?handoff=new`);
